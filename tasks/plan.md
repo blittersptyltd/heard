@@ -535,6 +535,8 @@ T1 monorepo scaffold
 
 ## Open Questions
 
+- **Waiting on Brad (2026-09-19):** server name and domain; Blitters Railway, Vercel and Supabase accounts for T23; federation on or off at deploy; Apple Developer and Expo login for T21 and T22; real security and conduct addresses (placeholders in SECURITY.md and CODE_OF_CONDUCT.md); when to flip the repo public; live demos for Checkpoints C and D.
+
 - Server name and domain for heard (needed before T23).
 - Default profile visibility for new accounts: connections-only (plan assumes) or public.
 - ~~Whether T13 re-publishes old posts when switching to public, or only future ones.~~ Resolved 2026-09-19: audience is chosen per post (Connections or Everyone) with a separate public room; nothing is ever re-published.

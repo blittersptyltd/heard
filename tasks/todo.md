@@ -50,4 +50,4 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 - [ ] T23 Deploy (Tuwunel on Railway, web on Vercel, Supabase, domain)
 - [x] T24 Licence and public repo docs
-- [ ] Checkpoint E: family and friends invited
+- [ ] Checkpoint E: family and friends invited (after T23; needs domain and hosting accounts)
