@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import type { HeardClient } from '@heard/core'
+import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import type { OwnProfile } from '@/lib/client/profile'
 
@@ -17,10 +17,27 @@ export function AppHeader({
     .replace(/^@/, '')
     .charAt(0)
     .toUpperCase()
+  const unseen = heard ? unseenNotificationCount(heard.matrix) : 0
   return (
     <header className="flex items-center justify-between border-b border-gray-200 pb-4 dark:border-gray-800">
       <Link href="/home" className="text-xl font-semibold tracking-tight">
         heard
+      </Link>
+      <Link
+        href="/notifications"
+        data-testid="activity-link"
+        aria-label="Activity"
+        className="relative mr-4 ml-auto text-sm underline"
+      >
+        Activity
+        {unseen > 0 ? (
+          <span
+            data-testid="activity-badge"
+            className="absolute -top-2 -right-4 rounded-full bg-blue-600 px-1.5 text-xs text-white"
+          >
+            {unseen}
+          </span>
+        ) : null}
       </Link>
       <Link href="/welcome" className="flex items-center gap-3" aria-label="Edit your profile">
         <span data-testid="display-name" className="text-sm text-gray-700 dark:text-gray-200">

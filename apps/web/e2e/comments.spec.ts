@@ -1,0 +1,76 @@
+import { expect, test, type Browser, type Page } from '@playwright/test'
+
+async function join(page: Page, username: string, name: string): Promise<void> {
+  await page.goto('/signup')
+  await page.getByLabel('Invite code').fill('heard-dev-invite')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password').fill('a long enough password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.getByLabel('Your name').fill(name)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+}
+
+async function person(browser: Browser, username: string, name: string): Promise<Page> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await join(page, username, name)
+  return page
+}
+
+test('comments and reactions on a post, with activity for the owner', async ({ browser }) => {
+  const stamp = Date.now().toString(36)
+  const hal = await person(browser, `hal_${stamp}`, 'Hal')
+  const ivy = await person(browser, `ivy_${stamp}`, 'Ivy')
+
+  // Hal posts; Ivy connects and Hal accepts.
+  const body = `movie night ${stamp}`
+  await hal.getByLabel('Share something').fill(body)
+  await hal.getByRole('button', { name: 'Post' }).click()
+  await expect(hal.getByTestId('posts')).toContainText(body)
+  const link = (await hal.getByTestId('share-link').textContent())?.trim() ?? ''
+  await ivy.goto(link)
+  await ivy.getByRole('button', { name: 'Connect' }).click()
+  await hal.goto('/connections')
+  await expect(hal.getByTestId('requests')).toContainText('Ivy', { timeout: 30_000 })
+  await hal.getByRole('button', { name: 'Accept' }).click()
+  await expect(ivy.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
+
+  // Ivy reacts and comments on Hal's post from his profile.
+  await expect(ivy.getByTestId('posts')).toContainText(body, { timeout: 30_000 })
+  const post = ivy.getByTestId('post').first()
+  await post.getByRole('button', { name: 'React ❤️' }).click()
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('1')
+  await post.getByTestId('comments-toggle').click()
+  const reply = `yes please ${stamp}`
+  await post.getByLabel('Add a comment').fill(reply)
+  await post.getByRole('button', { name: 'Reply' }).click()
+  await expect(post.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
+  await expect(post.getByTestId('comments-toggle')).toHaveText('1 comment')
+
+  // Hal sees the badge, the activity, the comment and the tally, and reacts too.
+  await hal.goto('/home')
+  await expect(hal.getByTestId('activity-badge')).toHaveText('2', { timeout: 30_000 })
+  const halPost = hal.getByTestId('post').first()
+  await expect(halPost.getByTestId('comments-toggle')).toHaveText('1 comment', { timeout: 30_000 })
+  await halPost.getByTestId('comments-toggle').click()
+  await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
+  await halPost.getByRole('button', { name: 'React ❤️' }).click()
+  await expect(halPost.getByRole('button', { name: 'React ❤️' })).toContainText('2', { timeout: 30_000 })
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('2', { timeout: 30_000 })
+
+  await hal.getByTestId('activity-link').click()
+  await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })
+  await expect(hal.getByTestId('notifications')).toContainText('Ivy reacted ❤️')
+  await hal.goto('/home')
+  await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })
+
+  await hal.context().close()
+  await ivy.context().close()
+})

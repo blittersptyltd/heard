@@ -1,10 +1,21 @@
 'use client'
 
 import Link from 'next/link'
-import { localpart, type HeardClient, type HeardPost } from '@heard/core'
+import { useState, type FormEvent } from 'react'
+import {
+  QUICK_REACTIONS,
+  comment,
+  commentCount,
+  comments,
+  localpart,
+  reactions,
+  toggleReaction,
+  type HeardClient,
+  type HeardPost,
+} from '@heard/core'
 import { Avatar } from '@/components/person'
 
-function when(ts: number): string {
+export function when(ts: number): string {
   const diff = Date.now() - ts
   if (diff < 60_000) return 'just now'
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`
@@ -12,47 +23,113 @@ function when(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-export function PostList({
-  heard,
-  posts,
-  showAuthor = true,
-}: {
-  heard: HeardClient
-  posts: HeardPost[]
-  showAuthor?: boolean
-}) {
-  if (posts.length === 0)
-    return <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
+export function PostList({ heard, posts, showAuthor = true }: { heard: HeardClient; posts: HeardPost[]; showAuthor?: boolean }) {
+  if (posts.length === 0) return <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
   return (
     <ol data-testid="posts" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-      {posts.map((post) => {
-        const room = heard.matrix.getRoom(post.roomId)
-        const member = room?.getMember(post.author)
-        const name = member?.name ?? post.author
-        return (
-          <li key={post.eventId} className="py-4">
-            {showAuthor ? (
-              <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
-                <Avatar
-                  heard={heard}
-                  mxc={member?.getMxcAvatarUrl() ?? null}
-                  name={name}
-                  size={36}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{name}</span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    {when(post.ts)}
-                  </span>
-                </span>
-              </Link>
-            ) : (
-              <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
-            )}
-            <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
-          </li>
-        )
-      })}
+      {posts.map((post) => (
+        <PostItem key={post.eventId} heard={heard} post={post} showAuthor={showAuthor} />
+      ))}
     </ol>
+  )
+}
+
+function PostItem({ heard, post, showAuthor }: { heard: HeardClient; post: HeardPost; showAuthor: boolean }) {
+  const room = heard.matrix.getRoom(post.roomId)
+  const member = room?.getMember(post.author)
+  const name = member?.name ?? post.author
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const tallies = room ? reactions(room, post.eventId, heard.userId) : []
+  const count = room ? commentCount(room, post.eventId) : 0
+  const list = room && open ? comments(room, post.eventId) : []
+
+  async function onReact(key: string): Promise<void> {
+    setBusy(key)
+    try {
+      await toggleReaction(heard.matrix, post.roomId, post.eventId, key)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function onComment(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const body = text.trim()
+    if (!body) return
+    setBusy('comment')
+    try {
+      await comment(heard.matrix, post.roomId, post.eventId, body)
+      setText('')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <li className="py-4" data-testid="post" data-event-id={post.eventId}>
+      {showAuthor ? (
+        <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
+          <Avatar heard={heard} mxc={member?.getMxcAvatarUrl() ?? null} name={name} size={36} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{name}</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</span>
+          </span>
+        </Link>
+      ) : (
+        <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
+      )}
+      <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
+        {QUICK_REACTIONS.map((key) => {
+          const tally = tallies.find((t) => t.key === key)
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-label={`React ${key}`}
+              aria-pressed={tally?.mine ?? false}
+              disabled={busy === key}
+              onClick={() => onReact(key)}
+              className={`h-9 rounded-full border px-3 text-sm ${
+                tally?.mine ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900' : 'border-gray-300 dark:border-gray-700'
+              }`}
+            >
+              {key}
+              {tally ? <span className="ml-1">{tally.count}</span> : null}
+            </button>
+          )
+        })}
+        <button type="button" onClick={() => setOpen((v) => !v)} data-testid="comments-toggle" className="ml-auto h-9 text-sm underline">
+          {count === 1 ? '1 comment' : `${count} comments`}
+        </button>
+      </div>
+
+      {open ? (
+        <div className="mt-3 space-y-3" data-testid="comments">
+          {list.map((c) => (
+            <div key={c.eventId} className="flex items-start gap-2 text-sm">
+              <span className="font-medium">{room?.getMember(c.sender)?.name ?? c.sender}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap">{c.body}</span>
+            </div>
+          ))}
+          <form onSubmit={onComment} className="flex gap-2">
+            <input
+              aria-label="Add a comment"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Add a comment"
+              autoComplete="off"
+              className="h-10 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
+            />
+            <button type="submit" disabled={busy === 'comment' || !text.trim()} className="h-10 rounded-full bg-gray-900 px-4 text-sm text-white disabled:opacity-60 dark:bg-white dark:text-gray-900">
+              Reply
+            </button>
+          </form>
+        </div>
+      ) : null}
+    </li>
   )
 }
