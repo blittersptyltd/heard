@@ -1,0 +1,86 @@
+import {
+  RoomStateEvent,
+  ClientEvent,
+  EventType,
+  MatrixEventEvent,
+  MsgType,
+  RoomEvent,
+  type MatrixClient,
+  type MatrixEvent,
+  type Room,
+} from 'matrix-js-sdk'
+import type { HeardMessage } from './client.js'
+
+export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
+  if (event.getType() !== EventType.RoomMessage || event.isDecryptionFailure()) return null
+  const content = event.getContent<{ msgtype?: string; body?: string }>()
+  if (content.msgtype !== MsgType.Text || typeof content.body !== 'string') return null
+  return {
+    roomId: event.getRoomId() ?? '',
+    eventId: event.getId() ?? '',
+    sender: event.getSender() ?? '',
+    body: content.body,
+    wasEncrypted: event.isEncrypted(),
+    ts: event.getTs(),
+  }
+}
+
+/** Text messages currently loaded for a room, oldest first. Undecryptable events are skipped. */
+export function roomMessages(room: Room): HeardMessage[] {
+  return room
+    .getLiveTimeline()
+    .getEvents()
+    .map(toHeardMessage)
+    .filter((m): m is HeardMessage => m !== null)
+}
+
+/** Loads older history into the live timeline. Returns how many events are loaded now. */
+export async function loadOlder(client: MatrixClient, room: Room, limit = 30): Promise<number> {
+  await client.scrollback(room, limit)
+  return room.getLiveTimeline().getEvents().length
+}
+
+/**
+ * Calls `onChange` whenever the room's message list may have changed: new
+ * events, decryptions finishing (including late retries when a key arrives),
+ * or history loading. Returns an unsubscribe.
+ */
+export function watchRoom(client: MatrixClient, roomId: string, onChange: () => void): () => void {
+  const watched = new Set<MatrixEvent>()
+  const watchDecryption = (event: MatrixEvent): void => {
+    if (watched.has(event) || !event.isEncrypted()) return
+    watched.add(event)
+    event.on(MatrixEventEvent.Decrypted, onChange)
+  }
+  client.getRoom(roomId)?.getLiveTimeline().getEvents().forEach(watchDecryption)
+  const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
+    if (room?.roomId !== roomId) return
+    watchDecryption(event)
+    onChange()
+  }
+  client.on(RoomEvent.Timeline, onTimeline)
+  return () => {
+    client.off(RoomEvent.Timeline, onTimeline)
+    for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
+    watched.clear()
+  }
+}
+
+/**
+ * Calls `onChange` when anything about the room list may have changed: new rooms,
+ * our membership, member lists, timelines or account data. Returns an unsubscribe.
+ */
+export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
+  client.on(ClientEvent.Room, onChange)
+  client.on(ClientEvent.AccountData, onChange)
+  client.on(RoomEvent.MyMembership, onChange)
+  client.on(RoomEvent.Timeline, onChange)
+  client.on(RoomStateEvent.Members, onChange)
+  return () => {
+    client.off(ClientEvent.Room, onChange)
+    client.off(ClientEvent.AccountData, onChange)
+    client.off(RoomEvent.MyMembership, onChange)
+    client.off(RoomEvent.Timeline, onChange)
+    client.off(RoomStateEvent.Members, onChange)
+  }
+}

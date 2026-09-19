@@ -1,0 +1,97 @@
+import { expect, test, type Browser, type Page } from '@playwright/test'
+
+/** Needs the local homeserver and Supabase stack running with the dev invite seeded. */
+
+async function join(page: Page, username: string, name: string): Promise<void> {
+  await page.goto('/signup')
+  await page.getByLabel('Invite code').fill('heard-dev-invite')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password').fill('a long enough password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.getByLabel('Your name').fill(name)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+}
+
+async function person(browser: Browser, username: string, name: string): Promise<Page> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await join(page, username, name)
+  return page
+}
+
+test('two people connect through a share link and exchange an encrypted DM', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const ann = await person(browser, `ann_${stamp}`, 'Ann')
+  const ben = await person(browser, `ben_${stamp}`, 'Ben')
+
+  // Ann shares her link; Ben opens it and asks to connect.
+  const link = (await ann.getByTestId('share-link').textContent())?.trim() ?? ''
+  expect(link).toMatch(/\/u\/ann_/)
+  await ben.goto(link)
+  await expect(ben.getByTestId('profile-name')).toHaveText('Ann')
+  await ben.getByRole('button', { name: 'Connect' }).click()
+  await expect(ben.getByTestId('relation')).toHaveText(/Request sent/)
+
+  // Ann sees the request and accepts.
+  await ann.goto('/connections')
+  await expect(ann.getByTestId('requests')).toContainText('Ben', { timeout: 30_000 })
+  await ann.getByRole('button', { name: 'Accept' }).click()
+  await expect(ann.getByTestId('connections')).toContainText('Ben', { timeout: 30_000 })
+
+  // Ben is joined automatically and can now message.
+  await expect(ben.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
+  await ben.getByRole('button', { name: 'Message' }).click()
+  await expect(ben).toHaveURL(/\/dm\//, { timeout: 30_000 })
+  await expect(ben.getByTestId('dm-title')).toHaveText('Ann')
+  const secret = `hello from ben ${stamp}`
+  await ben.getByLabel('Message').fill(secret)
+  await ben.getByRole('button', { name: 'Send' }).click()
+  await expect(ben.getByTestId('messages')).toContainText(secret)
+
+  // Ann accepts the conversation and reads the message, decrypted.
+  await ann.goto('/home')
+  await ann.getByRole('button', { name: 'Accept' }).click()
+  await expect(ann).toHaveURL(/\/dm\//, { timeout: 30_000 })
+  await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
+  const reply = `hi ben ${stamp}`
+  await ann.getByLabel('Message').fill(reply)
+  await ann.getByRole('button', { name: 'Send' }).click()
+  await expect(ben.getByTestId('messages')).toContainText(reply, { timeout: 30_000 })
+
+  // The server holds only ciphertext for this room.
+  const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
+  const raw = await ben.evaluate(async (id) => {
+    const h = (
+      window as unknown as { __heard: { matrix: { getAccessToken(): string; baseUrl: string } } }
+    ).__heard
+    const res = await fetch(
+      `${h.matrix.baseUrl}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/messages?dir=b&limit=50`,
+      {
+        headers: { Authorization: `Bearer ${h.matrix.getAccessToken()}` },
+      },
+    )
+    return res.text()
+  }, roomId)
+  expect(raw).toContain('m.room.encrypted')
+  expect(raw).not.toContain(secret)
+  expect(raw).not.toContain(reply)
+
+  // Asking again reuses the same conversation.
+  await ben.goto(link)
+  await ben.getByRole('button', { name: 'Message' }).click()
+  await expect(ben).toHaveURL(
+    new RegExp(`/dm/${encodeURIComponent(roomId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
+    { timeout: 30_000 },
+  )
+
+  await ann.context().close()
+  await ben.context().close()
+})

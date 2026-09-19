@@ -19,6 +19,19 @@ import { MEGOLM_ALGORITHM } from './constants.js'
 import { createLogger, type LogLevel } from './logger.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import {
+  acceptConnection,
+  acceptPendingProfileInvites,
+  connectionRequests,
+  connections,
+  declineConnection,
+  relationTo,
+  requestConnection,
+  type Connection,
+  type ConnectionRequest,
+  type ProfileRelation,
+} from './connections.js'
+import { acceptDm, dmPartner, dms, ensureDm, findDm } from './dm.js'
+import {
   SecretStorageKeyCache,
   recoveryStatus,
   restoreFromRecoveryKey,
@@ -69,6 +82,8 @@ export interface HeardMessage {
   body: string
   /** True when the event arrived encrypted and was decrypted on this device. */
   wasEncrypted: boolean
+  /** Server timestamp, ms since epoch. */
+  ts: number
 }
 
 export type Unsubscribe = () => void
@@ -213,6 +228,58 @@ export class HeardClient {
     return setAvatar(this.matrix, file, contentType)
   }
 
+  // Connections ---------------------------------------------------------------
+
+  connections(): Connection[] {
+    return connections(this.matrix)
+  }
+
+  connectionRequests(): ConnectionRequest[] {
+    return connectionRequests(this.matrix)
+  }
+
+  relationTo(userId: string): ProfileRelation {
+    return relationTo(this.matrix, userId)
+  }
+
+  requestConnection(userId: string, reason?: string): Promise<string> {
+    return requestConnection(this.matrix, userId, reason)
+  }
+
+  acceptConnection(userId: string): Promise<void> {
+    return acceptConnection(this.matrix, userId)
+  }
+
+  declineConnection(userId: string): Promise<void> {
+    return declineConnection(this.matrix, userId)
+  }
+
+  acceptPendingProfileInvites(): Promise<string[]> {
+    return acceptPendingProfileInvites(this.matrix)
+  }
+
+  // Direct messages -----------------------------------------------------------
+
+  dms(): Room[] {
+    return dms(this.matrix)
+  }
+
+  findDm(userId: string): Room | null {
+    return findDm(this.matrix, userId)
+  }
+
+  dmPartner(room: Room): string | null {
+    return dmPartner(this.matrix, room)
+  }
+
+  ensureDm(userId: string): Promise<string> {
+    return ensureDm(this.matrix, userId)
+  }
+
+  acceptDm(roomId: string): Promise<void> {
+    return acceptDm(this.matrix, roomId)
+  }
+
   /** Recovery: secret storage, key backup and cross-signing state for this account and device. */
   recoveryStatus(): Promise<RecoveryStatus> {
     return recoveryStatus(this.matrix)
@@ -326,6 +393,7 @@ export class HeardClient {
         sender: event.getSender() ?? '',
         body: content.body,
         wasEncrypted: event.isEncrypted(),
+        ts: event.getTs(),
       })
     }
     const onTimeline = (event: MatrixEvent): void => {

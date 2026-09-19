@@ -1,12 +1,16 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { HeardClient } from '@heard/core'
+import { localpart, looksLikeProfileRoomOf, roomMessages, type HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { clearSession, loadSession, subscribeSession } from '@/lib/client/session'
 import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { useRoomsVersion } from '@/lib/client/use-heard'
 import { AppHeader } from '@/components/app-header'
+import { ShareLink } from '@/components/share-link'
+import { PersonRow } from '@/components/person'
 
 export default function HomePage() {
   const router = useRouter()
@@ -15,6 +19,8 @@ export default function HomePage() {
   const [heard, setHeard] = useState<HeardClient | null>(null)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
+  const version = useRoomsVersion(heard)
+  void version
 
   useEffect(() => {
     if (session === null) {
@@ -53,21 +59,106 @@ export default function HomePage() {
 
   if (!session) return null
 
+  const requests = heard?.connectionRequests().length ?? 0
+  const dms = heard?.dms() ?? []
+  // Conversation invites. Profile-room invites (a connection accepting us) are joined automatically.
+  const invites =
+    heard?.matrix.getRooms().filter((r) => {
+      if (r.getMyMembership() !== 'invite') return false
+      const inviter =
+        r.getDMInviter() ?? r.getMember(session.userId)?.events.member?.getSender() ?? ''
+      return !looksLikeProfileRoomOf(r, inviter)
+    }) ?? []
+  const shareUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/u/${localpart(session.userId)}` : ''
+
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col p-6 lg:p-8">
       <AppHeader heard={heard} profile={profile} />
-      <p className="mt-6 text-gray-600 dark:text-gray-300">
-        Signed in as{' '}
-        <span data-testid="user-id" className="font-mono text-gray-900 dark:text-gray-100">
-          {session.userId}
-        </span>
-      </p>
-      <p data-testid="sync-state" className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <p data-testid="sync-state" className="sr-only">
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}
       </p>
-      <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">
-        Your feed arrives with the next tasks.
+      <p className="sr-only" data-testid="user-id">
+        {session.userId}
       </p>
+
+      <section className="mt-6 space-y-6">
+        {shareUrl ? <ShareLink url={shareUrl} /> : null}
+
+        <Link
+          href="/connections"
+          data-testid="people-link"
+          className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+        >
+          <span className="font-medium">People</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">
+            {requests > 0 ? `${requests} waiting` : `${heard?.connections().length ?? 0} connected`}
+          </span>
+        </Link>
+
+        <div>
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Messages</h2>
+          {invites.length > 0 ? (
+            <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+              {invites.map((room) => {
+                const inviter =
+                  room.getDMInviter() ??
+                  room.getMember(session.userId)?.events.member?.getSender() ??
+                  ''
+                return (
+                  <PersonRow
+                    key={room.roomId}
+                    heard={heard}
+                    userId={inviter}
+                    displayName={room.getMember(inviter)?.name ?? null}
+                    avatarUrl={room.getMember(inviter)?.getMxcAvatarUrl() ?? null}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        heard
+                          ?.acceptDm(room.roomId)
+                          .then(() => router.push(`/dm/${encodeURIComponent(room.roomId)}`))
+                      }
+                      className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                    >
+                      Accept
+                    </button>
+                  </PersonRow>
+                )
+              })}
+            </ul>
+          ) : null}
+          {dms.length === 0 && invites.length === 0 ? (
+            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No conversations yet.</p>
+          ) : (
+            <ul data-testid="dms" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+              {dms.map((room) => {
+                const partner = heard?.dmPartner(room) ?? ''
+                const last = roomMessages(room).at(-1)
+                return (
+                  <li key={room.roomId}>
+                    <Link
+                      href={`/dm/${encodeURIComponent(room.roomId)}`}
+                      className="flex items-center gap-3 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">
+                          {room.getMember(partner)?.name ?? partner}
+                        </p>
+                        <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+                          {last?.body ?? 'Say hello'}
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
       <button
         type="button"
         onClick={async () => {
@@ -76,7 +167,7 @@ export default function HomePage() {
           clearSession()
           router.replace('/login')
         }}
-        className="mt-8 h-12 w-full rounded-lg border border-gray-300 text-base dark:border-gray-700"
+        className="mt-10 h-12 w-full rounded-lg border border-gray-300 text-base dark:border-gray-700"
       >
         Sign out
       </button>

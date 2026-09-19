@@ -1,4 +1,4 @@
-import { HeardClient, type HeardSession } from '@heard/core'
+import { HeardClient, watchRooms, type HeardSession } from '@heard/core'
 import { loadSession } from './session'
 
 export const HOMESERVER_URL = process.env['NEXT_PUBLIC_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -34,6 +34,7 @@ export function ensureStarted(): Promise<HeardClient | null> {
       if (!stored) return null
       const session: HeardSession = stored
       await heard.resume(session)
+      watchProfileInvites(heard)
       return heard
     })().catch((error) => {
       starting = null
@@ -41,6 +42,18 @@ export function ensureStarted(): Promise<HeardClient | null> {
     })
   }
   return starting
+}
+
+/**
+ * When someone we asked to connect with accepts, their invite arrives here.
+ * Profile invites we asked for are joined automatically; anything else waits.
+ */
+function watchProfileInvites(heard: HeardClient): void {
+  const run = (): void => {
+    heard.acceptPendingProfileInvites().catch(() => undefined)
+  }
+  run()
+  watchRooms(heard.matrix, run)
 }
 
 /** Decide where a freshly signed-in device goes next. */

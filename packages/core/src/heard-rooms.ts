@@ -5,6 +5,7 @@ import {
   MEGOLM_ALGORITHM,
   type HeardGroupKind,
 } from './constants.js'
+import { profileAliasFor, profileAliasLocalpart } from './connections.js'
 
 /** Content of the `au.heard.group` state event every heard room carries. */
 export interface HeardGroupState {
@@ -93,9 +94,12 @@ async function createProfileRoom(client: MatrixClient, displayName?: string): Pr
     name: displayName ?? userId,
     visibility: 'private' as never,
     preset: 'private_chat' as never,
+    // Share links resolve this alias; strangers may knock and the owner decides.
+    room_alias_name: profileAliasLocalpart(userId),
     initial_state: [
       { type: EventType.RoomEncryption, state_key: '', content: { algorithm: MEGOLM_ALGORITHM } },
       { type: HEARD_GROUP_EVENT_TYPE, state_key: '', content: state },
+      { type: EventType.RoomJoinRules, state_key: '', content: { join_rule: 'knock' } },
       {
         type: EventType.RoomHistoryVisibility,
         state_key: '',
@@ -119,8 +123,28 @@ async function createProfileRoom(client: MatrixClient, displayName?: string): Pr
     },
   })
   await client.setAccountData(PROFILE_ROOM_ACCOUNT_DATA, { room_id })
+  await ensureProfileAlias(client, userId, room_id)
   await waitForRoom(client, room_id)
   return room_id
+}
+
+/**
+ * Makes sure the profile alias points at this room. `room_alias_name` at
+ * creation usually does it; this repairs a stale alias left by an abandoned room.
+ */
+async function ensureProfileAlias(
+  client: MatrixClient,
+  userId: string,
+  roomId: string,
+): Promise<void> {
+  const alias = profileAliasFor(userId)
+  const current = await client.getRoomIdForAlias(alias).catch(() => null)
+  if (current?.room_id === roomId) return
+  if (current) await client.deleteAlias(alias).catch(() => undefined)
+  await client.createAlias(alias, roomId)
+  await client
+    .sendStateEvent(roomId, EventType.RoomCanonicalAlias, { alias }, '')
+    .catch(() => undefined)
 }
 
 /** Sets the Matrix display name and, when the profile room exists, keeps its name in step. */

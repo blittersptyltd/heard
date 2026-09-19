@@ -9,6 +9,7 @@ import {
   heardGroupState,
   isProfileRoomOf,
   isValidPost,
+  profileAliasFor,
 } from '../src/index.js'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -52,6 +53,7 @@ describe.skipIf(!(await homeserverUp()))('profile room', () => {
           .catch(() => undefined)
       }
     }
+    await alice.matrix.deleteAlias(profileAliasFor(alice.userId)).catch(() => undefined)
     await alice.matrix.setAccountData('au.heard.profile_room', {}).catch(() => undefined)
     await Promise.all([alice.logout(), bob.logout()])
   })

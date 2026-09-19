@@ -1,0 +1,125 @@
+/**
+ * Connect and DM: bob opens alice's link (alias), knocks, alice accepts, bob joins,
+ * bob starts an encrypted DM, alice reads it, and a second DM request reuses the room.
+ * Requires `pnpm homeserver:up && pnpm homeserver:seed`.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { EventType } from 'matrix-js-sdk'
+import { HeardClient, isProfileRoomOf, profileAliasFor, type HeardMessage } from '../src/index.js'
+
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
+const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
+
+async function homeserverUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${HOMESERVER_URL}/_matrix/client/versions`)).ok
+  } catch {
+    return false
+  }
+}
+
+const opts = {
+  homeserverUrl: HOMESERVER_URL,
+  cryptoStore: 'memory' as const,
+  logLevel: 'silent' as const,
+}
+
+describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
+  const alice = new HeardClient(opts)
+  const bob = new HeardClient(opts)
+  const cleanup: string[] = []
+
+  beforeAll(async () => {
+    await Promise.all([
+      alice.login({ username: 'alice', password: PASSWORD }),
+      bob.login({ username: 'bob', password: PASSWORD }),
+    ])
+  })
+
+  afterAll(async () => {
+    const rooms = new Set(cleanup)
+    for (const room of alice.matrix.getRooms())
+      if (isProfileRoomOf(room, alice.userId)) rooms.add(room.roomId)
+    for (const roomId of rooms) {
+      for (const c of [bob, alice]) {
+        await c.matrix
+          .leave(roomId)
+          .then(() => c.matrix.forget(roomId))
+          .catch(() => undefined)
+      }
+    }
+    await alice.matrix.deleteAlias(profileAliasFor(alice.userId)).catch(() => undefined)
+    await alice.matrix.setAccountData('au.heard.profile_room', {}).catch(() => undefined)
+    await alice.matrix.setAccountData(EventType.Direct, {}).catch(() => undefined)
+    await bob.matrix.setAccountData(EventType.Direct, {}).catch(() => undefined)
+    await Promise.all([alice.logout(), bob.logout()])
+  })
+
+  it('bob connects through the alias, alice accepts, and they exchange an encrypted DM once', async () => {
+    const profileRoom = await alice.ensureProfileRoom('Alice')
+    expect(alice.relationTo(bob.userId)).toBe('none')
+
+    // Anyone can resolve the alias; nobody is inside yet.
+    const resolved = await bob.matrix.getRoomIdForAlias(profileAliasFor(alice.userId))
+    expect(resolved.room_id).toBe(profileRoom)
+
+    const knocked = await bob.requestConnection(alice.userId, 'hi')
+    expect(knocked).toBe(profileRoom)
+    await waitFor(async () => alice.connectionRequests().some((r) => r.userId === bob.userId))
+    expect(alice.connectionRequests().find((r) => r.userId === bob.userId)?.reason).toBe('hi')
+    await waitFor(async () => bob.relationTo(alice.userId) === 'requested')
+
+    await alice.acceptConnection(bob.userId)
+    await waitFor(
+      async () =>
+        (await bob.acceptPendingProfileInvites()).length > 0 ||
+        bob.relationTo(alice.userId) === 'connected',
+    )
+    await waitFor(async () => bob.relationTo(alice.userId) === 'connected')
+    await waitFor(async () => alice.relationTo(bob.userId) === 'connected')
+    expect(alice.connections().map((c) => c.userId)).toContain(bob.userId)
+    expect(bob.connections().find((c) => c.userId === alice.userId)?.theirProfileRoomId).toBe(
+      profileRoom,
+    )
+
+    // DM
+    const invited = alice.waitForInvite()
+    const dmRoom = await bob.ensureDm(alice.userId)
+    cleanup.push(dmRoom)
+    expect(await invited).toBe(dmRoom)
+    await alice.acceptDm(dmRoom)
+    await bob.waitForMember(dmRoom, alice.userId)
+    const got = new Promise<HeardMessage>((resolve) => {
+      const stop = alice.onMessage((m) => {
+        if (m.roomId === dmRoom) {
+          stop()
+          resolve(m)
+        }
+      })
+    })
+    const secret = `dm ${Date.now()}`
+    await bob.sendText(dmRoom, secret)
+    const message = await got
+    expect(message.body).toBe(secret)
+    expect(message.wasEncrypted).toBe(true)
+
+    // Reuse, from both sides.
+    expect(await bob.ensureDm(alice.userId)).toBe(dmRoom)
+    expect(await alice.ensureDm(bob.userId)).toBe(dmRoom)
+    expect(alice.dms().map((r) => r.roomId)).toContain(dmRoom)
+    expect(alice.dmPartner(alice.matrix.getRoom(dmRoom)!)).toBe(bob.userId)
+  }, 60_000)
+})
+
+async function waitFor<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  timeoutMs = 20_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await probe()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('waitFor: timed out')
+    await new Promise((r) => setTimeout(r, 200))
+  }
+}
