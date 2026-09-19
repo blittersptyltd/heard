@@ -1,0 +1,207 @@
+import {
+  ClientEvent,
+  EventType,
+  MatrixEventEvent,
+  MsgType,
+  Preset,
+  RoomEvent,
+  SyncState,
+  Visibility,
+  createClient,
+  type MatrixClient,
+  type MatrixEvent,
+  type Room,
+} from 'matrix-js-sdk'
+import { MEGOLM_ALGORITHM } from './constants.js'
+import { createLogger, type LogLevel } from './logger.js'
+
+export interface HeardClientOptions {
+  /** Homeserver base URL, e.g. http://localhost:6167 */
+  homeserverUrl: string
+  /**
+   * Where crypto state lives. `memory` is for tests and short-lived processes:
+   * keys are lost on exit and every start is a new device.
+   */
+  cryptoStore?: 'indexeddb' | 'memory'
+  /** Override the device display name shown in device lists. */
+  deviceDisplayName?: string
+  /** matrix-js-sdk log level. Defaults to 'warn' so the Rust crypto trace stays out of the way. */
+  logLevel?: LogLevel
+}
+
+export interface LoginOptions {
+  username: string
+  password: string
+}
+
+export interface CreateRoomOptions {
+  name?: string
+  /** Defaults to true. Only public profiles are unencrypted. */
+  encrypted?: boolean
+  /** User ids to invite immediately. */
+  invite?: string[]
+}
+
+export interface HeardMessage {
+  roomId: string
+  eventId: string
+  sender: string
+  body: string
+  /** True when the event arrived encrypted and was decrypted on this device. */
+  wasEncrypted: boolean
+}
+
+export type Unsubscribe = () => void
+
+/**
+ * Thin, typed wrapper over matrix-js-sdk with the heard defaults baked in:
+ * Rust crypto always on, encrypted rooms by default, one way to log in.
+ */
+export class HeardClient {
+  private client: MatrixClient | null = null
+  private readonly options: HeardClientOptions
+  private readonly logger
+
+  constructor(options: HeardClientOptions) {
+    this.options = options
+    this.logger = createLogger(options.logLevel ?? 'warn')
+  }
+
+  /** The underlying matrix-js-sdk client. Throws before login. */
+  get matrix(): MatrixClient {
+    if (!this.client) throw new Error('HeardClient: not logged in')
+    return this.client
+  }
+
+  get userId(): string {
+    const id = this.matrix.getUserId()
+    if (!id) throw new Error('HeardClient: no user id')
+    return id
+  }
+
+  get deviceId(): string {
+    const id = this.matrix.getDeviceId()
+    if (!id) throw new Error('HeardClient: no device id')
+    return id
+  }
+
+  /** Password login, crypto init and initial sync. Resolves once the client is usable. */
+  async login({ username, password }: LoginOptions): Promise<void> {
+    const bootstrap = createClient({ baseUrl: this.options.homeserverUrl, logger: this.logger })
+    const session = await bootstrap.loginRequest({
+      type: 'm.login.password',
+      identifier: { type: 'm.id.user', user: username },
+      password,
+      initial_device_display_name: this.options.deviceDisplayName ?? 'heard',
+    })
+
+    const client = createClient({
+      baseUrl: this.options.homeserverUrl,
+      accessToken: session.access_token,
+      userId: session.user_id,
+      deviceId: session.device_id,
+      logger: this.logger,
+    })
+    await client.initRustCrypto({ useIndexedDB: this.options.cryptoStore !== 'memory' })
+    this.client = client
+
+    const synced = new Promise<void>((resolve, reject) => {
+      const onSync = (state: SyncState): void => {
+        if (state === SyncState.Prepared || state === SyncState.Syncing) {
+          client.off(ClientEvent.Sync, onSync)
+          resolve()
+        } else if (state === SyncState.Error) {
+          client.off(ClientEvent.Sync, onSync)
+          reject(new Error('HeardClient: initial sync failed'))
+        }
+      }
+      client.on(ClientEvent.Sync, onSync)
+    })
+    await client.startClient({ initialSyncLimit: 20 })
+    await synced
+  }
+
+  /** Stops syncing and releases the crypto store. Safe to call twice. */
+  async logout(): Promise<void> {
+    if (!this.client) return
+    this.client.stopClient()
+    await this.client.logout(true).catch(() => undefined)
+    this.client = null
+  }
+
+  /** Creates a private room, encrypted unless told otherwise. Returns the room id. */
+  async createRoom({
+    name,
+    encrypted = true,
+    invite = [],
+  }: CreateRoomOptions = {}): Promise<string> {
+    const { room_id } = await this.matrix.createRoom({
+      name,
+      invite,
+      visibility: Visibility.Private,
+      preset: Preset.PrivateChat,
+      initial_state: encrypted
+        ? [
+            {
+              type: EventType.RoomEncryption,
+              state_key: '',
+              content: { algorithm: MEGOLM_ALGORITHM },
+            },
+          ]
+        : [],
+    })
+    return room_id
+  }
+
+  async invite(roomId: string, userId: string): Promise<void> {
+    await this.matrix.invite(roomId, userId)
+  }
+
+  async join(roomId: string): Promise<void> {
+    await this.matrix.joinRoom(roomId)
+  }
+
+  /** Resolves with the room id the next time this user is invited somewhere. */
+  waitForInvite(): Promise<string> {
+    return new Promise((resolve) => {
+      const onMembership = (room: Room, membership: string): void => {
+        if (membership === 'invite') {
+          this.matrix.off(RoomEvent.MyMembership, onMembership)
+          resolve(room.roomId)
+        }
+      }
+      this.matrix.on(RoomEvent.MyMembership, onMembership)
+    })
+  }
+
+  /** Sends a plain text message. Encryption happens automatically in encrypted rooms. */
+  async sendText(roomId: string, body: string): Promise<string> {
+    const { event_id } = await this.matrix.sendMessage(roomId, { msgtype: MsgType.Text, body })
+    return event_id
+  }
+
+  /** Fires for every text message this client can read, after decryption where needed. */
+  onMessage(handler: (message: HeardMessage) => void): Unsubscribe {
+    const deliver = (event: MatrixEvent): void => {
+      if (event.getType() !== EventType.RoomMessage || event.isDecryptionFailure()) return
+      const content = event.getContent<{ msgtype?: string; body?: string }>()
+      if (content.msgtype !== MsgType.Text || typeof content.body !== 'string') return
+      handler({
+        roomId: event.getRoomId() ?? '',
+        eventId: event.getId() ?? '',
+        sender: event.getSender() ?? '',
+        body: content.body,
+        wasEncrypted: event.isEncrypted(),
+      })
+    }
+    const onTimeline = (event: MatrixEvent): void => {
+      if (event.isBeingDecrypted() || event.shouldAttemptDecryption()) {
+        event.once(MatrixEventEvent.Decrypted, () => deliver(event))
+        return
+      }
+      deliver(event)
+    }
+    this.matrix.on(RoomEvent.Timeline, onTimeline)
+    return () => this.matrix.off(RoomEvent.Timeline, onTimeline)
+  }
+}
