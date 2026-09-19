@@ -20,7 +20,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 ## Phase 2: Groups and messaging (web)
 
 - [x] T8 Connect via link/QR and DM
-- [ ] T9 Shared group (create, invite link, roles, leave)
+- [x] T9 Shared group (create, invite link, roles, leave)
 - [ ] T10 Profile posts (owner-only au.heard.post, feed)
 - [ ] T11 Comments and reactions, in-app notifications
 - [ ] T12 Media (encrypted in private rooms)

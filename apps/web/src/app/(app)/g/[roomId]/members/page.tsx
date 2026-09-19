@@ -1,0 +1,295 @@
+'use client'
+
+import Link from 'next/link'
+import { useParams, useRouter } from 'next/navigation'
+import { useState, type FormEvent } from 'react'
+import {
+  acceptGroupRequest,
+  declineGroupRequest,
+  groupJoinMode,
+  groupJoinRequests,
+  groupLinkAlias,
+  groupMembers,
+  inviteToGroup,
+  leaveGroup,
+  removeGroupMember,
+  renameGroup,
+  roleOf,
+  rotateGroupLink,
+  setGroupJoinMode,
+  setGroupRole,
+} from '@heard/core'
+import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { PersonRow } from '@/components/person'
+import { ShareLink } from '@/components/share-link'
+
+export default function GroupMembersPage() {
+  const params = useParams<{ roomId: string }>()
+  const roomId = decodeURIComponent(params.roomId)
+  const router = useRouter()
+  const { heard } = useHeard()
+  const version = useRoomsVersion(heard)
+  void version
+  const [busy, setBusy] = useState<string | null>(null)
+  const [name, setName] = useState<string | null>(null)
+  const [inviteId, setInviteId] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const room = heard?.matrix.getRoom(roomId) ?? null
+  if (!heard || !room) return <main className="p-6 lg:p-8">Loading…</main>
+
+  const me = heard.userId
+  const isAdmin = roleOf(room, me) === 'admin'
+  const members = groupMembers(room)
+  const requests = groupJoinRequests(room)
+  const alias = groupLinkAlias(room)
+  const mode = groupJoinMode(room)
+  const link = alias
+    ? `${window.location.origin}/g/join/${encodeURIComponent(alias.slice(1).split(':')[0] ?? '')}`
+    : null
+
+  async function run(key: string, action: () => Promise<unknown>, done?: string): Promise<void> {
+    setBusy(key)
+    setNotice(null)
+    try {
+      await action()
+      if (done) setNotice(done)
+    } catch {
+      setNotice('That did not work. Try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function onRename(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const next = (name ?? '').trim()
+    if (!next) return
+    await run('rename', () => renameGroup(heard!.matrix, roomId, next), 'Renamed')
+    setName(null)
+  }
+
+  async function onInvite(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const id = inviteId.trim()
+    if (!id) return
+    const userId = id.startsWith('@') ? id : `@${id}:${me.split(':')[1]}`
+    await run('invite', () => inviteToGroup(heard!.matrix, roomId, userId), `Invited ${userId}`)
+    setInviteId('')
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
+      <Link
+        href={`/g/${encodeURIComponent(roomId)}`}
+        className="mb-4 -ml-2 self-start text-sm text-gray-500"
+      >
+        ← {room.name}
+      </Link>
+      {name === null ? (
+        <div className="flex items-center justify-between">
+          <h1 data-testid="group-name" className="text-2xl font-semibold tracking-tight">
+            {room.name}
+          </h1>
+          {isAdmin ? (
+            <button type="button" onClick={() => setName(room.name)} className="text-sm underline">
+              Rename
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <form onSubmit={onRename} className="flex gap-2">
+          <input
+            aria-label="Group name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-11 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+          />
+          <button
+            type="submit"
+            disabled={busy === 'rename'}
+            className="h-11 rounded-lg bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900"
+          >
+            Save
+          </button>
+        </form>
+      )}
+      {notice ? (
+        <p data-testid="notice" className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+          {notice}
+        </p>
+      ) : null}
+
+      {isAdmin ? (
+        <section className="mt-6 space-y-3">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Invite</h2>
+          {link ? <ShareLink url={link} /> : null}
+          <div className="flex items-center justify-between text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                data-testid="open-join"
+                checked={mode === 'open'}
+                disabled={busy === 'mode'}
+                onChange={(e) =>
+                  run('mode', () =>
+                    setGroupJoinMode(heard.matrix, roomId, e.target.checked ? 'open' : 'approval'),
+                  )
+                }
+                className="h-5 w-5"
+              />
+              Anyone with the link can join
+            </label>
+            <button
+              type="button"
+              disabled={busy === 'rotate'}
+              onClick={() =>
+                run(
+                  'rotate',
+                  () => rotateGroupLink(heard.matrix, roomId),
+                  'Old links no longer work',
+                )
+              }
+              className="underline"
+            >
+              New link
+            </button>
+          </div>
+          <form onSubmit={onInvite} className="flex gap-2">
+            <input
+              aria-label="Username to invite"
+              value={inviteId}
+              onChange={(e) => setInviteId(e.target.value)}
+              placeholder="username"
+              autoCapitalize="none"
+              className="h-11 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+            />
+            <button
+              type="submit"
+              disabled={busy === 'invite' || !inviteId.trim()}
+              className="h-11 rounded-lg border border-gray-300 px-4 text-sm dark:border-gray-700"
+            >
+              Invite
+            </button>
+          </form>
+        </section>
+      ) : null}
+
+      {isAdmin && requests.length > 0 ? (
+        <section className="mt-8">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
+            Requests ({requests.length})
+          </h2>
+          <ul
+            data-testid="group-requests"
+            className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
+          >
+            {requests.map((r) => (
+              <PersonRow
+                key={r.userId}
+                heard={heard}
+                userId={r.userId}
+                displayName={r.displayName}
+                avatarUrl={r.avatarUrl}
+              >
+                <button
+                  type="button"
+                  disabled={busy === r.userId}
+                  onClick={() =>
+                    run(r.userId, () => acceptGroupRequest(heard.matrix, roomId, r.userId))
+                  }
+                  className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === r.userId}
+                  onClick={() =>
+                    run(r.userId, () => declineGroupRequest(heard.matrix, roomId, r.userId))
+                  }
+                  className="h-10 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
+                >
+                  Decline
+                </button>
+              </PersonRow>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="mt-8">
+        <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
+          Members ({members.length})
+        </h2>
+        <ul
+          data-testid="group-members"
+          className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
+        >
+          {members.map((m) => (
+            <PersonRow
+              key={m.userId}
+              heard={heard}
+              userId={m.userId}
+              displayName={m.displayName}
+              avatarUrl={m.avatarUrl}
+            >
+              <span
+                data-testid={`role-${m.userId}`}
+                className="text-xs text-gray-500 dark:text-gray-400"
+              >
+                {m.role === 'admin' ? 'Admin' : 'Member'}
+              </span>
+              {isAdmin && m.userId !== me ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy === m.userId}
+                    onClick={() =>
+                      run(m.userId, () =>
+                        setGroupRole(
+                          heard.matrix,
+                          roomId,
+                          m.userId,
+                          m.role === 'admin' ? 'member' : 'admin',
+                        ),
+                      )
+                    }
+                    className="text-xs underline"
+                  >
+                    {m.role === 'admin' ? 'Make member' : 'Make admin'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === m.userId}
+                    onClick={() =>
+                      run(m.userId, () => removeGroupMember(heard.matrix, roomId, m.userId))
+                    }
+                    className="text-xs text-red-600 underline"
+                  >
+                    Remove
+                  </button>
+                </>
+              ) : null}
+            </PersonRow>
+          ))}
+        </ul>
+      </section>
+
+      <button
+        type="button"
+        disabled={busy === 'leave'}
+        onClick={() => {
+          if (!window.confirm('Leave this group? You will stop receiving its messages.')) return
+          run('leave', async () => {
+            await leaveGroup(heard.matrix, roomId)
+            router.replace('/home')
+          })
+        }}
+        className="mt-10 h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800"
+      >
+        Leave group
+      </button>
+    </main>
+  )
+}

@@ -1,0 +1,261 @@
+import {
+  EventType,
+  JoinRule,
+  KnownMembership,
+  Preset,
+  Visibility,
+  type MatrixClient,
+  type Room,
+} from 'matrix-js-sdk'
+import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
+import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
+import { serverName } from './connections.js'
+
+/** Power level at and above which a member manages the group. The creator is 100. */
+export const ADMIN_POWER_LEVEL = 50
+
+export type GroupRole = 'admin' | 'member'
+
+export interface GroupMember {
+  userId: string
+  displayName: string | null
+  avatarUrl: string | null
+  role: GroupRole
+  powerLevel: number
+}
+
+export interface GroupJoinRequest {
+  userId: string
+  displayName: string | null
+  avatarUrl: string | null
+}
+
+export type GroupJoinMode = 'approval' | 'open'
+
+function randomToken(length = 16): string {
+  const alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = new Uint8Array(length)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
+}
+
+/** Alias local part for a group link: `g.<random>`. Unguessable, rotatable. */
+export function newGroupAliasLocalpart(): string {
+  return `g.${randomToken()}`
+}
+
+export function groupAlias(client: MatrixClient, localpart: string): string {
+  return `#${localpart}:${serverName(client.getUserId() ?? '')}`
+}
+
+/** Shared groups we are in, most recent activity first. */
+export function groups(client: MatrixClient): Room[] {
+  return client
+    .getRooms()
+    .filter(
+      (room) =>
+        room.getMyMembership() === KnownMembership.Join && heardGroupState(room)?.kind === 'shared',
+    )
+    .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())
+}
+
+/** Creates an encrypted shared group. The creator is admin; members may invite and chat. */
+export async function createGroup(client: MatrixClient, name: string): Promise<string> {
+  const userId = client.getUserId()
+  if (!userId) throw new Error('heard: no user id')
+  const state: HeardGroupState = { kind: 'shared', version: 1, allowAgents: true }
+  const { room_id } = await client.createRoom({
+    name,
+    visibility: Visibility.Private,
+    preset: Preset.PrivateChat,
+    room_alias_name: newGroupAliasLocalpart(),
+    initial_state: [
+      { type: EventType.RoomEncryption, state_key: '', content: { algorithm: MEGOLM_ALGORITHM } },
+      { type: HEARD_GROUP_EVENT_TYPE, state_key: '', content: state },
+      {
+        type: EventType.RoomHistoryVisibility,
+        state_key: '',
+        content: { history_visibility: 'shared' },
+      },
+      { type: EventType.RoomJoinRules, state_key: '', content: { join_rule: 'knock' } },
+    ],
+    power_level_content_override: {
+      users: { [userId]: 100 },
+      users_default: 0,
+      events_default: 0,
+      state_default: ADMIN_POWER_LEVEL,
+      invite: 0,
+      kick: ADMIN_POWER_LEVEL,
+      ban: ADMIN_POWER_LEVEL,
+      redact: ADMIN_POWER_LEVEL,
+      events: {
+        [EventType.RoomName]: ADMIN_POWER_LEVEL,
+        [EventType.RoomMessage]: 0,
+        [EventType.Reaction]: 0,
+      },
+    },
+  })
+  await waitForRoom(client, room_id)
+  return room_id
+}
+
+/** The group's current invite link target (its canonical alias), or null. */
+export function groupLinkAlias(room: Room): string | null {
+  return (
+    room.currentState
+      .getStateEvents(EventType.RoomCanonicalAlias, '')
+      ?.getContent<{ alias?: string }>().alias ?? null
+  )
+}
+
+/** Revokes every existing link by replacing the alias. Returns the new alias. */
+export async function rotateGroupLink(client: MatrixClient, roomId: string): Promise<string> {
+  const room = client.getRoom(roomId)
+  if (!room) throw new Error('heard: unknown room')
+  const old = groupLinkAlias(room)
+  const alias = groupAlias(client, newGroupAliasLocalpart())
+  await client.createAlias(alias, roomId)
+  await client.sendStateEvent(roomId, EventType.RoomCanonicalAlias, { alias }, '')
+  if (old) await client.deleteAlias(old).catch(() => undefined)
+  return alias
+}
+
+export function groupJoinMode(room: Room): GroupJoinMode {
+  const rule = room.currentState
+    .getStateEvents(EventType.RoomJoinRules, '')
+    ?.getContent<{ join_rule?: string }>().join_rule
+  return rule === 'public' ? 'open' : 'approval'
+}
+
+/** 'open': anyone with the link joins at once. 'approval': they ask and an admin decides. */
+export async function setGroupJoinMode(
+  client: MatrixClient,
+  roomId: string,
+  mode: GroupJoinMode,
+): Promise<void> {
+  await client.sendStateEvent(
+    roomId,
+    EventType.RoomJoinRules,
+    { join_rule: mode === 'open' ? JoinRule.Public : JoinRule.Knock },
+    '',
+  )
+}
+
+export type JoinByLinkResult =
+  { status: 'joined' | 'requested' | 'already'; roomId: string } | { status: 'invalid' }
+
+/** Follows a group link: joins if open, knocks if approval is needed. */
+export async function joinGroupByLink(
+  client: MatrixClient,
+  alias: string,
+): Promise<JoinByLinkResult> {
+  const resolved = await client.getRoomIdForAlias(alias).catch(() => null)
+  if (!resolved) return { status: 'invalid' }
+  const roomId = resolved.room_id
+  const membership = client.getRoom(roomId)?.getMyMembership()
+  if (membership === KnownMembership.Join) return { status: 'already', roomId }
+  if (membership === KnownMembership.Invite) {
+    await client.joinRoom(roomId)
+    return { status: 'joined', roomId }
+  }
+  if (membership === KnownMembership.Knock) return { status: 'requested', roomId }
+  try {
+    await client.joinRoom(roomId)
+    return { status: 'joined', roomId }
+  } catch {
+    await client.knockRoom(roomId)
+    return { status: 'requested', roomId }
+  }
+}
+
+export function groupJoinRequests(room: Room): GroupJoinRequest[] {
+  return room.getMembersWithMembership(KnownMembership.Knock).map((m) => ({
+    userId: m.userId,
+    displayName: m.name || null,
+    avatarUrl: m.getMxcAvatarUrl() ?? null,
+  }))
+}
+
+export async function acceptGroupRequest(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+): Promise<void> {
+  await client.invite(roomId, userId)
+}
+
+export async function declineGroupRequest(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+): Promise<void> {
+  await client.kick(roomId, userId, 'declined')
+}
+
+export function powerLevelOf(room: Room, userId: string): number {
+  const levels = room.currentState.getStateEvents(EventType.RoomPowerLevels, '')?.getContent<{
+    users?: Record<string, number>
+    users_default?: number
+  }>()
+  return levels?.users?.[userId] ?? levels?.users_default ?? 0
+}
+
+export function roleOf(room: Room, userId: string): GroupRole {
+  return powerLevelOf(room, userId) >= ADMIN_POWER_LEVEL ? 'admin' : 'member'
+}
+
+export function groupMembers(room: Room): GroupMember[] {
+  return room
+    .getJoinedMembers()
+    .map((m) => ({
+      userId: m.userId,
+      displayName: m.name || null,
+      avatarUrl: m.getMxcAvatarUrl() ?? null,
+      powerLevel: powerLevelOf(room, m.userId),
+      role: roleOf(room, m.userId),
+    }))
+    .sort(
+      (a, b) =>
+        b.powerLevel - a.powerLevel ||
+        (a.displayName ?? a.userId).localeCompare(b.displayName ?? b.userId),
+    )
+}
+
+export async function setGroupRole(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+  role: GroupRole,
+): Promise<void> {
+  await client.setPowerLevel(roomId, userId, role === 'admin' ? ADMIN_POWER_LEVEL : 0)
+}
+
+export async function removeGroupMember(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+): Promise<void> {
+  await client.kick(roomId, userId)
+}
+
+export async function renameGroup(
+  client: MatrixClient,
+  roomId: string,
+  name: string,
+): Promise<void> {
+  await client.setRoomName(roomId, name)
+}
+
+export async function inviteToGroup(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+): Promise<void> {
+  await client.invite(roomId, userId)
+}
+
+/** Leaves and forgets. Future messages are encrypted without this device. */
+export async function leaveGroup(client: MatrixClient, roomId: string): Promise<void> {
+  await client.leave(roomId)
+  await client.forget(roomId).catch(() => undefined)
+}

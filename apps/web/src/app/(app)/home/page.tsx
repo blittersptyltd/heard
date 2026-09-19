@@ -3,7 +3,13 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { localpart, looksLikeProfileRoomOf, roomMessages, type HeardClient } from '@heard/core'
+import {
+  groups,
+  localpart,
+  looksLikeProfileRoomOf,
+  roomMessages,
+  type HeardClient,
+} from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { clearSession, loadSession, subscribeSession } from '@/lib/client/session'
 import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
@@ -96,6 +102,37 @@ export default function HomePage() {
             {requests > 0 ? `${requests} waiting` : `${heard?.connections().length ?? 0} connected`}
           </span>
         </Link>
+
+        <div>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Groups</h2>
+            <Link href="/groups/new" data-testid="new-group" className="text-sm underline">
+              New group
+            </Link>
+          </div>
+          {heard && groups(heard.matrix).length > 0 ? (
+            <ul data-testid="groups" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+              {groups(heard.matrix).map((room) => (
+                <li key={room.roomId}>
+                  <Link
+                    href={`/g/${encodeURIComponent(room.roomId)}`}
+                    className="flex items-center gap-3 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{room.name}</p>
+                      <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+                        {roomMessages(room).at(-1)?.body ??
+                          `${room.getJoinedMemberCount()} members`}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No groups yet.</p>
+          )}
+        </div>
 
         <div>
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Messages</h2>
