@@ -20,3 +20,11 @@ next-env.d.ts
 # os and editor
 .DS_Store
 *.log
+
+# playwright
+apps/web/test-results
+apps/web/playwright-report
+
+# supabase cli local state
+supabase/.temp
+supabase/.branches

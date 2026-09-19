@@ -19,7 +19,14 @@ Platforms, politics and algorithms should not decide who gets heard.
 ```bash
 nvm use            # Node 22
 corepack pnpm install
+pnpm homeserver:up && pnpm homeserver:seed   # Tuwunel on :6167 (Docker)
+supabase start                                # heard service tables on :54321 (Docker)
+cp apps/web/.env.example apps/web/.env.local  # then fill in the local Supabase service key
+pnpm --filter web dev
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm --filter web e2e                         # Playwright, iPhone viewport, needs both stacks up
 ```
+
+Local signup uses the seeded invite code `heard-dev-invite`.
 
 Design: `docs/plans/2026-09-19-heard-design.md`. Plan: `tasks/plan.md`.

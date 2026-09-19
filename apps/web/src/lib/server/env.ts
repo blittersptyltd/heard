@@ -1,0 +1,24 @@
+import 'server-only'
+import { z } from 'zod'
+
+const schema = z.object({
+  HOMESERVER_URL: z.string().url(),
+  HOMESERVER_REGISTRATION_TOKEN: z.string().min(8),
+  SUPABASE_URL: z.string().url(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+  IP_HASH_SALT: z.string().min(16),
+})
+
+let cached: z.infer<typeof schema> | null = null
+
+/** Server env, validated once. Throws with the missing key names, never the values. */
+export function serverEnv(): z.infer<typeof schema> {
+  if (cached) return cached
+  const parsed = schema.safeParse(process.env)
+  if (!parsed.success) {
+    const keys = parsed.error.issues.map((i) => i.path.join('.')).join(', ')
+    throw new Error(`heard: invalid server env: ${keys}`)
+  }
+  cached = parsed.data
+  return cached
+}
