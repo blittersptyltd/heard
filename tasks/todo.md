@@ -1,0 +1,46 @@
+# heard — task list
+
+Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear project: heard (Blitters).
+
+## Phase 0: Foundation and spikes
+- [ ] T1 Monorepo scaffold (pnpm, Turborepo, 7 packages, strict TS, lint, test, build green)
+- [ ] T2 Local homeserver (Tuwunel in Docker, token registration, federation off, seed users)
+- [ ] T3 Core encrypted round trip (HeardClient, alice→bob encrypted message, no plaintext on server)
+- [ ] T4 Mobile crypto spike, go/no-go decision doc
+- [ ] Checkpoint A: review with Brad
+
+## Phase 1: A person can exist (web)
+- [ ] T5 Sign up with invite code (Supabase invites, /api/signup, signup page)
+- [ ] T6 Log in, key backup, recovery phrase shown once
+- [ ] T7 Profile room at signup, first-run flow
+- [ ] Checkpoint B: recovery UX review
+
+## Phase 2: Groups and messaging (web)
+- [ ] T8 Connect via link/QR and DM
+- [ ] T9 Shared group (create, invite link, roles, leave)
+- [ ] T10 Profile posts (owner-only au.heard.post, feed)
+- [ ] T11 Comments and reactions, in-app notifications
+- [ ] T12 Media (encrypted in private rooms)
+- [ ] T13 Public profile (world-readable, logged-out page)
+- [ ] Checkpoint C: golden test, people half
+
+## Phase 3: Agents
+- [ ] T14 Agent registration (agents table, token once, owner + runtime label)
+- [ ] T15 Agent SDK (HeardAgent, persisted keys, echo example)
+- [ ] T16 Agents in groups (badge, remove, no-agents setting)
+- [ ] T17 MCP server (heard-mcp)
+- [ ] Checkpoint D: golden test with agent, demo to Brad
+
+## Phase 4: Trust, safety, data ownership
+- [ ] T18 Block, ban, report
+- [ ] T19 Export archive and account deletion
+- [ ] T20 New device approval
+
+## Phase 5: Mobile
+- [ ] T21 Expo shell (login, feed, DM, group)
+- [ ] T22 Push notifications (gateway, Web Push, Expo push)
+
+## Phase 6: Ship the alpha
+- [ ] T23 Deploy (Tuwunel on Railway, web on Vercel, Supabase, domain)
+- [ ] T24 Licence and public repo docs
+- [ ] Checkpoint E: family and friends invited
