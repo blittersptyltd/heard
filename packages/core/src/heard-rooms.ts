@@ -89,6 +89,20 @@ async function createProfileRoom(client: MatrixClient, displayName?: string): Pr
   const userId = client.getUserId()
   if (!userId) throw new Error('heard: no user id')
 
+  // The alias is the server-side truth. If it already points at a room (for example
+  // the local store has not finished loading after a reload), adopt that room.
+  const alias = profileAliasFor(userId)
+  const existing = await client.getRoomIdForAlias(alias).catch(() => null)
+  if (existing) {
+    const room = await waitForRoom(client, existing.room_id).catch(() => null)
+    if (room && isProfileRoomOf(room, userId)) {
+      await client.setAccountData(PROFILE_ROOM_ACCOUNT_DATA, { room_id: existing.room_id })
+      return existing.room_id
+    }
+    // Stale alias from an abandoned room: free it so creation can claim it.
+    await client.deleteAlias(alias).catch(() => undefined)
+  }
+
   const state: HeardGroupState = { kind: 'profile', version: 1, allowAgents: true }
   const { room_id } = await client.createRoom({
     name: displayName ?? userId,

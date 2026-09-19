@@ -49,7 +49,8 @@ export default function HomePage() {
         setProfile(own)
         setState('ready')
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        console.error('home: session resume failed', err)
         if (!cancelled) setState('failed')
       })
     return () => {
