@@ -62,10 +62,9 @@ function watchProfileInvites(heard: HeardClient): void {
 }
 
 /** Decide where a freshly signed-in device goes next. */
-export async function nextStepAfterLogin(
-  heard: HeardClient,
-): Promise<'/home' | '/recovery/restore'> {
+export async function nextStepAfterLogin(heard: HeardClient): Promise<'/home' | '/device/approve'> {
   const status = await heard.recoveryStatus()
-  if (status.secretStorageOnServer && !status.crossSigningReady) return '/recovery/restore'
+  // A new device asks an existing one first; the recovery key is offered on that page.
+  if (status.secretStorageOnServer && !status.crossSigningReady) return '/device/approve'
   return '/home'
 }

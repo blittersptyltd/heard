@@ -56,6 +56,8 @@ test('a new browser needs the recovery key, and it unlocks the account', async (
   await page2.getByLabel('Username').fill(username)
   await page2.getByLabel('Password').fill(password)
   await page2.getByRole('button', { name: 'Log in' }).click()
+  await expect(page2).toHaveURL(/\/device\/approve$/, { timeout: 60_000 })
+  await page2.getByRole('link', { name: 'Use your recovery key instead' }).click()
   await expect(page2).toHaveURL(/\/recovery\/restore$/, { timeout: 60_000 })
 
   await page2.getByLabel('Recovery key').fill('this is not the key at all')

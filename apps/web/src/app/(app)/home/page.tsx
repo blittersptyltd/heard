@@ -21,6 +21,7 @@ import { ownAudiences } from '@/lib/client/audiences'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
+import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 
 export default function HomePage() {
   const router = useRouter()
@@ -89,6 +90,7 @@ export default function HomePage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col p-6 lg:p-8">
       <AppHeader heard={heard} profile={profile} />
+      <DeviceApprovalBanner heard={heard} />
       <p data-testid="sync-state" className="sr-only">
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}
       </p>
@@ -121,6 +123,15 @@ export default function HomePage() {
         </div>
 
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
+
+        <Link
+          href="/settings/devices"
+          data-testid="devices-link"
+          className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+        >
+          <span className="font-medium">Devices</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">Approve or sign out</span>
+        </Link>
 
         <Link
           href="/settings/data"
