@@ -1,6 +1,8 @@
 import {
   ClientEvent,
   EventType,
+  IndexedDBStore,
+  MemoryStore,
   MatrixEventEvent,
   MsgType,
   Preset,
@@ -15,6 +17,14 @@ import {
 } from 'matrix-js-sdk'
 import { MEGOLM_ALGORITHM } from './constants.js'
 import { createLogger, type LogLevel } from './logger.js'
+import {
+  SecretStorageKeyCache,
+  recoveryStatus,
+  restoreFromRecoveryKey,
+  setupRecovery,
+  type RecoveryStatus,
+  type RestoreResult,
+} from './recovery.js'
 
 export interface HeardClientOptions {
   /** Homeserver base URL, e.g. http://localhost:6167 */
@@ -33,6 +43,14 @@ export interface HeardClientOptions {
 export interface LoginOptions {
   username: string
   password: string
+}
+
+/** What a device needs to come back without a password. Never contains the password. */
+export interface HeardSession {
+  userId: string
+  deviceId: string
+  accessToken: string
+  homeserverUrl: string
 }
 
 export interface CreateRoomOptions {
@@ -62,10 +80,16 @@ export class HeardClient {
   private client: MatrixClient | null = null
   private readonly options: HeardClientOptions
   private readonly logger
+  private readonly secretStorageKeys = new SecretStorageKeyCache()
 
   constructor(options: HeardClientOptions) {
     this.options = options
     this.logger = createLogger(options.logLevel ?? 'warn')
+  }
+
+  /** True between a successful login/resume and logout/stop. */
+  get isStarted(): boolean {
+    return this.client !== null
   }
 
   /** The underlying matrix-js-sdk client. Throws before login. */
@@ -87,23 +111,63 @@ export class HeardClient {
   }
 
   /** Password login, crypto init and initial sync. Resolves once the client is usable. */
-  async login({ username, password }: LoginOptions): Promise<void> {
+  async login({ username, password }: LoginOptions): Promise<HeardSession> {
     const bootstrap = createClient({ baseUrl: this.options.homeserverUrl, logger: this.logger })
-    const session = await bootstrap.loginRequest({
+    const res = await bootstrap.loginRequest({
       type: 'm.login.password',
       identifier: { type: 'm.id.user', user: username },
       password,
       initial_device_display_name: this.options.deviceDisplayName ?? 'heard',
     })
+    const session: HeardSession = {
+      userId: res.user_id,
+      deviceId: res.device_id,
+      accessToken: res.access_token,
+      homeserverUrl: this.options.homeserverUrl,
+    }
+    await this.start(session)
+    return session
+  }
+
+  /** Come back on a device that already logged in. Crypto state is in the persistent store. */
+  async resume(session: HeardSession): Promise<void> {
+    await this.start(session)
+  }
+
+  get session(): HeardSession {
+    return {
+      userId: this.userId,
+      deviceId: this.deviceId,
+      accessToken: this.matrix.getAccessToken() ?? '',
+      homeserverUrl: this.options.homeserverUrl,
+    }
+  }
+
+  private async start(session: HeardSession): Promise<void> {
+    if (this.client) throw new Error('HeardClient: already started')
+    const persistent = this.options.cryptoStore !== 'memory'
+    const store =
+      persistent && typeof indexedDB !== 'undefined'
+        ? new IndexedDBStore({
+            indexedDB,
+            dbName: `heard-sync-${session.userId}-${session.deviceId}`,
+          })
+        : new MemoryStore()
+    await store.startup()
 
     const client = createClient({
-      baseUrl: this.options.homeserverUrl,
-      accessToken: session.access_token,
-      userId: session.user_id,
-      deviceId: session.device_id,
+      baseUrl: session.homeserverUrl,
+      accessToken: session.accessToken,
+      userId: session.userId,
+      deviceId: session.deviceId,
+      store,
+      cryptoCallbacks: this.secretStorageKeys.callbacks(),
       logger: this.logger,
     })
-    await client.initRustCrypto({ useIndexedDB: this.options.cryptoStore !== 'memory' })
+    await client.initRustCrypto({
+      useIndexedDB: persistent,
+      cryptoDatabasePrefix: `heard-crypto-${session.userId}-${session.deviceId}`,
+    })
     this.client = client
 
     const synced = new Promise<void>((resolve, reject) => {
@@ -122,11 +186,33 @@ export class HeardClient {
     await synced
   }
 
+  /** Recovery: secret storage, key backup and cross-signing state for this account and device. */
+  recoveryStatus(): Promise<RecoveryStatus> {
+    return recoveryStatus(this.matrix)
+  }
+
+  /** First device: sets up recovery and returns the recovery key once. Show it, then forget it. */
+  setupRecovery(password: string): Promise<string> {
+    return setupRecovery(this.matrix, this.secretStorageKeys, password)
+  }
+
+  /** New device: unlocks with the recovery key, restores history keys, cross-signs this device. */
+  restoreFromRecoveryKey(encodedRecoveryKey: string): Promise<RestoreResult> {
+    return restoreFromRecoveryKey(this.matrix, this.secretStorageKeys, encodedRecoveryKey)
+  }
+
   /** Stops syncing and releases the crypto store. Safe to call twice. */
   async logout(): Promise<void> {
     if (!this.client) return
     this.client.stopClient()
     await this.client.logout(true).catch(() => undefined)
+    this.secretStorageKeys.clear()
+    this.client = null
+  }
+
+  /** Stop syncing without invalidating the device. Used by tests to simulate closing the app. */
+  stop(): void {
+    this.client?.stopClient()
     this.client = null
   }
 

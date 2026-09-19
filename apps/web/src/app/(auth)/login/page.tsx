@@ -1,0 +1,78 @@
+'use client'
+
+import Link from 'next/link'
+import { useState, type FormEvent } from 'react'
+import { getHeardClient, nextStepAfterLogin } from '@/lib/client/heard'
+import { saveSession } from '@/lib/client/session'
+import { setPendingRecoveryKey } from '@/lib/client/recovery-pending'
+import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
+
+export default function LoginPage() {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  async function onSubmit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    setError(null)
+    if (!username.trim() || !password) {
+      setError('Enter your username and password.')
+      return
+    }
+    setBusy('Logging in…')
+    try {
+      const heard = getHeardClient()
+      const session = await heard.login({ username: username.trim().toLowerCase(), password })
+      saveSession(session)
+      const status = await heard.recoveryStatus()
+      let next: string
+      if (!status.secretStorageOnServer) {
+        // Account predates recovery or never finished setup: do it now while the password is in hand.
+        setBusy('Setting up encryption…')
+        setPendingRecoveryKey(await heard.setupRecovery(password))
+        next = '/recovery/setup'
+      } else {
+        next = await nextStepAfterLogin(heard)
+      }
+      window.location.href = next
+    } catch (err) {
+      const status = (err as { httpStatus?: number }).httpStatus
+      setError(
+        status === 403 ? 'Wrong username or password.' : 'Could not log in. Try again shortly.',
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <AuthShell title="Log in">
+      <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
+        <Field
+          label="Username"
+          id="username"
+          value={username}
+          onChange={setUsername}
+          autoComplete="username"
+        />
+        <Field
+          label="Password"
+          id="password"
+          type="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+        />
+        <FormError message={error} />
+        <PrimaryButton disabled={busy !== null}>{busy ?? 'Log in'}</PrimaryButton>
+      </form>
+      <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+        New here?{' '}
+        <Link href="/signup" className="underline">
+          Join with an invite
+        </Link>
+      </p>
+    </AuthShell>
+  )
+}

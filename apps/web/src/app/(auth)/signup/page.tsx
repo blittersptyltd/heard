@@ -1,9 +1,12 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import { SIGNUP_SCHEMA } from '@/lib/signup-schema'
 import { getHeardClient } from '@/lib/client/heard'
 import { saveSession } from '@/lib/client/session'
+import { setPendingRecoveryKey } from '@/lib/client/recovery-pending'
+import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 const ERRORS: Record<string, string> = {
   invalid_input: 'Check the details and try again.',
@@ -19,7 +22,7 @@ export default function SignupPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -29,7 +32,7 @@ export default function SignupPage() {
       setError(parsed.error.issues[0]?.message ?? ERRORS['invalid_input'] ?? '')
       return
     }
-    setBusy(true)
+    setBusy('Creating your account…')
     try {
       const res = await fetch('/api/signup', {
         method: 'POST',
@@ -41,30 +44,30 @@ export default function SignupPage() {
         setError(ERRORS[json.error ?? ''] ?? ERRORS['server_error'] ?? '')
         return
       }
-      const client = getHeardClient()
-      await client.login({ username: parsed.data.username, password: parsed.data.password })
-      saveSession({
-        userId: client.userId,
-        deviceId: client.deviceId,
-        accessToken: client.matrix.getAccessToken() ?? '',
-        homeserverUrl: client.matrix.baseUrl,
+      setBusy('Setting up encryption…')
+      const heard = getHeardClient()
+      const session = await heard.login({
+        username: parsed.data.username,
+        password: parsed.data.password,
       })
+      saveSession(session)
+      const recoveryKey = await heard.setupRecovery(parsed.data.password)
+      setPendingRecoveryKey(recoveryKey)
       // Full navigation on purpose after auth so the app shell starts from a clean tree (house rule).
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = '/home'
+      window.location.href = '/recovery/setup'
     } catch {
       setError(ERRORS['server_error'] ?? '')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
-      <h1 className="text-3xl font-semibold tracking-tight">Join heard</h1>
-      <p className="mt-2 text-gray-600 dark:text-gray-300">
-        heard is invite only. Ask someone who is already here for a code.
-      </p>
+    <AuthShell
+      title="Join heard"
+      intro="heard is invite only. Ask someone who is already here for a code."
+    >
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field
           label="Invite code"
@@ -90,62 +93,15 @@ export default function SignupPage() {
           autoComplete="new-password"
           hint="At least 10 characters."
         />
-        {error ? (
-          <p
-            role="alert"
-            data-testid="form-error"
-            className="text-sm text-red-600 dark:text-red-400"
-          >
-            {error}
-          </p>
-        ) : null}
-        <button
-          type="submit"
-          disabled={busy}
-          className="h-12 w-full rounded-lg bg-gray-900 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
-        >
-          {busy ? 'Creating your account…' : 'Create account'}
-        </button>
+        <FormError message={error} />
+        <PrimaryButton disabled={busy !== null}>{busy ?? 'Create account'}</PrimaryButton>
       </form>
-    </main>
-  )
-}
-
-function Field({
-  label,
-  id,
-  value,
-  onChange,
-  type = 'text',
-  autoComplete,
-  hint,
-}: {
-  label: string
-  id: string
-  value: string
-  onChange: (value: string) => void
-  type?: string
-  autoComplete?: string
-  hint?: string
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-        {label}
-      </label>
-      <input
-        id={id}
-        name={id}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete={autoComplete}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        className="mt-1 h-12 w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-      />
-      {hint ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p> : null}
-    </div>
+      <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+        Already here?{' '}
+        <Link href="/login" className="underline">
+          Log in
+        </Link>
+      </p>
+    </AuthShell>
   )
 }

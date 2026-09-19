@@ -1,0 +1,112 @@
+'use client'
+
+/** Shared mobile-first form primitives for the auth screens. */
+
+export function AuthShell({
+  title,
+  intro,
+  children,
+}: {
+  title: string
+  intro?: string
+  children: React.ReactNode
+}) {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
+      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+      {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
+      {children}
+    </main>
+  )
+}
+
+export function Field({
+  label,
+  id,
+  value,
+  onChange,
+  type = 'text',
+  autoComplete,
+  hint,
+}: {
+  label: string
+  id: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+  autoComplete?: string
+  hint?: string
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-200">
+        {label}
+      </label>
+      <input
+        id={id}
+        name={id}
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className="mt-1 h-12 w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+      />
+      {hint ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p> : null}
+    </div>
+  )
+}
+
+export function FormError({ message }: { message: string | null }) {
+  if (!message) return null
+  return (
+    <p role="alert" data-testid="form-error" className="text-sm text-red-600 dark:text-red-400">
+      {message}
+    </p>
+  )
+}
+
+export function PrimaryButton({
+  children,
+  disabled,
+  type = 'submit',
+  onClick,
+}: {
+  children: React.ReactNode
+  disabled?: boolean
+  type?: 'submit' | 'button'
+  onClick?: () => void
+}) {
+  return (
+    <button
+      type={type}
+      disabled={disabled}
+      onClick={onClick}
+      className="h-12 w-full rounded-lg bg-gray-900 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+    >
+      {children}
+    </button>
+  )
+}
+
+export function SecondaryButton({
+  children,
+  onClick,
+  type = 'button',
+}: {
+  children: React.ReactNode
+  onClick?: () => void
+  type?: 'submit' | 'button'
+}) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      className="h-12 w-full rounded-lg border border-gray-300 text-base dark:border-gray-700"
+    >
+      {children}
+    </button>
+  )
+}

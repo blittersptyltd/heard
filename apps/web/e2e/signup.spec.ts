@@ -1,15 +1,32 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 /** Needs the local homeserver and Supabase stack running with the dev invite seeded. */
-test('a person can join with an invite code and lands signed in', async ({ page }) => {
-  const username = `e2e_${Date.now().toString(36)}`
+
+async function joinWithInvite(page: Page, username: string, password: string): Promise<string> {
   await page.goto('/signup')
   await page.getByLabel('Invite code').fill('heard-dev-invite')
   await page.getByLabel('Username').fill(username)
-  await page.getByLabel('Password').fill('a long enough password')
+  await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
+  const recoveryKey = (await page.getByTestId('recovery-key').textContent()) ?? ''
+  expect(recoveryKey.replace(/\s/g, '').length).toBeGreaterThan(30)
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/)
   await expect(page.getByTestId('user-id')).toHaveText(`@${username}:localhost`)
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  return recoveryKey
+}
+
+test('a person can join with an invite code, sees the recovery key once, and lands signed in', async ({
+  page,
+}) => {
+  const username = `e2e_${Date.now().toString(36)}`
+  await joinWithInvite(page, username, 'a long enough password')
+  await page.reload()
+  await expect(page.getByTestId('user-id')).toHaveText(`@${username}:localhost`)
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
 })
 
 test('a bad invite code is refused', async ({ page }) => {
@@ -19,4 +36,40 @@ test('a bad invite code is refused', async ({ page }) => {
   await page.getByLabel('Password').fill('a long enough password')
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByTestId('form-error')).toHaveText(/not valid/)
+})
+
+test('a new browser needs the recovery key, and it unlocks the account', async ({
+  browser,
+  page,
+}) => {
+  const username = `e2e_rk_${Date.now().toString(36)}`
+  const password = 'a long enough password'
+  const recoveryKey = await joinWithInvite(page, username, password)
+
+  const fresh = await browser.newContext()
+  const page2 = await fresh.newPage()
+  await page2.goto('/login')
+  await page2.getByLabel('Username').fill(username)
+  await page2.getByLabel('Password').fill(password)
+  await page2.getByRole('button', { name: 'Log in' }).click()
+  await expect(page2).toHaveURL(/\/recovery\/restore$/, { timeout: 60_000 })
+
+  await page2.getByLabel('Recovery key').fill('this is not the key at all')
+  await page2.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page2.getByTestId('form-error')).toHaveText(/did not unlock/, { timeout: 30_000 })
+
+  await page2.getByLabel('Recovery key').fill(recoveryKey)
+  await page2.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page2).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page2.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  const ready = await page2.evaluate(async () => {
+    const heard = (
+      window as unknown as {
+        __heard: { recoveryStatus(): Promise<{ crossSigningReady: boolean }> }
+      }
+    ).__heard
+    return (await heard.recoveryStatus()).crossSigningReady
+  })
+  expect(ready).toBe(true)
+  await fresh.close()
 })

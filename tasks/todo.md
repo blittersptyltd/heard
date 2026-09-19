@@ -13,7 +13,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 ## Phase 1: A person can exist (web)
 
 - [x] T5 Sign up with invite code (Supabase invites, /api/signup, signup page)
-- [ ] T6 Log in, key backup, recovery phrase shown once
+- [x] T6 Log in, key backup, recovery phrase shown once
 - [ ] T7 Profile room at signup, first-run flow
 - [ ] Checkpoint B: recovery UX review
 
