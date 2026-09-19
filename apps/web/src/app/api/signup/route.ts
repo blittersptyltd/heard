@@ -3,7 +3,7 @@ import { SIGNUP_SCHEMA } from '@/lib/signup-schema'
 import { serverEnv } from '@/lib/server/env'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { registerMatrixAccount } from '@/lib/server/homeserver-admin'
-import { hashIp, signup, type SignupDeps } from '@/lib/server/signup'
+import { SIGNUP_RATE_LIMIT, hashIp, signup, type SignupDeps } from '@/lib/server/signup'
 
 function clientIp(req: NextRequest): string {
   return (

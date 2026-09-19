@@ -2,7 +2,12 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import type { RegisterResult } from './homeserver-admin'
 
-export const SIGNUP_RATE_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 } as const
+export interface RateLimit {
+  max: number
+  windowMs: number
+}
+
+export const SIGNUP_RATE_LIMIT: RateLimit = { max: 10, windowMs: 15 * 60 * 1000 }
 
 export type SignupOutcome =
   | { status: 201; userId: string }
@@ -36,9 +41,10 @@ export function hashIp(ip: string, salt: string): string {
 export async function signup(
   deps: SignupDeps,
   input: { inviteCode: string; username: string; password: string; ipHash: string },
+  limit: RateLimit = SIGNUP_RATE_LIMIT,
 ): Promise<SignupOutcome> {
-  const since = new Date(deps.now().getTime() - SIGNUP_RATE_LIMIT.windowMs)
-  if ((await deps.countRecentAttempts(input.ipHash, since)) >= SIGNUP_RATE_LIMIT.max) {
+  const since = new Date(deps.now().getTime() - limit.windowMs)
+  if ((await deps.countRecentAttempts(input.ipHash, since)) >= limit.max) {
     return { status: 429, error: 'rate_limited' }
   }
   await deps.recordAttempt(input.ipHash)
