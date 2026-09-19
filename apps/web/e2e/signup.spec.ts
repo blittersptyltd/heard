@@ -13,7 +13,11 @@ async function joinWithInvite(page: Page, username: string, password: string): P
   expect(recoveryKey.replace(/\s/g, '').length).toBeGreaterThan(30)
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page).toHaveURL(/\/home$/)
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.getByLabel('Your name').fill(`Test ${username}`)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
+  await expect(page.getByTestId('display-name')).toHaveText(`Test ${username}`)
   await expect(page.getByTestId('user-id')).toHaveText(`@${username}:localhost`)
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
   return recoveryKey

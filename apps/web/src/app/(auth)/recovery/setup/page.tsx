@@ -62,7 +62,7 @@ export default function RecoverySetupPage() {
           disabled={!saved}
           onClick={() => {
             clearPendingRecoveryKey()
-            router.replace('/home')
+            router.replace('/welcome')
           }}
         >
           Continue

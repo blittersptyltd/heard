@@ -231,7 +231,7 @@ T1 monorepo scaffold
 
 **Acceptance criteria:**
 
-- [ ] Owner can post; a connection attempting to post gets a 403 from the homeserver and the UI never offers it.
+- [ ] Owner can post; a connection's post is rejected by the homeserver in a public profile (403) and ignored by every heard client in an encrypted profile (`isValidPost`, T7). The UI never offers it.
 - [ ] Feed renders posts with author, time and text, paginated backwards.
 - [ ] Home screen shows a merged feed of posts from every profile room the user is in.
 

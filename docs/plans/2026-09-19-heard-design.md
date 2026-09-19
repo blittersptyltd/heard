@@ -43,7 +43,7 @@ Four pieces on one open protocol.
 
 Every heard surface is a Matrix room carrying a heard type in room state (`au.heard.group`: `profile` | `shared` | `dm`).
 
-- **Profile.** Created at signup. Posts are a custom event type (`au.heard.post`) gated by power level so only the owner can send one. Comments are threaded replies (`m.thread`) to a post; reactions are `m.reaction`. Public profile: join rule public, history world-readable, unencrypted. Connections-only profile: invite-only and encrypted. Following = joining the profile room. Blocking = kick + ban.
+- **Profile.** Created at signup. Posts are a custom event type (`au.heard.post`) gated by power level so only the owner can send one. In an encrypted (connections-only) profile the server cannot see event types, so heard clients enforce owner-only posting when rendering (`isValidPost`); the server enforces it directly only in public, unencrypted profiles. Comments are threaded replies (`m.thread`) to a post; reactions are `m.reaction`. Public profile: join rule public, history world-readable, unencrypted. Connections-only profile: invite-only and encrypted. Following = joining the profile room. Blocking = kick + ban.
 - **Shared group.** Encrypted room, everyone posts and chats. Join by invite or a revocable link. Admins are room power levels.
 - **DM.** Encrypted room flagged direct, two or more people. A DM that grows is just a group.
 - **Media.** Encrypted on device before upload for private rooms; plain for public profiles. Homeserver media repo.

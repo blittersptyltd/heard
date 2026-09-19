@@ -17,6 +17,7 @@ import {
 } from 'matrix-js-sdk'
 import { MEGOLM_ALGORITHM } from './constants.js'
 import { createLogger, type LogLevel } from './logger.js'
+import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import {
   SecretStorageKeyCache,
   recoveryStatus,
@@ -153,7 +154,6 @@ export class HeardClient {
             dbName: `heard-sync-${session.userId}-${session.deviceId}`,
           })
         : new MemoryStore()
-    await store.startup()
 
     const client = createClient({
       baseUrl: session.homeserverUrl,
@@ -164,6 +164,8 @@ export class HeardClient {
       cryptoCallbacks: this.secretStorageKeys.callbacks(),
       logger: this.logger,
     })
+    // The SDK requires the store to start after it is attached to the client.
+    await client.store.startup()
     await client.initRustCrypto({
       useIndexedDB: persistent,
       cryptoDatabasePrefix: `heard-crypto-${session.userId}-${session.deviceId}`,
@@ -184,6 +186,31 @@ export class HeardClient {
     })
     await client.startClient({ initialSyncLimit: 20 })
     await synced
+  }
+
+  /** The user's own profile room, created on first call. Idempotent. */
+  ensureProfileRoom(displayName?: string): Promise<string> {
+    return ensureProfileRoom(this.matrix, displayName)
+  }
+
+  /** Room id of the user's profile room, or null before it exists. */
+  get profileRoomId(): string | null {
+    return getProfileRoom(this.matrix)?.roomId ?? null
+  }
+
+  /** Current display name from the Matrix profile, or null if unset. */
+  async getDisplayName(): Promise<string | null> {
+    const profile = await this.matrix.getProfileInfo(this.userId).catch(() => null)
+    return profile?.displayname ?? null
+  }
+
+  setDisplayName(displayName: string): Promise<void> {
+    return setDisplayName(this.matrix, displayName)
+  }
+
+  /** Uploads and sets the profile photo. Returns the mxc:// URL. */
+  setAvatar(file: Blob, contentType: string): Promise<string> {
+    return setAvatar(this.matrix, file, contentType)
   }
 
   /** Recovery: secret storage, key backup and cross-signing state for this account and device. */

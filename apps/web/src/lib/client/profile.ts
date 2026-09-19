@@ -1,0 +1,41 @@
+import type { HeardClient } from '@heard/core'
+
+export interface OwnProfile {
+  userId: string
+  displayName: string | null
+  avatarUrl: string | null
+}
+
+let cached: OwnProfile | null = null
+
+/** Remember what this tab just saved, so screens do not re-read a stale server copy. */
+export function rememberOwnProfile(profile: OwnProfile): void {
+  cached = profile
+}
+
+export async function loadOwnProfile(
+  heard: HeardClient,
+  { fresh = false } = {},
+): Promise<OwnProfile> {
+  if (cached && cached.userId === heard.userId && !fresh) return cached
+  const info = await heard.matrix.getProfileInfo(heard.userId).catch(() => null)
+  cached = {
+    userId: heard.userId,
+    displayName: info?.displayname ?? null,
+    avatarUrl: info?.avatar_url ?? null,
+  }
+  return cached
+}
+
+export function localpart(userId: string): string {
+  return userId.replace(/^@/, '').split(':')[0] ?? userId
+}
+
+/**
+ * First run is done when the person chose a name. The homeserver defaults the
+ * display name to the username, so that value does not count as chosen.
+ */
+export function hasChosenName(profile: OwnProfile): boolean {
+  const name = profile.displayName?.trim()
+  return Boolean(name) && name !== localpart(profile.userId)
+}

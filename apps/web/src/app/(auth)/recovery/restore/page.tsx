@@ -26,7 +26,8 @@ export default function RecoveryRestorePage() {
       }
       await heard.restoreFromRecoveryKey(recoveryKey)
       router.replace('/home')
-    } catch {
+    } catch (err) {
+      console.error('restore failed', err)
       setError('That key did not unlock your account. Check it and try again.')
     } finally {
       setBusy(null)
@@ -45,7 +46,8 @@ export default function RecoveryRestorePage() {
       }
       setPendingRecoveryKey(await heard.setupRecovery(password))
       router.replace('/recovery/setup')
-    } catch {
+    } catch (err) {
+      console.error('start fresh failed', err)
       setError('Could not reset. Check your password and try again.')
     } finally {
       setBusy(null)

@@ -14,7 +14,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 - [x] T5 Sign up with invite code (Supabase invites, /api/signup, signup page)
 - [x] T6 Log in, key backup, recovery phrase shown once
-- [ ] T7 Profile room at signup, first-run flow
+- [x] T7 Profile room at signup, first-run flow
 - [ ] Checkpoint B: recovery UX review
 
 ## Phase 2: Groups and messaging (web)

@@ -37,11 +37,10 @@ export class SecretStorageKeyCache {
           const cached = this.keys.get(id)
           if (cached) return [id, cached]
         }
+        // Offer the pending key without caching it: the SDK calls cacheSecretStorageKey
+        // only once the key is proven right, so a wrong guess never blocks the retry.
         const first = ids[0]
-        if (first && this.pending) {
-          this.keys.set(first, this.pending)
-          return [first, this.pending]
-        }
+        if (first && this.pending) return [first, this.pending]
         return null
       },
       cacheSecretStorageKey: (keyId, _info, key) => {
@@ -127,11 +126,15 @@ export async function restoreFromRecoveryKey(
 ): Promise<RestoreResult> {
   const crypto = cryptoOf(client)
   cache.offer(decodeRecoveryKey(encodedRecoveryKey.replace(/\s+/g, '')))
-
-  await crypto.loadSessionBackupPrivateKeyFromSecretStorage()
-  const check = await crypto.checkKeyBackupAndEnable()
-  if (!check) throw new Error('heard: no key backup on the server for this account')
-  const result = await crypto.restoreKeyBackup()
-  await crypto.bootstrapCrossSigning({})
-  return { imported: result.imported, total: result.total }
+  try {
+    await crypto.loadSessionBackupPrivateKeyFromSecretStorage()
+    const check = await crypto.checkKeyBackupAndEnable()
+    if (!check) throw new Error('heard: no key backup on the server for this account')
+    const result = await crypto.restoreKeyBackup()
+    await crypto.bootstrapCrossSigning({})
+    return { imported: result.imported, total: result.total }
+  } catch (error) {
+    cache.clear()
+    throw error
+  }
 }

@@ -1,0 +1,8 @@
+/** Type registrations for heard's custom Matrix account-data and event types. */
+import 'matrix-js-sdk'
+
+declare module 'matrix-js-sdk' {
+  interface AccountDataEvents {
+    'au.heard.profile_room': { room_id?: string }
+  }
+}

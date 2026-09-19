@@ -65,10 +65,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   try {
     const env = serverEnv()
-    const outcome = await signup(realDeps(), {
-      ...parsed.data,
-      ipHash: hashIp(clientIp(req), env.IP_HASH_SALT),
-    })
+    const outcome = await signup(
+      realDeps(),
+      { ...parsed.data, ipHash: hashIp(clientIp(req), env.IP_HASH_SALT) },
+      { ...SIGNUP_RATE_LIMIT, max: env.SIGNUP_RATE_LIMIT_MAX },
+    )
     if (outcome.status === 201)
       return NextResponse.json({ userId: outcome.userId }, { status: 201 })
     return NextResponse.json({ error: outcome.error }, { status: outcome.status })
