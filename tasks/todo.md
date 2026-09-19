@@ -7,8 +7,8 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] T1 Monorepo scaffold (pnpm, Turborepo, 7 packages, strict TS, lint, test, build green)
 - [x] T2 Local homeserver (Tuwunel in Docker, token registration, federation off, seed users)
 - [x] T3 Core encrypted round trip (HeardClient, alice→bob encrypted message, no plaintext on server)
-- [ ] T4 Mobile crypto spike, go/no-go decision doc
-- [ ] Checkpoint A: review with Brad
+- [x] T4 Mobile crypto spike: decided web-first (iPhone via PWA); native iOS spike deferred until EAS + Apple credentials
+- [x] Checkpoint A: reviewed with Brad 2026-09-19, web-first approved
 
 ## Phase 1: A person can exist (web)
 

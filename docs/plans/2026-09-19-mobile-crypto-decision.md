@@ -1,6 +1,12 @@
 # Mobile crypto decision (T4, BLI-1005)
 
-**Status:** Draft. Research done, device spike not yet run. Blocked on a device build (see "What the spike needs").
+**Status:** Decided 2026-09-19 with Brad: **web-first.** Native spike deferred, not cancelled.
+
+## Decision
+
+Brad tests on iPhone. An iOS development build cannot be produced on this Linux machine; it needs EAS Build in the cloud, an Expo login and an Apple Developer Program membership for device installs. Rather than block Phase 1 on that, heard ships first as a **mobile-optimised installable web app** (PWA) that runs on iPhone Safari with the same web crypto path as desktop. The Expo app stays in the monorepo as a shell. The native crypto spike below runs when EAS and Apple credentials are in place, before T21.
+
+Consequences: T5 onward treat iPhone Safari as the primary device (viewport, touch targets, safe areas, home-screen install, Web Push for installed PWAs on iOS 16.4+). T21 and T22 (Expo shell, native push) move behind the spike.
 
 ## The problem
 

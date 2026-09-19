@@ -118,6 +118,8 @@ T1 monorepo scaffold
 
 ### Checkpoint A: Foundation
 
+**Outcome 2026-09-19:** T1 to T3 green. T4 decided web-first: Brad tests on iPhone, iOS dev builds need EAS Build plus Apple credentials, so heard ships as a mobile-optimised PWA first and the native spike runs before T21. See `docs/plans/2026-09-19-mobile-crypto-decision.md`.
+
 - [ ] T1 to T4 done, root `typecheck`, `lint`, `test`, `build` green.
 - [ ] Encrypted round trip passes in CI against a containerised homeserver.
 - [ ] Mobile go / no-go recorded and reviewed with Brad before Phase 1.
