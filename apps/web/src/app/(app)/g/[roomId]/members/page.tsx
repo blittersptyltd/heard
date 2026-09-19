@@ -5,6 +5,9 @@ import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   AgentsNotAllowedError,
+  banFromGroup,
+  bannedFromGroup,
+  unbanFromGroup,
   acceptGroupRequest,
   declineGroupRequest,
   groupAllowsAgents,
@@ -358,12 +361,59 @@ export default function GroupMembersPage() {
                   >
                     Remove
                   </button>
+                  {!m.isAgent ? (
+                    <button
+                      type="button"
+                      data-testid={`ban-${m.userId}`}
+                      disabled={busy === m.userId}
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Ban ${m.displayName ?? m.userId}? They cannot come back, even with a link.`,
+                          )
+                        )
+                          return
+                        run(m.userId, () => banFromGroup(heard.matrix, roomId, m.userId), 'Banned')
+                      }}
+                      className="text-xs text-red-600 underline"
+                    >
+                      Ban
+                    </button>
+                  ) : null}
                 </>
               ) : null}
             </PersonRow>
           ))}
         </ul>
       </section>
+
+      {isAdmin && bannedFromGroup(heard.matrix, roomId).length > 0 ? (
+        <section className="mt-8">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Banned</h2>
+          <ul data-testid="banned" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+            {bannedFromGroup(heard.matrix, roomId).map((b) => (
+              <PersonRow
+                key={b.userId}
+                heard={heard}
+                userId={b.userId}
+                displayName={b.displayName}
+                avatarUrl={null}
+              >
+                <button
+                  type="button"
+                  disabled={busy === b.userId}
+                  onClick={() =>
+                    run(b.userId, () => unbanFromGroup(heard.matrix, roomId, b.userId), 'Unbanned')
+                  }
+                  className="text-xs underline"
+                >
+                  Unban
+                </button>
+              </PersonRow>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <button
         type="button"

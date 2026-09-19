@@ -11,6 +11,8 @@ const schema = z.object({
   HOMESERVER_SERVICE_PASSWORD: z.string().min(8),
   /** 32 bytes as 64 hex chars. Encrypts agent passwords at rest. */
   APP_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i),
+  /** Comma-separated Matrix user ids who may read reports. */
+  OPERATOR_USER_IDS: z.string().default(''),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 })

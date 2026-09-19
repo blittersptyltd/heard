@@ -147,7 +147,7 @@ export async function setGroupJoinMode(
 }
 
 export type JoinByLinkResult =
-  { status: 'joined' | 'requested' | 'already'; roomId: string } | { status: 'invalid' }
+  { status: 'joined' | 'requested' | 'already' | 'refused'; roomId: string } | { status: 'invalid' }
 
 /** Follows a group link: joins if open, knocks if approval is needed. */
 export async function joinGroupByLink(
@@ -158,18 +158,26 @@ export async function joinGroupByLink(
   if (!resolved) return { status: 'invalid' }
   const roomId = resolved.room_id
   const membership = client.getRoom(roomId)?.getMyMembership()
-  if (membership === KnownMembership.Join) return { status: 'already', roomId }
-  if (membership === KnownMembership.Invite) {
-    await client.joinRoom(roomId)
-    return { status: 'joined', roomId }
-  }
   if (membership === KnownMembership.Knock) return { status: 'requested', roomId }
+  if (membership === KnownMembership.Join) {
+    // The SDK skips the server when the store says we are in, and a ban may not have synced yet.
+    const remote = (await client
+      .getStateEvent(roomId, EventType.RoomMember, client.getUserId() ?? '')
+      .catch(() => null)) as { membership?: string } | null
+    if (remote?.membership === 'join') return { status: 'already', roomId }
+    if (remote?.membership === 'ban') return { status: 'refused', roomId }
+  }
   try {
     await client.joinRoom(roomId)
-    return { status: 'joined', roomId }
+    return { status: membership === KnownMembership.Join ? 'already' : 'joined', roomId }
   } catch {
-    await client.knockRoom(roomId)
-    return { status: 'requested', roomId }
+    try {
+      await client.knockRoom(roomId)
+      return { status: 'requested', roomId }
+    } catch {
+      // Banned, or otherwise not allowed in. The server decides; we just say so.
+      return { status: 'refused', roomId }
+    }
   }
 }
 

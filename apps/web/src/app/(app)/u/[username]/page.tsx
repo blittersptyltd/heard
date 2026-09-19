@@ -4,6 +4,9 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
+  blockUser,
+  isBlocked,
+  unblockUser,
   findPublicProfileRoom,
   followPublic,
   isProfilePublic,
@@ -18,6 +21,7 @@ import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useRoomPosts } from '@/lib/client/use-feed'
 import { ownAudiences } from '@/lib/client/audiences'
+import { reportWithPrompt } from '@/lib/client/reports-api'
 import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 import { PostComposer } from '@/components/post-composer'
@@ -82,6 +86,7 @@ export default function ProfilePage() {
   const publicPosts = useRoomPosts(heard, following ? publicRoom!.roomId : null)
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
   const selfPublic = heard && relation === 'self' ? isProfilePublic(heard.matrix) : false
+  const blocked = heard && relation !== 'self' ? isBlocked(heard.matrix, userId) : false
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
@@ -124,12 +129,19 @@ export default function ProfilePage() {
             </div>
           </div>
           <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-            {RELATION_TEXT[relation]}
+            {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
             {relation !== 'self' && following ? ' You follow their public posts.' : ''}
           </p>
           <FormError message={startError ?? error} />
           <div className="mt-6 space-y-3">
-            {relation === 'none' ? (
+            {blocked ? (
+              <SecondaryButton
+                onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
+              >
+                Unblock
+              </SecondaryButton>
+            ) : null}
+            {!blocked && relation === 'none' ? (
               <PrimaryButton
                 type="button"
                 disabled={busy || !heard || profile === undefined}
@@ -143,7 +155,7 @@ export default function ProfilePage() {
                 Connect
               </PrimaryButton>
             ) : null}
-            {relation === 'connected' ? (
+            {!blocked && relation === 'connected' ? (
               <PrimaryButton
                 type="button"
                 disabled={busy || !heard}
@@ -177,6 +189,43 @@ export default function ProfilePage() {
               >
                 Unfollow
               </SecondaryButton>
+            ) : null}
+            {!blocked && relation !== 'self' ? (
+              <div className="flex gap-4 text-sm">
+                <button
+                  type="button"
+                  data-testid="block"
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Block ${name}? They will not reach you, any conversation ends, and they lose access to your posts.`,
+                      )
+                    )
+                      return
+                    run(() => blockUser(heard!.matrix, userId), 'Could not block.')
+                  }}
+                  className="text-red-600 underline"
+                >
+                  Block
+                </button>
+                <button
+                  type="button"
+                  data-testid="report-person"
+                  onClick={() =>
+                    run(
+                      () =>
+                        reportWithPrompt(heard!, {
+                          roomId: privateRoomId ?? publicRoom?.roomId ?? '-',
+                          reportedUserId: userId,
+                        }),
+                      'Could not send the report.',
+                    )
+                  }
+                  className="underline"
+                >
+                  Report
+                </button>
+              </div>
             ) : null}
             {relation === 'self' ? (
               <>

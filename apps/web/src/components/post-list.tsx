@@ -15,6 +15,7 @@ import {
 } from '@heard/core'
 import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
+import { reportWithPrompt } from '@/lib/client/reports-api'
 
 export function when(ts: number): string {
   const diff = Date.now() - ts
@@ -139,11 +140,27 @@ function PostItem({
             </button>
           )
         })}
+        {post.author !== heard.userId ? (
+          <button
+            type="button"
+            data-testid="report-post"
+            onClick={() =>
+              reportWithPrompt(heard, {
+                roomId: post.roomId,
+                eventId: post.eventId,
+                reportedUserId: post.author,
+              }).catch(() => undefined)
+            }
+            className="ml-auto h-9 text-xs text-gray-500 underline dark:text-gray-400"
+          >
+            Report
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           data-testid="comments-toggle"
-          className="ml-auto h-9 text-sm underline"
+          className={`h-9 text-sm underline ${post.author !== heard.userId ? '' : 'ml-auto'}`}
         >
           {count === 1 ? '1 comment' : `${count} comments`}
         </button>

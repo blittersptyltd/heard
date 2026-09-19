@@ -37,7 +37,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 ## Phase 4: Trust, safety, data ownership
 
-- [ ] T18 Block, ban, report
+- [x] T18 Block, ban, report
 - [ ] T19 Export archive and account deletion
 - [ ] T20 New device approval
 

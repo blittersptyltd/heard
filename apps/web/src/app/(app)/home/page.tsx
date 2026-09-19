@@ -80,6 +80,7 @@ export default function HomePage() {
       if (r.getMyMembership() !== 'invite') return false
       const inviter =
         r.getDMInviter() ?? r.getMember(session.userId)?.events.member?.getSender() ?? ''
+      if (heard.matrix.isUserIgnored(inviter)) return false
       return !looksLikeProfileRoomOf(r, inviter)
     }) ?? []
   const shareUrl =

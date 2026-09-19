@@ -54,7 +54,9 @@ export default function JoinGroupPage() {
               ? 'This link is no longer valid. Ask for a new one.'
               : result.status === 'requested'
                 ? 'Request sent. An admin will let you in.'
-                : 'Joining…')}
+                : result.status === 'refused'
+                  ? 'You cannot join this group.'
+                  : 'Joining…')}
       </p>
       <Link href="/home" className="mt-8 text-sm underline">
         Home
