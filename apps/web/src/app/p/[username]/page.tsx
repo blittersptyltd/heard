@@ -1,0 +1,101 @@
+import Link from 'next/link'
+import { loadPublicProfile } from '@/lib/server/public-profile'
+
+const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
+
+export const dynamic = 'force-dynamic'
+
+function when(ts: number): string {
+  return new Date(ts).toLocaleDateString('en-AU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+/** Logged-out view of a public profile. Reading needs no account; commenting does. */
+export default async function PublicProfilePage({
+  params,
+}: {
+  params: Promise<{ username: string }>
+}) {
+  const { username } = await params
+  const safe = /^[a-z0-9_]{3,32}$/.test(username) ? username : null
+  const profile = safe ? await loadPublicProfile(safe, SERVER_NAME).catch(() => null) : null
+
+  if (!profile) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
+        <h1 className="text-2xl font-semibold tracking-tight">Not public</h1>
+        <p data-testid="public-status" className="mt-2 text-gray-600 dark:text-gray-300">
+          This profile is not public. If you know them, ask for their heard link to connect.
+        </p>
+        <Link href="/" className="mt-8 text-sm underline">
+          heard
+        </Link>
+      </main>
+    )
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
+      <header className="flex items-center gap-4">
+        {profile.avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- proxied public media
+          <img
+            src={`/api/public-media?mxc=${encodeURIComponent(profile.avatarUrl)}`}
+            alt=""
+            className="h-16 w-16 rounded-full object-cover"
+          />
+        ) : (
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gray-200 text-xl font-medium dark:bg-gray-800">
+            {profile.displayName.charAt(0).toUpperCase()}
+          </span>
+        )}
+        <div className="min-w-0">
+          <h1 data-testid="public-name" className="truncate text-2xl font-semibold tracking-tight">
+            {profile.displayName}
+          </h1>
+          <p className="truncate text-sm text-gray-500 dark:text-gray-400">{profile.userId}</p>
+        </div>
+      </header>
+      <p data-testid="public-status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        Public posts.{' '}
+        <Link href={`/u/${username}`} className="underline">
+          Log in
+        </Link>{' '}
+        to follow and comment.
+      </p>
+      {profile.posts.length === 0 ? (
+        <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">No public posts yet.</p>
+      ) : (
+        <ol
+          data-testid="public-posts"
+          className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+        >
+          {profile.posts.map((post) => (
+            <li key={post.eventId} className="py-4">
+              <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
+              {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
+              {post.images.length ? (
+                <div
+                  className={`mt-3 grid gap-2 ${post.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
+                >
+                  {post.images.map((image) => (
+                    // eslint-disable-next-line @next/next/no-img-element -- proxied public media
+                    <img
+                      key={image.url}
+                      src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
+                      alt=""
+                      className="w-full rounded-lg object-cover"
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </main>
+  )
+}

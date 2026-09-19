@@ -96,7 +96,10 @@ function PostItem({
           </span>
         </Link>
       ) : (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {when(post.ts)}
+          {!post.wasEncrypted ? <span data-testid="public-badge"> · Public</span> : null}
+        </p>
       )}
       {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
       {post.images.length ? (

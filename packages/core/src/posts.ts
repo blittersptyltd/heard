@@ -9,6 +9,7 @@ import {
 } from 'matrix-js-sdk'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
+import { getPublicProfileRoom } from './public-profile.js'
 import { profileOwner } from './connections.js'
 import { loadOlder } from './timeline.js'
 import type { Attachment } from './attachments.js'
@@ -74,9 +75,11 @@ export function roomPosts(room: Room): HeardPost[] {
     .sort((a, b) => b.ts - a.ts)
 }
 
-/** Every profile room we can read: ours plus the ones we joined. */
+/** Every profile room we can read: ours (both audiences) plus the ones we joined or follow. */
 export function feedRooms(client: MatrixClient): Room[] {
   const own = getProfileRoom(client)
+  const ownPublic = getPublicProfileRoom(client)
+  const mine = new Set([own?.roomId, ownPublic?.roomId].filter(Boolean))
   const others = client
     .getRooms()
     .filter(
@@ -84,8 +87,8 @@ export function feedRooms(client: MatrixClient): Room[] {
         room.getMyMembership() === KnownMembership.Join &&
         heardGroupState(room)?.kind === 'profile',
     )
-    .filter((room) => room.roomId !== own?.roomId && profileOwner(room) !== client.getUserId())
-  return own ? [own, ...others] : others
+    .filter((room) => !mine.has(room.roomId))
+  return [...[own, ownPublic].filter((r): r is Room => r !== null), ...others]
 }
 
 /** Merged feed across every profile room, newest first. */

@@ -7,6 +7,8 @@ const schema = z.object({
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
   IP_HASH_SALT: z.string().min(16),
+  HOMESERVER_SERVICE_USER: z.string().min(1),
+  HOMESERVER_SERVICE_PASSWORD: z.string().min(8),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 })

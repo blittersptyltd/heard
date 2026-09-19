@@ -17,6 +17,7 @@ import { useRoomsVersion } from '@/lib/client/use-heard'
 import { AppHeader } from '@/components/app-header'
 import { ShareLink } from '@/components/share-link'
 import { PostComposer } from '@/components/post-composer'
+import { ownAudiences } from '@/lib/client/audiences'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
@@ -95,7 +96,9 @@ export default function HomePage() {
       </p>
 
       <section className="mt-6 space-y-6">
-        {heard?.profileRoomId ? <PostComposer heard={heard} roomId={heard.profileRoomId} /> : null}
+        {heard?.profileRoomId ? (
+          <PostComposer heard={heard} audiences={ownAudiences(heard)} />
+        ) : null}
 
         <div>
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Feed</h2>

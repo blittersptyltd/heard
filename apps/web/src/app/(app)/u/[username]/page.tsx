@@ -1,15 +1,27 @@
 'use client'
 
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { looksLikeProfileRoomOf, type ProfileRelation } from '@heard/core'
+import {
+  findPublicProfileRoom,
+  followPublic,
+  isProfilePublic,
+  looksLikeProfileRoomOf,
+  publicAliasFor,
+  setProfilePublic,
+  unfollowPublic,
+  type HeardPost,
+  type ProfileRelation,
+} from '@heard/core'
 import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { useRoomPosts } from '@/lib/client/use-feed'
+import { ownAudiences } from '@/lib/client/audiences'
 import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 import { PostComposer } from '@/components/post-composer'
 import { PostList } from '@/components/post-list'
-import { useRoomPosts } from '@/lib/client/use-feed'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -30,6 +42,7 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState<
     { displayName: string | null; avatarUrl: string | null } | null | undefined
   >(undefined)
+  const [publicExists, setPublicExists] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -45,6 +58,10 @@ export default function ProfilePage() {
       .catch(() => {
         if (!cancelled) setProfile(null)
       })
+    heard.matrix
+      .getRoomIdForAlias(publicAliasFor(userId))
+      .then(() => !cancelled && setPublicExists(true))
+      .catch(() => !cancelled && setPublicExists(false))
     return () => {
       cancelled = true
     }
@@ -52,37 +69,28 @@ export default function ProfilePage() {
 
   const relation: ProfileRelation = heard ? heard.relationTo(userId) : 'none'
   void version
-  const profileRoomId =
+  const privateRoomId =
     relation === 'self'
       ? (heard?.profileRoomId ?? null)
       : (heard?.matrix
           .getRooms()
           .find((r) => r.getMyMembership() === 'join' && looksLikeProfileRoomOf(r, userId))
           ?.roomId ?? null)
-  const posts = useRoomPosts(heard, profileRoomId)
+  const publicRoom = heard ? findPublicProfileRoom(heard.matrix, userId) : null
+  const following = publicRoom?.getMyMembership() === 'join'
+  const privatePosts = useRoomPosts(heard, privateRoomId)
+  const publicPosts = useRoomPosts(heard, following ? publicRoom!.roomId : null)
+  const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
+  const selfPublic = heard && relation === 'self' ? isProfilePublic(heard.matrix) : false
 
-  async function connect(): Promise<void> {
+  async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
     setBusy(true)
     setError(null)
     try {
-      await heard.requestConnection(userId)
+      await action()
     } catch {
-      setError('Could not send the request. Check the link and try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function message(): Promise<void> {
-    if (!heard) return
-    setBusy(true)
-    setError(null)
-    try {
-      const roomId = await heard.ensureDm(userId)
-      router.push(`/dm/${encodeURIComponent(roomId)}`)
-    } catch {
-      setError('Could not open a conversation. Try again.')
+      setError(failure)
     } finally {
       setBusy(false)
     }
@@ -117,6 +125,7 @@ export default function ProfilePage() {
           </div>
           <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
             {RELATION_TEXT[relation]}
+            {relation !== 'self' && following ? ' You follow their public posts.' : ''}
           </p>
           <FormError message={startError ?? error} />
           <div className="mt-6 space-y-3">
@@ -124,28 +133,105 @@ export default function ProfilePage() {
               <PrimaryButton
                 type="button"
                 disabled={busy || !heard || profile === undefined}
-                onClick={connect}
+                onClick={() =>
+                  run(
+                    () => heard!.requestConnection(userId),
+                    'Could not send the request. Check the link and try again.',
+                  )
+                }
               >
                 Connect
               </PrimaryButton>
             ) : null}
             {relation === 'connected' ? (
-              <PrimaryButton type="button" disabled={busy || !heard} onClick={message}>
+              <PrimaryButton
+                type="button"
+                disabled={busy || !heard}
+                onClick={() =>
+                  run(async () => {
+                    const roomId = await heard!.ensureDm(userId)
+                    router.push(`/dm/${encodeURIComponent(roomId)}`)
+                  }, 'Could not open a conversation. Try again.')
+                }
+              >
                 Message
               </PrimaryButton>
             ) : null}
-            {relation === 'self' ? (
-              <SecondaryButton onClick={() => router.push('/welcome')}>
-                Edit profile
+            {relation !== 'self' && publicExists && !following ? (
+              <SecondaryButton
+                onClick={() =>
+                  run(
+                    () => followPublic(heard!.matrix, userId),
+                    'Could not follow. Their profile may not be public.',
+                  )
+                }
+              >
+                Follow public posts
               </SecondaryButton>
             ) : null}
+            {relation !== 'self' && following ? (
+              <SecondaryButton
+                onClick={() =>
+                  run(() => unfollowPublic(heard!.matrix, userId), 'Could not unfollow.')
+                }
+              >
+                Unfollow
+              </SecondaryButton>
+            ) : null}
+            {relation === 'self' ? (
+              <>
+                <SecondaryButton onClick={() => router.push('/welcome')}>
+                  Edit profile
+                </SecondaryButton>
+                <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+                  <input
+                    type="checkbox"
+                    data-testid="public-toggle"
+                    checked={selfPublic}
+                    disabled={busy || !heard}
+                    onChange={(e) => {
+                      const on = e.target.checked
+                      if (
+                        on &&
+                        !window.confirm(
+                          'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
+                        )
+                      )
+                        return
+                      run(
+                        () =>
+                          setProfilePublic(heard!.matrix, on, profile?.displayName ?? undefined),
+                        'Could not change that.',
+                      )
+                    }}
+                    className="mt-0.5 h-5 w-5"
+                  />
+                  <span>
+                    <span className="font-medium">Public profile</span>
+                    <span className="block text-gray-500 dark:text-gray-400">
+                      {selfPublic ? (
+                        <>
+                          On. Anyone can read your public posts at{' '}
+                          <Link href={`/p/${params.username}`} className="underline">
+                            /p/{params.username}
+                          </Link>
+                          .
+                        </>
+                      ) : (
+                        'Off. Only connections can read your posts.'
+                      )}
+                    </span>
+                  </span>
+                </label>
+              </>
+            ) : null}
           </div>
-          {heard && relation === 'self' && profileRoomId ? (
+          {heard && relation === 'self' && privateRoomId ? (
             <div className="mt-6">
-              <PostComposer heard={heard} roomId={profileRoomId} />
+              <PostComposer heard={heard} audiences={ownAudiences(heard)} />
             </div>
           ) : null}
-          {heard && profileRoomId ? (
+          {heard && (privateRoomId || following) ? (
             <section className="mt-6">
               <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Posts</h2>
               <PostList heard={heard} posts={posts} showAuthor={false} />

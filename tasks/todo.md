@@ -24,8 +24,8 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] T10 Profile posts (owner-only au.heard.post, feed)
 - [x] T11 Comments and reactions, in-app notifications
 - [x] T12 Media (encrypted in private rooms)
-- [ ] T13 Public profile (world-readable, logged-out page)
-- [ ] Checkpoint C: golden test, people half
+- [x] T13 Public profile (world-readable, logged-out page)
+- [x] Checkpoint C: golden test, people half (suite green; UI review with Brad pending)
 
 ## Phase 3: Agents
 

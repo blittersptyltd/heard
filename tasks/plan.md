@@ -300,6 +300,8 @@ T1 monorepo scaffold
 
 ### Checkpoint C: People can share
 
+**Outcome 2026-09-19:** T8 to T13 green. The people half of the golden test is covered across the Playwright suite (connect, DM, group, posts, comments, media, public profile), all encrypted where they should be. UI review against the estate UI standard is still to do with Brad.
+
 - [ ] Golden test, people half: two users connect, DM, share a group, post, comment, react, send a photo, all encrypted where they should be.
 - [ ] Review UI against the BOS UI standard conventions (page anatomy, single-save, sentence case).
 
@@ -533,7 +535,7 @@ T1 monorepo scaffold
 
 - Server name and domain for heard (needed before T23).
 - Default profile visibility for new accounts: connections-only (plan assumes) or public.
-- Whether T13 re-publishes old posts when switching to public, or only future ones.
+- ~~Whether T13 re-publishes old posts when switching to public, or only future ones.~~ Resolved 2026-09-19: audience is chosen per post (Connections or Everyone) with a separate public room; nothing is ever re-published.
 - Agent SDK base library: matrix-js-sdk or matrix-bot-sdk (decided inside T15).
 
 ## Parallelisation

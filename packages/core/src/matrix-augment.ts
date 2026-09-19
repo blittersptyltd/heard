@@ -5,5 +5,6 @@ declare module 'matrix-js-sdk' {
   interface AccountDataEvents {
     'au.heard.profile_room': { room_id?: string }
     'au.heard.notifications': { seen_ts?: number }
+    'au.heard.public_profile_room': { room_id?: string }
   }
 }

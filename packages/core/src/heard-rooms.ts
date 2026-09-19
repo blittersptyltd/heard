@@ -13,6 +13,8 @@ export interface HeardGroupState {
   version: 1
   /** Whether agent accounts may be invited. Groups can switch this off. */
   allowAgents: boolean
+  /** Profile rooms only: who can read. Absent means connections. */
+  audience?: 'connections' | 'everyone'
 }
 
 /** Account-data key pointing at the user's own profile room, for O(1) lookup. */
@@ -25,11 +27,18 @@ export function heardGroupState(room: Room): HeardGroupState | null {
   const event = room.currentState.getStateEvents(HEARD_GROUP_EVENT_TYPE, '')
   const content = event?.getContent<Partial<HeardGroupState>>()
   if (!content || !content.kind) return null
-  return { kind: content.kind, version: 1, allowAgents: content.allowAgents !== false }
+  return {
+    kind: content.kind,
+    version: 1,
+    allowAgents: content.allowAgents !== false,
+    ...(content.audience === 'everyone' ? { audience: 'everyone' as const } : {}),
+  }
 }
 
+/** The connections-only profile room of `userId` (the public one is separate). */
 export function isProfileRoomOf(room: Room, userId: string): boolean {
-  if (heardGroupState(room)?.kind !== 'profile') return false
+  const state = heardGroupState(room)
+  if (state?.kind !== 'profile' || state.audience === 'everyone') return false
   const creator = room.currentState.getStateEvents(EventType.RoomCreate, '')?.getSender()
   return creator === userId
 }

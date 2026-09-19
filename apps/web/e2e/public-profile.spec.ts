@@ -1,0 +1,84 @@
+import { expect, test, type Browser, type Page } from '@playwright/test'
+
+async function join(page: Page, username: string, name: string): Promise<void> {
+  await page.goto('/signup')
+  await page.getByLabel('Invite code').fill('heard-dev-invite')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password').fill('a long enough password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.getByLabel('Your name').fill(name)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+}
+
+async function person(browser: Browser, username: string, name: string): Promise<Page> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await join(page, username, name)
+  return page
+}
+
+test('a public profile: readable logged out, followable, owner-only, and switchable off', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const lou = await person(browser, `lou_${stamp}`, 'Lou')
+  const mo = await person(browser, `mo_${stamp}`, 'Mo')
+  const visitor = await (await browser.newContext()).newPage()
+
+  // Private by default: logged-out visitors see nothing.
+  await visitor.goto(`/p/lou_${stamp}`)
+  await expect(visitor.getByTestId('public-status')).toHaveText(/not public/)
+
+  // Lou turns public on and posts to everyone, and one to connections only.
+  await lou.goto(`/u/lou_${stamp}`)
+  lou.on('dialog', (d) => d.accept())
+  await lou.getByTestId('public-toggle').click()
+  await expect(lou.getByTestId('public-toggle')).toBeChecked({ timeout: 30_000 })
+  await expect(lou.getByTestId('audience')).toBeVisible({ timeout: 30_000 })
+  const open = `open to all ${stamp}`
+  await lou.getByTestId('audience').selectOption({ label: 'Everyone' })
+  await lou.getByLabel('Share something').fill(open)
+  await lou.getByRole('button', { name: 'Post' }).click()
+  await expect(lou.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
+  await expect(lou.getByTestId('public-badge').first()).toBeVisible()
+  const secret = `just us ${stamp}`
+  await lou.getByTestId('audience').selectOption({ label: 'Connections' })
+  await lou.getByLabel('Share something').fill(secret)
+  await lou.getByRole('button', { name: 'Post' }).click()
+  await expect(lou.getByTestId('posts')).toContainText(secret, { timeout: 30_000 })
+
+  // Logged out: the public post is readable, the private one is not, and there is no composer.
+  await visitor.goto(`/p/lou_${stamp}`)
+  await expect(visitor.getByTestId('public-name')).toHaveText('Lou')
+  await expect(visitor.getByTestId('public-posts')).toContainText(open)
+  await expect(visitor.getByTestId('public-posts')).not.toContainText(secret)
+  await expect(visitor.getByLabel('Add a comment')).toHaveCount(0)
+
+  // Mo (not connected) follows and comments; Mo cannot see the private post.
+  await mo.goto(`/u/lou_${stamp}`)
+  await mo.getByRole('button', { name: 'Follow public posts' }).click()
+  await expect(mo.getByTestId('relation')).toContainText('follow', { timeout: 30_000 })
+  await expect(mo.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
+  await expect(mo.getByTestId('posts')).not.toContainText(secret)
+  const post = mo.getByTestId('post').first()
+  await post.getByTestId('comments-toggle').click()
+  await post.getByLabel('Add a comment').fill(`hello from mo ${stamp}`)
+  await post.getByRole('button', { name: 'Reply' }).click()
+  await expect(post.getByTestId('comments')).toContainText(`hello from mo ${stamp}`, {
+    timeout: 30_000,
+  })
+
+  // Lou switches public off: logged-out readers are shut out again.
+  await lou.getByTestId('public-toggle').click()
+  await expect(lou.getByTestId('public-toggle')).not.toBeChecked({ timeout: 30_000 })
+  await visitor.goto(`/p/lou_${stamp}`)
+  await expect(visitor.getByTestId('public-status')).toHaveText(/not public/, { timeout: 30_000 })
+
+  for (const p of [lou, mo, visitor]) await p.context().close()
+})
