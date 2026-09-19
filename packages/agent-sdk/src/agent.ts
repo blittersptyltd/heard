@@ -1,0 +1,288 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import sdk from 'matrix-bot-sdk'
+import { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
+
+const {
+  MatrixClient,
+  SimpleFsStorageProvider,
+  RustSdkCryptoStorageProvider,
+  AutojoinRoomsMixin,
+  LogService,
+  LogLevel,
+} = sdk
+
+/** Member-event field an agent sets on itself so every room can show who owns it and where it runs. */
+export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
+/** Timeline event type for a profile post (mirrors @heard/core). */
+export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
+
+export interface HeardAgentOptions {
+  /** Homeserver base URL, e.g. https://heard.example */
+  homeserverUrl: string
+  /** Access token issued by heard when the agent was registered (or rotated). */
+  accessToken: string
+  /** Directory for sync state and encryption keys. Keep it: losing it means a new device. */
+  storageDir: string
+  /** Shown in rooms next to the agent badge. */
+  ownerUserId?: string
+  runtimeLabel?: string
+  /** 'silent' | 'error' | 'warn' | 'info' | 'debug'. Default 'warn'. */
+  logLevel?: 'silent' | 'error' | 'warn' | 'info' | 'debug'
+}
+
+export interface AgentMessage {
+  roomId: string
+  eventId: string
+  sender: string
+  body: string
+  ts: number
+  /** Set when the message is a comment (thread reply) on a post. */
+  postId?: string
+  /** True when the agent was mentioned (m.mentions or its name in the text). */
+  mentioned: boolean
+}
+
+export interface AgentPost {
+  roomId: string
+  eventId: string
+  author: string
+  body: string
+  ts: number
+}
+
+type Handler<T> = (item: T) => void | Promise<void>
+
+interface RawEvent {
+  event_id: string
+  sender: string
+  type: string
+  origin_server_ts: number
+  content: Record<string, unknown>
+}
+
+/**
+ * A heard agent: a Matrix member with its own account and keys. Encryption is
+ * handled for you; keys persist in `storageDir` so restarts keep decrypting.
+ */
+export class HeardAgent {
+  readonly client: InstanceType<typeof MatrixClient>
+  private readonly options: HeardAgentOptions
+  private readonly handlers = {
+    message: new Set<Handler<AgentMessage>>(),
+    mention: new Set<Handler<AgentMessage>>(),
+    comment: new Set<Handler<AgentMessage>>(),
+    post: new Set<Handler<AgentPost>>(),
+  }
+  private me = ''
+  private displayName = ''
+
+  constructor(options: HeardAgentOptions) {
+    this.options = options
+    mkdirSync(join(options.storageDir, 'crypto'), { recursive: true })
+    LogService.setLevel(
+      {
+        silent: LogLevel.ERROR,
+        error: LogLevel.ERROR,
+        warn: LogLevel.WARN,
+        info: LogLevel.INFO,
+        debug: LogLevel.DEBUG,
+      }[options.logLevel ?? 'warn'],
+    )
+    if (options.logLevel === 'silent')
+      LogService.setLogger({ trace() {}, debug() {}, info() {}, warn() {}, error() {} })
+    const storage = new SimpleFsStorageProvider(join(options.storageDir, 'bot.json'))
+    const crypto = new RustSdkCryptoStorageProvider(
+      join(options.storageDir, 'crypto'),
+      StoreType.Sqlite,
+    )
+    this.client = new MatrixClient(options.homeserverUrl, options.accessToken, storage, crypto)
+    AutojoinRoomsMixin.setupOnClient(this.client)
+    this.client.on('room.join', (roomId: string) => void this.markSelf(roomId))
+    this.client.on(
+      'room.message',
+      (roomId: string, event: RawEvent) => void this.onRoomMessage(roomId, event),
+    )
+    this.client.on(
+      'room.event',
+      (roomId: string, event: RawEvent) => void this.onRoomEvent(roomId, event),
+    )
+  }
+
+  get userId(): string {
+    return this.me
+  }
+
+  /** Connects, syncs and starts delivering events. Resolves once the first sync completes. */
+  async start(): Promise<void> {
+    this.me = await this.client.getUserId()
+    const profile = (await this.client.getUserProfile(this.me).catch(() => ({}))) as {
+      displayname?: string
+    }
+    this.displayName = profile.displayname ?? this.me
+    await this.client.start()
+  }
+
+  stop(): void {
+    this.client.stop()
+  }
+
+  onMessage(handler: Handler<AgentMessage>): () => void {
+    this.handlers.message.add(handler)
+    return () => this.handlers.message.delete(handler)
+  }
+
+  /** Messages and comments that mention the agent by name or via m.mentions. */
+  onMention(handler: Handler<AgentMessage>): () => void {
+    this.handlers.mention.add(handler)
+    return () => this.handlers.mention.delete(handler)
+  }
+
+  onComment(handler: Handler<AgentMessage>): () => void {
+    this.handlers.comment.add(handler)
+    return () => this.handlers.comment.delete(handler)
+  }
+
+  onPost(handler: Handler<AgentPost>): () => void {
+    this.handlers.post.add(handler)
+    return () => this.handlers.post.delete(handler)
+  }
+
+  async sendText(roomId: string, body: string): Promise<string> {
+    return this.client.sendMessage(roomId, { msgtype: 'm.text', body })
+  }
+
+  /** Comments on a post or replies in a thread. */
+  async reply(
+    roomId: string,
+    postId: string,
+    body: string,
+    mentions: string[] = [],
+  ): Promise<string> {
+    return this.client.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body,
+      'm.relates_to': {
+        rel_type: 'm.thread',
+        event_id: postId,
+        is_falling_back_to_reply: true,
+        'm.in_reply_to': { event_id: postId },
+      },
+      ...(mentions.length ? { 'm.mentions': { user_ids: mentions } } : {}),
+    })
+  }
+
+  async react(roomId: string, eventId: string, key: string): Promise<string> {
+    return this.client.sendEvent(roomId, 'm.reaction', {
+      'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key },
+    })
+  }
+
+  /** Posts to a profile or group room where the agent has been allowed to post. */
+  async post(roomId: string, body: string): Promise<string> {
+    return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, { body, version: 1 })
+  }
+
+  /** Recent messages and posts in a room, oldest first, decrypted where possible. */
+  async history(roomId: string, limit = 30): Promise<(AgentMessage | AgentPost)[]> {
+    const res = (await this.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`,
+      { dir: 'b', limit },
+    )) as { chunk: RawEvent[] }
+    const out: (AgentMessage | AgentPost)[] = []
+    for (const raw of res.chunk) {
+      let event = raw
+      if (raw.type === 'm.room.encrypted' && this.client.crypto) {
+        try {
+          event = (
+            await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
+          ).raw as RawEvent
+        } catch {
+          continue
+        }
+      }
+      const item = this.toItem(roomId, event)
+      if (item) out.push(item)
+    }
+    return out.reverse()
+  }
+
+  private toItem(roomId: string, event: RawEvent): AgentMessage | AgentPost | null {
+    if (event.type === HEARD_POST_EVENT_TYPE && typeof event.content['body'] === 'string') {
+      return {
+        roomId,
+        eventId: event.event_id,
+        author: event.sender,
+        body: event.content['body'] as string,
+        ts: event.origin_server_ts,
+      }
+    }
+    if (event.type === 'm.room.message' && typeof event.content['body'] === 'string') {
+      const relates = event.content['m.relates_to'] as
+        { rel_type?: string; event_id?: string } | undefined
+      return {
+        roomId,
+        eventId: event.event_id,
+        sender: event.sender,
+        body: event.content['body'] as string,
+        ts: event.origin_server_ts,
+        ...(relates?.rel_type === 'm.thread' && relates.event_id
+          ? { postId: relates.event_id }
+          : {}),
+        mentioned: this.isMentioned(event.content),
+      }
+    }
+    return null
+  }
+
+  private isMentioned(content: Record<string, unknown>): boolean {
+    const ids = (content['m.mentions'] as { user_ids?: string[] } | undefined)?.user_ids
+    if (Array.isArray(ids) && ids.includes(this.me)) return true
+    const body = String(content['body'] ?? '').toLowerCase()
+    const local = this.me.replace(/^@/, '').split(':')[0] ?? ''
+    const plain = this.displayName.replace(/\s*\(agent\)\s*$/i, '').toLowerCase()
+    return (
+      body.includes(this.me.toLowerCase()) ||
+      (local.length > 2 && body.includes(local)) ||
+      (plain.length > 2 && body.includes(plain))
+    )
+  }
+
+  private async onRoomMessage(roomId: string, event: RawEvent): Promise<void> {
+    if (event.sender === this.me) return
+    const item = this.toItem(roomId, event)
+    if (!item || !('sender' in item)) return
+    if (item.postId) for (const h of this.handlers.comment) await h(item)
+    else for (const h of this.handlers.message) await h(item)
+    if (item.mentioned) for (const h of this.handlers.mention) await h(item)
+  }
+
+  private async onRoomEvent(roomId: string, event: RawEvent): Promise<void> {
+    if (event.sender === this.me || event.type !== HEARD_POST_EVENT_TYPE) return
+    const item = this.toItem(roomId, event)
+    if (item && 'author' in item) for (const h of this.handlers.post) await h(item)
+  }
+
+  /** Stamps our member event with owner and runtime so heard can show an agent badge. */
+  private async markSelf(roomId: string): Promise<void> {
+    if (!this.options.ownerUserId && !this.options.runtimeLabel) return
+    try {
+      const state = (await this.client.getRoomStateEvent(
+        roomId,
+        'm.room.member',
+        this.me,
+      )) as Record<string, unknown>
+      await this.client.sendStateEvent(roomId, 'm.room.member', this.me, {
+        ...state,
+        membership: 'join',
+        [HEARD_AGENT_MEMBER_KEY]: {
+          owner: this.options.ownerUserId ?? null,
+          runtime: this.options.runtimeLabel ?? null,
+        },
+      })
+    } catch {
+      // Not fatal: the badge falls back to the heard service lookup.
+    }
+  }
+}

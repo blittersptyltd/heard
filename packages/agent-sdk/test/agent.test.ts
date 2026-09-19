@@ -1,0 +1,154 @@
+/**
+ * Golden test, agent half: a person invites an agent into an encrypted group, mentions it,
+ * and gets a decrypted reply; the agent restarts with the same storage and still decrypts.
+ * Requires `pnpm homeserver:up && pnpm homeserver:seed`.
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
+import { HEARD_AGENT_MEMBER_KEY, HeardAgent } from '../src/index.js'
+
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
+const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
+
+async function homeserverUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${HOMESERVER_URL}/_matrix/client/versions`)).ok
+  } catch {
+    return false
+  }
+}
+
+async function tokenFor(user: string): Promise<{ token: string; userId: string }> {
+  const res = await fetch(`${HOMESERVER_URL}/_matrix/client/v3/login`, {
+    method: 'POST',
+    body: JSON.stringify({
+      type: 'm.login.password',
+      identifier: { type: 'm.id.user', user },
+      password: PASSWORD,
+      initial_device_display_name: 'heard agent test',
+    }),
+  })
+  const json = (await res.json()) as { access_token: string; user_id: string }
+  return { token: json.access_token, userId: json.user_id }
+}
+
+describe.skipIf(!(await homeserverUp()))('heard agent', () => {
+  const alice = new HeardClient({
+    homeserverUrl: HOMESERVER_URL,
+    cryptoStore: 'memory',
+    logLevel: 'silent',
+  })
+  const storageDir = mkdtempSync(join(tmpdir(), 'heard-agent-'))
+  let agentToken = ''
+  let agentUserId = ''
+  let roomId = ''
+  let agent: HeardAgent | null = null
+
+  beforeAll(async () => {
+    await alice.login({ username: 'alice', password: PASSWORD })
+    const session = await tokenFor('agent-1')
+    agentToken = session.token
+    agentUserId = session.userId
+  })
+
+  afterAll(async () => {
+    agent?.stop()
+    if (roomId) await leaveGroup(alice.matrix, roomId).catch(() => undefined)
+    await fetch(`${HOMESERVER_URL}/_matrix/client/v3/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${agentToken}` },
+    }).catch(() => undefined)
+    await alice.logout()
+    rmSync(storageDir, { recursive: true, force: true })
+  })
+
+  it('joins when invited, answers a mention with decrypted text, and survives a restart', async () => {
+    roomId = await createGroup(alice.matrix, 'Family with agent')
+
+    agent = new HeardAgent({
+      homeserverUrl: HOMESERVER_URL,
+      accessToken: agentToken,
+      storageDir,
+      ownerUserId: alice.userId,
+      runtimeLabel: 'test runner',
+      logLevel: 'silent',
+    })
+    const pongs: AgentMessageLike[] = []
+    agent.onMention(async (m) => {
+      pongs.push(m)
+      await agent!.reply(m.roomId, m.eventId, `pong: ${m.body}`)
+    })
+    await agent.start()
+    expect(agent.userId).toBe(agentUserId)
+
+    await inviteToGroup(alice.matrix, roomId, agentUserId)
+    await alice.waitForMember(roomId, agentUserId)
+
+    // The agent marked itself with owner and runtime for the badge.
+    await waitFor(async () => {
+      const member = alice.matrix.getRoom(roomId)?.getMember(agentUserId)
+      const mark = member?.events.member?.getContent()[HEARD_AGENT_MEMBER_KEY] as
+        { owner?: string; runtime?: string } | undefined
+      return mark?.owner === alice.userId && mark.runtime === 'test runner'
+    })
+
+    // Mention → reply, decrypted on alice's side.
+    const replies: HeardMessage[] = []
+    const stop = alice.onMessage((m) => {
+      if (m.roomId === roomId && m.sender === agentUserId) replies.push(m)
+    })
+    await alice.matrix.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body: 'hey agent, ping',
+      'm.mentions': { user_ids: [agentUserId] },
+    } as never)
+    await waitFor(async () => replies.length >= 1)
+    expect(replies[0]!.body).toBe('pong: hey agent, ping')
+    expect(replies[0]!.wasEncrypted).toBe(true)
+    expect(pongs[0]!.mentioned).toBe(true)
+
+    // History is readable by the agent.
+    const history = await agent.history(roomId, 20)
+    expect(history.some((h) => 'sender' in h && h.body === 'hey agent, ping')).toBe(true)
+
+    // Restart with the same storage: same device, keys kept, still decrypts.
+    agent.stop()
+    agent = new HeardAgent({
+      homeserverUrl: HOMESERVER_URL,
+      accessToken: agentToken,
+      storageDir,
+      ownerUserId: alice.userId,
+      runtimeLabel: 'test runner',
+      logLevel: 'silent',
+    })
+    agent.onMention(async (m) => {
+      await agent!.sendText(m.roomId, `back: ${m.body}`)
+    })
+    await agent.start()
+    await alice.matrix.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body: 'agent, still there?',
+      'm.mentions': { user_ids: [agentUserId] },
+    } as never)
+    await waitFor(async () => replies.some((r) => r.body === 'back: agent, still there?'))
+    stop()
+  }, 90_000)
+})
+
+type AgentMessageLike = { mentioned: boolean }
+
+async function waitFor<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  timeoutMs = 30_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await probe()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('waitFor: timed out')
+    await new Promise((r) => setTimeout(r, 250))
+  }
+}

@@ -1,5 +1,10 @@
 {
   "extends": "@heard/config/tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "noEmit": true },
-  "include": ["src", "test", "vitest.config.ts"]
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "types": ["node"],
+    "allowSyntheticDefaultImports": true
+  },
+  "include": ["src", "test", "examples", "vitest.config.ts"]
 }

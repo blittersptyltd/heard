@@ -1,5 +1,11 @@
 {
   "extends": "@heard/config/tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist", "noEmit": false },
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "noEmit": false,
+    "types": ["node"],
+    "allowSyntheticDefaultImports": true
+  },
   "include": ["src"]
 }

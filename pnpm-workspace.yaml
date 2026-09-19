@@ -5,6 +5,7 @@ allowBuilds:
   esbuild: true
   unrs-resolver: true
   sharp: true
+  '@matrix-org/matrix-sdk-crypto-nodejs': true
 minimumReleaseAgeExclude:
   - '@expo/cli@57.0.26'
   - expo-asset@57.0.18
