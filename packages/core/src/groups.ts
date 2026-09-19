@@ -11,6 +11,7 @@ import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 import { serverName } from './connections.js'
 import { shareHistoryWith } from './history.js'
+import { agentMarkOf, isAgentMember, type AgentMark } from './agents.js'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -23,6 +24,9 @@ export interface GroupMember {
   avatarUrl: string | null
   role: GroupRole
   powerLevel: number
+  isAgent: boolean
+  agent: AgentMark | null
+  membership: 'join' | 'invite'
 }
 
 export interface GroupJoinRequest {
@@ -208,16 +212,21 @@ export function roleOf(room: Room, userId: string): GroupRole {
 
 export function groupMembers(room: Room): GroupMember[] {
   return room
-    .getJoinedMembers()
+    .getMembers()
+    .filter((m) => m.membership === KnownMembership.Join || m.membership === KnownMembership.Invite)
     .map((m) => ({
       userId: m.userId,
       displayName: m.name || null,
       avatarUrl: m.getMxcAvatarUrl() ?? null,
       powerLevel: powerLevelOf(room, m.userId),
       role: roleOf(room, m.userId),
+      isAgent: isAgentMember(m),
+      agent: agentMarkOf(room, m.userId),
+      membership: m.membership === KnownMembership.Invite ? ('invite' as const) : ('join' as const),
     }))
     .sort(
       (a, b) =>
+        Number(a.membership === 'invite') - Number(b.membership === 'invite') ||
         b.powerLevel - a.powerLevel ||
         (a.displayName ?? a.userId).localeCompare(b.displayName ?? b.userId),
     )

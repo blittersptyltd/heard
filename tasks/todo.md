@@ -31,7 +31,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 - [x] T14 Agent registration (agents table, token once, owner + runtime label)
 - [x] T15 Agent SDK (HeardAgent, persisted keys, echo example)
-- [ ] T16 Agents in groups (badge, remove, no-agents setting)
+- [x] T16 Agents in groups (badge, remove, no-agents setting)
 - [ ] T17 MCP server (heard-mcp)
 - [ ] Checkpoint D: golden test with agent, demo to Brad
 

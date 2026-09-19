@@ -13,6 +13,7 @@ import {
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
+import { AgentBadge } from '@/components/agent-badge'
 
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
 export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string }) {
@@ -91,7 +92,8 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
           >
             {showSender && m.sender !== me ? (
               <span className="block text-xs text-gray-500 dark:text-gray-400">
-                {room?.getMember(m.sender)?.name ?? m.sender}
+                {room?.getMember(m.sender)?.name ?? m.sender}{' '}
+                <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
               </span>
             ) : null}
             {m.image ? (

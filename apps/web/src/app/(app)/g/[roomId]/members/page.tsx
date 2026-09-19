@@ -2,26 +2,32 @@
 
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
+  AgentsNotAllowedError,
   acceptGroupRequest,
   declineGroupRequest,
+  groupAllowsAgents,
   groupJoinMode,
   groupJoinRequests,
   groupLinkAlias,
   groupMembers,
+  inviteAgent,
   inviteToGroup,
   leaveGroup,
   removeGroupMember,
   renameGroup,
   roleOf,
   rotateGroupLink,
+  setGroupAllowAgents,
   setGroupJoinMode,
   setGroupRole,
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
+import { AgentBadge } from '@/components/agent-badge'
 
 export default function GroupMembersPage() {
   const params = useParams<{ roomId: string }>()
@@ -34,6 +40,15 @@ export default function GroupMembersPage() {
   const [name, setName] = useState<string | null>(null)
   const [inviteId, setInviteId] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const [myAgents, setMyAgents] = useState<AgentInfo[]>([])
+
+  useEffect(() => {
+    if (!heard) return
+    agentsApi
+      .list(heard)
+      .then((r) => setMyAgents(r.agents.filter((a) => !a.revokedAt)))
+      .catch(() => setMyAgents([]))
+  }, [heard])
 
   const room = heard?.matrix.getRoom(roomId) ?? null
   if (!heard || !room) return <main className="p-6 lg:p-8">Loading…</main>
@@ -44,9 +59,12 @@ export default function GroupMembersPage() {
   const requests = groupJoinRequests(room)
   const alias = groupLinkAlias(room)
   const mode = groupJoinMode(room)
+  const allowsAgents = groupAllowsAgents(room)
   const link = alias
     ? `${window.location.origin}/g/join/${encodeURIComponent(alias.slice(1).split(':')[0] ?? '')}`
     : null
+  const inRoom = new Set(members.map((m) => m.userId))
+  const invitableAgents = myAgents.filter((a) => !inRoom.has(a.userId))
 
   async function run(key: string, action: () => Promise<unknown>, done?: string): Promise<void> {
     setBusy(key)
@@ -54,8 +72,12 @@ export default function GroupMembersPage() {
     try {
       await action()
       if (done) setNotice(done)
-    } catch {
-      setNotice('That did not work. Try again.')
+    } catch (err) {
+      setNotice(
+        err instanceof AgentsNotAllowedError
+          ? 'This group does not allow agents.'
+          : 'That did not work. Try again.',
+      )
     } finally {
       setBusy(null)
     }
@@ -175,6 +197,64 @@ export default function GroupMembersPage() {
         </section>
       ) : null}
 
+      <section className="mt-8 space-y-3">
+        <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Agents</h2>
+        {isAdmin ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              data-testid="allow-agents"
+              checked={allowsAgents}
+              disabled={busy === 'agents'}
+              onChange={(e) =>
+                run('agents', () => setGroupAllowAgents(heard.matrix, roomId, e.target.checked))
+              }
+              className="h-5 w-5"
+            />
+            Allow agents in this group
+          </label>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {allowsAgents ? 'Agents are allowed here.' : 'This group does not allow agents.'}
+          </p>
+        )}
+        {allowsAgents && invitableAgents.length > 0 ? (
+          <ul data-testid="my-agents" className="divide-y divide-gray-200 dark:divide-gray-800">
+            {invitableAgents.map((a) => (
+              <PersonRow
+                key={a.userId}
+                heard={heard}
+                userId={a.userId}
+                displayName={`${a.displayName} (agent)`}
+                avatarUrl={null}
+              >
+                <button
+                  type="button"
+                  disabled={busy === a.userId}
+                  onClick={() =>
+                    run(
+                      a.userId,
+                      () => inviteAgent(heard.matrix, roomId, a.userId),
+                      `Invited ${a.displayName}`,
+                    )
+                  }
+                  className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                >
+                  Add to group
+                </button>
+              </PersonRow>
+            ))}
+          </ul>
+        ) : allowsAgents ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Your agents can join here.{' '}
+            <Link href="/settings/agents" className="underline">
+              Manage agents
+            </Link>
+          </p>
+        ) : null}
+      </section>
+
       {isAdmin && requests.length > 0 ? (
         <section className="mt-8">
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
@@ -234,36 +314,45 @@ export default function GroupMembersPage() {
               displayName={m.displayName}
               avatarUrl={m.avatarUrl}
             >
+              {m.isAgent ? <AgentBadge heard={heard} roomId={roomId} userId={m.userId} /> : null}
               <span
                 data-testid={`role-${m.userId}`}
                 className="text-xs text-gray-500 dark:text-gray-400"
               >
-                {m.role === 'admin' ? 'Admin' : 'Member'}
+                {m.membership === 'invite' ? 'Invited' : m.role === 'admin' ? 'Admin' : 'Member'}
               </span>
               {isAdmin && m.userId !== me ? (
                 <>
+                  {!m.isAgent ? (
+                    <button
+                      type="button"
+                      disabled={busy === m.userId}
+                      onClick={() =>
+                        run(m.userId, () =>
+                          setGroupRole(
+                            heard.matrix,
+                            roomId,
+                            m.userId,
+                            m.role === 'admin' ? 'member' : 'admin',
+                          ),
+                        )
+                      }
+                      className="text-xs underline"
+                    >
+                      {m.role === 'admin' ? 'Make member' : 'Make admin'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={busy === m.userId}
                     onClick={() =>
-                      run(m.userId, () =>
-                        setGroupRole(
-                          heard.matrix,
-                          roomId,
-                          m.userId,
-                          m.role === 'admin' ? 'member' : 'admin',
-                        ),
+                      run(
+                        m.userId,
+                        () => removeGroupMember(heard.matrix, roomId, m.userId),
+                        m.isAgent
+                          ? 'Agent removed. Its owner can see that in the group.'
+                          : undefined,
                       )
-                    }
-                    className="text-xs underline"
-                  >
-                    {m.role === 'admin' ? 'Make member' : 'Make admin'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === m.userId}
-                    onClick={() =>
-                      run(m.userId, () => removeGroupMember(heard.matrix, roomId, m.userId))
                     }
                     className="text-xs text-red-600 underline"
                   >
