@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: 'heard',
   description: 'A private, messaging-based social platform for family and friends.',
   appleWebApp: { capable: true, title: 'heard', statusBarStyle: 'default' },
+  manifest: '/manifest.webmanifest',
+  icons: { icon: '/icon-192.png', apple: '/icon-192.png' },
 }
 
 export const viewport: Viewport = {

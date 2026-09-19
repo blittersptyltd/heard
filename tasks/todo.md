@@ -44,7 +44,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 ## Phase 5: Mobile
 
 - [ ] T21 Expo shell (login, feed, DM, group)
-- [ ] T22 Push notifications (gateway, Web Push, Expo push)
+- [~] T22 Push notifications: gateway + Web Push done (PWA, iPhone needs HTTPS + home-screen install); Expo push waits on T21
 
 ## Phase 6: Ship the alpha
 

@@ -19,3 +19,7 @@ allow_check_for_updates = false
 max_request_size = "24 MiB"
 log = "info"
 log_colors = false
+
+# Local only: the push gateway runs on the host (172.17.0.1), which the default
+# private-range denylist blocks. Hosted homeservers keep the default denylist.
+ip_range_denylist = []

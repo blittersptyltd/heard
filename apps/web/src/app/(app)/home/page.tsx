@@ -22,6 +22,7 @@ import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
+import { NotificationsToggle } from '@/components/notifications-toggle'
 
 export default function HomePage() {
   const router = useRouter()
@@ -123,6 +124,8 @@ export default function HomePage() {
         </div>
 
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
+
+        <NotificationsToggle heard={heard} />
 
         <Link
           href="/settings/devices"
