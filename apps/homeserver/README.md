@@ -3,7 +3,7 @@
 Local [Tuwunel](https://github.com/matrix-construct/tuwunel) homeserver for development and tests.
 
 ```bash
-pnpm homeserver:up     # start on http://localhost:6167 (data in apps/homeserver/data, ignored)
+pnpm homeserver:up     # start on http://localhost:6167 (data in the heard-homeserver-data Docker volume)
 pnpm homeserver:seed   # create admin, alice, bob, agent-1 (idempotent)
 pnpm --filter homeserver logs
 pnpm --filter homeserver reset   # stop and wipe local data

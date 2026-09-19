@@ -5,6 +5,7 @@ import {
   MsgType,
   Preset,
   RoomEvent,
+  RoomStateEvent,
   SyncState,
   Visibility,
   createClient,
@@ -171,6 +172,26 @@ export class HeardClient {
         }
       }
       this.matrix.on(RoomEvent.MyMembership, onMembership)
+    })
+  }
+
+  /**
+   * Resolves once this client sees `userId` as a joined member of the room.
+   * Send after this, not after the other side's join call, or the message may be
+   * encrypted before their device is known.
+   */
+  waitForMember(roomId: string, userId: string): Promise<void> {
+    return new Promise((resolve) => {
+      const isJoined = (): boolean =>
+        this.matrix.getRoom(roomId)?.getMember(userId)?.membership === 'join'
+      if (isJoined()) return resolve()
+      const onMembers = (): void => {
+        if (isJoined()) {
+          this.matrix.off(RoomStateEvent.Members, onMembers)
+          resolve()
+        }
+      }
+      this.matrix.on(RoomStateEvent.Members, onMembers)
     })
   }
 

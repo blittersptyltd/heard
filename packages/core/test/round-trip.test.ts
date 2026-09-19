@@ -71,6 +71,7 @@ describe.skipIf(!(await homeserverUp()))('encrypted round trip', () => {
       })
     })
     await bob.join(roomId)
+    await alice.waitForMember(roomId, bob.userId)
     await alice.sendText(roomId, secret)
 
     const message = await received

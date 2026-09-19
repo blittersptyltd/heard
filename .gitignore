@@ -16,7 +16,6 @@ next-env.d.ts
 # hosting and local tooling
 .vercel
 .railway
-apps/homeserver/data
 
 # os and editor
 .DS_Store

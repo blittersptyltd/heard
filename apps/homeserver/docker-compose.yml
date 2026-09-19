@@ -8,10 +8,14 @@ services:
     ports:
       - '6167:8008'
     volumes:
-      - ./data:/var/lib/tuwunel
+      - data:/var/lib/tuwunel
       - ./tuwunel.toml:/etc/tuwunel/tuwunel.toml:ro
     environment:
       TUWUNEL_CONFIG: /etc/tuwunel/tuwunel.toml
       # Env overrides the file. Local-only token; never reuse in a hosted environment.
       TUWUNEL_REGISTRATION_TOKEN: ${HEARD_REGISTRATION_TOKEN:-heard-local-dev}
     stop_grace_period: 2m
+
+volumes:
+  data:
+    name: heard-homeserver-data
