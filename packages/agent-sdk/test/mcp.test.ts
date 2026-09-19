@@ -1,0 +1,165 @@
+/**
+ * The MCP server, driven the way Claude Code drives it: spawn the binary over stdio,
+ * list tools, read a group and answer a mention. Requires the local homeserver.
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
+
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
+const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
+
+async function homeserverUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${HOMESERVER_URL}/_matrix/client/versions`)).ok
+  } catch {
+    return false
+  }
+}
+
+async function tokenFor(user: string): Promise<{ token: string; userId: string }> {
+  const res = await fetch(`${HOMESERVER_URL}/_matrix/client/v3/login`, {
+    method: 'POST',
+    body: JSON.stringify({
+      type: 'm.login.password',
+      identifier: { type: 'm.id.user', user },
+      password: PASSWORD,
+      initial_device_display_name: 'heard mcp test',
+    }),
+  })
+  const json = (await res.json()) as { access_token: string; user_id: string }
+  return { token: json.access_token, userId: json.user_id }
+}
+
+function textOf(result: unknown): string {
+  const content = (result as { content: { type: string; text?: string }[] }).content
+  return content.map((c) => c.text ?? '').join('')
+}
+
+describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
+  const alice = new HeardClient({
+    homeserverUrl: HOMESERVER_URL,
+    cryptoStore: 'memory',
+    logLevel: 'silent',
+  })
+  const storageDir = mkdtempSync(join(tmpdir(), 'heard-mcp-'))
+  let client: Client
+  let agentToken = ''
+  let agentUserId = ''
+  let roomId = ''
+
+  beforeAll(async () => {
+    await alice.login({ username: 'alice', password: PASSWORD })
+    const session = await tokenFor('agent-1')
+    agentToken = session.token
+    agentUserId = session.userId
+    client = new Client({ name: 'test', version: '0' })
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          join(process.cwd(), 'dist/bin/heard-mcp.js'),
+          '--token',
+          agentToken,
+          '--homeserver',
+          HOMESERVER_URL,
+          '--storage',
+          storageDir,
+          '--owner',
+          alice.userId,
+          '--runtime',
+          'mcp test',
+        ],
+        stderr: 'pipe',
+      }),
+    )
+  }, 90_000)
+
+  afterAll(async () => {
+    await client?.close().catch(() => undefined)
+    if (roomId) await leaveGroup(alice.matrix, roomId).catch(() => undefined)
+    await fetch(`${HOMESERVER_URL}/_matrix/client/v3/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${agentToken}` },
+    }).catch(() => undefined)
+    await alice.logout()
+    rmSync(storageDir, { recursive: true, force: true })
+  })
+
+  it('lists tools, sees a group it was invited to, reads it, and answers a mention', async () => {
+    const tools = (await client.listTools()).tools.map((t) => t.name).sort()
+    expect(tools).toEqual([
+      'list_rooms',
+      'post',
+      'react',
+      'read_recent',
+      'reply',
+      'send_message',
+      'wait_for_mention',
+      'whoami',
+    ])
+    expect(JSON.parse(textOf(await client.callTool({ name: 'whoami', arguments: {} })))).toEqual({
+      userId: agentUserId,
+    })
+
+    roomId = await createGroup(alice.matrix, 'MCP family')
+    await inviteToGroup(alice.matrix, roomId, agentUserId)
+    await alice.waitForMember(roomId, agentUserId)
+    await alice.sendText(roomId, 'welcome, agent')
+
+    const rooms = await waitFor(async () => {
+      const list = JSON.parse(
+        textOf(await client.callTool({ name: 'list_rooms', arguments: {} })),
+      ) as { roomId: string; name: string; kind: string }[]
+      return list.find((r) => r.roomId === roomId) ?? null
+    })
+    expect(rooms).toMatchObject({ name: 'MCP family', kind: 'shared' })
+
+    const recent = await waitFor(async () => {
+      const items = JSON.parse(
+        textOf(await client.callTool({ name: 'read_recent', arguments: { roomId, limit: 10 } })),
+      ) as { body: string }[]
+      return items.some((i) => i.body === 'welcome, agent') ? items : null
+    })
+    expect(recent.length).toBeGreaterThan(0)
+
+    // A mention arrives while the tool waits; the agent replies through send_message; alice decrypts it.
+    const replies: HeardMessage[] = []
+    const stop = alice.onMessage((m) => {
+      if (m.roomId === roomId && m.sender === agentUserId) replies.push(m)
+    })
+    const waiting = client.callTool({ name: 'wait_for_mention', arguments: { timeoutSeconds: 30 } })
+    await new Promise((r) => setTimeout(r, 500))
+    await alice.matrix.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body: 'agent, what is for dinner?',
+      'm.mentions': { user_ids: [agentUserId] },
+    } as never)
+    const mention = JSON.parse(textOf(await waiting)) as {
+      body: string
+      roomId: string
+      eventId: string
+    } | null
+    expect(mention?.body).toBe('agent, what is for dinner?')
+    await client.callTool({ name: 'send_message', arguments: { roomId, text: 'pasta' } })
+    await waitFor(async () => replies.some((r) => r.body === 'pasta' && r.wasEncrypted))
+    stop()
+  }, 90_000)
+})
+
+async function waitFor<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  timeoutMs = 30_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await probe()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('waitFor: timed out')
+    await new Promise((r) => setTimeout(r, 250))
+  }
+}

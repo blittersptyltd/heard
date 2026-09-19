@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/server.d.ts",
+      "import": "./dist/mcp/server.js"
     }
   },
   "files": [
@@ -31,10 +35,15 @@
   },
   "dependencies": {
     "@matrix-org/matrix-sdk-crypto-nodejs": "^0.4.0",
-    "matrix-bot-sdk": "^0.8.0"
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "matrix-bot-sdk": "^0.8.0",
+    "zod": "^4.6.5"
   },
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "heard-mcp": "./dist/bin/heard-mcp.js"
   }
 }

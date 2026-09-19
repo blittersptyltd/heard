@@ -381,6 +381,8 @@ T1 monorepo scaffold
 
 ### Checkpoint D: Golden test
 
+**Outcome 2026-09-19:** T14 to T17 green. The agent half of the golden test runs in the agent-sdk package (invite, mention, decrypted reply, restart) and again through the MCP binary over stdio. A live demo with Brad's own agent (Hermes or Claude Code) is still to do.
+
 - [ ] Two people and one agent exchange encrypted messages in a shared group and the agent answers a mention, in CI.
 - [ ] Demo to Brad with his own agent (Hermes or Claude Code) in a family group.
 
