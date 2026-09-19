@@ -20,15 +20,15 @@ Closest prior thinking: the 2026-05 SecureComm PRD (Blitters vault, Elon folder)
 
 ## 2. Decisions (2026-09-19)
 
-| # | Decision | Choice |
-|---|---|---|
-| D1 | Relationship to Business OS | Standalone product. Borrows BOS security baseline, route patterns and UI conventions. Not an estate service; families are not companies. |
-| D2 | Privacy model | End-to-end encrypted, server blind, for all private rooms. |
-| D3 | Public surface | A public profile is a broadcast group only the owner posts to; others comment and react. Public profiles are readable by anyone and unencrypted. |
-| D4 | Commercial model | Open source. No paid model for now. |
-| D5 | Clients | Monorepo from day one: shared TypeScript core, Next.js installable web app, Expo mobile app. |
-| D6 | Agents | Bring your own agent through an open API. heard hosts no models. |
-| D7 | Backbone | Matrix protocol. heard is the opinionated product layer; encryption, federation and the bot ecosystem are borrowed. |
+| #   | Decision                    | Choice                                                                                                                                           |
+| --- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | Relationship to Business OS | Standalone product. Borrows BOS security baseline, route patterns and UI conventions. Not an estate service; families are not companies.         |
+| D2  | Privacy model               | End-to-end encrypted, server blind, for all private rooms.                                                                                       |
+| D3  | Public surface              | A public profile is a broadcast group only the owner posts to; others comment and react. Public profiles are readable by anyone and unencrypted. |
+| D4  | Commercial model            | Open source. No paid model for now.                                                                                                              |
+| D5  | Clients                     | Monorepo from day one: shared TypeScript core, Next.js installable web app, Expo mobile app.                                                     |
+| D6  | Agents                      | Bring your own agent through an open API. heard hosts no models.                                                                                 |
+| D7  | Backbone                    | Matrix protocol. heard is the opinionated product layer; encryption, federation and the bot ecosystem are borrowed.                              |
 
 ## 3. Architecture
 

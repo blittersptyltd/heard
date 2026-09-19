@@ -48,11 +48,13 @@ T1 monorepo scaffold
 **Description:** Create the pnpm + Turborepo workspace with the seven packages as empty, typed, buildable shells and shared config (TypeScript strict, ESLint, Prettier, Vitest). No product code yet.
 
 **Acceptance criteria:**
+
 - [ ] `pnpm install`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` all pass from the root with every workspace included.
 - [ ] `apps/web` is a Next.js 16 App Router app that renders a placeholder page; `apps/mobile` is an Expo app that renders a placeholder screen.
 - [ ] `.env.example` files exist with placeholders only; `.gitignore` excludes every env and local file per the BOS security baseline.
 
 **Verification:**
+
 - [ ] Root commands above green.
 - [ ] `pnpm --filter web dev` serves the placeholder on localhost.
 
@@ -65,11 +67,13 @@ T1 monorepo scaffold
 **Description:** `apps/homeserver` holds a Docker Compose file and Tuwunel config for local development: registration disabled except by token, federation off, admin user, and a script that creates N test users. This is the target for every automated test.
 
 **Acceptance criteria:**
+
 - [ ] `pnpm homeserver:up` starts Tuwunel on a fixed local port with a persistent volume.
 - [ ] `pnpm homeserver:seed` creates admin plus test users `alice`, `bob`, `agent-1` idempotently.
 - [ ] `curl http://localhost:<port>/_matrix/client/versions` returns a spec list.
 
 **Verification:**
+
 - [ ] Manual: log in as `alice` with a raw Matrix client call and receive an access token.
 
 **Dependencies:** T1
@@ -81,11 +85,13 @@ T1 monorepo scaffold
 **Description:** `packages/core` wraps matrix-js-sdk with Rust crypto behind a small `HeardClient` API: login, create room, invite, send, subscribe. Prove two users exchange an encrypted message against the local homeserver. This test is the seed of the golden test and runs in CI.
 
 **Acceptance criteria:**
+
 - [ ] `HeardClient.login()`, `createRoom({ encrypted: true })`, `invite()`, `sendText()`, `onMessage()` exist and are typed.
 - [ ] Vitest integration test: alice creates an encrypted room, invites bob, bob joins, alice sends, bob decrypts the plaintext. Passes in Node with `useIndexedDB: false`.
 - [ ] The homeserver database contains no plaintext of the message (assert by grepping the sent string against the room event JSON via the admin API).
 
 **Verification:**
+
 - [ ] `pnpm --filter core test` green against `pnpm homeserver:up`.
 
 **Dependencies:** T2
@@ -97,11 +103,13 @@ T1 monorepo scaffold
 **Description:** Prove that an Expo app can log in and decrypt a message sent by T3's core. Try `unomed-dev/react-native-matrix-sdk` first, `linagora/react-native-matrix-crypto` second. Output is a written decision in `docs/plans/2026-09-XX-mobile-crypto-decision.md`, not product code.
 
 **Acceptance criteria:**
+
 - [ ] An Expo dev build on a real Android or iOS device logs in as bob and shows alice's decrypted message from the local homeserver.
 - [ ] Decision doc records the chosen library, build steps, known gaps, and the fallback if no-go (web-first, mobile as wrapped web view).
 - [ ] Spike code lives in `apps/mobile/spike/` and is deleted or promoted in T21, never left as dead code.
 
 **Verification:**
+
 - [ ] Screenshot or screen recording of the decrypted message attached to the Linear ticket.
 
 **Dependencies:** T3
@@ -121,11 +129,13 @@ T1 monorepo scaffold
 **Description:** Vertical slice of the heard service and web UI. Supabase table `invites` (code, created_by, uses_left, expires_at). Route handler `POST /api/signup` validates with Zod, checks the invite, registers the Matrix account through the homeserver (registration token or admin API), decrements the invite, returns nothing secret. Web signup page.
 
 **Acceptance criteria:**
+
 - [ ] A valid invite code plus username plus password creates a Matrix account and lands the user logged in on the web app.
 - [ ] Invalid, expired or exhausted codes return a safe error and no account.
 - [ ] Route is per-IP rate limited and never exposes whether a username exists beyond "taken".
 
 **Verification:**
+
 - [ ] Vitest for the route handler with a stubbed homeserver.
 - [ ] Playwright: signup happy path against local homeserver.
 
@@ -138,11 +148,13 @@ T1 monorepo scaffold
 **Description:** Web login with session persistence in IndexedDB. On first login, enable encrypted key backup and cross-signing, generate a recovery key, and show it once with a plain warning. Logout keeps backup on the server.
 
 **Acceptance criteria:**
+
 - [ ] Login persists across page reloads without re-entering a password.
 - [ ] Recovery phrase is displayed once, must be acknowledged, and is never stored by heard servers.
 - [ ] Logging in on a fresh browser with the recovery phrase restores message history from T3's test room.
 
 **Verification:**
+
 - [ ] Playwright: login, record phrase, clear storage, login again, enter phrase, see the earlier message.
 
 **Dependencies:** T5
@@ -154,11 +166,13 @@ T1 monorepo scaffold
 **Description:** On signup the client creates the user's profile room with `au.heard.group { kind: "profile" }`, power levels so only the owner can send `au.heard.post`, and default visibility connections-only (flip to public later in T13). First-run flow collects display name and photo, then offers "create your first group".
 
 **Acceptance criteria:**
+
 - [ ] Every new account has exactly one profile room with the correct state and power levels.
 - [ ] Display name and avatar are set on the Matrix profile and shown in the app header.
 - [ ] `packages/core` exposes `getProfileRoom()`, `ensureProfileRoom()` and the heard room type helpers.
 
 **Verification:**
+
 - [ ] Vitest: `ensureProfileRoom()` is idempotent.
 - [ ] Playwright: first-run flow from signup to home screen.
 
@@ -178,11 +192,13 @@ T1 monorepo scaffold
 **Description:** Profile link and QR code. Opening someone's link joins their profile room (connections-only means an invite request via knock) and offers "Message". Encrypted DM room flagged `m.direct` with `au.heard.group { kind: "dm" }`, realtime chat view.
 
 **Acceptance criteria:**
+
 - [ ] alice shares a link, bob opens it, bob is connected and can start a DM.
 - [ ] Messages appear in both browsers in real time and are encrypted (T3's plaintext assertion reused).
 - [ ] An existing DM is reused rather than duplicated.
 
 **Verification:**
+
 - [ ] Playwright with two browser contexts.
 
 **Dependencies:** T7
@@ -194,11 +210,13 @@ T1 monorepo scaffold
 **Description:** Create an encrypted shared group, invite by username or revocable link, chat, see members, admins from power levels, leave.
 
 **Acceptance criteria:**
+
 - [ ] Creator is admin; invited members can chat; a revoked link no longer admits.
 - [ ] Member list shows roles; admin can promote, remove and rename the group.
 - [ ] Leaving removes the room from the user's list and revokes keys for future messages.
 
 **Verification:**
+
 - [ ] Playwright: three users, one leaves, later messages are not visible to the leaver.
 
 **Dependencies:** T8
@@ -210,11 +228,13 @@ T1 monorepo scaffold
 **Description:** Owner composes a post (`au.heard.post`, text for now) in their profile room. Feed view lists posts newest first for the owner and connections. Power levels reject posts from anyone else.
 
 **Acceptance criteria:**
+
 - [ ] Owner can post; a connection attempting to post gets a 403 from the homeserver and the UI never offers it.
 - [ ] Feed renders posts with author, time and text, paginated backwards.
 - [ ] Home screen shows a merged feed of posts from every profile room the user is in.
 
 **Verification:**
+
 - [ ] Vitest: power-level assertion via core.
 - [ ] Playwright: post appears in bob's home feed.
 
@@ -227,11 +247,13 @@ T1 monorepo scaffold
 **Description:** Threaded comments on a post (`m.thread` relation) and reactions. In-app notification list for comments on your posts and mentions.
 
 **Acceptance criteria:**
+
 - [ ] Any member can comment and react; comments show under the post in order.
 - [ ] Owner sees a notification for new comments; mentions notify the mentioned member.
 - [ ] Comment counts and reaction tallies update live.
 
 **Verification:**
+
 - [ ] Playwright: bob comments, alice sees notification and comment.
 
 **Dependencies:** T10
@@ -243,11 +265,13 @@ T1 monorepo scaffold
 **Description:** Photos and files in DMs, groups and posts. Private rooms encrypt on device before upload; public profile media is plain. Thumbnails generated client-side. Size limits enforced by the homeserver config.
 
 **Acceptance criteria:**
+
 - [ ] An image sent in a DM is stored encrypted on the homeserver and rendered decrypted for members.
 - [ ] Posts can carry one or more images.
 - [ ] Upload over the size limit fails with a clear message.
 
 **Verification:**
+
 - [ ] Playwright upload test plus the plaintext assertion against the media repo.
 
 **Dependencies:** T8, T10
@@ -259,11 +283,13 @@ T1 monorepo scaffold
 **Description:** Owner toggles profile to public: join rule public, history world-readable, room unencrypted, existing posts re-published unencrypted after an explicit confirmation. An unauthenticated web page renders public posts and comments.
 
 **Acceptance criteria:**
+
 - [ ] Toggle to public shows a plain warning and requires confirmation; toggle back makes the room encrypted again for future posts.
 - [ ] `/u/<username>` renders public posts without a login.
 - [ ] Comments on public posts require a heard account.
 
 **Verification:**
+
 - [ ] Playwright: logged-out visitor reads a public post; cannot read a connections-only one.
 
 **Dependencies:** T10
@@ -282,11 +308,13 @@ T1 monorepo scaffold
 **Description:** Supabase table `agents` (matrix_user_id, owner_user_id, display_name, runtime_label, created_at, revoked_at). Route handler creates the agent's Matrix account, sets `au.heard.agent` in its profile (owner, runtime label), returns the access token once. Settings page to create, view and revoke agents.
 
 **Acceptance criteria:**
+
 - [ ] A logged-in person can create an agent and copy its token once; revoking logs out the agent everywhere.
 - [ ] Agent profile exposes owner and runtime label to any room it joins.
 - [ ] Only the owner can revoke or rename their agent.
 
 **Verification:**
+
 - [ ] Vitest for the route; Playwright for the settings page.
 
 **Dependencies:** T7
@@ -298,11 +326,13 @@ T1 monorepo scaffold
 **Description:** `packages/agent-sdk` (Node, Apache-2.0). `HeardAgent` connects with a token, persists crypto keys across restarts, and exposes `onMessage`, `onPost`, `onComment`, `onMention`, `post`, `reply`, `react`, `history`. Includes an `examples/echo-agent.ts`.
 
 **Acceptance criteria:**
+
 - [ ] Echo agent joins an encrypted group when invited and replies to mentions with decrypted text.
 - [ ] Restarting the agent process keeps its keys and still decrypts.
 - [ ] SDK has no dependency on `apps/web` and works against any Matrix homeserver.
 
 **Verification:**
+
 - [ ] Vitest integration: alice invites `agent-1`, mentions it, receives a reply. This is the golden test, agent half.
 
 **Dependencies:** T14
@@ -314,11 +344,13 @@ T1 monorepo scaffold
 **Description:** Invite an agent from the member picker, agent badge with owner and runtime label on messages and in the member list, remove agent, and a per-group "no agents" setting stored in `au.heard.group`.
 
 **Acceptance criteria:**
+
 - [ ] Agents are visibly distinct in every list and message.
 - [ ] A group with "no agents" rejects agent invites in the UI and core.
 - [ ] Any admin can remove an agent; the owner is told.
 
 **Verification:**
+
 - [ ] Playwright: invite echo agent, see badge, toggle no-agents, invite fails.
 
 **Dependencies:** T15, T9
@@ -330,11 +362,13 @@ T1 monorepo scaffold
 **Description:** `heard-mcp` binary in `packages/agent-sdk` exposing the SDK as MCP tools (list groups, read recent, post, reply, react, wait for mention) so Claude Code, Hermes or OpenClaw can join a group without code.
 
 **Acceptance criteria:**
+
 - [ ] `npx heard-mcp --token ...` starts and lists tools over stdio.
 - [ ] Claude Code configured with the server can read a group and reply to a mention.
 - [ ] README documents the three-line setup.
 
 **Verification:**
+
 - [ ] Manual run with Claude Code recorded in the Linear ticket.
 
 **Dependencies:** T15
@@ -353,11 +387,13 @@ T1 monorepo scaffold
 **Description:** Block a person (ignore list plus leave shared DMs), ban from a group (admin), report a message or person to the heard service (`reports` table) with the event id only, never content. Operator page lists reports.
 
 **Acceptance criteria:**
+
 - [ ] Blocked users' messages disappear locally and they cannot start a DM.
 - [ ] Banned members cannot rejoin via link.
 - [ ] Reports never carry decrypted content.
 
 **Verification:**
+
 - [ ] Playwright for block and ban; Vitest for the report route.
 
 **Dependencies:** T9, T11
@@ -369,11 +405,13 @@ T1 monorepo scaffold
 **Description:** Client-side export of every room the user is in, decrypted on device, to a zip of JSON plus media. Account deletion deactivates the Matrix account, redacts the user's events, removes heard service rows.
 
 **Acceptance criteria:**
+
 - [ ] Export downloads a zip that opens to readable JSON per room and the media files.
 - [ ] Deletion asks for the password, then leaves no rows in Supabase for that user and a deactivated Matrix account.
 - [ ] Both are reachable from settings with plain explanations.
 
 **Verification:**
+
 - [ ] Playwright export; Vitest for the delete route.
 
 **Dependencies:** T12
@@ -385,11 +423,13 @@ T1 monorepo scaffold
 **Description:** Logging in on a second device shows a single "approve from your other device" prompt. The existing device gets a notification and one tap verifies with cross-signing. Recovery phrase remains the fallback.
 
 **Acceptance criteria:**
+
 - [ ] Second browser is verified with one confirmation on the first, no emoji comparison shown by default.
 - [ ] Unverified devices are labelled in the device list and can be signed out.
 - [ ] Recovery phrase path still works when no other device is online.
 
 **Verification:**
+
 - [ ] Playwright with two contexts.
 
 **Dependencies:** T6
@@ -403,11 +443,13 @@ T1 monorepo scaffold
 **Description:** Promote the T4 spike into `apps/mobile`: login, recovery, home feed, DM and group chat on the shared core with NativeWind and shared tokens. Scope is parity for reading and chatting, not every settings page.
 
 **Acceptance criteria:**
+
 - [ ] Login, home feed, DM and group chat work on a device build for iOS and Android.
 - [ ] Same `packages/core` API as web with the mobile crypto adapter behind an interface.
 - [ ] No spike code remains.
 
 **Verification:**
+
 - [ ] Maestro flow: login, open DM, send, see reply.
 
 **Dependencies:** T4 (go), T8, T9
@@ -419,11 +461,13 @@ T1 monorepo scaffold
 **Description:** heard service push gateway implementing the Matrix push gateway API, sending Web Push to the PWA and Expo push to mobile. Payloads carry room and event ids only, never content.
 
 **Acceptance criteria:**
+
 - [ ] A DM received while the app is closed produces a notification on web and mobile.
 - [ ] Notification tap opens the right room.
 - [ ] Payloads contain no message content (assert in the gateway tests).
 
 **Verification:**
+
 - [ ] Vitest for the gateway; manual device check recorded in Linear.
 
 **Dependencies:** T8, T21
@@ -437,11 +481,13 @@ T1 monorepo scaffold
 **Description:** Tuwunel on Railway from the official template with a volume and scheduled backups, federation off. Web plus heard service on Vercel with preview and production envs. Supabase project for heard service tables. Server name decided by Brad before the first real user.
 
 **Acceptance criteria:**
+
 - [ ] Production homeserver answers `/_matrix/client/versions` on the chosen domain over TLS with `.well-known` delegation.
 - [ ] Web app signs up a real invited user end to end in production.
 - [ ] Backups restore to a fresh volume in a rehearsal.
 
 **Verification:**
+
 - [ ] Deployment checklist from the BOS security baseline completed and recorded in Linear.
 
 **Dependencies:** T18, T13
@@ -453,10 +499,12 @@ T1 monorepo scaffold
 **Description:** AGPL-3.0 at the root, Apache-2.0 in `packages/agent-sdk`, README with the philosophy and a self-host guide, CONTRIBUTING, SECURITY.md with a disclosure address, code of conduct kept short.
 
 **Acceptance criteria:**
+
 - [ ] Licence headers and files are correct per package.
 - [ ] A stranger can follow the README to run heard locally in under 30 minutes.
 
 **Verification:**
+
 - [ ] Fresh-clone test on another machine.
 
 **Dependencies:** T1
@@ -470,14 +518,14 @@ T1 monorepo scaffold
 
 ## Risks and Mitigations
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Rust crypto on Expo does not work cleanly (Hermes has no WebAssembly) | High | T4 spike with two candidate libraries before any mobile UI; fallback is web-first with a wrapped web view |
-| Encryption recovery UX loses family users | High | T6 and T20 designed and reviewed before the feed; recovery phrase shown once with plain language |
-| matrix-js-sdk in Node for agents has store and export issues | Medium | T15 may swap to matrix-bot-sdk with its Rust crypto storage provider; SDK interface stays the same |
-| Matrix spec churn | Medium | heard logic lives in `packages/core`; room hacks avoided; pin SDK versions |
-| Server name is permanent once users exist | Medium | Domain decided before T23, not before T1 |
-| Public profile toggle re-publishes previously encrypted posts | Medium | Explicit confirmation in T13; future posts only if Brad prefers |
+| Risk                                                                  | Impact | Mitigation                                                                                                |
+| --------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------- |
+| Rust crypto on Expo does not work cleanly (Hermes has no WebAssembly) | High   | T4 spike with two candidate libraries before any mobile UI; fallback is web-first with a wrapped web view |
+| Encryption recovery UX loses family users                             | High   | T6 and T20 designed and reviewed before the feed; recovery phrase shown once with plain language          |
+| matrix-js-sdk in Node for agents has store and export issues          | Medium | T15 may swap to matrix-bot-sdk with its Rust crypto storage provider; SDK interface stays the same        |
+| Matrix spec churn                                                     | Medium | heard logic lives in `packages/core`; room hacks avoided; pin SDK versions                                |
+| Server name is permanent once users exist                             | Medium | Domain decided before T23, not before T1                                                                  |
+| Public profile toggle re-publishes previously encrypted posts         | Medium | Explicit confirmation in T13; future posts only if Brad prefers                                           |
 
 ## Open Questions
 

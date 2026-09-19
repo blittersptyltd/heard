@@ -1,0 +1,11 @@
+{
+  "name": "homeserver",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tuwunel homeserver for local development (T2)",
+  "scripts": {
+    "up": "docker compose up -d",
+    "down": "docker compose down",
+    "seed": "echo 'seed script arrives in T2' && exit 1"
+  }
+}
