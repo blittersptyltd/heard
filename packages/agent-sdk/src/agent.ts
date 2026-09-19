@@ -1,7 +1,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
-import { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
+import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
+
+// StoreType is a const enum in the native module's types; 0 is Sqlite.
+const SQLITE_STORE = 0 as unknown as StoreType
 
 const {
   MatrixClient,
@@ -94,7 +97,7 @@ export class HeardAgent {
     const storage = new SimpleFsStorageProvider(join(options.storageDir, 'bot.json'))
     const crypto = new RustSdkCryptoStorageProvider(
       join(options.storageDir, 'crypto'),
-      StoreType.Sqlite,
+      SQLITE_STORE,
     )
     this.client = new MatrixClient(options.homeserverUrl, options.accessToken, storage, crypto)
     AutojoinRoomsMixin.setupOnClient(this.client)
