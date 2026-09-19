@@ -36,10 +36,19 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
 }
 
 /** Text messages currently loaded for a room, oldest first. Undecryptable events are skipped. */
+/** Live timeline plus our own not-yet-acknowledged sends (detached pending events). */
+export function timelineWithPending(room: Room): MatrixEvent[] {
+  let pending: MatrixEvent[] = []
+  try {
+    pending = room.getPendingEvents()
+  } catch {
+    // chronological ordering keeps them in the timeline already
+  }
+  return [...room.getLiveTimeline().getEvents(), ...pending]
+}
+
 export function roomMessages(room: Room): HeardMessage[] {
-  return room
-    .getLiveTimeline()
-    .getEvents()
+  return timelineWithPending(room)
     .map(toHeardMessage)
     .filter((m): m is HeardMessage => m !== null)
 }

@@ -1,4 +1,5 @@
 import {
+  PendingEventOrdering,
   ClientEvent,
   EventType,
   IndexedDBStore,
@@ -181,6 +182,8 @@ export class HeardClient {
       store,
       cryptoCallbacks: this.secretStorageKeys.callbacks(),
       logger: this.logger,
+      // heard has no calls, so never ask for TURN servers.
+      disableVoip: true,
     })
     // The SDK requires the store to start after it is attached to the client.
     await client.store.startup()
@@ -202,7 +205,11 @@ export class HeardClient {
       }
       client.on(ClientEvent.Sync, onSync)
     })
-    await client.startClient({ initialSyncLimit: 20 })
+    // Relations (reactions, comments) need pending events kept apart from the timeline.
+    await client.startClient({
+      initialSyncLimit: 20,
+      pendingEventOrdering: PendingEventOrdering.Detached,
+    })
     await synced
   }
 

@@ -10,7 +10,7 @@ import {
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
-import { loadOlder } from './timeline.js'
+import { loadOlder, timelineWithPending } from './timeline.js'
 import type { Attachment } from './attachments.js'
 
 export interface HeardPost {
@@ -66,9 +66,7 @@ export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
 
 /** Valid posts loaded for one profile room, newest first. */
 export function roomPosts(room: Room): HeardPost[] {
-  return room
-    .getLiveTimeline()
-    .getEvents()
+  return timelineWithPending(room)
     .map((event) => toHeardPost(room, event))
     .filter((p): p is HeardPost => p !== null)
     .sort((a, b) => b.ts - a.ts)
