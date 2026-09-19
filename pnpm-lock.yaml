@@ -15,7 +15,17 @@ importers:
         specifier: ^2.5.6
         version: 2.10.13
 
-  apps/homeserver: {}
+  apps/homeserver:
+    devDependencies:
+      '@heard/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/node':
+        specifier: ^22.20.3
+        version: 22.20.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   apps/mobile:
     dependencies:

@@ -2,10 +2,19 @@
   "name": "homeserver",
   "version": "0.0.0",
   "private": true,
-  "description": "Tuwunel homeserver for local development (T2)",
+  "description": "Tuwunel homeserver for local development and tests",
+  "type": "module",
   "scripts": {
-    "up": "docker compose up -d",
-    "down": "docker compose down",
-    "seed": "echo 'seed script arrives in T2' && exit 1"
+    "start": "docker compose up -d --wait",
+    "stop": "docker compose down",
+    "reset": "docker compose down && rm -rf data",
+    "logs": "docker compose logs -f tuwunel",
+    "seed": "node scripts/seed.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@heard/config": "workspace:*",
+    "@types/node": "^22.20.3",
+    "typescript": "^5.9.3"
   }
 }

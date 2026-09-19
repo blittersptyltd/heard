@@ -13,8 +13,8 @@
     "test": "turbo run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "homeserver:up": "pnpm --filter homeserver up",
-    "homeserver:down": "pnpm --filter homeserver down",
+    "homeserver:up": "pnpm --filter homeserver start",
+    "homeserver:down": "pnpm --filter homeserver stop",
     "homeserver:seed": "pnpm --filter homeserver seed"
   },
   "devDependencies": {

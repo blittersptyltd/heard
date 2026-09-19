@@ -1,0 +1,17 @@
+# Local Tuwunel homeserver for heard development and tests.
+# Port 6167 on the host maps to Tuwunel's default 8008 inside the container.
+services:
+  tuwunel:
+    image: ghcr.io/matrix-construct/tuwunel:latest
+    container_name: heard-homeserver
+    restart: unless-stopped
+    ports:
+      - '6167:8008'
+    volumes:
+      - ./data:/var/lib/tuwunel
+      - ./tuwunel.toml:/etc/tuwunel/tuwunel.toml:ro
+    environment:
+      TUWUNEL_CONFIG: /etc/tuwunel/tuwunel.toml
+      # Env overrides the file. Local-only token; never reuse in a hosted environment.
+      TUWUNEL_REGISTRATION_TOKEN: ${HEARD_REGISTRATION_TOKEN:-heard-local-dev}
+    stop_grace_period: 2m

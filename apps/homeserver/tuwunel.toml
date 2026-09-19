@@ -1,0 +1,21 @@
+# Local development homeserver. Hosted config lives with the deployment (T23), not here.
+[global]
+server_name = "localhost"
+database_path = "/var/lib/tuwunel"
+address = ["0.0.0.0"]
+port = 8008
+
+# Signup is by registration token only (token comes from TUWUNEL_REGISTRATION_TOKEN).
+allow_registration = true
+allow_guest_registration = false
+new_user_displayname_suffix = ""
+
+# Federation stays off until block, ban and report exist (T18).
+allow_federation = false
+allow_public_room_directory_over_federation = false
+allow_public_room_directory_without_auth = false
+
+allow_check_for_updates = false
+max_request_size = "24 MiB"
+log = "info"
+log_colors = false
