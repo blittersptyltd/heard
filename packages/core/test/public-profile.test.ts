@@ -13,6 +13,7 @@ import {
   feed,
   followPublic,
   isProfilePublic,
+  loadOlderFeed,
   publicAliasFor,
   roomPosts,
   setProfilePublic,
@@ -95,6 +96,8 @@ describe.skipIf(!(await homeserverUp()))('public profile', () => {
       ),
     ).rejects.toMatchObject({ httpStatus: 403 })
     await comment(bob.matrix, roomId, postId, 'nice')
+    // Joining does not backfill history; the app loads older posts on open, so do the same here.
+    await loadOlderFeed(bob.matrix, 20)
     await waitFor(async () => feed(bob.matrix).some((p) => p.eventId === postId && !p.wasEncrypted))
 
     // Off: existing followers keep access, strangers are shut out.

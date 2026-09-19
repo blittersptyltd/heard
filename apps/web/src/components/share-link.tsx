@@ -31,7 +31,10 @@ export function ShareLink({ url }: { url: string }) {
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">Your link</p>
-        <p data-testid="share-link" className="truncate font-mono text-xs text-gray-500 dark:text-gray-400">
+        <p
+          data-testid="share-link"
+          className="truncate font-mono text-xs text-gray-500 dark:text-gray-400"
+        >
           {url}
         </p>
         <button type="button" onClick={share} className="mt-2 text-sm underline">
