@@ -29,7 +29,11 @@ async function homeserverUp(): Promise<boolean> {
   }
 }
 
-const opts = { homeserverUrl: HOMESERVER_URL, cryptoStore: 'memory' as const, logLevel: 'silent' as const }
+const opts = {
+  homeserverUrl: HOMESERVER_URL,
+  cryptoStore: 'memory' as const,
+  logLevel: 'silent' as const,
+}
 
 describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', () => {
   const alice = new HeardClient(opts)
@@ -63,13 +67,23 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
     await bob.requestConnection(alice.userId)
     await waitFor(async () => alice.connectionRequests().some((r) => r.userId === bob.userId))
     await alice.acceptConnection(bob.userId)
-    await waitFor(async () => (await bob.acceptPendingProfileInvites()).length > 0 || bob.relationTo(alice.userId) === 'connected')
+    await waitFor(
+      async () =>
+        (await bob.acceptPendingProfileInvites()).length > 0 ||
+        bob.relationTo(alice.userId) === 'connected',
+    )
     await waitFor(async () => bob.relationTo(alice.userId) === 'connected')
     await alice.waitForMember(roomId, bob.userId)
     await markNotificationsSeen(alice.matrix)
 
     const postId = await createPost(alice.matrix, roomId, 'dinner on sunday?')
-    await waitFor(async () => bob.matrix.getRoom(roomId)?.getLiveTimeline().getEvents().some((e) => e.getId() === postId))
+    await waitFor(async () =>
+      bob.matrix
+        .getRoom(roomId)
+        ?.getLiveTimeline()
+        .getEvents()
+        .some((e) => e.getId() === postId),
+    )
 
     // bob comments and reacts.
     const commentId = await comment(bob.matrix, roomId, postId, 'count me in')
@@ -79,12 +93,24 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
       const list = comments(aliceRoom, postId)
       return list.length === 1 ? list : null
     })
-    expect(seen[0]).toMatchObject({ eventId: commentId, sender: bob.userId, body: 'count me in', wasEncrypted: true, postId })
+    expect(seen[0]).toMatchObject({
+      eventId: commentId,
+      sender: bob.userId,
+      body: 'count me in',
+      wasEncrypted: true,
+      postId,
+    })
     expect(commentCount(aliceRoom, postId)).toBe(1)
-    await waitFor(async () => reactions(aliceRoom, postId, alice.userId).some((t) => t.key === '❤️' && t.count === 1 && !t.mine))
+    await waitFor(async () =>
+      reactions(aliceRoom, postId, alice.userId).some(
+        (t) => t.key === '❤️' && t.count === 1 && !t.mine,
+      ),
+    )
 
     // alice is notified about both, and the unseen count reflects it.
-    await waitFor(async () => notifications(alice.matrix).filter((n) => n.postId === postId).length === 2)
+    await waitFor(
+      async () => notifications(alice.matrix).filter((n) => n.postId === postId).length === 2,
+    )
     const notes = notifications(alice.matrix).filter((n) => n.postId === postId)
     expect(notes.map((n) => n.kind).sort()).toEqual(['comment', 'reaction'])
     expect(unseenNotificationCount(alice.matrix)).toBeGreaterThanOrEqual(2)
@@ -93,18 +119,36 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
 
     // alice reacts too; bob withdraws his; tallies follow.
     await toggleReaction(alice.matrix, roomId, postId, '❤️')
-    await waitFor(async () => reactions(aliceRoom, postId, alice.userId).some((t) => t.key === '❤️' && t.count === 2 && t.mine))
+    await waitFor(async () =>
+      reactions(aliceRoom, postId, alice.userId).some(
+        (t) => t.key === '❤️' && t.count === 2 && t.mine,
+      ),
+    )
     await toggleReaction(bob.matrix, roomId, postId, '❤️')
-    await waitFor(async () => reactions(aliceRoom, postId, alice.userId).some((t) => t.key === '❤️' && t.count === 1 && t.mine))
+    await waitFor(async () =>
+      reactions(aliceRoom, postId, alice.userId).some(
+        (t) => t.key === '❤️' && t.count === 1 && t.mine,
+      ),
+    )
 
     // alice mentions bob in a reply; bob gets a mention notification.
     await comment(alice.matrix, roomId, postId, 'great, bring dessert', [bob.userId])
-    await waitFor(async () => notifications(bob.matrix).some((n) => n.kind === 'mention' && n.postId === postId && n.from === alice.userId))
-    expect(comments(bob.matrix.getRoom(roomId)!, postId).map((c) => c.body)).toEqual(['count me in', 'great, bring dessert'])
+    await waitFor(async () =>
+      notifications(bob.matrix).some(
+        (n) => n.kind === 'mention' && n.postId === postId && n.from === alice.userId,
+      ),
+    )
+    expect(comments(bob.matrix.getRoom(roomId)!, postId).map((c) => c.body)).toEqual([
+      'count me in',
+      'great, bring dessert',
+    ])
   }, 60_000)
 })
 
-async function waitFor<T>(probe: () => Promise<T | null | undefined | false>, timeoutMs = 20_000): Promise<T> {
+async function waitFor<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  timeoutMs = 20_000,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const value = await probe()

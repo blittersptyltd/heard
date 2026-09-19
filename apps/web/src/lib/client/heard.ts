@@ -1,4 +1,4 @@
-import { HeardClient, watchRooms, type HeardSession } from '@heard/core'
+import { HeardClient, shareHistoryOnJoin, watchRooms, type HeardSession } from '@heard/core'
 import { loadSession } from './session'
 
 export const HOMESERVER_URL = process.env['NEXT_PUBLIC_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -58,6 +58,7 @@ function watchProfileInvites(heard: HeardClient): void {
   }
   run()
   watchRooms(heard.matrix, run)
+  shareHistoryOnJoin(heard.matrix)
 }
 
 /** Decide where a freshly signed-in device goes next. */

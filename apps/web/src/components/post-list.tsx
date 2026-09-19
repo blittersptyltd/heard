@@ -23,8 +23,17 @@ export function when(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-export function PostList({ heard, posts, showAuthor = true }: { heard: HeardClient; posts: HeardPost[]; showAuthor?: boolean }) {
-  if (posts.length === 0) return <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
+export function PostList({
+  heard,
+  posts,
+  showAuthor = true,
+}: {
+  heard: HeardClient
+  posts: HeardPost[]
+  showAuthor?: boolean
+}) {
+  if (posts.length === 0)
+    return <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
   return (
     <ol data-testid="posts" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
       {posts.map((post) => (
@@ -34,7 +43,15 @@ export function PostList({ heard, posts, showAuthor = true }: { heard: HeardClie
   )
 }
 
-function PostItem({ heard, post, showAuthor }: { heard: HeardClient; post: HeardPost; showAuthor: boolean }) {
+function PostItem({
+  heard,
+  post,
+  showAuthor,
+}: {
+  heard: HeardClient
+  post: HeardPost
+  showAuthor: boolean
+}) {
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.author
@@ -94,7 +111,9 @@ function PostItem({ heard, post, showAuthor }: { heard: HeardClient; post: Heard
               disabled={busy === key}
               onClick={() => onReact(key)}
               className={`h-9 rounded-full border px-3 text-sm ${
-                tally?.mine ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900' : 'border-gray-300 dark:border-gray-700'
+                tally?.mine
+                  ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                  : 'border-gray-300 dark:border-gray-700'
               }`}
             >
               {key}
@@ -102,7 +121,12 @@ function PostItem({ heard, post, showAuthor }: { heard: HeardClient; post: Heard
             </button>
           )
         })}
-        <button type="button" onClick={() => setOpen((v) => !v)} data-testid="comments-toggle" className="ml-auto h-9 text-sm underline">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          data-testid="comments-toggle"
+          className="ml-auto h-9 text-sm underline"
+        >
           {count === 1 ? '1 comment' : `${count} comments`}
         </button>
       </div>
@@ -124,7 +148,11 @@ function PostItem({ heard, post, showAuthor }: { heard: HeardClient; post: Heard
               autoComplete="off"
               className="h-10 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
             />
-            <button type="submit" disabled={busy === 'comment' || !text.trim()} className="h-10 rounded-full bg-gray-900 px-4 text-sm text-white disabled:opacity-60 dark:bg-white dark:text-gray-900">
+            <button
+              type="submit"
+              disabled={busy === 'comment' || !text.trim()}
+              className="h-10 rounded-full bg-gray-900 px-4 text-sm text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+            >
               Reply
             </button>
           </form>

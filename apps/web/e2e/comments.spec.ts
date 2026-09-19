@@ -45,7 +45,11 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(ivy.getByTestId('posts')).toContainText(body, { timeout: 30_000 })
   const post = ivy.getByTestId('post').first()
   await post.getByRole('button', { name: 'React ❤️' }).click()
-  await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+    { timeout: 30_000 },
+  )
   await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('1')
   await post.getByTestId('comments-toggle').click()
   const reply = `yes please ${stamp}`
@@ -62,8 +66,12 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await halPost.getByTestId('comments-toggle').click()
   await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
   await halPost.getByRole('button', { name: 'React ❤️' }).click()
-  await expect(halPost.getByRole('button', { name: 'React ❤️' })).toContainText('2', { timeout: 30_000 })
-  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('2', { timeout: 30_000 })
+  await expect(halPost.getByRole('button', { name: 'React ❤️' })).toContainText('2', {
+    timeout: 30_000,
+  })
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('2', {
+    timeout: 30_000,
+  })
 
   await hal.getByTestId('activity-link').click()
   await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })

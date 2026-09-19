@@ -27,17 +27,35 @@ export default function NotificationsPage() {
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
       {list.length === 0 ? (
-        <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">Nothing yet. Comments, reactions and mentions land here.</p>
+        <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+          Nothing yet. Comments, reactions and mentions land here.
+        </p>
       ) : (
-        <ul data-testid="notifications" className="mt-4 divide-y divide-gray-200 dark:divide-gray-800">
+        <ul
+          data-testid="notifications"
+          className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+        >
           {list.map((n) => {
             const room = heard?.matrix.getRoom(n.roomId)
             const member = room?.getMember(n.from)
-            const label = n.kind === 'comment' ? 'commented' : n.kind === 'reaction' ? `reacted ${n.body}` : 'mentioned you'
+            const label =
+              n.kind === 'comment'
+                ? 'commented'
+                : n.kind === 'reaction'
+                  ? `reacted ${n.body}`
+                  : 'mentioned you'
             return (
-              <PersonRow key={n.eventId} heard={heard} userId={n.from} displayName={`${member?.name ?? localpart(n.from)} ${label}`} avatarUrl={member?.getMxcAvatarUrl() ?? null}>
+              <PersonRow
+                key={n.eventId}
+                heard={heard}
+                userId={n.from}
+                displayName={`${member?.name ?? localpart(n.from)} ${label}`}
+                avatarUrl={member?.getMxcAvatarUrl() ?? null}
+              >
                 <span className="text-xs text-gray-500 dark:text-gray-400">{when(n.ts)}</span>
-                {n.ts > seenAt ? <span aria-label="new" className="h-2 w-2 rounded-full bg-blue-600" /> : null}
+                {n.ts > seenAt ? (
+                  <span aria-label="new" className="h-2 w-2 rounded-full bg-blue-600" />
+                ) : null}
               </PersonRow>
             )
           })}

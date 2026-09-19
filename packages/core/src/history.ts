@@ -1,4 +1,11 @@
-import type { MatrixClient } from 'matrix-js-sdk'
+import {
+  EventType,
+  KnownMembership,
+  RoomStateEvent,
+  type MatrixClient,
+  type MatrixEvent,
+  type RoomMember,
+} from 'matrix-js-sdk'
 
 /**
  * Shares the room's past message keys with a person we just invited, so they can
@@ -21,4 +28,31 @@ export async function shareHistoryWith(
   } catch {
     return false
   }
+}
+
+/**
+ * Belt and braces for late joiners: whenever someone joins a room we created or
+ * administer, share the room's history keys with them once. The invite-time share
+ * can race a fast join; a bundle that arrives shortly after joining is still accepted.
+ */
+export function shareHistoryOnJoin(client: MatrixClient): () => void {
+  const done = new Set<string>()
+  const me = client.getUserId()
+  const onMembers = (event: MatrixEvent, _state: unknown, member: RoomMember): void => {
+    if (!me || member.userId === me || member.membership !== KnownMembership.Join) return
+    const roomId = member.roomId
+    const room = client.getRoom(roomId)
+    if (!room || room.getMyMembership() !== KnownMembership.Join) return
+    const mine =
+      room.currentState
+        .getStateEvents(EventType.RoomPowerLevels, '')
+        ?.getContent<{ users?: Record<string, number> }>().users?.[me] ?? 0
+    if (mine < 50) return
+    const key = `${roomId}|${member.userId}`
+    if (done.has(key)) return
+    done.add(key)
+    void shareHistoryWith(client, roomId, member.userId)
+  }
+  client.on(RoomStateEvent.Members, onMembers)
+  return () => client.off(RoomStateEvent.Members, onMembers)
 }

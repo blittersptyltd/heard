@@ -48,7 +48,11 @@ export async function comment(
 }
 
 function threadReplies(room: Room, postId: string): MatrixEvent[] {
-  return room.relations.getChildEventsForEvent(postId, RelationType.Thread, EventType.RoomMessage)?.getRelations() ?? []
+  return (
+    room.relations
+      .getChildEventsForEvent(postId, RelationType.Thread, EventType.RoomMessage)
+      ?.getRelations() ?? []
+  )
 }
 
 /** Decrypted comments on a post, oldest first. */
@@ -67,7 +71,12 @@ export function commentCount(room: Room, postId: string): number {
   return threadReplies(room, postId).filter((e) => !e.isRedacted()).length
 }
 
-export async function react(client: MatrixClient, roomId: string, postId: string, key: string): Promise<string> {
+export async function react(
+  client: MatrixClient,
+  roomId: string,
+  postId: string,
+  key: string,
+): Promise<string> {
   const { event_id } = await client.sendEvent(roomId, EventType.Reaction, {
     'm.relates_to': { rel_type: RelationType.Annotation, event_id: postId, key },
   })
@@ -75,9 +84,16 @@ export async function react(client: MatrixClient, roomId: string, postId: string
 }
 
 /** Removes this user's reaction with `key`, if any. */
-export async function unreact(client: MatrixClient, roomId: string, postId: string, key: string): Promise<void> {
+export async function unreact(
+  client: MatrixClient,
+  roomId: string,
+  postId: string,
+  key: string,
+): Promise<void> {
   const me = client.getUserId()
-  const relations = client.getRoom(roomId)?.relations.getChildEventsForEvent(postId, RelationType.Annotation, EventType.Reaction)
+  const relations = client
+    .getRoom(roomId)
+    ?.relations.getChildEventsForEvent(postId, RelationType.Annotation, EventType.Reaction)
   for (const event of relations?.getRelations() ?? []) {
     if (event.getSender() === me && event.getRelation()?.key === key && !event.isRedacted()) {
       await client.redactEvent(roomId, event.getId() ?? '')
@@ -87,7 +103,11 @@ export async function unreact(client: MatrixClient, roomId: string, postId: stri
 
 /** Reaction tallies for a post. */
 export function reactions(room: Room, postId: string, me: string | null): ReactionTally[] {
-  const relations = room.relations.getChildEventsForEvent(postId, RelationType.Annotation, EventType.Reaction)
+  const relations = room.relations.getChildEventsForEvent(
+    postId,
+    RelationType.Annotation,
+    EventType.Reaction,
+  )
   const sorted = relations?.getSortedAnnotationsByKey() ?? []
   return sorted
     .map(([key, events]) => {
@@ -98,17 +118,48 @@ export function reactions(room: Room, postId: string, me: string | null): Reacti
 }
 
 /** Toggle: add the reaction if we have not, remove it if we have. */
-export async function toggleReaction(client: MatrixClient, roomId: string, postId: string, key: string): Promise<void> {
+export async function toggleReaction(
+  client: MatrixClient,
+  roomId: string,
+  postId: string,
+  key: string,
+): Promise<void> {
   const room = client.getRoom(roomId)
-  const mine = room ? reactions(room, postId, client.getUserId()).some((t) => t.key === key && t.mine) : false
+  const mine = room
+    ? reactions(room, postId, client.getUserId()).some((t) => t.key === key && t.mine)
+    : false
   if (mine) await unreact(client, roomId, postId, key)
   else await react(client, roomId, postId, key)
 }
 
 export type HeardNotification =
-  | { kind: 'comment'; ts: number; roomId: string; postId: string; eventId: string; from: string; body: string }
-  | { kind: 'mention'; ts: number; roomId: string; postId: string | null; eventId: string; from: string; body: string }
-  | { kind: 'reaction'; ts: number; roomId: string; postId: string; eventId: string; from: string; body: string }
+  | {
+      kind: 'comment'
+      ts: number
+      roomId: string
+      postId: string
+      eventId: string
+      from: string
+      body: string
+    }
+  | {
+      kind: 'mention'
+      ts: number
+      roomId: string
+      postId: string | null
+      eventId: string
+      from: string
+      body: string
+    }
+  | {
+      kind: 'reaction'
+      ts: number
+      roomId: string
+      postId: string
+      eventId: string
+      from: string
+      body: string
+    }
 
 export const NOTIFICATIONS_ACCOUNT_DATA = 'au.heard.notifications'
 
@@ -127,7 +178,8 @@ export function notifications(client: MatrixClient): HeardNotification[] {
   const out: HeardNotification[] = []
   const rooms = new Map<string, Room>()
   for (const room of feedRooms(client)) rooms.set(room.roomId, room)
-  for (const room of client.getRooms()) if (room.getMyMembership() === 'join') rooms.set(room.roomId, room)
+  for (const room of client.getRooms())
+    if (room.getMyMembership() === 'join') rooms.set(room.roomId, room)
 
   for (const room of rooms.values()) {
     const myPosts = new Map<string, HeardPost>()
@@ -137,17 +189,46 @@ export function notifications(client: MatrixClient): HeardNotification[] {
       if (sender === me || event.isRedacted() || event.isDecryptionFailure()) continue
       const relation = event.getRelation()
       const eventId = event.getId() ?? ''
-      if (event.getType() === EventType.Reaction && relation?.rel_type === RelationType.Annotation && relation.event_id && myPosts.has(relation.event_id)) {
-        out.push({ kind: 'reaction', ts: event.getTs(), roomId: room.roomId, postId: relation.event_id, eventId, from: sender, body: relation.key ?? '' })
+      if (
+        event.getType() === EventType.Reaction &&
+        relation?.rel_type === RelationType.Annotation &&
+        relation.event_id &&
+        myPosts.has(relation.event_id)
+      ) {
+        out.push({
+          kind: 'reaction',
+          ts: event.getTs(),
+          roomId: room.roomId,
+          postId: relation.event_id,
+          eventId,
+          from: sender,
+          body: relation.key ?? '',
+        })
         continue
       }
       if (event.getType() !== EventType.RoomMessage) continue
       const body = event.getContent<{ body?: string }>().body ?? ''
       const postId = relation?.rel_type === RelationType.Thread ? (relation.event_id ?? null) : null
       if (mentionsMe(event, me)) {
-        out.push({ kind: 'mention', ts: event.getTs(), roomId: room.roomId, postId, eventId, from: sender, body })
+        out.push({
+          kind: 'mention',
+          ts: event.getTs(),
+          roomId: room.roomId,
+          postId,
+          eventId,
+          from: sender,
+          body,
+        })
       } else if (postId && myPosts.has(postId)) {
-        out.push({ kind: 'comment', ts: event.getTs(), roomId: room.roomId, postId, eventId, from: sender, body })
+        out.push({
+          kind: 'comment',
+          ts: event.getTs(),
+          roomId: room.roomId,
+          postId,
+          eventId,
+          from: sender,
+          body,
+        })
       }
     }
   }
@@ -155,7 +236,10 @@ export function notifications(client: MatrixClient): HeardNotification[] {
 }
 
 export function notificationsSeenAt(client: MatrixClient): number {
-  return client.getAccountData(NOTIFICATIONS_ACCOUNT_DATA)?.getContent<{ seen_ts?: number }>().seen_ts ?? 0
+  return (
+    client.getAccountData(NOTIFICATIONS_ACCOUNT_DATA)?.getContent<{ seen_ts?: number }>().seen_ts ??
+    0
+  )
 }
 
 export function unseenNotificationCount(client: MatrixClient): number {

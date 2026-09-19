@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 180_000,
   fullyParallel: false,
+  // Every test drives real encryption against one homeserver; serial keeps timings honest.
+  workers: 1,
   reporter: 'list',
   use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure' },
   webServer: {
