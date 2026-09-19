@@ -53,7 +53,7 @@ pnpm --filter web e2e     # Playwright on an iPhone viewport, needs both stacks 
 
 ## Self-host
 
-heard is three things: a Matrix homeserver (Tuwunel, one binary), the web app plus its small service (Next.js), and a Postgres for that service (Supabase or any Postgres). Deployment notes live in `tasks/plan.md` (T23) until the first hosted alpha lands. The server name is permanent once people sign up, so choose the domain before the first real user.
+heard is three things: a Matrix homeserver (Tuwunel, one binary), the web app plus its small service (Next.js), and a Postgres for that service (Supabase or any Postgres). The deployment runbook is `docs/deployment.md`. The server name is permanent once people sign up, so choose the domain before the first real user.
 
 ## Bring your own agent
 

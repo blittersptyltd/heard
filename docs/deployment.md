@@ -1,0 +1,160 @@
+# Deploying heard
+
+heard is three services: a Tuwunel homeserver (Railway), the web app plus its small service (Vercel), and a Postgres for that service (Supabase). This is the runbook for the first hosted alpha. Nothing here is automated yet; every step is deliberate, and nothing deploys from Git until the environment exists.
+
+Blitters accounts only. The Kudosity Vercel and Supabase organisations are not to be used for heard.
+
+## Decisions that must be made first
+
+| Decision                       | Why it matters                                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server name (the domain)       | It is the suffix of every user id (`@brad:heard.example`). Tuwunel cannot change it without a database wipe. Choose it before the first real signup. |
+| Federation on or off           | Off keeps every account on our server and every message inside it. On lets people talk to the wider Matrix network but exposes the server to it.     |
+| Where the homeserver lives     | Users are `@name:<server name>`; the homeserver itself runs at `matrix.<server name>`. Delegation (below) joins the two.                             |
+| Security and conduct addresses | `SECURITY.md` and `CODE_OF_CONDUCT.md` carry placeholders until real Blitters addresses exist.                                                       |
+
+The rest of this document assumes the server name is `heard.example`, the homeserver is at `matrix.heard.example`, and federation is off. Substitute the real names.
+
+## Layout
+
+```
+heard.example            Vercel: web app + heard service, serves /.well-known/matrix/*
+matrix.heard.example     Railway: Tuwunel, volume for the database, bucket for media
+<supabase project>       Supabase: invites, signup_attempts, agents, reports, push_subscriptions
+```
+
+Delegation: `heard.example/.well-known/matrix/client` tells clients the homeserver is at `https://matrix.heard.example`, and `/.well-known/matrix/server` tells other homeservers the same (only used once federation is on). Both are served by the web app from `NEXT_PUBLIC_HOMESERVER_URL`; nothing to configure beyond that variable.
+
+## 1. Supabase
+
+1. Create a project in the Blitters organisation. Region: Sydney.
+2. Apply the migrations from the repo root:
+
+   ```bash
+   supabase link --project-ref <ref>
+   supabase db push
+   ```
+
+3. Confirm with the table editor that `invites`, `signup_attempts`, `agents`, `reports` and `push_subscriptions` exist, RLS is on, and only `service_role` has grants. The migrations do this; check anyway.
+4. Insert the first invite codes (the web app has no admin UI for this yet):
+
+   ```sql
+   insert into public.invites (code, max_uses, expires_at)
+   values ('<random code>', 5, now() + interval '30 days');
+   ```
+
+5. Copy the project URL and the service role key for step 3. The service role key is never sent to the browser and lives only in Vercel's server env.
+
+## 2. Homeserver on Railway
+
+Deploy the official Tuwunel template (`railway.com/deploy/tuwunel`) into a Blitters Railway project. It creates Tuwunel with a volume at `/data` and a bucket for media, plus an Element Web service. Delete the Element service; heard is the client.
+
+Set these variables on the Tuwunel service. Nested config keys use double underscores.
+
+| Variable                              | Value                                     | Note                                                           |
+| ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
+| `TUWUNEL_SERVER_NAME`                 | `heard.example`                           | Permanent. Not the `matrix.` host.                             |
+| `TUWUNEL_ALLOW_REGISTRATION`          | `true`                                    | Signup is still token-only; the heard service holds the token. |
+| `TUWUNEL_REGISTRATION_TOKEN`          | 32+ random chars (`openssl rand -hex 24`) | Same value as `HOMESERVER_REGISTRATION_TOKEN` on Vercel.       |
+| `TUWUNEL_ALLOW_FEDERATION`            | `false`                                   | Flip only after the federation decision above.                 |
+| `TUWUNEL_WELL_KNOWN__CLIENT`          | `https://matrix.heard.example`            | Lets Tuwunel answer its own well-known too.                    |
+| `TUWUNEL_WELL_KNOWN__SERVER`          | `matrix.heard.example:443`                |                                                                |
+| `TUWUNEL_MAX_REQUEST_SIZE`            | `25165824`                                | 24 MiB, matching the local config.                             |
+| `TUWUNEL_ALLOW_CHECK_FOR_UPDATES`     | `false`                                   |                                                                |
+| `TUWUNEL_NEW_USER_DISPLAYNAME_SUFFIX` | (empty string)                            | Otherwise Tuwunel appends a suffix to every display name.      |
+
+Leave the template's `TUWUNEL_DATABASE_PATH` and media bucket settings alone. Keep the default `ip_range_denylist`; the local override in `apps/homeserver/tuwunel.toml` exists only because the dev gateway is on a private address.
+
+Then:
+
+1. Add the custom domain `matrix.heard.example` to the service. Railway issues the certificate; add the CNAME it shows.
+2. Turn on volume backups: daily and weekly schedules on the service's volume.
+3. Pin the image. The template tracks `ghcr.io/matrix-construct/tuwunel:latest`; set it to the current release tag so an upstream change never lands unreviewed.
+4. Register the first two accounts with the token, in this order, from any machine:
+
+   ```bash
+   HEARD_HOMESERVER_URL=https://matrix.heard.example \
+   HEARD_REGISTRATION_TOKEN=<token> HEARD_SEED_PASSWORD=<strong password> \
+   node apps/homeserver/scripts/seed.ts
+   ```
+
+   The seed script registers `admin`, `alice`, `bob` and `agent-1`. For production register only two accounts by hand instead (same UIA flow the script uses): `admin` first, because the first account becomes the homeserver admin, then `service`, a plain account the heard service uses to read public profiles for logged-out visitors. Give `service` its own strong password; it goes into `HOMESERVER_SERVICE_PASSWORD`.
+
+5. Check:
+
+   ```bash
+   curl https://matrix.heard.example/_matrix/client/versions
+   curl https://matrix.heard.example/_matrix/client/v3/register -X POST -d '{}'   # expect a UIA 401 listing m.login.registration_token
+   ```
+
+## 3. Web app and heard service on Vercel
+
+1. Create a project in the Blitters Vercel team from the `blittersptyltd/heard` repository. Root directory `apps/web`, framework Next.js. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings.
+2. Set the Production environment variables. Every key in `apps/web/.env.example` is required; the service refuses to start with a missing one and names the key, never the value.
+
+   | Variable                                            | Production value                                            |
+   | --------------------------------------------------- | ----------------------------------------------------------- |
+   | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heard.example`                              |
+   | `NEXT_PUBLIC_SERVER_NAME`                           | `heard.example`                                             |
+   | `HOMESERVER_REGISTRATION_TOKEN`                     | The Tuwunel token                                           |
+   | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`         | From step 1                                                 |
+   | `IP_HASH_SALT`                                      | `openssl rand -hex 24`                                      |
+   | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)              |
+   | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                  |
+   | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                      |
+   | `OPERATOR_USER_IDS`                                 | `@admin:heard.example` plus whoever reads reports           |
+   | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once |
+   | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                           |
+   | `PUSH_GATEWAY_URL`                                  | `https://heard.example/api/push/_matrix/push/v1/notify`     |
+
+   Preview deployments get their own set, pointed at a separate homeserver and Supabase project, or none at all. Never point a preview at production data.
+
+3. Add the domain `heard.example` to the project and set the DNS it shows.
+4. Deploy, then check delegation and the gateway:
+
+   ```bash
+   curl https://heard.example/.well-known/matrix/client     # {"m.homeserver":{"base_url":"https://matrix.heard.example"}}
+   curl https://heard.example/.well-known/matrix/server     # {"m.server":"matrix.heard.example:443"}
+   curl -X POST https://heard.example/api/push/_matrix/push/v1/notify -H 'content-type: application/json' -d '{"notification":{"devices":[]}}'   # {"rejected":[]}
+   ```
+
+## 4. Smoke test (a real phone)
+
+On an iPhone in Safari:
+
+1. Open `https://heard.example/signup`, use an invite code, write down the recovery key. Land on `/home`.
+2. Add to Home Screen, open from there, turn on Notifications on `/home` (Web Push on iOS works only for the installed app over HTTPS).
+3. From a second account: connect, accept, send a DM, post with a reaction and a comment, create a group and join by link, invite an agent (`heard-mcp`) and see it answer.
+4. Sign out, sign in on a second browser: approve the device from the first, or use the recovery key.
+5. Close the app; send a DM from the other account; a notification arrives; tapping it opens the DM.
+6. Export and delete a throwaway account from `/settings/data`; confirm the homeserver and Supabase hold nothing for it.
+
+## 5. Backup rehearsal
+
+Before anyone real signs up:
+
+1. In Railway, take a manual backup of the Tuwunel volume.
+2. Restore it. Railway mounts the restored copy as a new volume at `/data` and keeps the old one; review, then deploy.
+3. Sign in and read a message that existed before the backup.
+4. Record the date and outcome in Linear (BLI-1024).
+
+Media lives in the bucket, not the volume; it is not part of a volume backup. Bucket versioning or a periodic copy is the media backup and is a follow-up once media volume is known.
+
+## Security checklist
+
+From the BOS security baseline, applied to heard:
+
+- [ ] `SUPABASE_SERVICE_ROLE_KEY`, `HOMESERVER_REGISTRATION_TOKEN`, `APP_ENCRYPTION_KEY`, `VAPID_PRIVATE_KEY` and the service password are set only as server env vars, only in the intended environment.
+- [ ] RLS on every table; only `service_role` has grants (migrations 0001 to 0004).
+- [ ] Preview and Production env vars are separate. Previews never see production data.
+- [ ] Registration stays token-only; `TUWUNEL_ALLOW_REGISTRATION` is on only because the heard service registers through the token.
+- [ ] Federation matches the decision above. Off means `TUWUNEL_ALLOW_FEDERATION=false` and the server well-known is inert.
+- [ ] `OPERATOR_USER_IDS` lists exactly who may read reports.
+- [ ] Volume backups scheduled and one restore rehearsed.
+- [ ] Tuwunel image pinned to a release tag.
+- [ ] Smoke test above completed on a phone.
+- [ ] Rotate any secret that was ever pasted anywhere other than the platform's env settings.
+
+## Local development stays separate
+
+`apps/homeserver` is the local Tuwunel, server name `localhost`, and never production. The dev push gateway address (`172.17.0.1`) and the cleared `ip_range_denylist` there are local-only.
