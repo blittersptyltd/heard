@@ -100,7 +100,7 @@ T1 monorepo scaffold
 
 #### Task 4: Mobile crypto spike (go / no-go)
 
-**Description:** Prove that an Expo app can log in and decrypt a message sent by T3's core. Try `unomed-dev/react-native-matrix-sdk` first, `linagora/react-native-matrix-crypto` second. Output is a written decision in `docs/plans/2026-09-XX-mobile-crypto-decision.md`, not product code.
+**Description:** Prove that an Expo app can log in and decrypt a message sent by T3's core. Try `unomed-dev/react-native-matrix-sdk` first, `linagora/react-native-matrix-crypto` second. Output is a written decision in `docs/plans/2026-09-19-mobile-crypto-decision.md`, not product code.
 
 **Acceptance criteria:**
 
@@ -113,7 +113,7 @@ T1 monorepo scaffold
 - [ ] Screenshot or screen recording of the decrypted message attached to the Linear ticket.
 
 **Dependencies:** T3
-**Files likely touched:** `apps/mobile/spike/*`, `docs/plans/2026-09-XX-mobile-crypto-decision.md`
+**Files likely touched:** `apps/mobile/spike/*`, `docs/plans/2026-09-19-mobile-crypto-decision.md`
 **Estimated scope:** Medium
 
 ### Checkpoint A: Foundation
