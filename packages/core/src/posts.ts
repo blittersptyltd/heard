@@ -10,7 +10,6 @@ import {
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
-import { profileOwner } from './connections.js'
 import { loadOlder } from './timeline.js'
 import type { Attachment } from './attachments.js'
 
