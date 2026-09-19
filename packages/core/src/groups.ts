@@ -10,6 +10,7 @@ import {
 import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 import { serverName } from './connections.js'
+import { shareHistoryWith } from './history.js'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -182,6 +183,7 @@ export async function acceptGroupRequest(
   userId: string,
 ): Promise<void> {
   await client.invite(roomId, userId)
+  await shareHistoryWith(client, roomId, userId)
 }
 
 export async function declineGroupRequest(
@@ -252,6 +254,7 @@ export async function inviteToGroup(
   userId: string,
 ): Promise<void> {
   await client.invite(roomId, userId)
+  await shareHistoryWith(client, roomId, userId)
 }
 
 /** Leaves and forgets. Future messages are encrypted without this device. */

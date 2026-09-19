@@ -1,0 +1,130 @@
+/**
+ * Posts: the owner posts to their profile room, a connection sees it in the feed,
+ * and a connection's own "post" never appears. Requires the local homeserver.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { EventType } from 'matrix-js-sdk'
+import {
+  HeardClient,
+  createPost,
+  feed,
+  isProfileRoomOf,
+  loadOlderFeed,
+  profileAliasFor,
+  roomPosts,
+} from '../src/index.js'
+import { HEARD_POST_EVENT_TYPE } from '../src/constants.js'
+
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
+const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
+
+async function homeserverUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${HOMESERVER_URL}/_matrix/client/versions`)).ok
+  } catch {
+    return false
+  }
+}
+
+const opts = {
+  homeserverUrl: HOMESERVER_URL,
+  cryptoStore: 'memory' as const,
+  logLevel: 'silent' as const,
+}
+
+describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
+  const alice = new HeardClient(opts)
+  const bob = new HeardClient(opts)
+  let roomId: string
+
+  beforeAll(async () => {
+    await Promise.all([
+      alice.login({ username: 'alice', password: PASSWORD }),
+      bob.login({ username: 'bob', password: PASSWORD }),
+    ])
+  })
+
+  afterAll(async () => {
+    for (const room of alice.matrix.getRooms().filter((r) => isProfileRoomOf(r, alice.userId))) {
+      for (const c of [bob, alice]) {
+        await c.matrix
+          .leave(room.roomId)
+          .then(() => c.matrix.forget(room.roomId))
+          .catch(() => undefined)
+      }
+    }
+    await alice.matrix.deleteAlias(profileAliasFor(alice.userId)).catch(() => undefined)
+    await alice.matrix.setAccountData('au.heard.profile_room', {}).catch(() => undefined)
+    await bob.matrix.setAccountData(EventType.Direct, {}).catch(() => undefined)
+    await Promise.all([alice.logout(), bob.logout()])
+  })
+
+  it('owner posts appear in a connection feed; a connection cannot post', async () => {
+    roomId = await alice.ensureProfileRoom('Alice')
+    // History bundles travel only between cross-signed devices: alice's must be signed to
+    // send, bob's to receive. The app does this at signup; tests do it here.
+    await Promise.all([alice.setupRecovery(PASSWORD), bob.setupRecovery(PASSWORD)])
+
+    // alice posts before anyone follows her.
+    const first = `first post ${Date.now()}`
+    await createPost(alice.matrix, roomId, first)
+    const second = `second post ${Date.now()}`
+    await createPost(alice.matrix, roomId, second)
+
+    // bob connects; accepting shares the room's history keys with him.
+    await bob.requestConnection(alice.userId)
+    await waitFor(async () => alice.connectionRequests().some((r) => r.userId === bob.userId))
+    await alice.acceptConnection(bob.userId)
+    await waitFor(
+      async () =>
+        (await bob.acceptPendingProfileInvites()).length > 0 ||
+        bob.relationTo(alice.userId) === 'connected',
+    )
+    await waitFor(async () => bob.relationTo(alice.userId) === 'connected')
+    await alice.waitForMember(roomId, bob.userId)
+    await loadOlderFeed(bob.matrix, 20)
+
+    // bob's feed shows both earlier posts, newest first, decrypted.
+    const bobFeed = await waitFor(async () => {
+      const posts = feed(bob.matrix).filter((p) => p.roomId === roomId)
+      return posts.length >= 2 ? posts : null
+    })
+    expect(bobFeed.map((p) => p.body)).toEqual([second, first])
+    expect(bobFeed.every((p) => p.author === alice.userId && p.wasEncrypted)).toBe(true)
+
+    // bob's own "post" is ignored by everyone, including himself.
+    await bob.matrix.sendEvent(
+      roomId,
+      HEARD_POST_EVENT_TYPE as never,
+      { body: 'sneaky', version: 1 } as never,
+    )
+    await new Promise((r) => setTimeout(r, 1000))
+    expect(feed(bob.matrix).some((p) => p.body === 'sneaky')).toBe(false)
+    await waitFor(
+      async () => alice.matrix.getRoom(roomId)!.getLiveTimeline().getEvents().length > 0,
+    )
+    expect(roomPosts(alice.matrix.getRoom(roomId)!).some((p) => p.body === 'sneaky')).toBe(false)
+    expect(roomPosts(alice.matrix.getRoom(roomId)!).map((p) => p.body)).toEqual([second, first])
+
+    // Older history can be loaded without breaking anything.
+    await loadOlderFeed(bob.matrix, 10)
+    expect(
+      feed(bob.matrix)
+        .filter((p) => p.roomId === roomId)
+        .map((p) => p.body),
+    ).toEqual([second, first])
+  }, 60_000)
+})
+
+async function waitFor<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  timeoutMs = 20_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await probe()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('waitFor: timed out')
+    await new Promise((r) => setTimeout(r, 200))
+  }
+}

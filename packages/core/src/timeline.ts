@@ -1,4 +1,5 @@
 import {
+  Direction,
   RoomStateEvent,
   ClientEvent,
   EventType,
@@ -34,9 +35,22 @@ export function roomMessages(room: Room): HeardMessage[] {
     .filter((m): m is HeardMessage => m !== null)
 }
 
-/** Loads older history into the live timeline. Returns how many events are loaded now. */
+/**
+ * Loads older history into the live timeline. Returns how many events are loaded now.
+ *
+ * A room restored from the persistent store has no backwards pagination token, and
+ * the SDK's scrollback treats that as "already at the start". In that case we ask the
+ * server for the most recent messages explicitly, seed the token, and carry on.
+ */
 export async function loadOlder(client: MatrixClient, room: Room, limit = 30): Promise<number> {
-  await client.scrollback(room, limit)
+  if (room.oldState.paginationToken === null && room.getLiveTimeline().getEvents().length < limit) {
+    const res = await client.createMessagesRequest(room.roomId, null, limit, Direction.Backward)
+    const events = res.chunk.map(client.getEventMapper())
+    room.addEventsToTimeline(events, true, true, room.getLiveTimeline())
+    room.oldState.paginationToken = res.chunk.length === 0 ? null : (res.end ?? null)
+  } else {
+    await client.scrollback(room, limit)
+  }
   return room.getLiveTimeline().getEvents().length
 }
 

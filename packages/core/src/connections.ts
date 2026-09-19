@@ -6,6 +6,7 @@ import {
   type RoomMember,
 } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf, heardGroupState } from './heard-rooms.js'
+import { shareHistoryWith } from './history.js'
 
 /** Local part of a Matrix user id: `@brad:heard.au` → `brad`. */
 export function localpart(userId: string): string {
@@ -163,6 +164,8 @@ export async function acceptConnection(client: MatrixClient, userId: string): Pr
   const own = getProfileRoom(client)
   if (!own) throw new Error('heard: no profile room')
   await client.invite(own.roomId, userId)
+  // A connection can read the profile's earlier posts.
+  await shareHistoryWith(client, own.roomId, userId)
 }
 
 /** Decline a request: their knock becomes a leave. They can knock again. */

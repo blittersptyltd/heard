@@ -2,11 +2,14 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import type { ProfileRelation } from '@heard/core'
+import { looksLikeProfileRoomOf, type ProfileRelation } from '@heard/core'
 import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
+import { PostComposer } from '@/components/post-composer'
+import { PostList } from '@/components/post-list'
+import { useRoomPosts } from '@/lib/client/use-feed'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -49,6 +52,14 @@ export default function ProfilePage() {
 
   const relation: ProfileRelation = heard ? heard.relationTo(userId) : 'none'
   void version
+  const profileRoomId =
+    relation === 'self'
+      ? (heard?.profileRoomId ?? null)
+      : (heard?.matrix
+          .getRooms()
+          .find((r) => r.getMyMembership() === 'join' && looksLikeProfileRoomOf(r, userId))
+          ?.roomId ?? null)
+  const posts = useRoomPosts(heard, profileRoomId)
 
   async function connect(): Promise<void> {
     if (!heard) return
@@ -129,6 +140,17 @@ export default function ProfilePage() {
               </SecondaryButton>
             ) : null}
           </div>
+          {heard && relation === 'self' && profileRoomId ? (
+            <div className="mt-6">
+              <PostComposer heard={heard} roomId={profileRoomId} />
+            </div>
+          ) : null}
+          {heard && profileRoomId ? (
+            <section className="mt-6">
+              <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Posts</h2>
+              <PostList heard={heard} posts={posts} showAuthor={false} />
+            </section>
+          ) : null}
         </>
       )}
     </main>

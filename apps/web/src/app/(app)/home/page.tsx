@@ -16,6 +16,9 @@ import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/pro
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { AppHeader } from '@/components/app-header'
 import { ShareLink } from '@/components/share-link'
+import { PostComposer } from '@/components/post-composer'
+import { PostList } from '@/components/post-list'
+import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
 
 export default function HomePage() {
@@ -27,6 +30,8 @@ export default function HomePage() {
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const version = useRoomsVersion(heard)
   void version
+  const { posts, loadOlder } = useFeed(heard)
+  const [olderBusy, setOlderBusy] = useState(false)
 
   useEffect(() => {
     if (session === null) {
@@ -90,6 +95,27 @@ export default function HomePage() {
       </p>
 
       <section className="mt-6 space-y-6">
+        {heard?.profileRoomId ? <PostComposer heard={heard} roomId={heard.profileRoomId} /> : null}
+
+        <div>
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Feed</h2>
+          {heard ? <PostList heard={heard} posts={posts} /> : null}
+          {posts.length > 0 ? (
+            <button
+              type="button"
+              disabled={olderBusy}
+              onClick={async () => {
+                setOlderBusy(true)
+                await loadOlder().catch(() => false)
+                setOlderBusy(false)
+              }}
+              className="mt-2 text-sm underline"
+            >
+              {olderBusy ? 'Loading…' : 'Load older'}
+            </button>
+          ) : null}
+        </div>
+
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
 
         <Link
