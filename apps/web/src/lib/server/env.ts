@@ -9,6 +9,8 @@ const schema = z.object({
   IP_HASH_SALT: z.string().min(16),
   HOMESERVER_SERVICE_USER: z.string().min(1),
   HOMESERVER_SERVICE_PASSWORD: z.string().min(8),
+  /** 32 bytes as 64 hex chars. Encrypts agent passwords at rest. */
+  APP_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 })

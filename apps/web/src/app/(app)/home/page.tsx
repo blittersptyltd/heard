@@ -122,6 +122,15 @@ export default function HomePage() {
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
 
         <Link
+          href="/settings/agents"
+          data-testid="agents-link"
+          className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+        >
+          <span className="font-medium">Agents</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">Bring your own</span>
+        </Link>
+
+        <Link
           href="/connections"
           data-testid="people-link"
           className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"

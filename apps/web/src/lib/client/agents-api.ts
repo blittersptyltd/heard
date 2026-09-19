@@ -1,0 +1,64 @@
+import type { HeardClient } from '@heard/core'
+
+export interface AgentInfo {
+  userId: string
+  ownerUserId: string
+  displayName: string
+  runtimeLabel: string
+  createdAt: string
+  revokedAt: string | null
+}
+
+async function call<T>(heard: HeardClient, path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+      ...(init.headers ?? {}),
+    },
+  })
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string }
+  if (!res.ok) throw new Error(json.error ?? `http_${res.status}`)
+  return json
+}
+
+export const agentsApi = {
+  list: (heard: HeardClient) => call<{ agents: AgentInfo[] }>(heard, '/api/agents'),
+  create: (
+    heard: HeardClient,
+    input: { slug: string; displayName: string; runtimeLabel: string },
+  ) =>
+    call<{ agent: AgentInfo; accessToken: string }>(heard, '/api/agents', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  act: (
+    heard: HeardClient,
+    agentId: string,
+    body:
+      | { action: 'rotate' }
+      | { action: 'revoke' }
+      | { action: 'rename'; displayName: string; runtimeLabel?: string },
+  ) =>
+    call<{ agent: AgentInfo; accessToken?: string }>(
+      heard,
+      `/api/agents/${encodeURIComponent(agentId)}`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+}
+
+const lookupCache = new Map<string, AgentInfo | null>()
+
+/** Batch lookup of agent accounts, cached per tab. Non-agents resolve to null. */
+export async function lookupAgents(ids: string[]): Promise<Map<string, AgentInfo | null>> {
+  const missing = ids.filter((id) => /^@agent\./.test(id) && !lookupCache.has(id))
+  if (missing.length) {
+    const res = await fetch(
+      `/api/agents/lookup?ids=${encodeURIComponent(missing.join(','))}`,
+    ).catch(() => null)
+    const json = res && res.ok ? ((await res.json()) as { agents: AgentInfo[] }) : { agents: [] }
+    for (const id of missing) lookupCache.set(id, json.agents.find((a) => a.userId === id) ?? null)
+  }
+  return new Map(ids.map((id) => [id, lookupCache.get(id) ?? null]))
+}
