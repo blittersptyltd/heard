@@ -49,5 +49,5 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 ## Phase 6: Ship the alpha
 
 - [ ] T23 Deploy (Tuwunel on Railway, web on Vercel, Supabase, domain)
-- [ ] T24 Licence and public repo docs
+- [x] T24 Licence and public repo docs
 - [ ] Checkpoint E: family and friends invited

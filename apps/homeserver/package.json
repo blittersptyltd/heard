@@ -16,5 +16,6 @@
     "@heard/config": "workspace:*",
     "@types/node": "^22.20.3",
     "typescript": "^5.9.3"
-  }
+  },
+  "license": "AGPL-3.0-only"
 }

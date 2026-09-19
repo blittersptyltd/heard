@@ -25,5 +25,6 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "private": true
+  "private": true,
+  "license": "AGPL-3.0-only"
 }
