@@ -11,11 +11,19 @@ import {
   type Room,
 } from 'matrix-js-sdk'
 import type { HeardMessage } from './client.js'
+import { imageAttachmentOf } from './attachments.js'
 
 export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
-  if (event.getType() !== EventType.RoomMessage || event.isDecryptionFailure()) return null
-  const content = event.getContent<{ msgtype?: string; body?: string }>()
-  if (content.msgtype !== MsgType.Text || typeof content.body !== 'string') return null
+  if (
+    event.getType() !== EventType.RoomMessage ||
+    event.isDecryptionFailure() ||
+    event.isRedacted()
+  )
+    return null
+  const content = event.getContent<Record<string, unknown> & { msgtype?: string; body?: string }>()
+  const image = imageAttachmentOf(content)
+  if (!image && content.msgtype !== MsgType.Text) return null
+  if (typeof content.body !== 'string') return null
   return {
     roomId: event.getRoomId() ?? '',
     eventId: event.getId() ?? '',
@@ -23,6 +31,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     body: content.body,
     wasEncrypted: event.isEncrypted(),
     ts: event.getTs(),
+    ...(image ? { image } : {}),
   }
 }
 

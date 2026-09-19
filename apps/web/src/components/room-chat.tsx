@@ -2,18 +2,24 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
+  UploadTooLargeError,
   loadOlder,
   roomMessages,
+  sendImage,
   watchRoom,
   type HeardClient,
   type HeardMessage,
 } from '@heard/core'
+import { prepareImage } from '@/lib/client/images'
+import { AttachmentImage } from '@/components/attachment-image'
+import { PhotoPicker } from '@/components/photo-picker'
 
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
 export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string }) {
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
@@ -40,9 +46,29 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
     const body = text.trim()
     if (!body) return
     setSending(true)
+    setError(null)
     try {
       await heard.sendText(roomId, body)
       setText('')
+    } catch {
+      setError('Could not send. Try again.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function sendPhotos(files: File[]): Promise<void> {
+    setSending(true)
+    setError(null)
+    try {
+      for (const file of files)
+        await sendImage(heard.matrix, roomId, await prepareImage(file), file.name || 'Photo')
+    } catch (err) {
+      setError(
+        err instanceof UploadTooLargeError
+          ? `That photo is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
+          : 'Could not send the photo.',
+      )
     } finally {
       setSending(false)
     }
@@ -68,22 +94,43 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
                 {room?.getMember(m.sender)?.name ?? m.sender}
               </span>
             ) : null}
-            {m.body}
+            {m.image ? (
+              <AttachmentImage
+                heard={heard}
+                attachment={m.image}
+                alt={m.body}
+                className="max-w-xs"
+              />
+            ) : (
+              m.body
+            )}
           </li>
         ))}
         <div ref={bottom} />
       </ol>
+      {error ? (
+        <p data-testid="chat-error" className="text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
       <form
         onSubmit={send}
-        className="sticky bottom-0 flex gap-2 bg-white pt-2 pb-[env(safe-area-inset-bottom)] dark:bg-gray-950"
+        className="sticky bottom-0 flex items-center gap-2 bg-white pt-2 pb-[env(safe-area-inset-bottom)] dark:bg-gray-950"
       >
+        <PhotoPicker
+          id={`chat-photo-${roomId}`}
+          testId="chat-photo-input"
+          multiple
+          disabled={sending}
+          onPick={sendPhotos}
+        />
         <input
           aria-label="Message"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Message"
           autoComplete="off"
-          className="h-12 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
+          className="h-12 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
         />
         <button
           type="submit"

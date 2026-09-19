@@ -1,0 +1,180 @@
+import { EventType, MsgType, type MatrixClient, type Room } from 'matrix-js-sdk'
+import {
+  decryptAttachment,
+  encryptAttachment,
+  type IEncryptedFile,
+} from 'matrix-encrypt-attachment'
+
+/** An image or file attached to a message or post. Encrypted (`file`) in private rooms, plain (`url`) in public ones. */
+export interface Attachment {
+  /** Encrypted file descriptor (mxc url, key, iv, hashes). Present in encrypted rooms. */
+  file?: IEncryptedFile & { url: string }
+  /** Plain mxc url. Present in unencrypted rooms only. */
+  url?: string
+  info: { mimetype: string; size: number; w?: number; h?: number }
+  /** Optional small preview, same encryption rules as the main file. */
+  thumbnail?: Attachment
+}
+
+export interface UploadInput {
+  blob: Blob
+  mimetype: string
+  width?: number
+  height?: number
+  thumbnail?: { blob: Blob; mimetype: string; width: number; height: number }
+}
+
+export class UploadTooLargeError extends Error {
+  constructor(
+    public readonly size: number,
+    public readonly limit: number,
+  ) {
+    super(`heard: file is ${size} bytes, the limit is ${limit} bytes`)
+    this.name = 'UploadTooLargeError'
+  }
+}
+
+let cachedLimit: { client: MatrixClient; limit: number } | null = null
+
+/** Server upload limit in bytes (m.upload.size). Falls back to 24 MiB if the server does not say. */
+export async function mediaUploadLimit(client: MatrixClient): Promise<number> {
+  if (cachedLimit?.client === client) return cachedLimit.limit
+  const config = await client.getMediaConfig(true).catch(() => null)
+  const limit = config?.['m.upload.size'] ?? 24 * 1024 * 1024
+  cachedLimit = { client, limit }
+  return limit
+}
+
+async function uploadOne(
+  client: MatrixClient,
+  encrypted: boolean,
+  blob: Blob,
+  mimetype: string,
+): Promise<Pick<Attachment, 'file' | 'url'>> {
+  if (!encrypted) {
+    const { content_uri } = await client.uploadContent(blob, {
+      type: mimetype,
+      includeFilename: false,
+    })
+    return { url: content_uri }
+  }
+  const { data, info } = await encryptAttachment(await blob.arrayBuffer())
+  const { content_uri } = await client.uploadContent(new Blob([data]), {
+    type: 'application/octet-stream',
+    includeFilename: false,
+  })
+  return { file: { ...info, url: content_uri } }
+}
+
+/**
+ * Uploads an attachment for a room. In an encrypted room the bytes are encrypted
+ * on this device first and the server only ever stores ciphertext.
+ */
+export async function uploadAttachment(
+  client: MatrixClient,
+  room: Room,
+  input: UploadInput,
+): Promise<Attachment> {
+  const limit = await mediaUploadLimit(client)
+  if (input.blob.size > limit) throw new UploadTooLargeError(input.blob.size, limit)
+  const encrypted = room.hasEncryptionStateEvent()
+  const main = await uploadOne(client, encrypted, input.blob, input.mimetype)
+  const attachment: Attachment = {
+    ...main,
+    info: { mimetype: input.mimetype, size: input.blob.size, w: input.width, h: input.height },
+  }
+  if (input.thumbnail) {
+    const thumb = await uploadOne(client, encrypted, input.thumbnail.blob, input.thumbnail.mimetype)
+    attachment.thumbnail = {
+      ...thumb,
+      info: {
+        mimetype: input.thumbnail.mimetype,
+        size: input.thumbnail.blob.size,
+        w: input.thumbnail.width,
+        h: input.thumbnail.height,
+      },
+    }
+  }
+  return attachment
+}
+
+/** Downloads (through authenticated media) and decrypts if needed. */
+export async function downloadAttachment(
+  client: MatrixClient,
+  attachment: Attachment,
+): Promise<Blob> {
+  const mxc = attachment.file?.url ?? attachment.url
+  if (!mxc) throw new Error('heard: attachment has no url')
+  const http = client.mxcUrlToHttp(mxc, undefined, undefined, undefined, false, true, true)
+  if (!http) throw new Error('heard: cannot resolve media url')
+  const res = await fetch(http, {
+    headers: { Authorization: `Bearer ${client.getAccessToken() ?? ''}` },
+  })
+  if (!res.ok) throw new Error(`heard: media download failed (${res.status})`)
+  const bytes = await res.arrayBuffer()
+  if (!attachment.file) return new Blob([bytes], { type: attachment.info.mimetype })
+  const plain = await decryptAttachment(bytes, attachment.file)
+  return new Blob([plain], { type: attachment.info.mimetype })
+}
+
+/** Sends an image message (m.image) to a room, encrypted on device in private rooms. */
+export async function sendImage(
+  client: MatrixClient,
+  roomId: string,
+  input: UploadInput,
+  body = 'Photo',
+): Promise<string> {
+  const room = client.getRoom(roomId)
+  if (!room) throw new Error('heard: unknown room')
+  const attachment = await uploadAttachment(client, room, input)
+  const content: Record<string, unknown> = {
+    msgtype: MsgType.Image,
+    body,
+    info: {
+      ...attachment.info,
+      ...(attachment.thumbnail
+        ? attachment.thumbnail.file
+          ? { thumbnail_file: attachment.thumbnail.file, thumbnail_info: attachment.thumbnail.info }
+          : { thumbnail_url: attachment.thumbnail.url, thumbnail_info: attachment.thumbnail.info }
+        : {}),
+    },
+    ...(attachment.file ? { file: attachment.file } : { url: attachment.url }),
+  }
+  const { event_id } = await client.sendEvent(roomId, EventType.RoomMessage, content as never)
+  return event_id
+}
+
+/** Reads an m.image message's attachment, if any. */
+export function imageAttachmentOf(content: Record<string, unknown>): Attachment | null {
+  if (content['msgtype'] !== MsgType.Image) return null
+  const info = (content['info'] ?? {}) as Record<string, unknown>
+  const file = content['file'] as (IEncryptedFile & { url: string }) | undefined
+  const url = content['url'] as string | undefined
+  if (!file && !url) return null
+  const thumbFile = info['thumbnail_file'] as (IEncryptedFile & { url: string }) | undefined
+  const thumbUrl = info['thumbnail_url'] as string | undefined
+  const thumbInfo = (info['thumbnail_info'] ?? {}) as Record<string, unknown>
+  return {
+    file,
+    url,
+    info: {
+      mimetype: String(info['mimetype'] ?? 'image/jpeg'),
+      size: Number(info['size'] ?? 0),
+      w: info['w'] as number | undefined,
+      h: info['h'] as number | undefined,
+    },
+    thumbnail:
+      thumbFile || thumbUrl
+        ? {
+            file: thumbFile,
+            url: thumbUrl,
+            info: {
+              mimetype: String(thumbInfo['mimetype'] ?? 'image/jpeg'),
+              size: Number(thumbInfo['size'] ?? 0),
+              w: thumbInfo['w'] as number | undefined,
+              h: thumbInfo['h'] as number | undefined,
+            },
+          }
+        : undefined,
+  }
+}

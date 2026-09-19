@@ -1,0 +1,64 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
+
+const cache = new Map<string, string>()
+
+/** Renders an attachment through the authenticated media API, decrypting on the device. */
+export function AttachmentImage({
+  heard,
+  attachment,
+  alt = '',
+  className = '',
+}: {
+  heard: HeardClient
+  attachment: Attachment
+  alt?: string
+  className?: string
+}) {
+  const [loaded, setLoaded] = useState<Record<string, string>>({})
+  const [full, setFull] = useState(false)
+  const source = full || !attachment.thumbnail ? attachment : attachment.thumbnail
+  const key = source.file?.url ?? source.url ?? ''
+  const src = cache.get(key) ?? loaded[key] ?? null
+
+  useEffect(() => {
+    if (cache.has(key)) return
+    let cancelled = false
+    downloadAttachment(heard.matrix, source)
+      .then((blob) => {
+        if (cancelled) return
+        const url = URL.createObjectURL(blob)
+        cache.set(key, url)
+        setLoaded((prev) => ({ ...prev, [key]: url }))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [heard, source, key])
+
+  if (!src) {
+    return (
+      <div
+        data-testid="attachment-loading"
+        style={{
+          aspectRatio:
+            source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : undefined,
+        }}
+        className={`w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800 ${className}`}
+      />
+    )
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- object URL from decrypted bytes
+    <img
+      src={src}
+      alt={alt}
+      data-testid="attachment-image"
+      onClick={() => setFull((v) => !v)}
+      className={`w-full cursor-zoom-in rounded-lg object-cover ${className}`}
+    />
+  )
+}

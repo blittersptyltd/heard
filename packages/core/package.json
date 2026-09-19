@@ -28,6 +28,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "matrix-encrypt-attachment": "^1.0.3",
     "matrix-js-sdk": "^42.4.0"
   }
 }

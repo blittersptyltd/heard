@@ -17,6 +17,7 @@ import {
 } from 'matrix-js-sdk'
 import { MEGOLM_ALGORITHM } from './constants.js'
 import { createLogger, type LogLevel } from './logger.js'
+import type { Attachment } from './attachments.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import {
   acceptConnection,
@@ -84,6 +85,8 @@ export interface HeardMessage {
   wasEncrypted: boolean
   /** Server timestamp, ms since epoch. */
   ts: number
+  /** Present for image messages. */
+  image?: Attachment
 }
 
 export type Unsubscribe = () => void

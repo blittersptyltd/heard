@@ -14,6 +14,7 @@ import {
   type HeardPost,
 } from '@heard/core'
 import { Avatar } from '@/components/person'
+import { AttachmentImage } from '@/components/attachment-image'
 
 export function when(ts: number): string {
   const diff = Date.now() - ts
@@ -97,7 +98,21 @@ function PostItem({
       ) : (
         <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
       )}
-      <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
+      {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
+      {post.images.length ? (
+        <div
+          className={`mt-3 grid gap-2 ${post.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
+          data-testid="post-images"
+        >
+          {post.images.map((image, i) => (
+            <AttachmentImage
+              key={image.file?.url ?? image.url ?? i}
+              heard={heard}
+              attachment={image}
+            />
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {QUICK_REACTIONS.map((key) => {

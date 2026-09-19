@@ -11,6 +11,7 @@ import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { profileOwner } from './connections.js'
 import { loadOlder } from './timeline.js'
+import type { Attachment } from './attachments.js'
 
 export interface HeardPost {
   roomId: string
@@ -20,11 +21,13 @@ export interface HeardPost {
   body: string
   ts: number
   wasEncrypted: boolean
+  images: Attachment[]
 }
 
 export interface PostContent {
   body: string
   version: 1
+  images?: Attachment[]
 }
 
 /** Sends a post to a profile room. Only the owner's posts count (see isValidPost). */
@@ -32,8 +35,9 @@ export async function createPost(
   client: MatrixClient,
   roomId: string,
   body: string,
+  images: Attachment[] = [],
 ): Promise<string> {
-  const content: PostContent = { body, version: 1 }
+  const content: PostContent = { body, version: 1, ...(images.length ? { images } : {}) }
   const { event_id } = await client.sendEvent(
     roomId,
     HEARD_POST_EVENT_TYPE as never,
@@ -54,6 +58,9 @@ export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
     body: content.body,
     ts: event.getTs(),
     wasEncrypted: event.isEncrypted(),
+    images: Array.isArray(content.images)
+      ? content.images.filter((i) => i && (i.file?.url || i.url))
+      : [],
   }
 }
 
