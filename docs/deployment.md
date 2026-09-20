@@ -15,12 +15,12 @@ Blitters accounts only. The Kudosity Vercel and Supabase organisations are not t
 
 ## Provisioned so far (2026-09-20)
 
-| Piece    | State                                                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Supabase | Project `heard` (ref `ofrahpygjtgbkypojgiu`, Blitters org, Sydney). Migrations 0001 to 0004 applied. First invite code still to insert (step 1). |
-| Vercel   | Project `heard` created in the Blitters team. Not yet linked to GitHub, no root directory, no env vars, no domain.                               |
-| Railway  | Nothing yet. Project creation and the template deploy need to run from Brad's terminal (see step 2).                                             |
-| DNS      | `heardme.app` and `joinheard.me` are registered at nameserver.net.au and parked. No records set yet.                                             |
+| Piece    | State                                                                                                                                                                                                                                                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase | Project `heard` (ref `ofrahpygjtgbkypojgiu`, Blitters org, Sydney). Migrations 0001 to 0004 applied. First invite code inserted (10 uses, 60 days).                                                                                                                                                                       |
+| Vercel   | Project `heard` in the Blitters team: GitHub connected, Root Directory `apps/web`, Next.js preset, all 15 production env vars set, domain `heardme.app` attached (waiting on DNS). First production deploy next.                                                                                                          |
+| Railway  | Project `heard` (Blitters workspace), service `tuwunel` from the official image, volume at `/var/lib/tuwunel`, live at `https://tuwunel-production-87da.up.railway.app`. Custom domain `matrix.heardme.app` added, waiting on DNS. Accounts `admin` and `service` registered. Backups schedule and image pin still to do. |
+| DNS      | `heardme.app` and `joinheard.me` are registered at nameserver.net.au and parked. No records set yet.                                                                                                                                                                                                                      |
 
 ## Layout
 
@@ -111,7 +111,7 @@ Then, in the dashboard:
 
 ## 3. Web app and heard service on Vercel
 
-1. The project `heard` exists in the Blitters Vercel team with `blittersptyltd/heard` connected (`vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`). Two settings have no CLI and must be set in the dashboard under Settings, General: Root Directory `apps/web` and Framework Preset Next.js (it currently reads `.` and Other). Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. Production deploys come from `main` after that.
+1. The project `heard` exists in the Blitters Vercel team with `blittersptyltd/heard` connected (`vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`). Two settings have no CLI and were set through the REST API (`PATCH /v9/projects/heard`; the dashboard equivalent is Settings, General): Root Directory `apps/web` and Framework Preset Next.js. The build command lives in `apps/web/vercel.json`: `cd ../.. && pnpm turbo run build --filter=web`, so the workspace packages (`@heard/core`, `@heard/ui`) build before the app. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. Production deploys come from `main` after that.
 2. Set the Production environment variables. Every key in `apps/web/.env.example` is required; the service refuses to start with a missing one and names the key, never the value.
 
    | Variable                                            | Production value                                            |
