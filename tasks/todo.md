@@ -50,4 +50,4 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 - [x] T23 Deploy: live at heardme.app and verified from Brad's iPhone 2026-09-20; backups and image pin waived while prototyping (Brad's call)
 - [x] T24 Licence and public repo docs
-- [ ] Checkpoint E: family and friends invited (needs in-app invites)
+- [ ] Checkpoint E: family and friends invited (in-app invites shipped 2026-09-20; Brad invites people from Home)
