@@ -54,47 +54,44 @@ Delegation: `heardme.app/.well-known/matrix/client` tells clients the homeserver
 
 ## 2. Homeserver on Railway
 
-Deploy the official Tuwunel template (`railway.com/deploy/tuwunel`) into a Blitters Railway project. It creates Tuwunel with a volume at `/data` and a bucket for media, plus an Element Web service. Delete the Element service; heard is the client.
-
-From a terminal that is logged in to Railway (`railway whoami`), in `apps/homeserver`:
+The community "Tuwunel" template on Railway is unverified, has no deployments and prompts interactively, so heard runs the official image as a plain service instead. From a logged-in terminal (`railway whoami`) in `apps/homeserver`:
 
 ```bash
-railway init --name heard --workspace 309d6383-8fb8-46fe-8355-2930ebe3eac4   # Blitters workspace
-railway deploy -t tuwunel
-railway service                      # pick the Tuwunel service, then set the variables below
-railway domain matrix.heardme.app    # prints the CNAME to add at the registrar
+railway init --name heard --workspace 309d6383-8fb8-46fe-8355-2930ebe3eac4   # Blitters workspace (done 2026-09-20)
+railway add --image ghcr.io/matrix-construct/tuwunel:latest --service tuwunel --json \
+  --variables "TUWUNEL_SERVER_NAME=heardme.app" --variables "TUWUNEL_REGISTRATION_TOKEN=<token>" \
+  --variables "TUWUNEL_ADDRESS=0.0.0.0" --variables "TUWUNEL_PORT=8008" --variables "PORT=8008" \
+  --variables "TUWUNEL_DATABASE_PATH=/var/lib/tuwunel" \
+  --variables "TUWUNEL_ALLOW_REGISTRATION=true" --variables "TUWUNEL_ALLOW_GUEST_REGISTRATION=false" \
+  --variables "TUWUNEL_ALLOW_FEDERATION=false" \
+  --variables "TUWUNEL_ALLOW_PUBLIC_ROOM_DIRECTORY_OVER_FEDERATION=false" \
+  --variables "TUWUNEL_ALLOW_PUBLIC_ROOM_DIRECTORY_WITHOUT_AUTH=false" \
+  --variables "TUWUNEL_WELL_KNOWN__CLIENT=https://matrix.heardme.app" \
+  --variables "TUWUNEL_WELL_KNOWN__SERVER=matrix.heardme.app:443" \
+  --variables "TUWUNEL_MAX_REQUEST_SIZE=25165824" --variables "TUWUNEL_DB_POOL_MAX_WORKERS=64" \
+  --variables "TUWUNEL_ROCKSDB_DIRECT_IO=false" --variables "TUWUNEL_LOG=info" --variables "TUWUNEL_LOG_COLORS=false"
+railway service link tuwunel
+railway volume add --mount-path /var/lib/tuwunel --json     # database and media
+railway domain --port 8008 --json                            # Railway-provided domain, for testing before DNS
+railway domain matrix.heardme.app --port 8008 --json         # prints the CNAME for the registrar
 ```
 
-Set these variables on the Tuwunel service. Nested config keys use double underscores.
+Two of those variables are what make Tuwunel run on Railway at all. Railway caps a container at 1000 tasks and Tuwunel's database pool defaults to 1024 worker threads, so it dies at start with "Resource temporarily unavailable" until `TUWUNEL_DB_POOL_MAX_WORKERS` is lowered. `PORT=8008` is how Railway's proxy learns the port; without it every request is a 502. The sandbox has no io_uring, so RocksDB logs "CreateIOUring failed" once and carries on; direct I/O is off to match. Keep the default `ip_range_denylist`; the local override in `apps/homeserver/tuwunel.toml` exists only because the dev gateway is on a private address.
 
-| Variable                              | Value                                     | Note                                                           |
-| ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| `TUWUNEL_SERVER_NAME`                 | `heardme.app`                             | Permanent. Not the `matrix.` host.                             |
-| `TUWUNEL_ALLOW_REGISTRATION`          | `true`                                    | Signup is still token-only; the heard service holds the token. |
-| `TUWUNEL_REGISTRATION_TOKEN`          | 32+ random chars (`openssl rand -hex 24`) | Same value as `HOMESERVER_REGISTRATION_TOKEN` on Vercel.       |
-| `TUWUNEL_ALLOW_FEDERATION`            | `false`                                   | Flip only after the federation decision above.                 |
-| `TUWUNEL_WELL_KNOWN__CLIENT`          | `https://matrix.heardme.app`              | Lets Tuwunel answer its own well-known too.                    |
-| `TUWUNEL_WELL_KNOWN__SERVER`          | `matrix.heardme.app:443`                  |                                                                |
-| `TUWUNEL_MAX_REQUEST_SIZE`            | `25165824`                                | 24 MiB, matching the local config.                             |
-| `TUWUNEL_ALLOW_CHECK_FOR_UPDATES`     | `false`                                   |                                                                |
-| `TUWUNEL_NEW_USER_DISPLAYNAME_SUFFIX` | (empty string)                            | Otherwise Tuwunel appends a suffix to every display name.      |
+Variables can be changed later with `railway variable set KEY=value --service tuwunel`. Nested keys use double underscores. `TUWUNEL_NEW_USER_DISPLAYNAME_SUFFIX` must be set to an empty string in the dashboard (the CLI refuses empty values); Tuwunel's default appends an emoji to every display name.
 
-Leave the template's `TUWUNEL_DATABASE_PATH` and media bucket settings alone. Keep the default `ip_range_denylist`; the local override in `apps/homeserver/tuwunel.toml` exists only because the dev gateway is on a private address.
+Then, in the dashboard:
 
-Then:
-
-1. Add the custom domain `matrix.heardme.app` to the service. Railway issues the certificate; add the CNAME it shows.
+1. Add the CNAME the custom-domain command printed at the registrar. Railway issues the certificate.
 2. Turn on volume backups: daily and weekly schedules on the service's volume.
-3. Pin the image. The template tracks `ghcr.io/matrix-construct/tuwunel:latest`; set it to the current release tag so an upstream change never lands unreviewed.
-4. Register the first two accounts with the token, in this order, from any machine:
+3. Pin the image to the current release tag (`v1.9.1` at the time of writing) so an upstream change never lands unreviewed.
+4. Register the first two accounts, in this order. `admin` first, because the first account becomes the homeserver admin; then `service`, a plain account the heard service uses to read public profiles for logged-out visitors. Each gets its own strong password (the service one goes into `HOMESERVER_SERVICE_PASSWORD` on Vercel). Until DNS moves, use the Railway-provided URL in place of `https://matrix.heardme.app`.
 
    ```bash
-   HEARD_HOMESERVER_URL=https://matrix.heardme.app \
-   HEARD_REGISTRATION_TOKEN=<token> HEARD_SEED_PASSWORD=<strong password> \
-   node apps/homeserver/scripts/seed.ts
+   cd apps/homeserver
+   HEARD_HOMESERVER_URL=https://matrix.heardme.app HEARD_REGISTRATION_TOKEN=<token> HEARD_PASSWORD=<admin password> pnpm register admin
+   HEARD_HOMESERVER_URL=https://matrix.heardme.app HEARD_REGISTRATION_TOKEN=<token> HEARD_PASSWORD=<service password> pnpm register service
    ```
-
-   The seed script registers `admin`, `alice`, `bob` and `agent-1`. For production register only two accounts by hand instead (same UIA flow the script uses): `admin` first, because the first account becomes the homeserver admin, then `service`, a plain account the heard service uses to read public profiles for logged-out visitors. Give `service` its own strong password; it goes into `HOMESERVER_SERVICE_PASSWORD`.
 
 5. Check:
 

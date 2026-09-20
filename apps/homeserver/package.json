@@ -10,7 +10,8 @@
     "reset": "docker compose down -v",
     "logs": "docker compose logs -f tuwunel",
     "seed": "node scripts/seed.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "register": "node scripts/register.ts"
   },
   "devDependencies": {
     "@heard/config": "workspace:*",
