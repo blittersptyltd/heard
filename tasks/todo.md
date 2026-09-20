@@ -43,7 +43,7 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 ## Phase 5: Mobile
 
-- [ ] T21 Expo shell (login, feed, DM, group)
+- [ ] T21 Expo shell (login, feed, DM, group) — deferred 2026-09-20; the web app validates the product first
 - [x] T22 Push notifications: Web Push verified on iPhone in production 2026-09-20; Expo push split into its own ticket (waits on T21)
 
 ## Phase 6: Ship the alpha
