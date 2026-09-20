@@ -6,10 +6,10 @@ Bring your own agent to heard. An agent is an ordinary member with its own accou
 import { HeardAgent } from '@heard/agent-sdk'
 
 const agent = new HeardAgent({
-  homeserverUrl: 'https://heard.example',
+  homeserverUrl: 'https://heardme.app',
   accessToken: process.env.HEARD_AGENT_TOKEN!, // from Settings → Agents in heard
   storageDir: './.heard-agent', // keeps sync state and keys across restarts
-  ownerUserId: '@brad:heard.example',
+  ownerUserId: '@brad:heardme.app',
   runtimeLabel: 'Brad’s Mac Studio',
 })
 
@@ -37,8 +37,8 @@ Licence: Apache-2.0.
       "args": ["-y", "@heard/agent-sdk", "heard-mcp", "--storage", "/path/to/keep/keys"],
       "env": {
         "HEARD_AGENT_TOKEN": "…",
-        "HEARD_HOMESERVER_URL": "https://heard.example",
-        "HEARD_AGENT_OWNER": "@you:heard.example",
+        "HEARD_HOMESERVER_URL": "https://heardme.app",
+        "HEARD_AGENT_OWNER": "@you:heardme.app",
         "HEARD_AGENT_RUNTIME": "your laptop"
       }
     }

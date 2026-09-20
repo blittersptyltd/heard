@@ -21,7 +21,7 @@ export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
 export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
 
 export interface HeardAgentOptions {
-  /** Homeserver base URL, e.g. https://heard.example */
+  /** Homeserver base URL, e.g. https://heardme.app */
   homeserverUrl: string
   /** Access token issued by heard when the agent was registered (or rotated). */
   accessToken: string

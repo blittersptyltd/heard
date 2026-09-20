@@ -6,24 +6,31 @@ Blitters accounts only. The Kudosity Vercel and Supabase organisations are not t
 
 ## Decisions that must be made first
 
-| Decision                       | Why it matters                                                                                                                                       |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server name (the domain)       | It is the suffix of every user id (`@brad:heard.example`). Tuwunel cannot change it without a database wipe. Choose it before the first real signup. |
-| Federation on or off           | Off keeps every account on our server and every message inside it. On lets people talk to the wider Matrix network but exposes the server to it.     |
-| Where the homeserver lives     | Users are `@name:<server name>`; the homeserver itself runs at `matrix.<server name>`. Delegation (below) joins the two.                             |
-| Security and conduct addresses | `SECURITY.md` and `CODE_OF_CONDUCT.md` carry placeholders until real Blitters addresses exist.                                                       |
+| Decision                       | Why it matters                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server name (the domain)       | It is the suffix of every user id (`@brad:heardme.app`). Tuwunel cannot change it without a database wipe. Choose it before the first real signup. |
+| Federation on or off           | Off keeps every account on our server and every message inside it. On lets people talk to the wider Matrix network but exposes the server to it.   |
+| Where the homeserver lives     | Users are `@name:<server name>`; the homeserver itself runs at `matrix.<server name>`. Delegation (below) joins the two.                           |
+| Security and conduct addresses | `SECURITY.md` and `CODE_OF_CONDUCT.md` carry placeholders until real Blitters addresses exist.                                                     |
 
-The rest of this document assumes the server name is `heard.example`, the homeserver is at `matrix.heard.example`, and federation is off. Substitute the real names.
+## Provisioned so far (2026-09-20)
+
+| Piece    | State                                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Supabase | Project `heard` (ref `ofrahpygjtgbkypojgiu`, Blitters org, Sydney). Migrations 0001 to 0004 applied. First invite code still to insert (step 1). |
+| Vercel   | Project `heard` created in the Blitters team. Not yet linked to GitHub, no root directory, no env vars, no domain.                               |
+| Railway  | Nothing yet. Project creation and the template deploy need to run from Brad's terminal (see step 2).                                             |
+| DNS      | `heardme.app` and `joinheard.me` are registered at nameserver.net.au and parked. No records set yet.                                             |
 
 ## Layout
 
 ```
-heard.example            Vercel: web app + heard service, serves /.well-known/matrix/*
-matrix.heard.example     Railway: Tuwunel, volume for the database, bucket for media
+heardme.app            Vercel: web app + heard service, serves /.well-known/matrix/*
+matrix.heardme.app     Railway: Tuwunel, volume for the database, bucket for media
 <supabase project>       Supabase: invites, signup_attempts, agents, reports, push_subscriptions
 ```
 
-Delegation: `heard.example/.well-known/matrix/client` tells clients the homeserver is at `https://matrix.heard.example`, and `/.well-known/matrix/server` tells other homeservers the same (only used once federation is on). Both are served by the web app from `NEXT_PUBLIC_HOMESERVER_URL`; nothing to configure beyond that variable.
+Delegation: `heardme.app/.well-known/matrix/client` tells clients the homeserver is at `https://matrix.heardme.app`, and `/.well-known/matrix/server` tells other homeservers the same (only used once federation is on). Both are served by the web app from `NEXT_PUBLIC_HOMESERVER_URL`; nothing to configure beyond that variable.
 
 ## 1. Supabase
 
@@ -39,8 +46,8 @@ Delegation: `heard.example/.well-known/matrix/client` tells clients the homeserv
 4. Insert the first invite codes (the web app has no admin UI for this yet):
 
    ```sql
-   insert into public.invites (code, max_uses, expires_at)
-   values ('<random code>', 5, now() + interval '30 days');
+   supabase db query --linked --project-ref ofrahpygjtgbkypojgiu \
+     "insert into public.invites (code, created_by, uses_left, expires_at) values ('<random code>', null, 5, now() + interval '30 days')"
    ```
 
 5. Copy the project URL and the service role key for step 3. The service role key is never sent to the browser and lives only in Vercel's server env.
@@ -49,16 +56,25 @@ Delegation: `heard.example/.well-known/matrix/client` tells clients the homeserv
 
 Deploy the official Tuwunel template (`railway.com/deploy/tuwunel`) into a Blitters Railway project. It creates Tuwunel with a volume at `/data` and a bucket for media, plus an Element Web service. Delete the Element service; heard is the client.
 
+From a terminal that is logged in to Railway (`railway whoami`), in `apps/homeserver`:
+
+```bash
+railway init --name heard --workspace 309d6383-8fb8-46fe-8355-2930ebe3eac4   # Blitters workspace
+railway deploy -t tuwunel
+railway service                      # pick the Tuwunel service, then set the variables below
+railway domain matrix.heardme.app    # prints the CNAME to add at the registrar
+```
+
 Set these variables on the Tuwunel service. Nested config keys use double underscores.
 
 | Variable                              | Value                                     | Note                                                           |
 | ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| `TUWUNEL_SERVER_NAME`                 | `heard.example`                           | Permanent. Not the `matrix.` host.                             |
+| `TUWUNEL_SERVER_NAME`                 | `heardme.app`                             | Permanent. Not the `matrix.` host.                             |
 | `TUWUNEL_ALLOW_REGISTRATION`          | `true`                                    | Signup is still token-only; the heard service holds the token. |
 | `TUWUNEL_REGISTRATION_TOKEN`          | 32+ random chars (`openssl rand -hex 24`) | Same value as `HOMESERVER_REGISTRATION_TOKEN` on Vercel.       |
 | `TUWUNEL_ALLOW_FEDERATION`            | `false`                                   | Flip only after the federation decision above.                 |
-| `TUWUNEL_WELL_KNOWN__CLIENT`          | `https://matrix.heard.example`            | Lets Tuwunel answer its own well-known too.                    |
-| `TUWUNEL_WELL_KNOWN__SERVER`          | `matrix.heard.example:443`                |                                                                |
+| `TUWUNEL_WELL_KNOWN__CLIENT`          | `https://matrix.heardme.app`              | Lets Tuwunel answer its own well-known too.                    |
+| `TUWUNEL_WELL_KNOWN__SERVER`          | `matrix.heardme.app:443`                  |                                                                |
 | `TUWUNEL_MAX_REQUEST_SIZE`            | `25165824`                                | 24 MiB, matching the local config.                             |
 | `TUWUNEL_ALLOW_CHECK_FOR_UPDATES`     | `false`                                   |                                                                |
 | `TUWUNEL_NEW_USER_DISPLAYNAME_SUFFIX` | (empty string)                            | Otherwise Tuwunel appends a suffix to every display name.      |
@@ -67,13 +83,13 @@ Leave the template's `TUWUNEL_DATABASE_PATH` and media bucket settings alone. Ke
 
 Then:
 
-1. Add the custom domain `matrix.heard.example` to the service. Railway issues the certificate; add the CNAME it shows.
+1. Add the custom domain `matrix.heardme.app` to the service. Railway issues the certificate; add the CNAME it shows.
 2. Turn on volume backups: daily and weekly schedules on the service's volume.
 3. Pin the image. The template tracks `ghcr.io/matrix-construct/tuwunel:latest`; set it to the current release tag so an upstream change never lands unreviewed.
 4. Register the first two accounts with the token, in this order, from any machine:
 
    ```bash
-   HEARD_HOMESERVER_URL=https://matrix.heard.example \
+   HEARD_HOMESERVER_URL=https://matrix.heardme.app \
    HEARD_REGISTRATION_TOKEN=<token> HEARD_SEED_PASSWORD=<strong password> \
    node apps/homeserver/scripts/seed.ts
    ```
@@ -83,46 +99,48 @@ Then:
 5. Check:
 
    ```bash
-   curl https://matrix.heard.example/_matrix/client/versions
-   curl https://matrix.heard.example/_matrix/client/v3/register -X POST -d '{}'   # expect a UIA 401 listing m.login.registration_token
+   curl https://matrix.heardme.app/_matrix/client/versions
+   curl https://matrix.heardme.app/_matrix/client/v3/register -X POST -d '{}'   # expect a UIA 401 listing m.login.registration_token
    ```
 
 ## 3. Web app and heard service on Vercel
 
-1. Create a project in the Blitters Vercel team from the `blittersptyltd/heard` repository. Root directory `apps/web`, framework Next.js. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings.
+1. The project `heard` exists in the Blitters Vercel team. In the dashboard: Settings, Git, connect `blittersptyltd/heard`; Settings, General, Root Directory `apps/web`, framework Next.js. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. From a terminal, the same is `vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`; the root directory still has to be set in the dashboard.
 2. Set the Production environment variables. Every key in `apps/web/.env.example` is required; the service refuses to start with a missing one and names the key, never the value.
 
    | Variable                                            | Production value                                            |
    | --------------------------------------------------- | ----------------------------------------------------------- |
-   | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heard.example`                              |
-   | `NEXT_PUBLIC_SERVER_NAME`                           | `heard.example`                                             |
+   | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heardme.app`                                |
+   | `NEXT_PUBLIC_SERVER_NAME`                           | `heardme.app`                                               |
    | `HOMESERVER_REGISTRATION_TOKEN`                     | The Tuwunel token                                           |
    | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`         | From step 1                                                 |
    | `IP_HASH_SALT`                                      | `openssl rand -hex 24`                                      |
    | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)              |
    | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                  |
    | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                      |
-   | `OPERATOR_USER_IDS`                                 | `@admin:heard.example` plus whoever reads reports           |
+   | `OPERATOR_USER_IDS`                                 | `@admin:heardme.app` plus whoever reads reports             |
    | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once |
    | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                           |
-   | `PUSH_GATEWAY_URL`                                  | `https://heard.example/api/push/_matrix/push/v1/notify`     |
+   | `PUSH_GATEWAY_URL`                                  | `https://heardme.app/api/push/_matrix/push/v1/notify`       |
+
+   From a terminal in `apps/web` after linking, each value goes in with `printf '%s' "<value>" | vercel env add <KEY> production`.
 
    Preview deployments get their own set, pointed at a separate homeserver and Supabase project, or none at all. Never point a preview at production data.
 
-3. Add the domain `heard.example` to the project and set the DNS it shows.
+3. Add the domain `heardme.app` to the project and set the DNS it shows.
 4. Deploy, then check delegation and the gateway:
 
    ```bash
-   curl https://heard.example/.well-known/matrix/client     # {"m.homeserver":{"base_url":"https://matrix.heard.example"}}
-   curl https://heard.example/.well-known/matrix/server     # {"m.server":"matrix.heard.example:443"}
-   curl -X POST https://heard.example/api/push/_matrix/push/v1/notify -H 'content-type: application/json' -d '{"notification":{"devices":[]}}'   # {"rejected":[]}
+   curl https://heardme.app/.well-known/matrix/client     # {"m.homeserver":{"base_url":"https://matrix.heardme.app"}}
+   curl https://heardme.app/.well-known/matrix/server     # {"m.server":"matrix.heardme.app:443"}
+   curl -X POST https://heardme.app/api/push/_matrix/push/v1/notify -H 'content-type: application/json' -d '{"notification":{"devices":[]}}'   # {"rejected":[]}
    ```
 
 ## 4. Smoke test (a real phone)
 
 On an iPhone in Safari:
 
-1. Open `https://heard.example/signup`, use an invite code, write down the recovery key. Land on `/home`.
+1. Open `https://heardme.app/signup`, use an invite code, write down the recovery key. Land on `/home`.
 2. Add to Home Screen, open from there, turn on Notifications on `/home` (Web Push on iOS works only for the installed app over HTTPS).
 3. From a second account: connect, accept, send a DM, post with a reaction and a comment, create a group and join by link, invite an agent (`heard-mcp`) and see it answer.
 4. Sign out, sign in on a second browser: approve the device from the first, or use the recovery key.

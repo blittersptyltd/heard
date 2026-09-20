@@ -1,7 +1,7 @@
 /**
  * The smallest useful heard agent: joins where invited, answers when mentioned.
  *
- *   HEARD_HOMESERVER_URL=https://heard.example HEARD_AGENT_TOKEN=... node examples/echo-agent.ts
+ *   HEARD_HOMESERVER_URL=https://heardme.app HEARD_AGENT_TOKEN=... node examples/echo-agent.ts
  */
 import { HeardAgent } from '../src/index.js'
 
