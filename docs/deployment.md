@@ -80,9 +80,18 @@ Two of those variables are what make Tuwunel run on Railway at all. Railway caps
 
 Variables can be changed later with `railway variable set KEY=value --service tuwunel`. Nested keys use double underscores. `TUWUNEL_NEW_USER_DISPLAYNAME_SUFFIX` must be set to an empty string in the dashboard (the CLI refuses empty values); Tuwunel's default appends an emoji to every display name.
 
+DNS for the homeserver, at nameserver.net.au (zone `heardme.app`), as printed by the custom-domain command on 2026-09-20:
+
+| Type  | Host                     | Value                                                                             |
+| ----- | ------------------------ | --------------------------------------------------------------------------------- |
+| CNAME | `matrix`                 | `uj34bfzt.up.railway.app`                                                         |
+| TXT   | `_railway-verify.matrix` | `railway-verify=88baf7e7864671a9611a7bc3a7c77f5e585c6c091567fd9af462d4d6c023a3df` |
+
+Both are required: the CNAME routes traffic, the TXT proves ownership. Railway answers 404 on the domain until the TXT is verified, then issues the certificate. `railway domain status matrix.heardme.app` shows progress.
+
 Then, in the dashboard:
 
-1. Add the CNAME the custom-domain command printed at the registrar. Railway issues the certificate.
+1. Nothing more for the domain once DNS is in place.
 2. Turn on volume backups: daily and weekly schedules on the service's volume.
 3. Pin the image to the current release tag (`v1.9.1` at the time of writing) so an upstream change never lands unreviewed.
 4. Register the first two accounts, in this order. `admin` first, because the first account becomes the homeserver admin; then `service`, a plain account the heard service uses to read public profiles for logged-out visitors. Each gets its own strong password (the service one goes into `HOMESERVER_SERVICE_PASSWORD` on Vercel). Until DNS moves, use the Railway-provided URL in place of `https://matrix.heardme.app`.
@@ -124,7 +133,13 @@ Then, in the dashboard:
 
    Preview deployments get their own set, pointed at a separate homeserver and Supabase project, or none at all. Never point a preview at production data.
 
-3. Add the domain `heardme.app` to the project and set the DNS it shows.
+3. The domain `heardme.app` is attached to the project (`vercel domains add heardme.app heard`). DNS at nameserver.net.au, as printed by `vercel domains verify heardme.app` on 2026-09-20:
+
+   | Type | Host | Value          |
+   | ---- | ---- | -------------- |
+   | A    | `@`  | `216.150.1.1`  |
+   | A    | `@`  | `216.150.16.1` |
+
 4. Deploy, then check delegation and the gateway:
 
    ```bash
