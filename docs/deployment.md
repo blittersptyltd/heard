@@ -15,12 +15,12 @@ Blitters accounts only. The Kudosity Vercel and Supabase organisations are not t
 
 ## Provisioned so far (2026-09-20)
 
-| Piece    | State                                                                                                                                                                                                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase | Project `heard` (ref `ofrahpygjtgbkypojgiu`, Blitters org, Sydney). Migrations 0001 to 0004 applied. First invite code inserted (10 uses, 60 days).                                                                                                                                                                       |
-| Vercel   | Project `heard` in the Blitters team: GitHub connected, Root Directory `apps/web`, Next.js preset, all 15 production env vars set, domain `heardme.app` attached (waiting on DNS). First production deploy next.                                                                                                          |
-| Railway  | Project `heard` (Blitters workspace), service `tuwunel` from the official image, volume at `/var/lib/tuwunel`, live at `https://tuwunel-production-87da.up.railway.app`. Custom domain `matrix.heardme.app` added, waiting on DNS. Accounts `admin` and `service` registered. Backups schedule and image pin still to do. |
-| DNS      | `heardme.app` and `joinheard.me` are registered at nameserver.net.au and parked. No records set yet.                                                                                                                                                                                                                      |
+| Piece    | State                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase | Project `heard` (ref `ofrahpygjtgbkypojgiu`, Blitters org, Sydney). Migrations 0001 to 0004 applied. First invite code inserted (10 uses, 60 days).                                                                                                                                                                                                                          |
+| Vercel   | Project `heard` in the Blitters team: GitHub connected, Root Directory `apps/web`, Next.js preset, all 15 production env vars set, domain `heardme.app` attached (waiting on DNS). First production deploy is Ready; the `*.vercel.app` URL sits behind Vercel Authentication, the custom domain will not. Functions pinned to Sydney (`regions` in `apps/web/vercel.json`). |
+| Railway  | Project `heard` (Blitters workspace), service `tuwunel` from the official image, volume at `/var/lib/tuwunel`, live at `https://tuwunel-production-87da.up.railway.app`. Custom domain `matrix.heardme.app` added, waiting on DNS. Accounts `admin` and `service` registered. Backups schedule and image pin still to do.                                                    |
+| DNS      | `heardme.app` and `joinheard.me` are registered at nameserver.net.au and parked. No records set yet.                                                                                                                                                                                                                                                                         |
 
 ## Layout
 
@@ -140,7 +140,7 @@ Then, in the dashboard:
    | A    | `@`  | `216.150.1.1`  |
    | A    | `@`  | `216.150.16.1` |
 
-4. Deploy, then check delegation and the gateway:
+4. Pushes to `main` deploy production. Deployment URLs under `*.vercel.app` are behind Vercel Authentication by default (Standard Protection), so probes go through the custom domain once DNS resolves. Check delegation and the gateway:
 
    ```bash
    curl https://heardme.app/.well-known/matrix/client     # {"m.homeserver":{"base_url":"https://matrix.heardme.app"}}
