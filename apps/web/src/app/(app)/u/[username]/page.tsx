@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   blockUser,
   isBlocked,
@@ -26,6 +26,8 @@ import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 import { PostComposer } from '@/components/post-composer'
 import { PostList } from '@/components/post-list'
+import { prepareAvatar } from '@/lib/client/images'
+import { rememberOwnProfile } from '@/lib/client/profile'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -102,6 +104,17 @@ export default function ProfilePage() {
   }
 
   const name = profile?.displayName ?? params.username
+  const photoInput = useRef<HTMLInputElement>(null)
+
+  async function changePhoto(file: File): Promise<void> {
+    await run(async () => {
+      const prepared = await prepareAvatar(file)
+      const avatarUrl = await heard!.setAvatar(prepared.blob, prepared.mimetype)
+      const displayName = profile?.displayName ?? null
+      setProfile({ displayName, avatarUrl })
+      rememberOwnProfile({ userId: heard!.userId, displayName, avatarUrl })
+    }, 'Could not change the photo. Try again.')
+  }
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
@@ -140,6 +153,24 @@ export default function ProfilePage() {
               >
                 Unblock
               </SecondaryButton>
+            ) : null}
+            {relation === 'self' ? (
+              <>
+                <input
+                  ref={photoInput}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void changePhoto(file)
+                  }}
+                />
+                <SecondaryButton onClick={() => photoInput.current?.click()}>
+                  Change photo
+                </SecondaryButton>
+              </>
             ) : null}
             {!blocked && relation === 'none' ? (
               <PrimaryButton
