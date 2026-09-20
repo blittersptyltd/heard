@@ -31,6 +31,7 @@ import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
 import { AgentBadge } from '@/components/agent-badge'
+import { handleOf } from '@/lib/client/profile'
 
 export default function GroupMembersPage() {
   const params = useParams<{ roomId: string }>()
@@ -99,7 +100,11 @@ export default function GroupMembersPage() {
     const id = inviteId.trim()
     if (!id) return
     const userId = id.startsWith('@') ? id : `@${id}:${me.split(':')[1]}`
-    await run('invite', () => inviteToGroup(heard!.matrix, roomId, userId), `Invited ${userId}`)
+    await run(
+      'invite',
+      () => inviteToGroup(heard!.matrix, roomId, userId),
+      `Invited ${handleOf(userId)}`,
+    )
     setInviteId('')
   }
 

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { loadPublicProfile } from '@/lib/server/public-profile'
+import { handleOf } from '@/lib/client/profile'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
 
@@ -56,7 +57,9 @@ export default async function PublicProfilePage({
           <h1 data-testid="public-name" className="truncate text-2xl font-semibold tracking-tight">
             {profile.displayName}
           </h1>
-          <p className="truncate text-sm text-gray-500 dark:text-gray-400">{profile.userId}</p>
+          <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+            {handleOf(profile.userId)}
+          </p>
         </div>
       </header>
       <p data-testid="public-status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">

@@ -27,7 +27,7 @@ import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-for
 import { PostComposer } from '@/components/post-composer'
 import { PostList } from '@/components/post-list'
 import { prepareAvatar } from '@/lib/client/images'
-import { rememberOwnProfile } from '@/lib/client/profile'
+import { handleOf, rememberOwnProfile } from '@/lib/client/profile'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -138,7 +138,9 @@ export default function ProfilePage() {
               >
                 {name}
               </h1>
-              <p className="truncate text-sm text-gray-500 dark:text-gray-400">{userId}</p>
+              <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+                {handleOf(userId)}
+              </p>
             </div>
           </div>
           <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">

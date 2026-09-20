@@ -2,6 +2,7 @@
 
 import type { HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
+import { handleOf } from '@/lib/client/profile'
 
 export function Avatar({
   heard,
@@ -50,7 +51,7 @@ export function PersonRow({
       <Avatar heard={heard} mxc={avatarUrl} name={name} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{name}</p>
-        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{userId}</p>
+        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
       </div>
       {children}
     </li>

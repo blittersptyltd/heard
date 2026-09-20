@@ -18,7 +18,7 @@ async function joinWithInvite(page: Page, username: string, password: string): P
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
   await expect(page.getByTestId('display-name')).toHaveText(`Test ${username}`)
-  await expect(page.getByTestId('user-id')).toHaveText(`@${username}:localhost`)
+  await expect(page.getByTestId('user-id')).toHaveText(`@${username}`)
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
   return recoveryKey
 }
@@ -29,7 +29,7 @@ test('a person can join with an invite code, sees the recovery key once, and lan
   const username = `e2e_${Date.now().toString(36)}`
   await joinWithInvite(page, username, 'a long enough password')
   await page.reload()
-  await expect(page.getByTestId('user-id')).toHaveText(`@${username}:localhost`)
+  await expect(page.getByTestId('user-id')).toHaveText(`@${username}`)
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
 })
 

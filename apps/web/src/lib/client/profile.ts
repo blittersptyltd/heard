@@ -31,6 +31,11 @@ export function localpart(userId: string): string {
   return userId.replace(/^@/, '').split(':')[0] ?? userId
 }
 
+/** What heard shows for a person: `@name`, without the server part. */
+export function handleOf(userId: string): string {
+  return `@${localpart(userId)}`
+}
+
 /**
  * First run is done when the person chose a name. The homeserver defaults the
  * display name to the username, so that value does not count as chosen.

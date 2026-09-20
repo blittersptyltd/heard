@@ -23,6 +23,7 @@ import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { NotificationsToggle } from '@/components/notifications-toggle'
+import { handleOf } from '@/lib/client/profile'
 
 export default function HomePage() {
   const router = useRouter()
@@ -96,7 +97,7 @@ export default function HomePage() {
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}
       </p>
       <p className="sr-only" data-testid="user-id">
-        {session.userId}
+        {handleOf(session.userId)}
       </p>
 
       <section className="mt-6 space-y-6">
