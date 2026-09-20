@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type FormEvent } from 'react'
+import { Suspense, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { SIGNUP_SCHEMA } from '@/lib/signup-schema'
 import { getHeardClient } from '@/lib/client/heard'
 import { saveSession } from '@/lib/client/session'
@@ -17,8 +18,10 @@ const ERRORS: Record<string, string> = {
   server_error: 'Something went wrong on our side. Try again shortly.',
 }
 
-export default function SignupPage() {
-  const [inviteCode, setInviteCode] = useState('')
+function SignupForm() {
+  // An invite link carries the code; the person only chooses a name and password.
+  const params = useSearchParams()
+  const [inviteCode, setInviteCode] = useState(() => params.get('code')?.trim() ?? '')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -103,5 +106,14 @@ export default function SignupPage() {
         </Link>
       </p>
     </AuthShell>
+  )
+}
+
+/** useSearchParams needs a Suspense boundary so the shell can still be pre-rendered. */
+export default function SignupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
   )
 }

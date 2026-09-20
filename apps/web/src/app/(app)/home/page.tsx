@@ -129,6 +129,15 @@ export default function HomePage() {
         <NotificationsToggle heard={heard} />
 
         <Link
+          href="/invites"
+          data-testid="invites-link"
+          className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+        >
+          <span className="font-medium">Invite family and friends</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">Make a link</span>
+        </Link>
+
+        <Link
           href="/settings/devices"
           data-testid="devices-link"
           className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800"
