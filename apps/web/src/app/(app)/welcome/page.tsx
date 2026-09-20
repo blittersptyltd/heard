@@ -6,6 +6,7 @@ import type { HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { hasChosenName, loadOwnProfile, rememberOwnProfile } from '@/lib/client/profile'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
+import { prepareAvatar } from '@/lib/client/images'
 
 export default function WelcomePage() {
   const router = useRouter()
@@ -63,7 +64,8 @@ export default function WelcomePage() {
           setError('Photo must be under 8 MB.')
           return
         }
-        avatarUrl = await heard.setAvatar(photo, photo.type || 'image/jpeg')
+        const prepared = await prepareAvatar(photo)
+        avatarUrl = await heard.setAvatar(prepared.blob, prepared.mimetype)
       }
       rememberOwnProfile({ userId: heard.userId, displayName: name, avatarUrl })
       router.replace('/home')

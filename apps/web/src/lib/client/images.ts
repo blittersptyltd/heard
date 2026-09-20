@@ -52,3 +52,14 @@ export async function prepareImage(file: File): Promise<UploadInput> {
     thumbnail: { blob: thumb.blob, mimetype: type, width: thumb.width, height: thumb.height },
   }
 }
+
+/**
+ * Prepares a profile photo: a square-ish copy capped at 512px, re-encoded on the
+ * device as JPEG. Re-encoding bakes in the EXIF orientation, which the
+ * homeserver's thumbnailer ignores; without this an iPhone photo shows rotated.
+ */
+export async function prepareAvatar(file: Blob): Promise<{ blob: Blob; mimetype: string }> {
+  const img = await loadImage(file)
+  const { blob } = await scale(img, 512, 'image/jpeg')
+  return { blob, mimetype: 'image/jpeg' }
+}
