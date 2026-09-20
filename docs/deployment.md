@@ -50,7 +50,7 @@ Delegation: `heardme.app/.well-known/matrix/client` tells clients the homeserver
      "insert into public.invites (code, created_by, uses_left, expires_at) values ('<random code>', null, 5, now() + interval '30 days')"
    ```
 
-5. Copy the project URL and the service role key for step 3. The service role key is never sent to the browser and lives only in Vercel's server env.
+5. Copy the project URL and the **legacy `service_role` JWT** for step 3 (`supabase projects api-keys --project-ref <ref>`). The newer `sb_secret_...` key is rejected by this project's API with "Invalid API key", which surfaces as "something went wrong" on signup. The key is never sent to the browser and lives only in Vercel's server env.
 
 ## 2. Homeserver on Railway
 
