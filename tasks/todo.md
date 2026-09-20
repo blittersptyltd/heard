@@ -48,6 +48,6 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 ## Phase 6: Ship the alpha
 
-- [~] T23 Deploy: live at heardme.app (Supabase, Railway Tuwunel, Vercel, DNS, TLS) and verified from Brad's iPhone 2026-09-20; remaining: Railway backup schedule + image pin (dashboard), restore rehearsal
+- [x] T23 Deploy: live at heardme.app and verified from Brad's iPhone 2026-09-20; backups and image pin waived while prototyping (Brad's call)
 - [x] T24 Licence and public repo docs
-- [ ] Checkpoint E: family and friends invited (after T23; needs domain and hosting accounts)
+- [ ] Checkpoint E: family and friends invited (needs in-app invites)
