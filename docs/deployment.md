@@ -111,7 +111,7 @@ Then, in the dashboard:
 
 ## 3. Web app and heard service on Vercel
 
-1. The project `heard` exists in the Blitters Vercel team. In the dashboard: Settings, Git, connect `blittersptyltd/heard`; Settings, General, Root Directory `apps/web`, framework Next.js. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. From a terminal, the same is `vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`; the root directory still has to be set in the dashboard.
+1. The project `heard` exists in the Blitters Vercel team with `blittersptyltd/heard` connected (`vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`). Two settings have no CLI and must be set in the dashboard under Settings, General: Root Directory `apps/web` and Framework Preset Next.js (it currently reads `.` and Other). Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. Production deploys come from `main` after that.
 2. Set the Production environment variables. Every key in `apps/web/.env.example` is required; the service refuses to start with a missing one and names the key, never the value.
 
    | Variable                                            | Production value                                            |
