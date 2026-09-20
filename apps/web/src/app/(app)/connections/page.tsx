@@ -1,29 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
 import { localpart } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
+import { ConnectionRequests } from '@/components/connection-requests'
 
 export default function ConnectionsPage() {
   const { heard } = useHeard()
   const version = useRoomsVersion(heard)
-  const [busy, setBusy] = useState<string | null>(null)
   void version
   const requests = heard?.connectionRequests() ?? []
   const people = heard?.connections() ?? []
-
-  async function act(userId: string, action: 'accept' | 'decline'): Promise<void> {
-    if (!heard) return
-    setBusy(userId)
-    try {
-      if (action === 'accept') await heard.acceptConnection(userId)
-      else await heard.declineConnection(userId)
-    } finally {
-      setBusy(null)
-    }
-  }
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
@@ -39,34 +27,7 @@ export default function ConnectionsPage() {
         {requests.length === 0 ? (
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No one is waiting.</p>
         ) : (
-          <ul data-testid="requests" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-            {requests.map((r) => (
-              <PersonRow
-                key={r.userId}
-                heard={heard}
-                userId={r.userId}
-                displayName={r.displayName}
-                avatarUrl={r.avatarUrl}
-              >
-                <button
-                  type="button"
-                  disabled={busy === r.userId}
-                  onClick={() => act(r.userId, 'accept')}
-                  className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
-                >
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  disabled={busy === r.userId}
-                  onClick={() => act(r.userId, 'decline')}
-                  className="h-10 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
-                >
-                  Decline
-                </button>
-              </PersonRow>
-            ))}
-          </ul>
+          <ConnectionRequests heard={heard} />
         )}
       </section>
 

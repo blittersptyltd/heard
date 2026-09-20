@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { localpart, markNotificationsSeen, notifications, notificationsSeenAt } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
+import { ConnectionRequests } from '@/components/connection-requests'
 import { when } from '@/components/post-list'
 
 export default function NotificationsPage() {
@@ -13,6 +14,7 @@ export default function NotificationsPage() {
   void version
   const list = heard ? notifications(heard.matrix) : []
   const seenAt = heard ? notificationsSeenAt(heard.matrix) : 0
+  const requests = heard?.connectionRequests().length ?? 0
 
   useEffect(() => {
     if (!heard) return
@@ -26,9 +28,17 @@ export default function NotificationsPage() {
         ← Home
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
-      {list.length === 0 ? (
+      {requests > 0 ? (
+        <section className="mt-6">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
+            Wants to connect ({requests})
+          </h2>
+          <ConnectionRequests heard={heard} />
+        </section>
+      ) : null}
+      {list.length === 0 && requests === 0 ? (
         <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-          Nothing yet. Comments, reactions and mentions land here.
+          Nothing yet. Connection requests, comments, reactions and mentions land here.
         </p>
       ) : (
         <ul
