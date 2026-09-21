@@ -1,9 +1,11 @@
 import Link from 'next/link'
+import { HeardMark } from '@/components/heard-mark'
 import { APP_NAME, APP_TAGLINE } from '@/lib/app'
 
 export default function Landing() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-6 p-6 lg:p-8">
+      <HeardMark size={72} />
       <h1 className="text-4xl font-semibold tracking-tight">{APP_NAME}</h1>
       <p className="text-lg text-gray-600 dark:text-gray-300">{APP_TAGLINE}</p>
       <Link
