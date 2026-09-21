@@ -6,7 +6,14 @@ export const metadata: Metadata = {
   description: 'A private, messaging-based social platform for family and friends.',
   appleWebApp: { capable: true, title: 'heard', statusBarStyle: 'default' },
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icon-192.png', apple: '/icon-192.png' },
+  icons: {
+    icon: [
+      { url: '/icon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+  },
 }
 
 export const viewport: Viewport = {
@@ -14,8 +21,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#030712' },
+    { media: '(prefers-color-scheme: light)', color: '#F7F2EA' },
+    { media: '(prefers-color-scheme: dark)', color: '#3B2F2A' },
   ],
 }
 

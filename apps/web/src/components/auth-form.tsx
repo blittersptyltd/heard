@@ -1,5 +1,7 @@
 'use client'
 
+import { HeardMark } from '@/components/heard-mark'
+
 /** Shared mobile-first form primitives for the auth screens. */
 
 export function AuthShell({
@@ -13,6 +15,7 @@ export function AuthShell({
 }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
+      <HeardMark className="mb-4" />
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
       {children}
