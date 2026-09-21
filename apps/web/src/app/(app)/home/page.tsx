@@ -22,6 +22,7 @@ import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { PersonRow } from '@/components/person'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
+import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { NotificationsToggle } from '@/components/notifications-toggle'
 import { handleOf } from '@/lib/client/profile'
 
@@ -93,6 +94,7 @@ export default function HomePage() {
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col p-6 lg:p-8">
       <AppHeader heard={heard} profile={profile} />
       <DeviceApprovalBanner heard={heard} />
+      <UnverifiedDeviceBanner heard={heard} />
       <p data-testid="sync-state" className="sr-only">
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}
       </p>

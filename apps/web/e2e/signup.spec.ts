@@ -79,3 +79,41 @@ test('a new browser needs the recovery key, and it unlocks the account', async (
   expect(ready).toBe(true)
   await fresh.close()
 })
+
+test('an unverified device can find its way back and start fresh without the key', async ({
+  browser,
+  page,
+}) => {
+  const username = `e2e_lost_${Date.now().toString(36)}`
+  const password = 'a long enough password'
+  await joinWithInvite(page, username, password)
+
+  const fresh = await browser.newContext()
+  const page2 = await fresh.newPage()
+  await page2.goto('/login')
+  await page2.getByLabel('Username').fill(username)
+  await page2.getByLabel('Password').fill(password)
+  await page2.getByRole('button', { name: 'Log in' }).click()
+  await expect(page2).toHaveURL(/\/device\/approve$/, { timeout: 60_000 })
+
+  // Walks away without approving: Home shows the way back.
+  await page2.getByRole('link', { name: 'Skip for now' }).click()
+  await expect(page2).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page2.getByTestId('unverified-device')).toBeVisible({ timeout: 30_000 })
+  await page2.getByTestId('use-recovery-key').click()
+  await expect(page2).toHaveURL(/\/recovery\/restore$/, { timeout: 30_000 })
+
+  // The key is lost: start fresh with the password, get a new key, land verified.
+  await page2.getByRole('button', { name: 'I lost my recovery key' }).click()
+  await page2.getByLabel('Password').fill(password)
+  await page2.getByRole('button', { name: 'Create a new recovery key' }).click()
+  await expect(page2).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
+  await expect(page2.getByTestId('recovery-key')).toHaveText(/(\w{4}\s){11}\w{4}/)
+  await page2.getByRole('checkbox').check()
+  await page2.getByRole('button', { name: 'Continue' }).click()
+  await expect(page2).toHaveURL(/\/(home|welcome)$/, { timeout: 60_000 })
+  await page2.goto('/home')
+  await expect(page2.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  await expect(page2.getByTestId('unverified-device')).toHaveCount(0)
+  await fresh.close()
+})
