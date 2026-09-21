@@ -8,6 +8,7 @@ export function HeardMark({ size = 48, className }: { size?: number; className?:
       alt="heard"
       width={size}
       height={size}
+      priority
       unoptimized
       className={className ? `shrink-0 ${className}` : 'shrink-0'}
     />
