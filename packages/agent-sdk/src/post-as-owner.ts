@@ -1,0 +1,126 @@
+import { prepareImageSource, type ImageSource } from './media.js'
+
+export interface PostAsMeImage extends ImageSource {
+  /** Already-uploaded mxc. Not fetched. */
+  url?: string
+  mxc?: string
+}
+
+export interface PostAsMeInput {
+  /** heard web app, default https://heardme.app. Not the homeserver. */
+  appUrl: string
+  /** Agent access token from Settings → Agents. */
+  agentToken: string
+  text: string
+  images?: PostAsMeImage[]
+  audience?: 'connections' | 'everyone'
+  /** Defaults to true. False omits the via chip. */
+  viaAgent?: boolean
+  fetch?: typeof fetch
+}
+
+export interface PostAsMeResult {
+  eventId: string
+  roomId: string
+  author: string
+  via?: { agentUserId: string; displayName?: string }
+}
+
+interface WireImage {
+  base64?: string
+  mxc?: string
+  mimetype?: string
+  width?: number
+  height?: number
+}
+
+/**
+ * Publishes to the owner's profile feed as the owner.
+ * The owner must have turned on "Post on my profile as me" for this agent.
+ */
+export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
+  const audience = input.audience ?? 'connections'
+  if (audience !== 'connections' && audience !== 'everyone') {
+    throw new Error('heard: audience must be connections or everyone')
+  }
+  const images = input.images ?? []
+  if (images.length > 6) throw new Error('heard: a post can have at most 6 images')
+  const text = input.text.trim()
+  if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
+  const wire = []
+  for (const image of images) wire.push(await toWireImage(image))
+  const fetchImpl = input.fetch ?? fetch
+  const base = input.appUrl.replace(/\/+$/, '')
+  const res = await fetchImpl(`${base}/api/agents/me/post-as-owner`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${input.agentToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      text,
+      images: wire,
+      audience,
+      viaAgent: input.viaAgent !== false,
+    }),
+  })
+  const json = (await res.json().catch(() => ({}))) as PostAsMeResult & { error?: string }
+  if (!res.ok) throw new Error(failureMessage(json.error, res.status))
+  if (typeof json.eventId !== 'string' || typeof json.roomId !== 'string') {
+    throw new Error('heard: post as owner returned an unexpected response')
+  }
+  return {
+    eventId: json.eventId,
+    roomId: json.roomId,
+    author: json.author,
+    ...(json.via ? { via: json.via } : {}),
+  }
+}
+
+async function toWireImage(image: PostAsMeImage): Promise<WireImage> {
+  const remote =
+    image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
+  const local = [image.data, image.path, image.base64].filter((v) => v != null && v !== '')
+  if (remote && local.length) throw new Error('heard: image needs a file or an mxc, not both')
+  if (image.url?.trim() && !image.url.trim().startsWith('mxc://') && !local.length) {
+    throw new Error('heard: image url must be an mxc address already uploaded')
+  }
+  if (remote) {
+    return {
+      mxc: remote,
+      ...(image.mimetype ? { mimetype: image.mimetype } : {}),
+      ...(image.width ? { width: image.width } : {}),
+      ...(image.height ? { height: image.height } : {}),
+    }
+  }
+  const prepared = await prepareImageSource(image)
+  return {
+    base64: prepared.bytes.toString('base64'),
+    mimetype: prepared.mimetype,
+    ...(prepared.width ? { width: prepared.width } : {}),
+    ...(prepared.height ? { height: prepared.height } : {}),
+  }
+}
+
+function failureMessage(error: string | undefined, status: number): string {
+  switch (error) {
+    case 'grant_off':
+      return 'heard: this agent cannot post as the owner. Turn it on in Settings → Agents.'
+    case 'revoked':
+      return 'heard: this agent has been revoked.'
+    case 'publish_unavailable':
+      return 'heard: the publish sign-in is no longer valid. The owner needs to turn posting on again.'
+    case 'no_profile_room':
+      return 'heard: that profile does not exist yet.'
+    case 'not_agent':
+      return 'heard: this token is not a heard agent.'
+    case 'unauthorised':
+      return 'heard: the agent token was rejected.'
+    case 'invalid_input':
+      return 'heard: that post was rejected.'
+    case 'cannot_post':
+      return 'heard: the owner could not post in that room.'
+    default:
+      return `heard: post as owner failed (${error ?? status})`
+  }
+}

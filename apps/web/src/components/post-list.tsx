@@ -7,11 +7,13 @@ import {
   comment,
   commentCount,
   comments,
+  heardGroupState,
   localpart,
   reactions,
   toggleReaction,
   type HeardClient,
   type HeardPost,
+  type PostVia,
 } from '@heard/core'
 import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
@@ -45,6 +47,23 @@ export function PostList({
   )
 }
 
+function viaName(via: PostVia): string {
+  const name = via.displayName?.replace(/\s*\(agent\)\s*$/i, '').trim()
+  return name || localpart(via.agentUserId)
+}
+
+function ViaChip({ via }: { via: PostVia }) {
+  return (
+    <span
+      data-testid="via-agent"
+      title={via.agentUserId}
+      className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+    >
+      via {viaName(via)}
+    </span>
+  )
+}
+
 function PostItem({
   heard,
   post,
@@ -63,6 +82,8 @@ function PostItem({
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const count = room ? commentCount(room, post.eventId) : 0
   const list = room && open ? comments(room, post.eventId) : []
+  const group = room ? heardGroupState(room) : null
+  const showPublic = group ? group.audience === 'everyone' : !post.wasEncrypted
 
   async function onReact(key: string): Promise<void> {
     setBusy(key)
@@ -92,14 +113,20 @@ function PostItem({
         <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
           <Avatar heard={heard} mxc={member?.getMxcAvatarUrl() ?? null} name={name} size={36} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{name}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium">{name}</span>
+              {post.via ? <ViaChip via={post.via} /> : null}
+            </span>
             <span className="block text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</span>
           </span>
         </Link>
       ) : (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          {when(post.ts)}
-          {!post.wasEncrypted ? <span data-testid="public-badge"> · Public</span> : null}
+        <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          {post.via ? <ViaChip via={post.via} /> : null}
+          <span>
+            {when(post.ts)}
+            {showPublic ? <span data-testid="public-badge"> · Public</span> : null}
+          </span>
         </p>
       )}
       {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}

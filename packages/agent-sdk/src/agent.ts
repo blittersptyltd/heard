@@ -9,6 +9,7 @@ import {
   type HeardAttachment,
   type ImageSource,
 } from './media.js'
+import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
 
 // StoreType is a const enum in the native module's types; 0 is Sqlite.
 const SQLITE_STORE = 0 as unknown as StoreType
@@ -125,6 +126,11 @@ export class HeardAgent {
     return this.me
   }
 
+  /** Access token from Settings → Agents. Used to call the heard app, not as the owner. */
+  get accessToken(): string {
+    return this.options.accessToken
+  }
+
   /** Connects, syncs and starts delivering events. Resolves once the first sync completes. */
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
@@ -205,6 +211,29 @@ export class HeardAgent {
    */
   async post(roomId: string, body: string, images: HeardAttachment[] = []): Promise<string> {
     return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, buildPostContent(body, images))
+  }
+
+  /**
+   * Publishes on the owner's profile as the owner. Requires the owner grant
+   * "Post on my profile as me". Groups still use `post`, which sends as this agent.
+   */
+  async postAsOwner(input: {
+    text: string
+    images?: PostAsMeImage[]
+    audience?: 'connections' | 'everyone'
+    viaAgent?: boolean
+    appUrl?: string
+    fetch?: typeof fetch
+  }): Promise<PostAsMeResult> {
+    return postAsMe({
+      appUrl: input.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+      agentToken: this.options.accessToken,
+      text: input.text,
+      ...(input.images ? { images: input.images } : {}),
+      ...(input.audience ? { audience: input.audience } : {}),
+      viaAgent: input.viaAgent !== false,
+      ...(input.fetch ? { fetch: input.fetch } : {}),
+    })
   }
 
   /** Recent messages and posts in a room, oldest first, decrypted where possible. */

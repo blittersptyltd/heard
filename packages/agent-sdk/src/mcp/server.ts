@@ -38,8 +38,10 @@ export interface McpContext {
   brandUrl?: string
   /** Where read_brand writes the summary so a later turn can reuse it. */
   brandCachePath?: string
-  /** Override fetch in tests. */
+  /** Override fetch in tests. Used for brand pages and post_as_me. */
   fetch?: typeof fetch
+  /** heard web app origin. Defaults to HEARD_APP_URL or https://heardme.app. */
+  appUrl?: string
 }
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
@@ -149,6 +151,39 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     },
   )
 
+  server.registerTool(
+    'post_as_me',
+    {
+      description:
+        "Publish to the owner's Heard profile feed as the owner. The owner must turn on “Post on my profile as me” for this agent. The Matrix sender is the owner. A via chip is included unless viaAgent is false. audience is connections (default) or everyone.",
+      inputSchema: {
+        text: z.string().max(4000).default(''),
+        images: z
+          .array(
+            imageInput.extend({
+              url: z.string().min(1).optional(),
+              mxc: z.string().min(1).optional(),
+            }),
+          )
+          .max(6)
+          .default([]),
+        audience: z.enum(['connections', 'everyone']).default('connections'),
+        viaAgent: z.boolean().default(true),
+      },
+    },
+    async ({ text: body, images, audience, viaAgent }) =>
+      text(
+        await agent.postAsOwner({
+          text: body ?? '',
+          images: images ?? [],
+          audience,
+          viaAgent,
+          appUrl: context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+          ...(context?.fetch ? { fetch: context.fetch } : {}),
+        }),
+      ),
+  )
+
   const soulPath = context?.soulPath
   if (soulPath) {
     server.registerTool(
@@ -219,6 +254,8 @@ export interface ServeMcpOptions extends HeardAgentOptions {
   soulPath?: string
   /** Optional brand design-system URL. */
   brandUrl?: string
+  /** heard web app origin for post_as_me. Defaults to HEARD_APP_URL. */
+  appUrl?: string
 }
 
 /** Starts the agent and serves MCP over stdio until the process ends. */
@@ -230,6 +267,7 @@ export async function serveMcp(
   const server = buildMcpServer(agent, {
     soulPath,
     ...(options.brandUrl ? { brandUrl: options.brandUrl } : {}),
+    ...(options.appUrl ? { appUrl: options.appUrl } : {}),
     brandCachePath: join(options.storageDir, 'brand.md'),
   })
   await agent.start()

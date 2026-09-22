@@ -18,6 +18,12 @@ export {
   type SoulFile,
 } from './soul.js'
 export {
+  postAsMe,
+  type PostAsMeImage,
+  type PostAsMeInput,
+  type PostAsMeResult,
+} from './post-as-owner.js'
+export {
   fetchBrandContext,
   summarizeBrandHtml,
   type BrandContext,

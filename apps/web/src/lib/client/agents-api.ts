@@ -7,6 +7,9 @@ export interface AgentInfo {
   runtimeLabel: string
   createdAt: string
   revokedAt: string | null
+  canPostAsOwner: boolean
+  /** True when posting as the owner reuses this browser session. */
+  postAsOwnerUsesSession: boolean
 }
 
 async function call<T>(heard: HeardClient, path: string, init: RequestInit = {}): Promise<T> {
@@ -46,6 +49,17 @@ export const agentsApi = {
       `/api/agents/${encodeURIComponent(agentId)}`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  setPostAsOwner: (
+    heard: HeardClient,
+    agentId: string,
+    body:
+      | { enabled: true; accessToken: string; deviceId?: string | null; dedicated?: boolean }
+      | { enabled: false },
+  ) =>
+    call<{ agent: AgentInfo }>(heard, `/api/agents/${encodeURIComponent(agentId)}/post-as-owner`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 }
 
 const lookupCache = new Map<string, AgentInfo | null>()

@@ -11,12 +11,23 @@ export interface AgentRow {
   password_ciphertext: string
   created_at: string
   revoked_at: string | null
+  /** Owner has allowed this agent to publish on the owner's profile as the owner. */
+  can_post_as_owner: boolean
+  /** Owner Matrix access token, AES-GCM, same shape as password_ciphertext. */
+  owner_publish_token_ciphertext: string | null
+  owner_publish_device_id: string | null
+  /** True when the token is a device minted for publish, not the owner's live session. */
+  owner_publish_dedicated: boolean
 }
 
 export interface AgentDeps {
   register(username: string, password: string): Promise<RegisterResult>
   login(username: string, password: string): Promise<AgentSession>
   logoutAll(accessToken: string): Promise<void>
+  /** Ends only the session for this access token. Must not call /logout/all. */
+  logout(accessToken: string): Promise<void>
+  /** Homeserver whoami. Null when the token is rejected. */
+  whoami(accessToken: string): Promise<string | null>
   setDisplayName(accessToken: string, userId: string, displayName: string): Promise<void>
   encrypt(plain: string): string
   decrypt(stored: string): string
@@ -26,7 +37,17 @@ export interface AgentDeps {
   update(
     matrixUserId: string,
     patch: Partial<
-      Pick<AgentRow, 'display_name' | 'runtime_label' | 'revoked_at' | 'password_ciphertext'>
+      Pick<
+        AgentRow,
+        | 'display_name'
+        | 'runtime_label'
+        | 'revoked_at'
+        | 'password_ciphertext'
+        | 'can_post_as_owner'
+        | 'owner_publish_token_ciphertext'
+        | 'owner_publish_device_id'
+        | 'owner_publish_dedicated'
+      >
     >,
   ): Promise<void>
   serverName: string
@@ -61,6 +82,9 @@ export interface PublicAgent {
   runtimeLabel: string
   createdAt: string
   revokedAt: string | null
+  canPostAsOwner: boolean
+  /** True when the grant is on and the stored token is the owner's current session. */
+  postAsOwnerUsesSession: boolean
 }
 
 export function toPublic(row: AgentRow): PublicAgent {
@@ -71,6 +95,8 @@ export function toPublic(row: AgentRow): PublicAgent {
     runtimeLabel: row.runtime_label,
     createdAt: row.created_at,
     revokedAt: row.revoked_at,
+    canPostAsOwner: row.can_post_as_owner,
+    postAsOwnerUsesSession: row.can_post_as_owner && !row.owner_publish_dedicated,
   }
 }
 
@@ -96,6 +122,10 @@ export async function createAgent(
     password_ciphertext: deps.encrypt(password),
     created_at: deps.now().toISOString(),
     revoked_at: null,
+    can_post_as_owner: false,
+    owner_publish_token_ciphertext: null,
+    owner_publish_device_id: null,
+    owner_publish_dedicated: false,
   }
   await deps.insert(row)
   const session = await deps.login(username, password)
@@ -161,9 +191,11 @@ export async function agentAction(
     // Log the agent in to end every session, including the one the owner holds.
     const session = await deps.login(username, password)
     await deps.logoutAll(session.accessToken)
+    await logoutPublishToken(deps, row)
     const revokedAt = deps.now().toISOString()
-    await deps.update(row.matrix_user_id, { revoked_at: revokedAt })
-    return { status: 200, agent: toPublic({ ...row, revoked_at: revokedAt }) }
+    const cleared = clearedPublish()
+    await deps.update(row.matrix_user_id, { revoked_at: revokedAt, ...cleared })
+    return { status: 200, agent: toPublic({ ...row, revoked_at: revokedAt, ...cleared }) }
   }
 
   // rotate: end every session, hand back one fresh token.
@@ -172,4 +204,95 @@ export async function agentAction(
   await deps.logoutAll(first.accessToken)
   const fresh = await deps.login(username, password)
   return { status: 200, agent: toPublic(row), accessToken: fresh.accessToken }
+}
+
+function clearedPublish(): Pick<
+  AgentRow,
+  | 'can_post_as_owner'
+  | 'owner_publish_token_ciphertext'
+  | 'owner_publish_device_id'
+  | 'owner_publish_dedicated'
+> {
+  return {
+    can_post_as_owner: false,
+    owner_publish_token_ciphertext: null,
+    owner_publish_device_id: null,
+    owner_publish_dedicated: false,
+  }
+}
+
+/** Logs out a dedicated publish device. A session-token fallback is left alone. */
+async function logoutPublishToken(deps: AgentDeps, row: AgentRow): Promise<void> {
+  if (!row.owner_publish_dedicated || !row.owner_publish_token_ciphertext) return
+  try {
+    await deps.logout(deps.decrypt(row.owner_publish_token_ciphertext))
+  } catch {
+    // The token may already be dead. Clearing the row is what matters.
+  }
+}
+
+export type PostAsOwnerGrantOutcome =
+  | { status: 200; agent: PublicAgent }
+  | { status: 400; error: 'invalid_input' | 'invalid_token' }
+  | { status: 403; error: 'not_owner' }
+  | { status: 404; error: 'not_found' }
+  | { status: 409; error: 'revoked' }
+
+/**
+ * Owner turns "post on my profile as me" on or off.
+ * The access token must already belong to the owner (checked with whoami).
+ */
+export async function setPostAsOwner(
+  deps: AgentDeps,
+  input: {
+    actorUserId: string
+    agentUserId: string
+    enabled: boolean
+    accessToken?: string
+    deviceId?: string | null
+    dedicated?: boolean
+  },
+): Promise<PostAsOwnerGrantOutcome> {
+  const row = await deps.get(input.agentUserId)
+  if (!row) return { status: 404, error: 'not_found' }
+  if (row.owner_user_id !== input.actorUserId) return { status: 403, error: 'not_owner' }
+  if (row.revoked_at) return { status: 409, error: 'revoked' }
+
+  if (!input.enabled) {
+    await logoutPublishToken(deps, row)
+    const cleared = clearedPublish()
+    await deps.update(row.matrix_user_id, cleared)
+    return { status: 200, agent: toPublic({ ...row, ...cleared }) }
+  }
+
+  const accessToken = input.accessToken?.trim() ?? ''
+  if (!accessToken || accessToken.length > 4096) return { status: 400, error: 'invalid_input' }
+  const deviceId = input.deviceId?.trim() || null
+  if (deviceId && deviceId.length > 256) return { status: 400, error: 'invalid_input' }
+  const who = await deps.whoami(accessToken)
+  if (who !== input.actorUserId) return { status: 400, error: 'invalid_token' }
+
+  const previous = row.owner_publish_token_ciphertext
+    ? safeDecrypt(deps, row.owner_publish_token_ciphertext)
+    : null
+  if (row.owner_publish_dedicated && previous && previous !== accessToken) {
+    await deps.logout(previous).catch(() => undefined)
+  }
+
+  const patch = {
+    can_post_as_owner: true,
+    owner_publish_token_ciphertext: deps.encrypt(accessToken),
+    owner_publish_device_id: deviceId,
+    owner_publish_dedicated: input.dedicated === true,
+  }
+  await deps.update(row.matrix_user_id, patch)
+  return { status: 200, agent: toPublic({ ...row, ...patch }) }
+}
+
+function safeDecrypt(deps: AgentDeps, stored: string): string | null {
+  try {
+    return deps.decrypt(stored)
+  } catch {
+    return null
+  }
 }

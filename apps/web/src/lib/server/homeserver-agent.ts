@@ -28,6 +28,32 @@ export async function loginWithPassword(
   return { accessToken: json.access_token, deviceId: json.device_id }
 }
 
+/** Ends only this access token's session. Does not sign out the account's other devices. */
+export async function logout(
+  homeserverUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await fetchImpl(`${homeserverUrl}/_matrix/client/v3/logout`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => undefined)
+}
+
+/** Who the homeserver says this access token is. Null when it is rejected. */
+export async function whoami(
+  homeserverUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const res = await fetchImpl(`${homeserverUrl}/_matrix/client/v3/account/whoami`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => null)
+  if (!res?.ok) return null
+  const json = (await res.json().catch(() => ({}))) as { user_id?: string }
+  return typeof json.user_id === 'string' ? json.user_id : null
+}
+
 /** Ends every session of an account (all devices). */
 export async function logoutAll(
   homeserverUrl: string,

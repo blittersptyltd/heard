@@ -2,7 +2,7 @@ import { KnownMembership, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { downloadAttachment, type Attachment } from './attachments.js'
 import { heardGroupState } from './heard-rooms.js'
 import { roomMessages, loadOlder } from './timeline.js'
-import { roomPosts } from './posts.js'
+import { roomPosts, type PostVia } from './posts.js'
 import { comments } from './comments.js'
 
 export interface ExportedFile {
@@ -25,6 +25,7 @@ export interface ExportedRoom {
     ts: number
     images: string[]
     comments: { eventId: string; sender: string; body: string; ts: number }[]
+    via?: PostVia
   }[]
 }
 
@@ -129,6 +130,7 @@ export async function collectExport(
           body: c.body,
           ts: c.ts,
         })),
+        ...(p.via ? { via: p.via } : {}),
       })
     }
     out.rooms.push({
