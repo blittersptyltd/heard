@@ -1,8 +1,8 @@
-import { prepareImageSource, type ImageSource } from './media.js'
+import { httpImageUrl, prepareImageSource, type ImageSource } from './media.js'
+import { fitImageForWire } from './wire-image.js'
 
 export interface PostAsMeImage extends ImageSource {
-  /** Already-uploaded mxc. Not fetched. */
-  url?: string
+  /** Already-uploaded mxc. Not downloaded. `url` may be this or an http(s) image. */
   mxc?: string
 }
 
@@ -47,9 +47,9 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   if (images.length > 6) throw new Error('heard: a post can have at most 6 images')
   const text = input.text.trim()
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
-  const wire = []
-  for (const image of images) wire.push(await toWireImage(image))
   const fetchImpl = input.fetch ?? fetch
+  const wire = []
+  for (const image of images) wire.push(await toWireImage(image, fetchImpl))
   const base = input.appUrl.replace(/\/+$/, '')
   const res = await fetchImpl(`${base}/api/agents/me/post-as-owner`, {
     method: 'POST',
@@ -77,28 +77,31 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   }
 }
 
-async function toWireImage(image: PostAsMeImage): Promise<WireImage> {
-  const remote =
-    image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
-  const local = [image.data, image.path, image.base64].filter((v) => v != null && v !== '')
-  if (remote && local.length) throw new Error('heard: image needs a file or an mxc, not both')
-  if (image.url?.trim() && !image.url.trim().startsWith('mxc://') && !local.length) {
-    throw new Error('heard: image url must be an mxc address already uploaded')
+async function toWireImage(image: PostAsMeImage, fetchImpl: typeof fetch): Promise<WireImage> {
+  const mxc = image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
+  const locals = [image.data, image.path, image.base64].filter((v) => v != null && v !== '')
+  const http = httpImageUrl(image.url)
+  if (mxc && (locals.length > 0 || http)) {
+    throw new Error('heard: image needs a file or an mxc, not both')
   }
-  if (remote) {
+  if (image.url?.trim() && !mxc && !http && locals.length === 0) {
+    throw new Error('heard: image url must be http or https')
+  }
+  if (mxc) {
     return {
-      mxc: remote,
+      mxc,
       ...(image.mimetype ? { mimetype: image.mimetype } : {}),
       ...(image.width ? { width: image.width } : {}),
       ...(image.height ? { height: image.height } : {}),
     }
   }
-  const prepared = await prepareImageSource(image)
+  const prepared = await prepareImageSource(image, { fetch: fetchImpl })
+  const fitted = fitImageForWire(prepared)
   return {
-    base64: prepared.bytes.toString('base64'),
-    mimetype: prepared.mimetype,
-    ...(prepared.width ? { width: prepared.width } : {}),
-    ...(prepared.height ? { height: prepared.height } : {}),
+    base64: fitted.bytes.toString('base64'),
+    mimetype: fitted.mimetype,
+    ...(fitted.width ? { width: fitted.width } : {}),
+    ...(fitted.height ? { height: fitted.height } : {}),
   }
 }
 

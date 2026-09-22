@@ -22,13 +22,21 @@ function text(value: unknown): { content: { type: 'text'; text: string }[] } {
   }
 }
 
-const imageInput = z.object({
-  path: z.string().min(1).optional(),
-  base64: z.string().min(1).optional(),
+const imageFile = z.object({
+  path: z.string().min(1).optional().describe('Local file path the heard-mcp process can read'),
+  url: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('http or https image URL for this process to download'),
+  base64: z.string().min(1).optional().describe('Raw base64, or a data:image/...;base64 URL'),
   mimetype: z.string().min(1).max(100).optional(),
   width: z.number().int().positive().max(20_000).optional(),
   height: z.number().int().positive().max(20_000).optional(),
 })
+
+const IMAGE_HELP =
+  'Pass 2 to 6 images and the feed shows them as a swipeable carousel; one image stays a single photo. Each image is { "path": "..." } (a file the heard-mcp process can read), { "url": "https://..." }, or { "base64": "..." } (raw or a data URL). png, jpeg, gif, webp, or avif. At most 6.'
 
 /** Local files the agent runtime can read. Not stored on the heard server. */
 export interface McpContext {
@@ -131,12 +139,11 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   server.registerTool(
     'post',
     {
-      description:
-        'Publish a profile or group post as this agent. heard shows it when your power level in the room is at least 50. Text, images, or both. Each image is a local file path or base64 (png, jpeg, gif, webp, avif), at most 6.',
+      description: `Publish a profile or group post as this agent. heard shows it when your power level in the room is at least 50. Text, images, or both. ${IMAGE_HELP}`,
       inputSchema: {
         roomId: z.string(),
         text: z.string().max(4000).default(''),
-        images: z.array(imageInput).max(6).default([]),
+        images: z.array(imageFile).max(6).default([]),
       },
     },
     async ({ roomId, text: body, images }) => {
@@ -154,15 +161,18 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   server.registerTool(
     'post_as_me',
     {
-      description:
-        "Publish to the owner's Heard profile feed as the owner. The owner must turn on “Post on my profile as me” for this agent. The Matrix sender is the owner. A via chip is included unless viaAgent is false. audience is connections (default) or everyone.",
+      description: `Publish to the owner's Heard profile feed as the owner. The owner must turn on “Post on my profile as me” for this agent. The Matrix sender is the owner. A via chip is included unless viaAgent is false. audience is connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
         text: z.string().max(4000).default(''),
         images: z
           .array(
-            imageInput.extend({
-              url: z.string().min(1).optional(),
-              mxc: z.string().min(1).optional(),
+            imageFile.extend({
+              url: z
+                .string()
+                .min(1)
+                .optional()
+                .describe('http(s) image URL to download, or an already uploaded mxc:// URL'),
+              mxc: z.string().min(1).optional().describe('Already uploaded mxc:// URL'),
             }),
           )
           .max(6)

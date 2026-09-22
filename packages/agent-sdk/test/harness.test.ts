@@ -67,9 +67,14 @@ describe('mcp social harness', () => {
       'whoami',
     ])
     const post = tools.find((t) => t.name === 'post')
-    expect(post?.description).toMatch(/image/i)
+    expect(post?.description).toMatch(/carousel/i)
+    expect(post?.description).toMatch(/https/)
     expect(JSON.stringify(post?.inputSchema)).toMatch(/images/)
+    expect(JSON.stringify(post?.inputSchema)).toMatch(/url/)
     expect(post?.inputSchema.required ?? []).toEqual(['roomId'])
+    const asMe = tools.find((t) => t.name === 'post_as_me')
+    expect(asMe?.description).toMatch(/carousel/i)
+    expect(asMe?.description).toMatch(/1\.5 MB/)
   })
 
   it('creates a soul file, then updates it, and caches a brand summary', async () => {

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ImageCarousel } from '@/components/image-carousel'
 import { loadPublicProfile } from '@/lib/server/public-profile'
 import { handleOf } from '@/lib/client/profile'
 
@@ -81,19 +82,21 @@ export default async function PublicProfilePage({
               <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
               {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
               {post.images.length ? (
-                <div
-                  className={`mt-3 grid gap-2 ${post.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
-                >
-                  {post.images.map((image) => (
+                <ImageCarousel>
+                  {post.images.map((image, i) => (
                     // eslint-disable-next-line @next/next/no-img-element -- proxied public media
                     <img
                       key={image.url}
                       src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
-                      alt=""
-                      className="w-full rounded-lg object-cover"
+                      alt={post.images.length > 1 ? `Photo ${i + 1} of ${post.images.length}` : ''}
+                      className={
+                        post.images.length > 1
+                          ? 'h-full w-full object-contain'
+                          : 'w-full rounded-lg object-cover'
+                      }
                     />
                   ))}
-                </div>
+                </ImageCarousel>
               ) : null}
             </li>
           ))}

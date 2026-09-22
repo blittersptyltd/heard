@@ -120,6 +120,119 @@ describe('post images', () => {
     )
     expect(media.uploaded).toHaveLength(0)
   })
+
+  it('downloads an https image and sniffs the mime when the header is vague', async () => {
+    const image = await prepareImageSource(
+      { url: 'https://cdn.example/dot.jpg' },
+      {
+        fetch: async () =>
+          new Response(Buffer.from([0xff, 0xd8, 0xff, 0xd9]), {
+            headers: { 'content-type': 'application/octet-stream' },
+          }),
+      },
+    )
+    expect(image.mimetype).toBe('image/jpeg')
+  })
+
+  it('downloads a png from https and uploads those bytes', async () => {
+    const media = client({ encrypted: false })
+    const attachment = await uploadPostImage(
+      media,
+      '!room:local',
+      { url: 'https://cdn.example/dot.png' },
+      {
+        fetch: async () => new Response(PNG, { headers: { 'content-type': 'image/png' } }),
+      },
+    )
+    expect(attachment.url).toBe('mxc://local/plain')
+    expect(attachment.info.mimetype).toBe('image/png')
+    expect(media.uploaded[0]!.equals(PNG)).toBe(true)
+  })
+
+  it('rejects an https response that is not an image, even with an image content-type', async () => {
+    const html = '<html>nope</html>'
+    await expect(
+      prepareImageSource(
+        { url: 'https://cdn.example/page' },
+        { fetch: async () => new Response(html, { headers: { 'content-type': 'text/html' } }) },
+      ),
+    ).rejects.toThrow(/not an image/)
+    await expect(
+      prepareImageSource(
+        { url: 'https://cdn.example/fake.png' },
+        { fetch: async () => new Response(html, { headers: { 'content-type': 'image/png' } }) },
+      ),
+    ).rejects.toThrow(/not an image/)
+  })
+
+  it('rejects a failed download and a non-http url', async () => {
+    await expect(
+      prepareImageSource(
+        { url: 'https://cdn.example/missing.png' },
+        { fetch: async () => new Response('missing', { status: 404 }) },
+      ),
+    ).rejects.toThrow(/image download failed \(404\)/)
+    await expect(prepareImageSource({ url: 'ftp://example.com/a.png' })).rejects.toThrow(
+      /http or https/,
+    )
+    await expect(
+      prepareImageSource({ path: '/tmp/x.png', url: 'https://cdn.example/a.png' }),
+    ).rejects.toThrow(/exactly one/)
+  })
+
+  it('stops an https download that declares or streams past the size limit', async () => {
+    await expect(
+      prepareImageSource(
+        { url: 'https://cdn.example/big.png' },
+        {
+          maxBytes: 32,
+          fetch: async () =>
+            new Response(PNG, {
+              headers: { 'content-type': 'image/png', 'content-length': '9999' },
+            }),
+        },
+      ),
+    ).rejects.toBeInstanceOf(UploadTooLargeError)
+
+    const chunk = new Uint8Array(64)
+    await expect(
+      prepareImageSource(
+        { url: 'https://cdn.example/stream.bin' },
+        {
+          maxBytes: 80,
+          fetch: async () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(chunk)
+                  controller.enqueue(chunk)
+                  controller.close()
+                },
+              }),
+              { headers: { 'content-type': 'application/octet-stream' } },
+            ),
+        },
+      ),
+    ).rejects.toBeInstanceOf(UploadTooLargeError)
+  })
+
+  it('refuses an https image over the homeserver limit before upload', async () => {
+    const media = client({ encrypted: false, limit: 8 })
+    await expect(
+      uploadPostImage(
+        media,
+        '!room:local',
+        { url: 'https://cdn.example/big.png' },
+        {
+          fetch: async () =>
+            new Response(PNG, {
+              headers: { 'content-type': 'image/png', 'content-length': '9999' },
+            }),
+        },
+      ),
+    ).rejects.toBeInstanceOf(UploadTooLargeError)
+    expect(media.uploaded).toHaveLength(0)
+  })
 })
 
 function toArrayBuffer(bytes: Buffer): ArrayBuffer {

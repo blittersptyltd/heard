@@ -19,16 +19,30 @@ const EXT_MIME: Record<string, string> = {
 }
 
 /**
- * Image bytes for a post. Give exactly one of `data`, `path`, or `base64`.
+ * Image bytes for a post. Give exactly one of `data`, `path`, `base64`, or `url`.
  * `path` is a file the process can read. `base64` may be raw or a data URL.
+ * `url` is an http(s) address this process downloads.
  */
 export interface ImageSource {
   data?: Uint8Array
   path?: string
   base64?: string
+  /** http or https. Downloaded by this process. mxc belongs on post_as_me, not here. */
+  url?: string
   mimetype?: string
   width?: number
   height?: number
+}
+
+export interface ImagePrepareOptions {
+  /** Override fetch in tests. */
+  fetch?: typeof fetch
+  /**
+   * Stop once the image exceeds this many bytes.
+   * URL downloads default to 24 MiB when this is omitted. Local files are only
+   * capped when a caller passes a limit (the homeserver upload limit).
+   */
+  maxBytes?: number
 }
 
 /**
@@ -84,29 +98,68 @@ export function buildPostContent(body: string, images: HeardAttachment[] = []): 
   return { body: text, version: 1, ...(images.length ? { images } : {}) }
 }
 
-/** Reads an image source into bytes, a mime type, and pixel size when the format says. */
-export async function prepareImageSource(source: ImageSource): Promise<PreparedImage> {
-  const provided = [source.data, source.path, source.base64].filter((v) => v != null && v !== '')
-  if (provided.length !== 1) {
-    throw new Error('heard: image needs exactly one of data, path, or base64')
+/** http(s) URL, or null when the value is empty or another scheme (including mxc). */
+export function httpImageUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return trimmed
+  } catch {
+    return null
   }
+}
+
+/** Reads an image source into bytes, a mime type, and pixel size when the format says. */
+export async function prepareImageSource(
+  source: ImageSource,
+  options: ImagePrepareOptions = {},
+): Promise<PreparedImage> {
+  const rawUrl = source.url?.trim() ?? ''
+  const http = rawUrl ? httpImageUrl(rawUrl) : null
+  const locals = [source.data, source.path, source.base64].filter((v) => v != null && v !== '')
+  if (rawUrl && !http) {
+    if (locals.length > 0) {
+      throw new Error('heard: image needs exactly one of data, path, base64, or url')
+    }
+    throw new Error('heard: image url must be http or https')
+  }
+  if (locals.length + (http ? 1 : 0) !== 1) {
+    throw new Error('heard: image needs exactly one of data, path, base64, or url')
+  }
+  const maxBytes = options.maxBytes
   let bytes: Buffer
   let hinted = source.mimetype
+  let fromUrl = false
   if (source.data) {
     bytes = Buffer.from(source.data)
   } else if (source.path) {
     const info = await stat(source.path).catch(() => null)
     if (!info?.isFile()) throw new Error(`heard: image file not found: ${source.path}`)
+    if (maxBytes != null && info.size > maxBytes) throw new UploadTooLargeError(info.size, maxBytes)
     bytes = await readFile(source.path)
     hinted = hinted ?? EXT_MIME[extname(source.path).toLowerCase()]
+  } else if (http) {
+    const downloaded = await downloadHttpImage(
+      http,
+      options.fetch ?? fetch,
+      maxBytes ?? FALLBACK_UPLOAD_LIMIT,
+    )
+    bytes = downloaded.bytes
+    hinted = hinted ?? downloaded.hinted
+    fromUrl = true
   } else {
     const decoded = decodeBase64Image(source.base64 ?? '')
     bytes = decoded.bytes
     hinted = hinted ?? decoded.mimetype
   }
   if (bytes.length === 0) throw new Error('heard: image is empty')
+  if (maxBytes != null && bytes.length > maxBytes)
+    throw new UploadTooLargeError(bytes.length, maxBytes)
   const sniffed = sniffMime(bytes)
-  const mimetype = sniffed ?? (hinted && IMAGE_MIMES.has(hinted) ? hinted : null)
+  // A download must match a real image signature. A content-type header is not enough.
+  const mimetype = sniffed ?? (!fromUrl && hinted && IMAGE_MIMES.has(hinted) ? hinted : null)
   if (!mimetype) throw new Error('heard: not an image (expected png, jpeg, gif, webp, or avif)')
   const measured = measureImage(bytes, mimetype)
   const width = positive(source.width) ?? measured?.w
@@ -122,9 +175,15 @@ export async function uploadPostImage(
   client: MediaClient,
   roomId: string,
   source: ImageSource,
+  options: ImagePrepareOptions = {},
 ): Promise<HeardAttachment> {
-  const image = await prepareImageSource(source)
-  const limit = await mediaUploadLimit(client)
+  // Local files fail before any homeserver call. URL downloads need the upload cap first.
+  const remoteLimit = httpImageUrl(source.url) ? await mediaUploadLimit(client) : undefined
+  const image = await prepareImageSource(source, {
+    ...options,
+    ...(remoteLimit != null ? { maxBytes: remoteLimit } : {}),
+  })
+  const limit = remoteLimit ?? (await mediaUploadLimit(client))
   if (image.bytes.length > limit) throw new UploadTooLargeError(image.bytes.length, limit)
   const info = {
     mimetype: image.mimetype,
@@ -210,6 +269,68 @@ function statusOf(error: unknown): number | undefined {
 
 function positive(value: number | undefined): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+const IMAGE_FETCH_TIMEOUT_MS = 20_000
+
+async function downloadHttpImage(
+  url: string,
+  fetchImpl: typeof fetch,
+  maxBytes: number,
+): Promise<{ bytes: Buffer; hinted?: string }> {
+  let res: Response
+  try {
+    res = await fetchImpl(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS),
+      headers: {
+        accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8',
+        'user-agent': 'heard-agent-sdk',
+      },
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'network'
+    throw new Error(`heard: image download failed (${message})`)
+  }
+  if (!res.ok) throw new Error(`heard: image download failed (${res.status})`)
+  // A real fetch sets the final URL. An empty url is a body we already asked for.
+  if (res.url && !httpImageUrl(res.url)) throw new Error('heard: image url must be http or https')
+  const hinted = mimeFromHeader(res.headers.get('content-type'))
+  const declared = Number(res.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new UploadTooLargeError(declared, maxBytes)
+  }
+  const bytes = await readBodyLimited(res, maxBytes)
+  return { bytes, ...(hinted ? { hinted } : {}) }
+}
+
+function mimeFromHeader(header: string | null): string | undefined {
+  const mime = header?.split(';')[0]?.trim().toLowerCase()
+  return mime || undefined
+}
+
+async function readBodyLimited(res: Response, maxBytes: number): Promise<Buffer> {
+  const body = res.body
+  if (!body) {
+    const bytes = Buffer.from(await res.arrayBuffer())
+    if (bytes.length > maxBytes) throw new UploadTooLargeError(bytes.length, maxBytes)
+    return bytes
+  }
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (!value) continue
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      throw new UploadTooLargeError(total, maxBytes)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
 }
 
 function decodeBase64Image(input: string): { bytes: Buffer; mimetype?: string } {
