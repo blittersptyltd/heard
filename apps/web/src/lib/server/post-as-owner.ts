@@ -1,0 +1,452 @@
+import 'server-only'
+import { randomBytes } from 'node:crypto'
+import type { AgentRow } from './agents'
+
+/** Same bar as POST_POWER_LEVEL in @heard/core. The owner is 100. */
+const POST_POWER = 50
+const MAX_IMAGES = 6
+const MAX_IMAGE_BYTES = 24 * 1024 * 1024
+const PROFILE_ACCOUNT = 'au.heard.profile_room'
+const PUBLIC_ACCOUNT = 'au.heard.public_profile_room'
+const GROUP_TYPE = 'au.heard.group'
+const POST_TYPE = 'au.heard.post'
+const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+
+export interface PublishDeps {
+  homeserverUrl: string
+  fetch: typeof fetch
+  get(matrixUserId: string): Promise<AgentRow | null>
+  decrypt(stored: string): string
+}
+
+export interface PublishImageInput {
+  base64?: string
+  mxc?: string
+  url?: string
+  mimetype?: string
+  width?: number
+  height?: number
+  size?: number
+}
+
+export interface PublishInput {
+  agentToken: string
+  text: string
+  images?: PublishImageInput[]
+  audience?: 'connections' | 'everyone'
+  /** Defaults to true. False omits the via chip. */
+  viaAgent?: boolean
+}
+
+interface Attachment {
+  url: string
+  info: { mimetype: string; size: number; w?: number; h?: number }
+}
+
+export type PublishOutcome =
+  | {
+      status: 200
+      result: {
+        eventId: string
+        roomId: string
+        author: string
+        via?: { agentUserId: string; displayName?: string }
+      }
+    }
+  | { status: 401; error: 'unauthorised' }
+  | { status: 400; error: 'invalid_input' }
+  | {
+      status: 403
+      error: 'not_agent' | 'revoked' | 'grant_off' | 'publish_unavailable' | 'cannot_post'
+    }
+  | { status: 404; error: 'no_profile_room' }
+  | { status: 502; error: 'homeserver_error' }
+
+/**
+ * Publishes au.heard.post as the owner, using the encrypted publish token.
+ * The Matrix sender is the owner. via names the agent when requested.
+ *
+ * Connections rooms are encrypted for ordinary posts. This path sends a plain
+ * au.heard.post with the owner's token, because the publish device is not an
+ * Olm client. The homeserver can read these posts.
+ */
+export async function publishAsOwner(
+  deps: PublishDeps,
+  input: PublishInput,
+): Promise<PublishOutcome> {
+  const audience = input.audience ?? 'connections'
+  if (audience !== 'connections' && audience !== 'everyone')
+    return { status: 400, error: 'invalid_input' }
+  const text = input.text.trim()
+  const images = input.images ?? []
+  if (text.length > 4000 || images.length > MAX_IMAGES)
+    return { status: 400, error: 'invalid_input' }
+  if (!text && images.length === 0) return { status: 400, error: 'invalid_input' }
+
+  const agentUserId = await whoami(deps, input.agentToken)
+  if (!agentUserId) return { status: 401, error: 'unauthorised' }
+  const row = await deps.get(agentUserId)
+  if (!row) return { status: 403, error: 'not_agent' }
+  if (row.revoked_at) return { status: 403, error: 'revoked' }
+  if (!row.can_post_as_owner || !row.owner_publish_token_ciphertext)
+    return { status: 403, error: 'grant_off' }
+
+  let ownerToken: string
+  try {
+    ownerToken = deps.decrypt(row.owner_publish_token_ciphertext)
+  } catch {
+    return { status: 403, error: 'publish_unavailable' }
+  }
+  const ownerUserId = await whoami(deps, ownerToken)
+  if (ownerUserId !== row.owner_user_id) return { status: 403, error: 'publish_unavailable' }
+
+  const roomId = await resolveProfileRoom(deps, ownerToken, ownerUserId, audience)
+  if (!roomId) return { status: 404, error: 'no_profile_room' }
+
+  const prepared = prepareImages(images, ownerUserId)
+  if (!prepared.ok) return { status: 400, error: 'invalid_input' }
+  const uploaded: Attachment[] = []
+  for (const image of prepared.images) {
+    if (image.kind === 'mxc') {
+      uploaded.push(image.attachment)
+      continue
+    }
+    const url = await uploadMedia(deps, ownerToken, image.bytes, image.mimetype)
+    if (!url) return { status: 502, error: 'homeserver_error' }
+    uploaded.push({
+      url,
+      info: {
+        mimetype: image.mimetype,
+        size: image.bytes.length,
+        ...(image.width ? { w: image.width } : {}),
+        ...(image.height ? { h: image.height } : {}),
+      },
+    })
+  }
+
+  const via =
+    input.viaAgent === false
+      ? undefined
+      : {
+          agentUserId: row.matrix_user_id,
+          ...(cleanName(row.display_name) ? { displayName: cleanName(row.display_name) } : {}),
+        }
+  const content: Record<string, unknown> = {
+    body: text,
+    version: 1,
+    ...(uploaded.length ? { images: uploaded } : {}),
+    ...(via ? { via } : {}),
+  }
+  const sent = await sendPost(deps, ownerToken, roomId, content)
+  if (sent === 'forbidden') return { status: 403, error: 'cannot_post' }
+  if (!sent) return { status: 502, error: 'homeserver_error' }
+  return {
+    status: 200,
+    result: {
+      eventId: sent,
+      roomId,
+      author: ownerUserId,
+      ...(via ? { via } : {}),
+    },
+  }
+}
+
+function cleanName(name: string): string {
+  let out = ''
+  for (const char of name) {
+    if (char.charCodeAt(0) >= 32) out += char
+  }
+  return out.trim().slice(0, 64)
+}
+
+async function whoami(deps: PublishDeps, token: string): Promise<string | null> {
+  const res = await matrix(deps, token, '/_matrix/client/v3/account/whoami')
+  if (!res?.ok) return null
+  const json = (await res.json().catch(() => null)) as { user_id?: string } | null
+  return typeof json?.user_id === 'string' ? json.user_id : null
+}
+
+async function resolveProfileRoom(
+  deps: PublishDeps,
+  token: string,
+  ownerUserId: string,
+  audience: 'connections' | 'everyone',
+): Promise<string | null> {
+  const accountType = audience === 'everyone' ? PUBLIC_ACCOUNT : PROFILE_ACCOUNT
+  const fromAccount = await accountRoom(deps, token, ownerUserId, accountType)
+  if (fromAccount && (await roomMatches(deps, token, fromAccount, ownerUserId, audience)))
+    return fromAccount
+
+  const fromAlias = await aliasRoom(deps, token, profileAlias(ownerUserId, audience))
+  if (fromAlias && (await roomMatches(deps, token, fromAlias, ownerUserId, audience)))
+    return fromAlias
+
+  const joined = await joinedRooms(deps, token)
+  for (const roomId of joined.slice(0, 80)) {
+    if (roomId === fromAccount || roomId === fromAlias) continue
+    if (await roomMatches(deps, token, roomId, ownerUserId, audience)) return roomId
+  }
+  return null
+}
+
+function profileAlias(userId: string, audience: 'connections' | 'everyone'): string {
+  const local = userId.replace(/^@/, '').split(':')[0] ?? ''
+  const server = userId.includes(':') ? userId.slice(userId.indexOf(':') + 1) : ''
+  const prefix = audience === 'everyone' ? 'p' : 'u'
+  return `#${prefix}.${local}:${server}`
+}
+
+async function accountRoom(
+  deps: PublishDeps,
+  token: string,
+  userId: string,
+  type: string,
+): Promise<string | null> {
+  const res = await matrix(
+    deps,
+    token,
+    `/_matrix/client/v3/user/${encodeURIComponent(userId)}/account_data/${type}`,
+  )
+  if (!res?.ok) return null
+  const json = (await res.json().catch(() => null)) as { room_id?: string } | null
+  return typeof json?.room_id === 'string' ? json.room_id : null
+}
+
+async function aliasRoom(deps: PublishDeps, token: string, alias: string): Promise<string | null> {
+  const res = await matrix(
+    deps,
+    token,
+    `/_matrix/client/v3/directory/room/${encodeURIComponent(alias)}`,
+  )
+  if (!res?.ok) return null
+  const json = (await res.json().catch(() => null)) as { room_id?: string } | null
+  return typeof json?.room_id === 'string' ? json.room_id : null
+}
+
+async function joinedRooms(deps: PublishDeps, token: string): Promise<string[]> {
+  const res = await matrix(deps, token, '/_matrix/client/v3/joined_rooms')
+  if (!res?.ok) return []
+  const json = (await res.json().catch(() => null)) as { joined_rooms?: unknown } | null
+  return Array.isArray(json?.joined_rooms)
+    ? json.joined_rooms.filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+async function roomMatches(
+  deps: PublishDeps,
+  token: string,
+  roomId: string,
+  ownerUserId: string,
+  audience: 'connections' | 'everyone',
+): Promise<boolean> {
+  const [groupRes, powerRes] = await Promise.all([
+    matrix(
+      deps,
+      token,
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(GROUP_TYPE)}/`,
+    ),
+    matrix(
+      deps,
+      token,
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.power_levels/`,
+    ),
+  ])
+  if (!groupRes?.ok || !powerRes?.ok) return false
+  const group = (await groupRes.json().catch(() => null)) as {
+    kind?: string
+    audience?: string
+  } | null
+  const power = (await powerRes.json().catch(() => null)) as {
+    users?: Record<string, number>
+    users_default?: number
+  } | null
+  if (group?.kind !== 'profile') return false
+  const everyone = group.audience === 'everyone'
+  if ((audience === 'everyone') !== everyone) return false
+  const level = power?.users?.[ownerUserId] ?? power?.users_default ?? 0
+  return level >= POST_POWER
+}
+
+type Prepared =
+  | { kind: 'mxc'; attachment: Attachment }
+  | { kind: 'bytes'; bytes: Buffer; mimetype: string; width?: number; height?: number }
+
+function prepareImages(
+  images: PublishImageInput[],
+  ownerUserId: string,
+): { ok: true; images: Prepared[] } | { ok: false } {
+  const prepared: Prepared[] = []
+  for (const image of images) {
+    const remote =
+      image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
+    const hasBase64 = Boolean(image.base64?.trim())
+    if (remote && hasBase64) return { ok: false }
+    if (!remote && image.url?.trim() && !image.url.trim().startsWith('mxc://')) return { ok: false }
+    if (remote) {
+      const mxc = ownerMxc(remote, ownerUserId)
+      if (!mxc) return { ok: false }
+      const mimetype = imageMime(image.mimetype) ?? 'image/jpeg'
+      if (image.mimetype && !imageMime(image.mimetype)) return { ok: false }
+      prepared.push({
+        kind: 'mxc',
+        attachment: {
+          url: mxc,
+          info: {
+            mimetype,
+            size: positiveInt(image.size) ?? 0,
+            ...(positiveInt(image.width) ? { w: positiveInt(image.width) } : {}),
+            ...(positiveInt(image.height) ? { h: positiveInt(image.height) } : {}),
+          },
+        },
+      })
+      continue
+    }
+    if (!hasBase64) return { ok: false }
+    const decoded = decodeBase64(image.base64 ?? '')
+    if (!decoded || decoded.bytes.length === 0 || decoded.bytes.length > MAX_IMAGE_BYTES)
+      return { ok: false }
+    const sniffed = sniffMime(decoded.bytes)
+    const hinted = imageMime(image.mimetype) ?? imageMime(decoded.mimetype)
+    const mimetype = sniffed ?? hinted
+    if (!mimetype) return { ok: false }
+    const measured = mimetype === 'image/png' ? pngSize(decoded.bytes) : null
+    const width = positiveInt(image.width) ?? measured?.w
+    const height = positiveInt(image.height) ?? measured?.h
+    prepared.push({
+      kind: 'bytes',
+      bytes: decoded.bytes,
+      mimetype,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+    })
+  }
+  return { ok: true, images: prepared }
+}
+
+function ownerMxc(value: string, ownerUserId: string): string | null {
+  const match = /^mxc:\/\/([A-Za-z0-9.:-]+)\/([A-Za-z0-9_-]+)$/.exec(value.trim())
+  if (!match?.[1] || !match[2]) return null
+  const server = ownerUserId.includes(':') ? ownerUserId.slice(ownerUserId.indexOf(':') + 1) : ''
+  if (!server || match[1] !== server) return null
+  return `mxc://${match[1]}/${match[2]}`
+}
+
+function imageMime(value: string | undefined): string | null {
+  if (!value) return null
+  const mime = value.toLowerCase().split(';')[0]?.trim() ?? ''
+  return IMAGE_MIMES.has(mime) ? mime : null
+}
+
+function positiveInt(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function decodeBase64(input: string): { bytes: Buffer; mimetype?: string } | null {
+  const trimmed = input.trim()
+  if (trimmed.length > 34_000_000) return null
+  const dataUrl = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(trimmed)
+  const b64 = (dataUrl?.[2] ?? trimmed).replace(/\s/g, '')
+  if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) return null
+  const bytes = Buffer.from(b64, 'base64')
+  const hinted = dataUrl?.[1]?.toLowerCase()
+  return { bytes, ...(hinted ? { mimetype: hinted } : {}) }
+}
+
+function sniffMime(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  )
+    return 'image/png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return 'image/jpeg'
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46)
+    return 'image/gif'
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return 'image/webp'
+  return null
+}
+
+function pngSize(bytes: Uint8Array): { w: number; h: number } | null {
+  if (bytes.length < 24) return null
+  const w =
+    (bytes[16] ?? 0) * 0x1000000 +
+    ((bytes[17] ?? 0) << 16) +
+    ((bytes[18] ?? 0) << 8) +
+    (bytes[19] ?? 0)
+  const h =
+    (bytes[20] ?? 0) * 0x1000000 +
+    ((bytes[21] ?? 0) << 16) +
+    ((bytes[22] ?? 0) << 8) +
+    (bytes[23] ?? 0)
+  return w > 0 && h > 0 ? { w, h } : null
+}
+
+async function uploadMedia(
+  deps: PublishDeps,
+  token: string,
+  bytes: Buffer,
+  mimetype: string,
+): Promise<string | null> {
+  for (const path of ['/_matrix/media/v3/upload', '/_matrix/client/v1/media/upload']) {
+    const res = await matrix(deps, token, path, {
+      method: 'POST',
+      headers: { 'content-type': mimetype },
+      body: new Uint8Array(bytes),
+    })
+    if (!res?.ok) continue
+    const json = (await res.json().catch(() => null)) as { content_uri?: string } | null
+    if (typeof json?.content_uri === 'string' && json.content_uri.startsWith('mxc://'))
+      return json.content_uri
+  }
+  return null
+}
+
+async function sendPost(
+  deps: PublishDeps,
+  token: string,
+  roomId: string,
+  content: Record<string, unknown>,
+): Promise<string | 'forbidden' | null> {
+  const txn = `h${randomBytes(12).toString('hex')}`
+  const res = await matrix(
+    deps,
+    token,
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${POST_TYPE}/${txn}`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(content),
+    },
+  )
+  if (!res) return null
+  if (res.status === 403) return 'forbidden'
+  if (!res.ok) return null
+  const json = (await res.json().catch(() => null)) as { event_id?: string } | null
+  return typeof json?.event_id === 'string' ? json.event_id : null
+}
+
+function matrix(
+  deps: PublishDeps,
+  token: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response | null> {
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${token}`)
+  const base = deps.homeserverUrl.replace(/\/+$/, '')
+  return deps.fetch(`${base}${path}`, { ...init, headers }).catch(() => null)
+}

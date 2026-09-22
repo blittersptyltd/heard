@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useHeard } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
+import { mintPublishCredential } from '@/lib/client/publish-device'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 export default function AgentsPage() {
@@ -48,6 +49,47 @@ export default function AgentsPage() {
           : code === 'invalid_input'
             ? 'Use 2 to 31 lowercase letters, digits or dashes for the id.'
             : 'Could not create the agent.',
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function setPosting(agent: AgentInfo, enabled: boolean): Promise<void> {
+    if (!heard) return
+    setBusy(agent.userId)
+    setError(null)
+    let dedicatedToken: string | null = null
+    try {
+      if (!enabled) {
+        const out = await agentsApi.setPostAsOwner(heard, agent.userId, { enabled: false })
+        setAgents((a) => (a ?? []).map((x) => (x.userId === agent.userId ? out.agent : x)))
+        return
+      }
+      const cred = await mintPublishCredential(heard.session, agent.displayName)
+      if (cred.dedicated) dedicatedToken = cred.accessToken
+      const out = await agentsApi.setPostAsOwner(heard, agent.userId, {
+        enabled: true,
+        accessToken: cred.accessToken,
+        deviceId: cred.deviceId,
+        dedicated: cred.dedicated,
+      })
+      setAgents((a) => (a ?? []).map((x) => (x.userId === agent.userId ? out.agent : x)))
+      dedicatedToken = null
+    } catch (err) {
+      if (dedicatedToken) {
+        await fetch(`${heard.session.homeserverUrl.replace(/\/+$/, '')}/_matrix/client/v3/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${dedicatedToken}` },
+        }).catch(() => undefined)
+      }
+      const code = err instanceof Error ? err.message : ''
+      setError(
+        code === 'invalid_token'
+          ? 'Could not use this sign-in for posting. Try again.'
+          : code === 'revoked'
+            ? 'This agent has been revoked.'
+            : 'That did not work. Try again.',
       )
     } finally {
       setBusy(null)
@@ -148,23 +190,47 @@ export default function AgentsPage() {
                 <p className="text-xs text-gray-500 dark:text-gray-400">Runs on {a.runtimeLabel}</p>
               ) : null}
               {!a.revokedAt ? (
-                <div className="mt-2 flex gap-4 text-sm">
-                  <button
-                    type="button"
-                    disabled={busy === a.userId}
-                    onClick={() => act(a, 'rotate')}
-                    className="underline"
-                  >
-                    New token
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === a.userId}
-                    onClick={() => act(a, 'revoke')}
-                    className="text-red-600 underline"
-                  >
-                    Revoke
-                  </button>
+                <div className="mt-2">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      data-testid="post-as-owner"
+                      className="mt-1"
+                      checked={a.canPostAsOwner}
+                      disabled={busy !== null}
+                      onChange={(e) => void setPosting(a, e.target.checked)}
+                    />
+                    <span>
+                      <span className="font-medium">Post on my profile as me</span>
+                      <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+                        The agent can publish on your profile feed as you. Those posts can show a
+                        small via note with this agent’s name.
+                      </span>
+                      {a.postAsOwnerUsesSession ? (
+                        <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+                          This is using your current sign-in. Turn it on again after you sign out.
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                  <div className="mt-2 flex gap-4 text-sm">
+                    <button
+                      type="button"
+                      disabled={busy === a.userId}
+                      onClick={() => act(a, 'rotate')}
+                      className="underline"
+                    >
+                      New token
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy === a.userId}
+                      onClick={() => act(a, 'revoke')}
+                      className="text-red-600 underline"
+                    >
+                      Revoke
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </li>

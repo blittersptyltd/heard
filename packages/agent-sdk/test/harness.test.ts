@@ -55,6 +55,7 @@ describe('mcp social harness', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'list_rooms',
       'post',
+      'post_as_me',
       'react',
       'read_brand',
       'read_recent',

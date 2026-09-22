@@ -4,9 +4,11 @@ import { createAdminClient } from './supabase-admin'
 import { decryptSecret, encryptSecret } from './secrets'
 import {
   loginWithPassword,
+  logout,
   logoutAll,
   registerMatrixAccount,
   setDisplayName,
+  whoami,
 } from './homeserver-agent'
 import type { AgentDeps, AgentRow } from './agents'
 
@@ -22,6 +24,8 @@ export function realAgentDeps(): AgentDeps {
     login: (username, password) =>
       loginWithPassword(env.HOMESERVER_URL, username, password, 'heard agent'),
     logoutAll: (token) => logoutAll(env.HOMESERVER_URL, token),
+    logout: (token) => logout(env.HOMESERVER_URL, token),
+    whoami: (token) => whoami(env.HOMESERVER_URL, token),
     setDisplayName: (token, userId, name) =>
       setDisplayName(env.HOMESERVER_URL, token, userId, name),
     encrypt: encryptSecret,

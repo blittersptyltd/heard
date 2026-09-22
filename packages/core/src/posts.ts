@@ -13,21 +13,52 @@ import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
 import type { Attachment } from './attachments.js'
 
+/** Optional chip: the owner wrote the post, and this agent sent it for them. */
+export interface PostVia {
+  /** Matrix user id of the agent that published the post. */
+  agentUserId: string
+  /** Name for the chip. The Matrix profile may also say "(agent)". */
+  displayName?: string
+}
+
 export interface HeardPost {
   roomId: string
   eventId: string
-  /** Profile owner who wrote it. */
+  /** Profile owner who wrote it. The Matrix sender. */
   author: string
   body: string
   ts: number
   wasEncrypted: boolean
   images: Attachment[]
+  /** Set when an agent published this post as the owner. */
+  via?: PostVia
 }
 
 export interface PostContent {
   body: string
   version: 1
   images?: Attachment[]
+  via?: PostVia
+}
+
+const MATRIX_USER_ID = /^@[^\s:]+:[^\s]+$/
+
+function visibleName(value: string): string {
+  let out = ''
+  for (const char of value) {
+    if (char.charCodeAt(0) >= 32) out += char
+  }
+  return out.trim().slice(0, 64)
+}
+
+/** Reads optional via-agent metadata. Anything that is not a Matrix user id is dropped. */
+export function viaFromContent(content: { via?: unknown }): PostVia | undefined {
+  const via = content.via
+  if (!via || typeof via !== 'object') return undefined
+  const raw = via as { agentUserId?: unknown; displayName?: unknown }
+  if (typeof raw.agentUserId !== 'string' || !MATRIX_USER_ID.test(raw.agentUserId)) return undefined
+  const name = typeof raw.displayName === 'string' ? visibleName(raw.displayName) : ''
+  return { agentUserId: raw.agentUserId, ...(name ? { displayName: name } : {}) }
 }
 
 /** Sends a post to a profile room. Only the owner's posts count (see isValidPost). */
@@ -51,6 +82,7 @@ export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
   if (!isValidPost(room, event)) return null
   const content = event.getContent<Partial<PostContent>>()
   if (typeof content.body !== 'string') return null
+  const via = viaFromContent(content)
   return {
     roomId: room.roomId,
     eventId: event.getId() ?? '',
@@ -61,6 +93,7 @@ export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
     images: Array.isArray(content.images)
       ? content.images.filter((i) => i && (i.file?.url || i.url))
       : [],
+    ...(via ? { via } : {}),
   }
 }
 

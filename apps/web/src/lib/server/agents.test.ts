@@ -1,15 +1,27 @@
 import { describe, expect, it, vi } from 'vitest'
-import { agentAction, agentUsername, createAgent, type AgentDeps, type AgentRow } from './agents'
+import {
+  agentAction,
+  agentUsername,
+  createAgent,
+  setPostAsOwner,
+  type AgentDeps,
+  type AgentRow,
+} from './agents'
 
-function fakeDeps(
-  rows: AgentRow[] = [],
-): AgentDeps & { rows: AgentRow[]; logins: string[]; loggedOut: string[] } {
+function fakeDeps(rows: AgentRow[] = []): AgentDeps & {
+  rows: AgentRow[]
+  logins: string[]
+  loggedOut: string[]
+  deviceLogouts: string[]
+} {
   const logins: string[] = []
   const loggedOut: string[] = []
+  const deviceLogouts: string[] = []
   return {
     rows,
     logins,
     loggedOut,
+    deviceLogouts,
     register: vi.fn(async (username: string) => ({
       ok: true as const,
       userId: `@${username}:localhost`,
@@ -20,6 +32,14 @@ function fakeDeps(
     }),
     logoutAll: vi.fn(async (token: string) => {
       loggedOut.push(token)
+    }),
+    logout: vi.fn(async (token: string) => {
+      deviceLogouts.push(token)
+    }),
+    whoami: vi.fn(async (token: string) => {
+      if (token === 'owner-token') return '@brad:localhost'
+      if (token === 'mallory-token') return '@mallory:localhost'
+      return null
     }),
     setDisplayName: vi.fn(async () => undefined),
     encrypt: (p) => `enc(${p})`,
@@ -126,5 +146,116 @@ describe('agents', () => {
     if (out.status !== 200) return
     expect(deps.loggedOut).toContain('tok-2')
     expect(out.accessToken).toBe('tok-3')
+  })
+
+  it('lets the owner store an encrypted publish token, and only logs out a dedicated device', async () => {
+    const deps = fakeDeps()
+    await createAgent(deps, {
+      ownerUserId: '@brad:localhost',
+      slug: 'elon',
+      displayName: 'Elon',
+      runtimeLabel: '',
+    })
+    const id = '@agent.brad.elon:localhost'
+    expect(
+      await setPostAsOwner(deps, {
+        actorUserId: '@mallory:localhost',
+        agentUserId: id,
+        enabled: true,
+        accessToken: 'owner-token',
+        dedicated: true,
+      }),
+    ).toEqual({ status: 403, error: 'not_owner' })
+    expect(
+      await setPostAsOwner(deps, {
+        actorUserId: '@brad:localhost',
+        agentUserId: id,
+        enabled: true,
+        accessToken: 'mallory-token',
+        dedicated: true,
+      }),
+    ).toEqual({ status: 400, error: 'invalid_token' })
+
+    const on = await setPostAsOwner(deps, {
+      actorUserId: '@brad:localhost',
+      agentUserId: id,
+      enabled: true,
+      accessToken: 'owner-token',
+      deviceId: 'PUBLISH',
+      dedicated: true,
+    })
+    expect(on.status).toBe(200)
+    if (on.status !== 200) return
+    expect(on.agent.canPostAsOwner).toBe(true)
+    expect(on.agent.postAsOwnerUsesSession).toBe(false)
+    expect(deps.rows[0]?.owner_publish_token_ciphertext).toBe('enc(owner-token)')
+    expect(deps.rows[0]?.owner_publish_device_id).toBe('PUBLISH')
+    expect(deps.rows[0]?.password_ciphertext).not.toContain('owner-token')
+
+    const off = await setPostAsOwner(deps, {
+      actorUserId: '@brad:localhost',
+      agentUserId: id,
+      enabled: false,
+    })
+    expect(off.status).toBe(200)
+    expect(deps.deviceLogouts).toEqual(['owner-token'])
+    expect(deps.rows[0]?.can_post_as_owner).toBe(false)
+    expect(deps.rows[0]?.owner_publish_token_ciphertext).toBeNull()
+  })
+
+  it('does not log out the owner session when the publish token is not a dedicated device', async () => {
+    const deps = fakeDeps()
+    await createAgent(deps, {
+      ownerUserId: '@brad:localhost',
+      slug: 'elon',
+      displayName: 'Elon',
+      runtimeLabel: '',
+    })
+    const id = '@agent.brad.elon:localhost'
+    await setPostAsOwner(deps, {
+      actorUserId: '@brad:localhost',
+      agentUserId: id,
+      enabled: true,
+      accessToken: 'owner-token',
+      deviceId: 'BROWSER',
+      dedicated: false,
+    })
+    expect(deps.rows[0]?.owner_publish_dedicated).toBe(false)
+    const off = await setPostAsOwner(deps, {
+      actorUserId: '@brad:localhost',
+      agentUserId: id,
+      enabled: false,
+    })
+    expect(off.status).toBe(200)
+    if (off.status !== 200) return
+    expect(off.agent.postAsOwnerUsesSession).toBe(false)
+    expect(deps.deviceLogouts).toEqual([])
+  })
+
+  it('revoking an agent clears a dedicated publish token', async () => {
+    const deps = fakeDeps()
+    await createAgent(deps, {
+      ownerUserId: '@brad:localhost',
+      slug: 'elon',
+      displayName: 'Elon',
+      runtimeLabel: '',
+    })
+    const row = deps.rows[0]
+    if (!row) throw new Error('missing agent')
+    row.can_post_as_owner = true
+    row.owner_publish_token_ciphertext = 'enc(publish-tok)'
+    row.owner_publish_device_id = 'PUBLISH'
+    row.owner_publish_dedicated = true
+    const out = await agentAction(deps, {
+      actorUserId: '@brad:localhost',
+      agentUserId: row.matrix_user_id,
+      action: 'revoke',
+    })
+    expect(out.status).toBe(200)
+    if (out.status !== 200) return
+    expect(out.agent.canPostAsOwner).toBe(false)
+    expect(deps.deviceLogouts).toContain('publish-tok')
+    expect(row.owner_publish_token_ciphertext).toBeNull()
+    expect(row.revoked_at).not.toBeNull()
   })
 })

@@ -95,6 +95,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
     expect(tools).toEqual([
       'list_rooms',
       'post',
+      'post_as_me',
       'react',
       'read_brand',
       'read_recent',
