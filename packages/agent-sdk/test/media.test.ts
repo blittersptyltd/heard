@@ -1,0 +1,129 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { decryptAttachment } from 'matrix-encrypt-attachment'
+import { describe, expect, it } from 'vitest'
+import {
+  UploadTooLargeError,
+  buildPostContent,
+  prepareImageSource,
+  uploadPostImage,
+  type MediaClient,
+} from '../src/media.js'
+
+const PNG = Buffer.from([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0,
+  0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3, 253, 99,
+  38, 197, 87, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+])
+
+function client(opts: {
+  encrypted: boolean
+  limit?: number
+}): MediaClient & { uploaded: Buffer[] } {
+  const uploaded: Buffer[] = []
+  return {
+    uploaded,
+    async uploadContent(data, contentType) {
+      uploaded.push(Buffer.from(data))
+      return contentType === 'application/octet-stream' ? 'mxc://local/cipher' : 'mxc://local/plain'
+    },
+    async doRequest() {
+      return { 'm.upload.size': opts.limit ?? 1024 * 1024 }
+    },
+    async getRoomStateEvent() {
+      if (!opts.encrypted) {
+        const missing = new Error('not found') as Error & { statusCode?: number }
+        missing.statusCode = 404
+        throw missing
+      }
+      return { algorithm: 'm.megolm.v1.aes-sha2' }
+    },
+  }
+}
+
+describe('post images', () => {
+  it('builds the same post content shape as createPost', () => {
+    expect(buildPostContent('hello')).toEqual({ body: 'hello', version: 1 })
+    const image = {
+      url: 'mxc://local/plain',
+      info: { mimetype: 'image/png', size: 4, w: 1, h: 1 },
+    }
+    expect(buildPostContent('  look  ', [image])).toEqual({
+      body: 'look',
+      version: 1,
+      images: [image],
+    })
+    expect(buildPostContent('', [image]).body).toBe('')
+    expect(() => buildPostContent('   ')).toThrow(/text or an image/)
+    expect(() =>
+      buildPostContent(
+        'x',
+        Array.from({ length: 7 }, () => image),
+      ),
+    ).toThrow(/at most 6/)
+  })
+
+  it('reads a file path and measures a png', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'heard-img-'))
+    const path = join(dir, 'dot.png')
+    writeFileSync(path, PNG)
+    const image = await prepareImageSource({ path })
+    expect(image.mimetype).toBe('image/png')
+    expect(image.width).toBe(1)
+    expect(image.height).toBe(1)
+    expect(image.bytes.equals(PNG)).toBe(true)
+  })
+
+  it('reads a base64 data url', async () => {
+    const image = await prepareImageSource({
+      base64: `data:image/png;base64,${PNG.toString('base64')}`,
+    })
+    expect(image.mimetype).toBe('image/png')
+    expect(image.bytes.equals(PNG)).toBe(true)
+  })
+
+  it('rejects a non-image', async () => {
+    await expect(
+      prepareImageSource({ data: Buffer.from('hello'), mimetype: 'text/plain' }),
+    ).rejects.toThrow(/not an image/)
+  })
+
+  it('encrypts uploads in encrypted rooms so heard can decrypt them', async () => {
+    const media = client({ encrypted: true })
+    const attachment = await uploadPostImage(media, '!room:local', { data: PNG })
+    expect(attachment.url).toBeUndefined()
+    expect(attachment.file?.url).toBe('mxc://local/cipher')
+    expect(attachment.info).toEqual({ mimetype: 'image/png', size: PNG.length, w: 1, h: 1 })
+    expect(media.uploaded[0]!.subarray(0, 8).equals(PNG.subarray(0, 8))).toBe(false)
+    const plain = await decryptAttachment(toArrayBuffer(media.uploaded[0]!), attachment.file!)
+    expect(Buffer.from(plain).equals(PNG)).toBe(true)
+  })
+
+  it('uploads plaintext in a public room', async () => {
+    const media = client({ encrypted: false })
+    const attachment = await uploadPostImage(media, '!room:local', {
+      data: PNG,
+      width: 12,
+      height: 8,
+    })
+    expect(attachment.file).toBeUndefined()
+    expect(attachment.url).toBe('mxc://local/plain')
+    expect(attachment.info).toMatchObject({ mimetype: 'image/png', w: 12, h: 8 })
+    expect(media.uploaded[0]!.equals(PNG)).toBe(true)
+  })
+
+  it('refuses a file over the homeserver limit before upload', async () => {
+    const media = client({ encrypted: false, limit: 8 })
+    await expect(uploadPostImage(media, '!room:local', { data: PNG })).rejects.toBeInstanceOf(
+      UploadTooLargeError,
+    )
+    expect(media.uploaded).toHaveLength(0)
+  })
+})
+
+function toArrayBuffer(bytes: Buffer): ArrayBuffer {
+  const copy = new ArrayBuffer(bytes.byteLength)
+  new Uint8Array(copy).set(bytes)
+  return copy
+}

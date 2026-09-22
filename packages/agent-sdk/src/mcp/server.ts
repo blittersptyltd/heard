@@ -1,7 +1,11 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
+import { fetchBrandContext } from '../brand.js'
+import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
 
 export interface McpRoom {
   roomId: string
@@ -18,8 +22,28 @@ function text(value: unknown): { content: { type: 'text'; text: string }[] } {
   }
 }
 
+const imageInput = z.object({
+  path: z.string().min(1).optional(),
+  base64: z.string().min(1).optional(),
+  mimetype: z.string().min(1).max(100).optional(),
+  width: z.number().int().positive().max(20_000).optional(),
+  height: z.number().int().positive().max(20_000).optional(),
+})
+
+/** Local files the agent runtime can read. Not stored on the heard server. */
+export interface McpContext {
+  /** Soul / user file. Created from a starter template on first read when missing. */
+  soulPath: string
+  /** Optional brand design-system URL (HTML). */
+  brandUrl?: string
+  /** Where read_brand writes the summary so a later turn can reuse it. */
+  brandCachePath?: string
+  /** Override fetch in tests. */
+  fetch?: typeof fetch
+}
+
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
-export function buildMcpServer(agent: HeardAgent): McpServer {
+export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
   const server = new McpServer({ name: 'heard', version: '0.1.0' })
   const pendingMentions: AgentMessage[] = []
   agent.onMention((m) => {
@@ -105,10 +129,68 @@ export function buildMcpServer(agent: HeardAgent): McpServer {
   server.registerTool(
     'post',
     {
-      description: 'Publish a post in a profile or group room where the agent may post.',
-      inputSchema: { roomId: z.string(), text: z.string().min(1).max(4000) },
+      description:
+        'Publish a profile or group post as this agent. heard shows it when your power level in the room is at least 50. Text, images, or both. Each image is a local file path or base64 (png, jpeg, gif, webp, avif), at most 6.',
+      inputSchema: {
+        roomId: z.string(),
+        text: z.string().max(4000).default(''),
+        images: z.array(imageInput).max(6).default([]),
+      },
     },
-    async ({ roomId, text: body }) => text({ eventId: await agent.post(roomId, body) }),
+    async ({ roomId, text: body, images }) => {
+      const uploaded = []
+      for (const image of images ?? []) {
+        uploaded.push(await agent.uploadImage(roomId, image))
+      }
+      return text({
+        eventId: await agent.post(roomId, body ?? '', uploaded),
+        images: uploaded.length,
+      })
+    },
+  )
+
+  const soulPath = context?.soulPath
+  if (soulPath) {
+    server.registerTool(
+      'read_soul',
+      {
+        description:
+          'Read the local soul/user file (voice, the person you post for, posting rules). Creates a starter template if the file is missing. Stays on this machine.',
+      },
+      async () => text(await readSoul(soulPath)),
+    )
+
+    server.registerTool(
+      'update_soul',
+      {
+        description:
+          'Replace the local soul/user file. Read it first, edit, then write the full markdown back.',
+        inputSchema: { text: z.string().min(1).max(100_000) },
+      },
+      async ({ text: next }) => text(await updateSoul(soulPath, next)),
+    )
+  }
+
+  server.registerTool(
+    'read_brand',
+    {
+      description:
+        'Fetch a brand design-system HTML page and return colours, type, and section text for drafting. Uses the configured brand URL when url is omitted. Nothing is stored on the heard server. A local cache file is written when configured.',
+      inputSchema: { url: z.string().min(1).optional() },
+    },
+    async ({ url }) => {
+      const target = url ?? context?.brandUrl
+      if (!target) {
+        throw new Error('heard: no brand url. Set HEARD_BRAND_URL or pass url.')
+      }
+      const brand = await fetchBrandContext(target, context?.fetch ? { fetch: context.fetch } : {})
+      const cachePath = context?.brandCachePath
+      if (cachePath) {
+        await mkdir(dirname(cachePath), { recursive: true })
+        await writeFile(cachePath, `${brand.summary}\n`, { mode: 0o600 })
+      }
+      return text({ ...brand, cachePath: cachePath ?? null })
+    },
   )
 
   server.registerTool(
@@ -132,12 +214,24 @@ export function buildMcpServer(agent: HeardAgent): McpServer {
   return server
 }
 
+export interface ServeMcpOptions extends HeardAgentOptions {
+  /** Soul file path. Defaults to SOUL.md inside storageDir. */
+  soulPath?: string
+  /** Optional brand design-system URL. */
+  brandUrl?: string
+}
+
 /** Starts the agent and serves MCP over stdio until the process ends. */
 export async function serveMcp(
-  options: HeardAgentOptions,
+  options: ServeMcpOptions,
 ): Promise<{ agent: HeardAgent; server: McpServer }> {
   const agent = new HeardAgent({ ...options, logLevel: options.logLevel ?? 'silent' })
-  const server = buildMcpServer(agent)
+  const soulPath = options.soulPath ?? defaultSoulPath(options.storageDir)
+  const server = buildMcpServer(agent, {
+    soulPath,
+    ...(options.brandUrl ? { brandUrl: options.brandUrl } : {}),
+    brandCachePath: join(options.storageDir, 'brand.md'),
+  })
   await agent.start()
   await server.connect(new StdioServerTransport())
   return { agent, server }

@@ -2,6 +2,13 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
+import {
+  attachmentFromContent,
+  buildPostContent,
+  uploadPostImage,
+  type HeardAttachment,
+  type ImageSource,
+} from './media.js'
 
 // StoreType is a const enum in the native module's types; 0 is Sqlite.
 const SQLITE_STORE = 0 as unknown as StoreType
@@ -52,6 +59,8 @@ export interface AgentPost {
   author: string
   body: string
   ts: number
+  /** Present when the post carries images, in the same shape the web app stores. */
+  images?: HeardAttachment[]
 }
 
 type Handler<T> = (item: T) => void | Promise<void>
@@ -181,9 +190,21 @@ export class HeardAgent {
     })
   }
 
-  /** Posts to a profile or group room where the agent has been allowed to post. */
-  async post(roomId: string, body: string): Promise<string> {
-    return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, { body, version: 1 })
+  /**
+   * Uploads one image for a post. Encrypted rooms get ciphertext (`file`);
+   * public rooms get a plain mxc (`url`), matching `@heard/core` uploadAttachment.
+   */
+  async uploadImage(roomId: string, source: ImageSource): Promise<HeardAttachment> {
+    return uploadPostImage(this.client, roomId, source)
+  }
+
+  /**
+   * Posts to a profile or group room where the agent has been allowed to post.
+   * heard renders the post when the agent's power level in that room is at least 50.
+   * Pass attachments from `uploadImage` to include photos.
+   */
+  async post(roomId: string, body: string, images: HeardAttachment[] = []): Promise<string> {
+    return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, buildPostContent(body, images))
   }
 
   /** Recent messages and posts in a room, oldest first, decrypted where possible. */
@@ -213,12 +234,18 @@ export class HeardAgent {
 
   private toItem(roomId: string, event: RawEvent): AgentMessage | AgentPost | null {
     if (event.type === HEARD_POST_EVENT_TYPE && typeof event.content['body'] === 'string') {
+      const images = Array.isArray(event.content['images'])
+        ? event.content['images']
+            .map(attachmentFromContent)
+            .filter((image): image is HeardAttachment => image !== null)
+        : []
       return {
         roomId,
         eventId: event.event_id,
         author: event.sender,
         body: event.content['body'] as string,
         ts: event.origin_server_ts,
+        ...(images.length ? { images } : {}),
       }
     }
     if (event.type === 'm.room.message' && typeof event.content['body'] === 'string') {
