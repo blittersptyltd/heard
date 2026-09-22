@@ -78,6 +78,62 @@ describe('postAsMe', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('downloads an https image into base64 and leaves an mxc alone', async () => {
+    const seen: string[] = []
+    let body: { images?: { base64?: string; mxc?: string; mimetype?: string }[] } = {}
+    await postAsMe({
+      appUrl: 'https://heardme.app',
+      agentToken: 'agent-token',
+      text: 'frames',
+      images: [{ url: 'https://cdn.example/kettle.png' }, { url: 'mxc://heardme.app/already' }],
+      fetch: async (url, init) => {
+        const target = String(url)
+        seen.push(target)
+        if (target === 'https://cdn.example/kettle.png') {
+          expect(new Headers(init?.headers).get('authorization')).toBeNull()
+          return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+        }
+        body = JSON.parse(String(init?.body))
+        return Response.json({
+          eventId: '$evt',
+          roomId: '!r:heardme.app',
+          author: '@brad:heardme.app',
+        })
+      },
+    })
+    expect(seen).toEqual([
+      'https://cdn.example/kettle.png',
+      'https://heardme.app/api/agents/me/post-as-owner',
+    ])
+    expect(body.images?.[0]?.mimetype).toBe('image/png')
+    expect(body.images?.[0]?.base64).toBe(PNG.toString('base64'))
+    expect(body.images?.[1]).toEqual({ mxc: 'mxc://heardme.app/already' })
+  })
+
+  it('does not call the app when an https image is not an image', async () => {
+    let apiCalls = 0
+    await expect(
+      postAsMe({
+        appUrl: 'https://heardme.app',
+        agentToken: 'agent-token',
+        text: 'nope',
+        images: [{ url: 'https://cdn.example/page.html' }],
+        fetch: async (url) => {
+          if (String(url).includes('page.html')) {
+            return new Response('<html>nope</html>', { headers: { 'content-type': 'text/html' } })
+          }
+          apiCalls += 1
+          return Response.json({
+            eventId: '$evt',
+            roomId: '!r:heardme.app',
+            author: '@brad:heardme.app',
+          })
+        },
+      }),
+    ).rejects.toThrow(/not an image/)
+    expect(apiCalls).toBe(0)
+  })
+
   it('says when the grant is off', async () => {
     await expect(
       postAsMe({

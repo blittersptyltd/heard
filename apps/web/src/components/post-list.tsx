@@ -16,7 +16,7 @@ import {
   type PostVia,
 } from '@heard/core'
 import { Avatar } from '@/components/person'
-import { AttachmentImage } from '@/components/attachment-image'
+import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 
 export function when(ts: number): string {
@@ -130,20 +130,7 @@ function PostItem({
         </p>
       )}
       {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
-      {post.images.length ? (
-        <div
-          className={`mt-3 grid gap-2 ${post.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
-          data-testid="post-images"
-        >
-          {post.images.map((image, i) => (
-            <AttachmentImage
-              key={image.file?.url ?? image.url ?? i}
-              heard={heard}
-              attachment={image}
-            />
-          ))}
-        </div>
-      ) : null}
+      <PostImages heard={heard} images={post.images} />
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {QUICK_REACTIONS.map((key) => {

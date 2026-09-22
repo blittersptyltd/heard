@@ -11,11 +11,14 @@ export function AttachmentImage({
   attachment,
   alt = '',
   className = '',
+  fit = 'cover',
 }: {
   heard: HeardClient
   attachment: Attachment
   alt?: string
   className?: string
+  /** `contain` fills a carousel frame without cropping. `cover` is a single photo. */
+  fit?: 'cover' | 'contain'
 }) {
   const [loaded, setLoaded] = useState<Record<string, string>>({})
   const [full, setFull] = useState(false)
@@ -47,7 +50,9 @@ export function AttachmentImage({
           aspectRatio:
             source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : undefined,
         }}
-        className={`w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800 ${className}`}
+        className={`animate-pulse bg-gray-100 dark:bg-gray-800 ${
+          fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'
+        } ${className}`}
       />
     )
   }
@@ -58,7 +63,9 @@ export function AttachmentImage({
       alt={alt}
       data-testid="attachment-image"
       onClick={() => setFull((v) => !v)}
-      className={`w-full cursor-zoom-in rounded-lg object-cover ${className}`}
+      className={`cursor-zoom-in ${
+        fit === 'contain' ? 'h-full w-full object-contain' : 'w-full rounded-lg object-cover'
+      } ${className}`}
     />
   )
 }
