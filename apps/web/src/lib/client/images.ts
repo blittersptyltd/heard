@@ -2,7 +2,15 @@
 
 import type { UploadInput } from '@heard/core'
 
-async function loadImage(blob: Blob): Promise<HTMLImageElement> {
+/**
+ * Loads `blob` and hands the decoded image to `encode`. The object URL stays alive
+ * until encoding finishes. Revoking it earlier lets
+ * some browsers drop the bitmap, so drawImage encodes a blank photo.
+ */
+async function withDecodedImage<T>(
+  blob: Blob,
+  encode: (img: HTMLImageElement) => Promise<T>,
+): Promise<T> {
   const url = URL.createObjectURL(blob)
   try {
     const img = new Image()
@@ -11,7 +19,9 @@ async function loadImage(blob: Blob): Promise<HTMLImageElement> {
       img.onerror = () => reject(new Error('not an image'))
       img.src = url
     })
-    return img
+    if (typeof img.decode === 'function') await img.decode().catch(() => undefined)
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('not an image')
+    return await encode(img)
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -28,9 +38,16 @@ async function scale(
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  canvas.getContext('2d')?.drawImage(img, 0, 0, width, height)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('could not encode image')
+  // JPEG has no alpha. Fill first so a transparent PNG does not become a black square.
+  if (type === 'image/jpeg') {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+  }
+  ctx.drawImage(img, 0, 0, width, height)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85))
-  if (!blob) throw new Error('could not encode image')
+  if (!blob || blob.size === 0) throw new Error('could not encode image')
   return { blob, width, height }
 }
 
@@ -40,17 +57,18 @@ async function scale(
  * screenshots keep sharp text; everything else becomes JPEG.
  */
 export async function prepareImage(file: File): Promise<UploadInput> {
-  const img = await loadImage(file)
   const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
-  const main = await scale(img, 1600, type)
-  const thumb = await scale(img, 400, type)
-  return {
-    blob: main.blob,
-    mimetype: type,
-    width: main.width,
-    height: main.height,
-    thumbnail: { blob: thumb.blob, mimetype: type, width: thumb.width, height: thumb.height },
-  }
+  return withDecodedImage(file, async (img) => {
+    const main = await scale(img, 1600, type)
+    const thumb = await scale(img, 400, type)
+    return {
+      blob: main.blob,
+      mimetype: type,
+      width: main.width,
+      height: main.height,
+      thumbnail: { blob: thumb.blob, mimetype: type, width: thumb.width, height: thumb.height },
+    }
+  })
 }
 
 /**
@@ -59,7 +77,9 @@ export async function prepareImage(file: File): Promise<UploadInput> {
  * homeserver's thumbnailer ignores; without this an iPhone photo shows rotated.
  */
 export async function prepareAvatar(file: Blob): Promise<{ blob: Blob; mimetype: string }> {
-  const img = await loadImage(file)
-  const { blob } = await scale(img, 512, 'image/jpeg')
+  const blob = await withDecodedImage(
+    file,
+    async (img) => (await scale(img, 512, 'image/jpeg')).blob,
+  )
   return { blob, mimetype: 'image/jpeg' }
 }

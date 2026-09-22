@@ -1,21 +1,38 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
-import { hasChosenName, loadOwnProfile, rememberOwnProfile } from '@/lib/client/profile'
-import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
-import { prepareAvatar } from '@/lib/client/images'
+import { hasChosenName, loadOwnProfile } from '@/lib/client/profile'
+import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
+import { useMediaUrl } from '@/lib/client/media'
+import {
+  saveWelcomeProfile,
+  welcomeExitTarget,
+  WelcomeProfileError,
+} from '@/lib/client/welcome-profile'
 
 export default function WelcomePage() {
   const router = useRouter()
   const [heard, setHeard] = useState<HeardClient | null>(null)
   const [displayName, setDisplayName] = useState('')
+  const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
+  const [canLeave, setCanLeave] = useState(false)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  const previewUrl = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const existingPreview = useMediaUrl(heard, existingAvatarUrl, 256)
+  const shown = preview ?? existingPreview
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -29,6 +46,9 @@ export default function WelcomePage() {
         const profile = await loadOwnProfile(client, { fresh: true })
         if (cancelled) return
         setHeard(client)
+        setExistingAvatarUrl(profile.avatarUrl)
+        setCanLeave(hasChosenName(profile))
+        setProfileLoaded(true)
         if (hasChosenName(profile)) setDisplayName(profile.displayName ?? '')
       })
       .catch(() => setError('Could not connect. Try again shortly.'))
@@ -37,66 +57,97 @@ export default function WelcomePage() {
     }
   }, [router])
 
-  useEffect(() => {
-    if (!photo) return
-    const url = URL.createObjectURL(photo)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- object URL lifecycle
+  function choosePhoto(file: File): void {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+    const url = URL.createObjectURL(file)
+    previewUrl.current = url
     setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [photo])
+    setPhoto(file)
+  }
+
+  function leave(): void {
+    if (busy) return
+    const target = welcomeExitTarget(window.history.length)
+    if (target === 'back') router.back()
+    else router.push(target)
+  }
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault()
     setError(null)
-    const name = displayName.trim()
-    if (name.length < 1 || name.length > 64) {
-      setError('Enter a name between 1 and 64 characters.')
-      return
-    }
     if (!heard) return
     setBusy('Saving…')
     try {
-      await heard.ensureProfileRoom(name)
-      await heard.setDisplayName(name)
-      let avatarUrl: string | null = null
-      if (photo) {
-        if (photo.size > 8 * 1024 * 1024) {
-          setError('Photo must be under 8 MB.')
-          return
-        }
-        const prepared = await prepareAvatar(photo)
-        avatarUrl = await heard.setAvatar(prepared.blob, prepared.mimetype)
-      }
-      rememberOwnProfile({ userId: heard.userId, displayName: name, avatarUrl })
+      await saveWelcomeProfile(heard, {
+        displayName,
+        photo,
+        existingAvatarUrl,
+      })
       router.replace('/home')
-    } catch {
-      setError('Could not save your profile. Try again.')
+    } catch (err) {
+      setError(
+        err instanceof WelcomeProfileError
+          ? err.message
+          : 'Could not save your profile. Try again.',
+      )
     } finally {
       setBusy(null)
     }
   }
 
+  const initial = (displayName.trim() || '?').charAt(0).toUpperCase()
+
   return (
-    <AuthShell title="Welcome to heard" intro="This is how family and friends will see you.">
+    <AuthShell
+      title="Welcome to heard"
+      intro="This is how family and friends will see you."
+      leading={
+        canLeave ? (
+          <button
+            type="button"
+            data-testid="welcome-back"
+            onClick={leave}
+            disabled={busy !== null}
+            className="-ml-2 self-start text-sm text-gray-500 disabled:opacity-60 dark:text-gray-400"
+          >
+            ← Back
+          </button>
+        ) : null
+      }
+    >
       <form onSubmit={onSubmit} className="mt-8 space-y-6" noValidate>
         <div className="flex items-center gap-4">
           <label
             htmlFor="photo"
+            aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
             className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
           >
-            {preview ? (
-              // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
-              <img src={preview} alt="" className="h-full w-full object-cover" />
-            ) : (
+            {shown ? (
+              // eslint-disable-next-line @next/next/no-img-element -- local preview or authenticated media
+              <img
+                src={shown}
+                alt=""
+                data-testid="avatar-preview"
+                className="h-full w-full object-cover"
+              />
+            ) : existingAvatarUrl ? (
+              <span className="text-lg font-medium text-gray-700 dark:text-gray-200">
+                {initial}
+              </span>
+            ) : profileLoaded ? (
               'Add photo'
-            )}
+            ) : null}
           </label>
           <input
             id="photo"
             type="file"
             accept="image/*"
             className="sr-only"
-            onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) choosePhoto(file)
+            }}
           />
           <div className="flex-1">
             <Field
@@ -112,6 +163,11 @@ export default function WelcomePage() {
         <PrimaryButton disabled={busy !== null || !heard}>
           {busy ?? (heard ? 'Continue' : 'Connecting…')}
         </PrimaryButton>
+        {canLeave ? (
+          <SecondaryButton testId="welcome-cancel" onClick={leave} disabled={busy !== null}>
+            Cancel
+          </SecondaryButton>
+        ) : null}
       </form>
     </AuthShell>
   )
