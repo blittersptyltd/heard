@@ -13,18 +13,30 @@ export function rememberOwnProfile(profile: OwnProfile): void {
   cached = profile
 }
 
+/** Drop the in-tab copy so the next load reads the server. */
+export function forgetOwnProfile(): void {
+  cached = null
+}
+
 export async function loadOwnProfile(
   heard: HeardClient,
   { fresh = false } = {},
 ): Promise<OwnProfile> {
   if (cached && cached.userId === heard.userId && !fresh) return cached
-  const info = await heard.matrix.getProfileInfo(heard.userId).catch(() => null)
-  cached = {
-    userId: heard.userId,
-    displayName: info?.displayname ?? null,
-    avatarUrl: info?.avatar_url ?? null,
+  try {
+    const info = await heard.matrix.getProfileInfo(heard.userId)
+    cached = {
+      userId: heard.userId,
+      displayName: info?.displayname ?? null,
+      avatarUrl: info?.avatar_url || null,
+    }
+    return cached
+  } catch {
+    // A failed refresh must not wipe a photo this tab already has.
+    if (cached && cached.userId === heard.userId) return cached
+    cached = { userId: heard.userId, displayName: null, avatarUrl: null }
+    return cached
   }
-  return cached
 }
 
 export function localpart(userId: string): string {

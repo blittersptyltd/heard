@@ -7,14 +7,18 @@ import { HeardMark } from '@/components/heard-mark'
 export function AuthShell({
   title,
   intro,
+  leading,
   children,
 }: {
   title: string
   intro?: string
+  /** Optional control above the mark, such as Back on an edit screen. */
+  leading?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
+      {leading ? <div className="mb-6">{leading}</div> : null}
       <HeardMark className="mb-4" />
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
@@ -98,16 +102,22 @@ export function SecondaryButton({
   children,
   onClick,
   type = 'button',
+  disabled,
+  testId,
 }: {
   children: React.ReactNode
   onClick?: () => void
   type?: 'submit' | 'button'
+  disabled?: boolean
+  testId?: string
 }) {
   return (
     <button
       type={type}
       onClick={onClick}
-      className="h-12 w-full rounded-lg border border-gray-300 text-base dark:border-gray-700"
+      disabled={disabled}
+      data-testid={testId}
+      className="h-12 w-full rounded-lg border border-gray-300 text-base disabled:opacity-60 dark:border-gray-700"
     >
       {children}
     </button>
