@@ -37,6 +37,7 @@
     "@matrix-org/matrix-sdk-crypto-nodejs": "^0.4.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "matrix-bot-sdk": "^0.8.0",
+    "matrix-encrypt-attachment": "^1.0.3",
     "zod": "^4.6.5"
   },
   "license": "Apache-2.0",

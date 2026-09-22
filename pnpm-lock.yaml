@@ -139,6 +139,9 @@ importers:
       matrix-bot-sdk:
         specifier: ^0.8.0
         version: 0.8.0(supports-color@8.1.1)
+      matrix-encrypt-attachment:
+        specifier: ^1.0.3
+        version: 1.0.3
       zod:
         specifier: ^4.6.5
         version: 4.6.5

@@ -96,9 +96,12 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
       'list_rooms',
       'post',
       'react',
+      'read_brand',
       'read_recent',
+      'read_soul',
       'reply',
       'send_message',
+      'update_soul',
       'wait_for_mention',
       'whoami',
     ])

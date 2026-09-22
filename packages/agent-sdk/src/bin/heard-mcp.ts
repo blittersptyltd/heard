@@ -2,9 +2,10 @@
 /**
  * heard-mcp: expose a heard agent as MCP tools over stdio.
  *
- *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"]
+ *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL]
  *
- * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE, HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME.
+ * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
+ * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_SOUL_PATH, HEARD_BRAND_URL.
  */
 import { serveMcp } from '../mcp/server.js'
 
@@ -28,6 +29,8 @@ serveMcp({
   storageDir: arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent',
   ownerUserId: arg('owner', 'HEARD_AGENT_OWNER'),
   runtimeLabel: arg('runtime', 'HEARD_AGENT_RUNTIME'),
+  soulPath: arg('soul', 'HEARD_SOUL_PATH'),
+  brandUrl: arg('brand', 'HEARD_BRAND_URL'),
 }).catch((error) => {
   console.error('heard-mcp failed to start:', error instanceof Error ? error.message : error)
   process.exit(1)

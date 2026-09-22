@@ -1,0 +1,314 @@
+import { readFile, stat } from 'node:fs/promises'
+import { extname } from 'node:path'
+import { encryptAttachment, type IEncryptedFile } from 'matrix-encrypt-attachment'
+
+/** How many images one post may carry. Matches the web composer. */
+export const MAX_POST_IMAGES = 6
+
+const FALLBACK_UPLOAD_LIMIT = 24 * 1024 * 1024
+
+const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+
+const EXT_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+}
+
+/**
+ * Image bytes for a post. Give exactly one of `data`, `path`, or `base64`.
+ * `path` is a file the process can read. `base64` may be raw or a data URL.
+ */
+export interface ImageSource {
+  data?: Uint8Array
+  path?: string
+  base64?: string
+  mimetype?: string
+  width?: number
+  height?: number
+}
+
+/**
+ * Attachment object stored on `au.heard.post`, same shape as `@heard/core`.
+ * Encrypted rooms use `file`; public rooms use `url`.
+ */
+export interface HeardAttachment {
+  file?: IEncryptedFile & { url: string }
+  url?: string
+  info: { mimetype: string; size: number; w?: number; h?: number }
+}
+
+export interface PostContent {
+  body: string
+  version: 1
+  images?: HeardAttachment[]
+}
+
+export class UploadTooLargeError extends Error {
+  constructor(
+    public readonly size: number,
+    public readonly limit: number,
+  ) {
+    super(`heard: file is ${size} bytes, the limit is ${limit} bytes`)
+    this.name = 'UploadTooLargeError'
+  }
+}
+
+/** Enough of matrix-bot-sdk's client to upload media without taking a dependency on its class. */
+export interface MediaClient {
+  uploadContent(data: Buffer, contentType?: string, filename?: string | null): Promise<string>
+  doRequest(method: string, path: string, query?: Record<string, unknown> | null): Promise<unknown>
+  getRoomStateEvent(roomId: string, type: string, stateKey: string): Promise<unknown>
+  crypto?: { isRoomEncrypted(roomId: string): Promise<boolean> } | null
+}
+
+export interface PreparedImage {
+  bytes: Buffer
+  mimetype: string
+  width?: number
+  height?: number
+}
+
+const uploadLimits = new WeakMap<object, number>()
+
+/** The `au.heard.post` body the web app sends from createPost. */
+export function buildPostContent(body: string, images: HeardAttachment[] = []): PostContent {
+  const text = body.trim()
+  if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
+  if (images.length > MAX_POST_IMAGES) {
+    throw new Error(`heard: a post can have at most ${MAX_POST_IMAGES} images`)
+  }
+  return { body: text, version: 1, ...(images.length ? { images } : {}) }
+}
+
+/** Reads an image source into bytes, a mime type, and pixel size when the format says. */
+export async function prepareImageSource(source: ImageSource): Promise<PreparedImage> {
+  const provided = [source.data, source.path, source.base64].filter((v) => v != null && v !== '')
+  if (provided.length !== 1) {
+    throw new Error('heard: image needs exactly one of data, path, or base64')
+  }
+  let bytes: Buffer
+  let hinted = source.mimetype
+  if (source.data) {
+    bytes = Buffer.from(source.data)
+  } else if (source.path) {
+    const info = await stat(source.path).catch(() => null)
+    if (!info?.isFile()) throw new Error(`heard: image file not found: ${source.path}`)
+    bytes = await readFile(source.path)
+    hinted = hinted ?? EXT_MIME[extname(source.path).toLowerCase()]
+  } else {
+    const decoded = decodeBase64Image(source.base64 ?? '')
+    bytes = decoded.bytes
+    hinted = hinted ?? decoded.mimetype
+  }
+  if (bytes.length === 0) throw new Error('heard: image is empty')
+  const sniffed = sniffMime(bytes)
+  const mimetype = sniffed ?? (hinted && IMAGE_MIMES.has(hinted) ? hinted : null)
+  if (!mimetype) throw new Error('heard: not an image (expected png, jpeg, gif, webp, or avif)')
+  const measured = measureImage(bytes, mimetype)
+  const width = positive(source.width) ?? measured?.w
+  const height = positive(source.height) ?? measured?.h
+  return { bytes, mimetype, ...(width ? { width } : {}), ...(height ? { height } : {}) }
+}
+
+/**
+ * Uploads one image the way the web app does: ciphertext in encrypted rooms,
+ * plaintext mxc in public rooms. Returns the attachment to put on the post.
+ */
+export async function uploadPostImage(
+  client: MediaClient,
+  roomId: string,
+  source: ImageSource,
+): Promise<HeardAttachment> {
+  const image = await prepareImageSource(source)
+  const limit = await mediaUploadLimit(client)
+  if (image.bytes.length > limit) throw new UploadTooLargeError(image.bytes.length, limit)
+  const info = {
+    mimetype: image.mimetype,
+    size: image.bytes.length,
+    ...(image.width ? { w: image.width } : {}),
+    ...(image.height ? { h: image.height } : {}),
+  }
+  if (await roomEncryptsMedia(client, roomId)) {
+    const copy = new ArrayBuffer(image.bytes.byteLength)
+    new Uint8Array(copy).set(image.bytes)
+    const { data, info: encrypted } = await encryptAttachment(copy)
+    const url = await client.uploadContent(Buffer.from(data), 'application/octet-stream')
+    return { file: { ...encrypted, url }, info }
+  }
+  const url = await client.uploadContent(image.bytes, image.mimetype)
+  return { url, info }
+}
+
+export function attachmentFromContent(value: unknown): HeardAttachment | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const info = raw['info'] as Record<string, unknown> | undefined
+  if (!info || typeof info['mimetype'] !== 'string') return null
+  const file = raw['file'] as (IEncryptedFile & { url?: string }) | undefined
+  const url = typeof raw['url'] === 'string' ? raw['url'] : undefined
+  if (!file?.url && !url) return null
+  return {
+    ...(file?.url ? { file: { ...file, url: file.url } } : {}),
+    ...(url ? { url } : {}),
+    info: {
+      mimetype: info['mimetype'],
+      size: Number(info['size'] ?? 0),
+      ...(typeof info['w'] === 'number' ? { w: info['w'] } : {}),
+      ...(typeof info['h'] === 'number' ? { h: info['h'] } : {}),
+    },
+  }
+}
+
+async function mediaUploadLimit(client: MediaClient): Promise<number> {
+  const cached = uploadLimits.get(client)
+  if (cached) return cached
+  let limit = FALLBACK_UPLOAD_LIMIT
+  for (const path of ['/_matrix/client/v1/media/config', '/_matrix/media/v3/config']) {
+    try {
+      const res = (await client.doRequest('GET', path)) as { 'm.upload.size'?: number } | null
+      if (typeof res?.['m.upload.size'] === 'number' && res['m.upload.size'] > 0) {
+        limit = res['m.upload.size']
+        break
+      }
+    } catch {
+      // Try the other media config route, then the fallback.
+    }
+  }
+  uploadLimits.set(client, limit)
+  return limit
+}
+
+async function roomEncryptsMedia(client: MediaClient, roomId: string): Promise<boolean> {
+  try {
+    const state = (await client.getRoomStateEvent(roomId, 'm.room.encryption', '')) as {
+      algorithm?: unknown
+    } | null
+    return typeof state?.algorithm === 'string' && state.algorithm.length > 0
+  } catch (error) {
+    // No encryption state event: the room is public, same as the web composer.
+    if (statusOf(error) === 404) return false
+    if (client.crypto?.isRoomEncrypted) {
+      try {
+        return await client.crypto.isRoomEncrypted(roomId)
+      } catch {
+        // Fall through to a hard error. Guessing "public" would upload plaintext.
+      }
+    }
+    throw new Error('heard: cannot tell if this room encrypts media')
+  }
+}
+
+function statusOf(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const status = (error as { statusCode?: unknown }).statusCode
+  return typeof status === 'number' ? status : undefined
+}
+
+function positive(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function decodeBase64Image(input: string): { bytes: Buffer; mimetype?: string } {
+  const trimmed = input.trim()
+  const dataUrl = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(trimmed)
+  const b64 = (dataUrl?.[2] ?? trimmed).replace(/\s/g, '')
+  if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new Error('heard: image base64 is not valid')
+  const bytes = Buffer.from(b64, 'base64')
+  const hinted = dataUrl?.[1]?.toLowerCase()
+  return { bytes, ...(hinted ? { mimetype: hinted } : {}) }
+}
+
+function sniffMime(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return 'image/png'
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+    return 'image/gif'
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  if (bytes.length >= 12 && ascii(bytes, 4, 8) === 'ftyp') {
+    const brand = ascii(bytes, 8, 12)
+    if (brand === 'avif' || brand === 'avis') return 'image/avif'
+  }
+  return null
+}
+
+function measureImage(bytes: Uint8Array, mimetype: string): { w: number; h: number } | null {
+  if (mimetype === 'image/png' && bytes.length >= 24) {
+    return { w: u32be(bytes, 16), h: u32be(bytes, 20) }
+  }
+  if (mimetype === 'image/gif' && bytes.length >= 10) {
+    return { w: u16le(bytes, 6), h: u16le(bytes, 8) }
+  }
+  if (mimetype === 'image/jpeg') return jpegSize(bytes)
+  return null
+}
+
+function jpegSize(bytes: Uint8Array): { w: number; h: number } | null {
+  let i = 2
+  while (i + 8 < bytes.length) {
+    if (bytes[i] !== 0xff) {
+      i += 1
+      continue
+    }
+    const marker = bytes[i + 1] ?? 0
+    if (marker === 0xd8 || marker === 0xd9) {
+      i += 2
+      continue
+    }
+    const length = u16be(bytes, i + 2)
+    if (length < 2) return null
+    // SOF0, SOF1, SOF2 — start of frame carries the pixel size.
+    if (marker >= 0xc0 && marker <= 0xc2 && i + 9 < bytes.length) {
+      return { h: u16be(bytes, i + 5), w: u16be(bytes, i + 7) }
+    }
+    i += 2 + length
+  }
+  return null
+}
+
+function u16be(bytes: Uint8Array, offset: number): number {
+  return ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0)
+}
+
+function u16le(bytes: Uint8Array, offset: number): number {
+  return (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8)
+}
+
+function u32be(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset] ?? 0) * 0x1000000 +
+    ((bytes[offset + 1] ?? 0) << 16) +
+    ((bytes[offset + 2] ?? 0) << 8) +
+    (bytes[offset + 3] ?? 0)
+  )
+}
+
+function ascii(bytes: Uint8Array, start: number, end: number): string {
+  return String.fromCharCode(...bytes.slice(start, end))
+}
