@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
+import { HeardMark } from '@/components/heard-mark'
 import { useMediaUrl } from '@/lib/client/media'
 import type { OwnProfile } from '@/lib/client/profile'
 
@@ -20,8 +21,13 @@ export function AppHeader({
   const unseen = heard ? unseenNotificationCount(heard.matrix) : 0
   return (
     <header className="flex items-center justify-between border-b border-gray-200 pb-4 dark:border-gray-800">
-      <Link href="/home" className="text-xl font-semibold tracking-tight">
-        heard
+      <Link
+        href="/home"
+        aria-label="heard"
+        className="flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight"
+      >
+        <HeardMark size={24} />
+        <span>heard</span>
       </Link>
       <Link
         href="/notifications"
