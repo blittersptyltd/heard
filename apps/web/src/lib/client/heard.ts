@@ -1,4 +1,9 @@
 import { HeardClient, shareHistoryOnJoin, watchRooms, type HeardSession } from '@heard/core'
+import {
+  isVerificationDeferred,
+  requestPersistentStorage,
+  routeAfterLogin,
+} from './device-installation'
 import { loadSession } from './session'
 
 export const HOMESERVER_URL = process.env['NEXT_PUBLIC_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -33,6 +38,8 @@ export function ensureStarted(): Promise<HeardClient | null> {
   if (!w.__heardStarting) {
     w.__heardStarting = (async () => {
       const heard = getHeardClient()
+      // Keep the crypto store (IndexedDB) from being evicted between visits.
+      requestPersistentStorage()
       if (heard.isStarted) return heard
       const stored = loadSession()
       if (!stored) return null
@@ -61,10 +68,16 @@ function watchProfileInvites(heard: HeardClient): void {
   shareHistoryOnJoin(heard.matrix)
 }
 
-/** Decide where a freshly signed-in device goes next. */
+/**
+ * Decide where a freshly signed-in device goes next.
+ * A new device asks an existing one first. The same browser, after approval,
+ * recovery, or an explicit skip, does not.
+ */
 export async function nextStepAfterLogin(heard: HeardClient): Promise<'/home' | '/device/approve'> {
+  // The server drops the device on logout. The keys are still in this browser's
+  // store when the device id was reused; sign again before deciding.
+  await heard.ensureOwnDeviceSigned().catch(() => undefined)
   const status = await heard.recoveryStatus()
-  // A new device asks an existing one first; the recovery key is offered on that page.
-  if (status.secretStorageOnServer && !status.crossSigningReady) return '/device/approve'
-  return '/home'
+  const deferred = isVerificationDeferred(window.localStorage, heard.userId, heard.deviceId)
+  return routeAfterLogin(status, deferred)
 }

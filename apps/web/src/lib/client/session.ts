@@ -46,6 +46,10 @@ export function saveSession(session: StoredSession): void {
   }
 }
 
+/**
+ * Drops the access token. The Matrix device id lives in device-installation and
+ * stays, so the next password login on this browser is the same device.
+ */
 export function clearSession(): void {
   try {
     window.localStorage.removeItem(KEY)

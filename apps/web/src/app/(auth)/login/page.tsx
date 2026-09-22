@@ -2,7 +2,12 @@
 
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
-import { getHeardClient, nextStepAfterLogin } from '@/lib/client/heard'
+import {
+  recallDeviceId,
+  rememberDevice,
+  requestPersistentStorage,
+} from '@/lib/client/device-installation'
+import { HOMESERVER_URL, getHeardClient, nextStepAfterLogin } from '@/lib/client/heard'
 import { saveSession } from '@/lib/client/session'
 import { setPendingRecoveryKey } from '@/lib/client/recovery-pending'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
@@ -21,10 +26,15 @@ export default function LoginPage() {
       return
     }
     setBusy('Logging in…')
+    // During the tap, so iOS is more willing to keep the crypto store.
+    requestPersistentStorage()
     try {
+      const name = username.trim().toLowerCase()
       const heard = getHeardClient()
-      const session = await heard.login({ username: username.trim().toLowerCase(), password })
+      const deviceId = await recallDeviceId(HOMESERVER_URL, name)
+      const session = await heard.login({ username: name, password, deviceId })
       saveSession(session)
+      await rememberDevice(HOMESERVER_URL, name, session)
       const status = await heard.recoveryStatus()
       let next: string
       if (!status.secretStorageOnServer) {

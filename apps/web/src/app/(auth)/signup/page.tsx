@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { Suspense, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { SIGNUP_SCHEMA } from '@/lib/signup-schema'
-import { getHeardClient } from '@/lib/client/heard'
+import { rememberDevice, requestPersistentStorage } from '@/lib/client/device-installation'
+import { HOMESERVER_URL, getHeardClient } from '@/lib/client/heard'
 import { saveSession } from '@/lib/client/session'
 import { setPendingRecoveryKey } from '@/lib/client/recovery-pending'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
@@ -36,6 +37,7 @@ function SignupForm() {
       return
     }
     setBusy('Creating your account…')
+    requestPersistentStorage()
     try {
       const res = await fetch('/api/signup', {
         method: 'POST',
@@ -54,6 +56,7 @@ function SignupForm() {
         password: parsed.data.password,
       })
       saveSession(session)
+      await rememberDevice(HOMESERVER_URL, parsed.data.username, session)
       const recoveryKey = await heard.setupRecovery(parsed.data.password)
       setPendingRecoveryKey(recoveryKey)
       // Full navigation on purpose after auth so the app shell starts from a clean tree (house rule).

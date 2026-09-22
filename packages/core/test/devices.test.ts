@@ -87,6 +87,37 @@ describe.skipIf(!(await homeserverUp()))('device approval', () => {
   }, 90_000)
 })
 
+describe.skipIf(!(await homeserverUp()))('device id on password login', () => {
+  const clients: HeardClient[] = []
+
+  afterAll(async () => {
+    await Promise.all(clients.map((client) => client.logout().catch(() => undefined)))
+  })
+
+  it('reuses a device id when asked and mints a different one when not', async () => {
+    const first = new HeardClient(opts)
+    clients.push(first)
+    const session = await first.login({ username: 'alice', password: PASSWORD })
+    // Sign-out invalidates the token and leaves the device on the account.
+    await first.logout()
+
+    const reused = new HeardClient(opts)
+    clients.push(reused)
+    const again = await reused.login({
+      username: 'alice',
+      password: PASSWORD,
+      deviceId: session.deviceId,
+    })
+    expect(again.deviceId).toBe(session.deviceId)
+    await reused.logout()
+
+    const fresh = new HeardClient(opts)
+    clients.push(fresh)
+    const minted = await fresh.login({ username: 'alice', password: PASSWORD })
+    expect(minted.deviceId).not.toBe(session.deviceId)
+  })
+})
+
 async function waitFor<T>(
   probe: () => Promise<T | null | undefined | false>,
   timeoutMs = 30_000,

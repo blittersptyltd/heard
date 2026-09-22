@@ -1,16 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
 import { collectExport, deleteAccount } from '@heard/core'
 import { useHeard } from '@/lib/client/use-heard'
 import { buildArchive, downloadBlob } from '@/lib/client/export-archive'
+import { forgetDeviceInstallation } from '@/lib/client/device-installation'
 import { clearSession } from '@/lib/client/session'
 import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 
 export default function DataPage() {
-  const router = useRouter()
   const { heard } = useHeard()
   const [progress, setProgress] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -53,8 +52,10 @@ export default function DataPage() {
       })
       if (!res.ok) throw new Error('service')
       await deleteAccount(heard.matrix, password)
+      await forgetDeviceInstallation(heard.userId).catch(() => undefined)
       clearSession()
-      router.replace('/')
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/')
     } catch {
       setError('Could not delete the account. Check your password and try again.')
       setBusy(false)

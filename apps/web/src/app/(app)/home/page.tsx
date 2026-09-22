@@ -277,7 +277,9 @@ export default function HomePage() {
           const client = await ensureStarted().catch(() => null)
           await client?.logout()
           clearSession()
-          router.replace('/login')
+          // Drop the running crypto store before the next password login reuses this device.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign('/login')
         }}
         className="mt-10 h-12 w-full rounded-lg border border-gray-300 text-base dark:border-gray-700"
       >
