@@ -16,6 +16,21 @@ async function join(page: Page, username: string, name: string): Promise<void> {
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
 }
 
+test('signing out and back in on the same browser does not ask to approve again', async ({
+  page,
+}) => {
+  const stamp = Date.now().toString(36)
+  const username = `same_${stamp}`
+  await join(page, username, 'Same')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password').fill('a long enough password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page.getByTestId('unverified-device')).toHaveCount(0)
+})
+
 test('a second device is approved with one tap on the first, then signed out from it', async ({
   browser,
   page,

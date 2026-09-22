@@ -77,6 +77,16 @@ test('a new browser needs the recovery key, and it unlocks the account', async (
     return (await heard.recoveryStatus()).crossSigningReady
   })
   expect(ready).toBe(true)
+
+  // The recovery unlock belongs to this browser's device. Signing in again must not
+  // treat it as a new device that needs approval.
+  await page2.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page2).toHaveURL(/\/login$/)
+  await page2.getByLabel('Username').fill(username)
+  await page2.getByLabel('Password').fill(password)
+  await page2.getByRole('button', { name: 'Log in' }).click()
+  await expect(page2).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page2.getByTestId('unverified-device')).toHaveCount(0)
   await fresh.close()
 })
 
@@ -97,9 +107,29 @@ test('an unverified device can find its way back and start fresh without the key
   await expect(page2).toHaveURL(/\/device\/approve$/, { timeout: 60_000 })
 
   // Walks away without approving: Home shows the way back.
-  await page2.getByRole('link', { name: 'Skip for now' }).click()
+  await page2.getByRole('button', { name: 'Skip for now' }).click()
   await expect(page2).toHaveURL(/\/home$/, { timeout: 60_000 })
   await expect(page2.getByTestId('unverified-device')).toBeVisible({ timeout: 30_000 })
+
+  // The skip is for this installation. The next login here stays on Home, and a
+  // different browser is still asked to approve.
+  await page2.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page2).toHaveURL(/\/login$/)
+  await page2.getByLabel('Username').fill(username)
+  await page2.getByLabel('Password').fill(password)
+  await page2.getByRole('button', { name: 'Log in' }).click()
+  await expect(page2).toHaveURL(/\/home$/, { timeout: 60_000 })
+  await expect(page2.getByTestId('unverified-device')).toBeVisible({ timeout: 30_000 })
+
+  const third = await browser.newContext()
+  const page3 = await third.newPage()
+  await page3.goto('/login')
+  await page3.getByLabel('Username').fill(username)
+  await page3.getByLabel('Password').fill(password)
+  await page3.getByRole('button', { name: 'Log in' }).click()
+  await expect(page3).toHaveURL(/\/device\/approve$/, { timeout: 60_000 })
+  await third.close()
+
   await page2.getByTestId('use-recovery-key').click()
   await expect(page2).toHaveURL(/\/recovery\/restore$/, { timeout: 30_000 })
 

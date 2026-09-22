@@ -33,8 +33,10 @@ import {
   type ProfileRelation,
 } from './connections.js'
 import { acceptDm, dmPartner, dms, ensureDm, findDm } from './dm.js'
+import { passwordLoginRequest } from './login-request.js'
 import {
   SecretStorageKeyCache,
+  ensureOwnDeviceSigned as signOwnDevice,
   recoveryStatus,
   restoreFromRecoveryKey,
   setupRecovery,
@@ -59,6 +61,12 @@ export interface HeardClientOptions {
 export interface LoginOptions {
   username: string
   password: string
+  /**
+   * Reuse this Matrix device. The crypto store is keyed by it, so cross-signing
+   * survives a later password login on the same browser. Omit on a browser that
+   * has never signed in as this account.
+   */
+  deviceId?: string
 }
 
 /** What a device needs to come back without a password. Never contains the password. */
@@ -130,15 +138,21 @@ export class HeardClient {
     return id
   }
 
-  /** Password login, crypto init and initial sync. Resolves once the client is usable. */
-  async login({ username, password }: LoginOptions): Promise<HeardSession> {
+  /**
+   * Password login, crypto init and initial sync. Resolves once the client is usable.
+   * Without `deviceId` the homeserver allocates a new device, which has no cross-signing
+   * keys and is sent to the approve screen.
+   */
+  async login({ username, password, deviceId }: LoginOptions): Promise<HeardSession> {
     const bootstrap = createClient({ baseUrl: this.options.homeserverUrl, logger: this.logger })
-    const res = await bootstrap.loginRequest({
-      type: 'm.login.password',
-      identifier: { type: 'm.id.user', user: username },
-      password,
-      initial_device_display_name: this.options.deviceDisplayName ?? 'heard',
-    })
+    const res = await bootstrap.loginRequest(
+      passwordLoginRequest({
+        username,
+        password,
+        deviceId,
+        deviceDisplayName: this.options.deviceDisplayName,
+      }),
+    )
     const session: HeardSession = {
       userId: res.user_id,
       deviceId: res.device_id,
@@ -293,6 +307,14 @@ export class HeardClient {
   /** Recovery: secret storage, key backup and cross-signing state for this account and device. */
   recoveryStatus(): Promise<RecoveryStatus> {
     return recoveryStatus(this.matrix)
+  }
+
+  /**
+   * If this device already has the cross-signing private keys, publish a fresh
+   * signature. Used after password login recreates a device the server deleted.
+   */
+  ensureOwnDeviceSigned(): Promise<void> {
+    return signOwnDevice(this.matrix)
   }
 
   /** First device: sets up recovery and returns the recovery key once. Show it, then forget it. */

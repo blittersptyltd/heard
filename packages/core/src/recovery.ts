@@ -71,6 +71,33 @@ export async function recoveryStatus(client: MatrixClient): Promise<RecoveryStat
   return { secretStorageOnServer, crossSigningReady, activeBackupVersion }
 }
 
+/** True when this device already holds the cross-signing private keys. */
+export function hasLocalCrossSigningKeys(status: {
+  privateKeysCachedLocally: {
+    masterKey: boolean
+    selfSigningKey: boolean
+    userSigningKey: boolean
+  }
+}): boolean {
+  const keys = status.privateKeysCachedLocally
+  return keys.masterKey && keys.selfSigningKey && keys.userSigningKey
+}
+
+/**
+ * Logout on this homeserver deletes the device, which drops its cross-signing
+ * signature. The private keys stay in the crypto store when the same device id
+ * is used again. Sign this device with those keys so it is trusted without
+ * another approval. No-ops when the keys were never on this device.
+ */
+export async function ensureOwnDeviceSigned(client: MatrixClient): Promise<void> {
+  const crypto = cryptoOf(client)
+  const status = await crypto.getCrossSigningStatus()
+  if (!hasLocalCrossSigningKeys(status)) return
+  const deviceId = client.getDeviceId()
+  if (!deviceId) return
+  await crypto.crossSignDevice(deviceId)
+}
+
 /**
  * First-device setup: secret storage with a fresh random recovery key, a new key
  * backup, and cross-signing. Returns the human-readable recovery key exactly once;
