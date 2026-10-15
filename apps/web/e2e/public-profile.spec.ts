@@ -44,13 +44,13 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   const open = `open to all ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Everyone' })
   await lou.getByLabel('Share something').fill(open)
-  await lou.getByRole('button', { name: 'Post' }).click()
+  await lou.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(lou.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(lou.getByTestId('public-badge').first()).toBeVisible()
   const secret = `just us ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Connections' })
   await lou.getByLabel('Share something').fill(secret)
-  await lou.getByRole('button', { name: 'Post' }).click()
+  await lou.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(lou.getByTestId('posts')).toContainText(secret, { timeout: 30_000 })
 
   // Logged out: the public post is readable, the private one is not, and there is no composer.
@@ -66,8 +66,8 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(mo.getByTestId('relation')).toContainText('follow', { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).not.toContainText(secret)
-  const post = mo.getByTestId('post').first()
-  await post.getByTestId('comments-toggle').click()
+  await mo.getByTestId('post').first().getByRole('button').click()
+  const post = mo.getByTestId('focused-post')
   await post.getByLabel('Add a comment').fill(`hello from mo ${stamp}`)
   await post.getByRole('button', { name: 'Reply' }).click()
   await expect(post.getByTestId('comments')).toContainText(`hello from mo ${stamp}`, {

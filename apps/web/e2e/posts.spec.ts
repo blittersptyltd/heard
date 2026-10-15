@@ -33,7 +33,7 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   // Fay posts from home before anyone follows.
   const early = `early post ${stamp}`
   await fay.getByLabel('Share something').fill(early)
-  await fay.getByRole('button', { name: 'Post' }).click()
+  await fay.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(fay.getByTestId('posts')).toContainText(early)
 
   // Gus connects; Fay accepts.
@@ -52,7 +52,7 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   await fay.goto('/home')
   const later = `later post ${stamp}`
   await fay.getByLabel('Share something').fill(later)
-  await fay.getByRole('button', { name: 'Post' }).click()
+  await fay.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(gus.getByTestId('posts')).toContainText(later, { timeout: 30_000 })
   const order = await gus.getByTestId('posts').locator('li').allTextContents()
   expect(order.findIndex((t) => t.includes(later))).toBeLessThan(
@@ -89,8 +89,31 @@ test('post cards resize and profile history retries a failed request', async ({ 
         return !!a && !!b && Math.abs(a.y - b.y) < 2 && b.x > a.x
       })
       .toBe(true)
+    const first = await cards.first().boundingBox()
+    expect(Math.abs(first!.width - first!.height)).toBeLessThan(2)
+    if (path.startsWith('/u/')) {
+      const profile = await page.getByTestId('profile-tile').boundingBox()
+      expect(Math.abs(profile!.width - first!.width)).toBeLessThan(2)
+      expect(Math.abs(profile!.height - first!.height)).toBeLessThan(2)
+      expect(profile!.x).toBeLessThan(first!.x)
+      expect(Math.abs(profile!.y - first!.y)).toBeLessThan(2)
+      await page.screenshot({ path: '/tmp/heard-square-tiles.png', fullPage: true })
+    }
+    await cards.first().getByRole('button').click()
+    const desktopFocus = page.getByRole('dialog', { name: 'Post details' })
+    await expect(desktopFocus).toBeVisible()
+    const panelBox = await desktopFocus.boundingBox()
+    const gridBox = await page.getByTestId('posts').boundingBox()
+    expect(panelBox!.x).toBeGreaterThanOrEqual(gridBox!.x + gridBox!.width)
+    await expect(desktopFocus.getByLabel('Add a comment')).toBeVisible()
+    await desktopFocus.getByLabel('Add a comment').fill('Comment from the focus panel')
+    await desktopFocus.getByRole('button', { name: 'Reply', exact: true }).click()
+    await expect(desktopFocus.getByTestId('comments')).toContainText('Comment from the focus panel')
     if (path.startsWith('/u/'))
-      await page.screenshot({ path: '/tmp/heard-post-cards-desktop.png', fullPage: true })
+      await page.screenshot({ path: '/tmp/heard-tile-focus.png', fullPage: true })
+    await page.keyboard.press('Escape')
+    await expect(desktopFocus).toHaveCount(0)
+
     await page.setViewportSize({ width: 390, height: 844 })
     await expect
       .poll(async () => {
@@ -102,8 +125,16 @@ test('post cards resize and profile history retries a failed request', async ({ 
     if (path.startsWith('/u/'))
       await page.screenshot({ path: '/tmp/heard-post-cards-mobile.png', fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await cards.first().getByTestId('comments-toggle').click()
-    await expect(cards.first().getByLabel('Add a comment')).toBeVisible()
+    const tile = cards.first().getByRole('button')
+    await tile.click()
+    const focus = page.getByRole('dialog', { name: 'Post details' })
+    await expect(focus).toBeVisible()
+    await expect(focus.getByLabel('Add a comment')).toBeVisible()
+    const mobileBox = await focus.boundingBox()
+    expect(mobileBox?.width).toBe(390)
+    await focus.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(focus).toHaveCount(0)
+    await expect(tile).toBeFocused()
   }
 
   // The first profile-history request fails; automatic loading must pause for a retry.

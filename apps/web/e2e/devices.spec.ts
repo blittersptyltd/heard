@@ -40,7 +40,7 @@ test('a second device is approved with one tap on the first, then signed out fro
   await join(page, username, 'Wes')
   const body = `history for the new device ${stamp}`
   await page.getByLabel('Share something').fill(body)
-  await page.getByRole('button', { name: 'Post' }).click()
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(body)
 
   // Second browser logs in and waits for approval.

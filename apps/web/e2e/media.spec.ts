@@ -41,7 +41,7 @@ test('photos in a post and in a DM are encrypted on the way and visible on the o
     .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
   await expect(jo.getByTestId('composer-previews').locator('img')).toHaveCount(1)
   await jo.getByLabel('Share something').fill(`photo post ${stamp}`)
-  await jo.getByRole('button', { name: 'Post' }).click()
+  await jo.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, { timeout: 30_000 })
 
   // Kim connects, Jo accepts; Kim sees the photo rendered on Jo's profile.

@@ -23,7 +23,7 @@ test('export everything, then delete the account', async ({ page, request }) => 
   await join(page, username, 'Vic')
   const body = `keep this ${stamp}`
   await page.getByLabel('Share something').fill(body)
-  await page.getByRole('button', { name: 'Post' }).click()
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(body)
 
   // An agent, so deletion has something to revoke.

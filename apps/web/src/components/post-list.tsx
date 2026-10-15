@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react'
 import {
   QUICK_REACTIONS,
   feedRooms,
@@ -18,6 +18,7 @@ import {
   type PostVia,
 } from '@heard/core'
 import { Avatar } from '@/components/person'
+import { AttachmentImage } from '@/components/attachment-image'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 
@@ -31,31 +32,175 @@ export function when(ts: number): string {
 
 export function PostList({
   heard,
-  posts,
+  posts: incomingPosts,
   showAuthor = true,
   roomIds,
+  leading,
 }: {
   heard: HeardClient
   posts: HeardPost[]
   showAuthor?: boolean
   roomIds?: string[]
+  leading?: ReactNode
 }) {
+  // Sync can briefly include an acknowledged send in both pending and live events.
+  const posts = [...new Map(incomingPosts.map((post) => [post.eventId, post])).values()]
   const scope = JSON.stringify(
     (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
   )
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selected = posts.find((post) => post.eventId === selectedId)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const close = useCallback(() => {
+    setSelectedId(null)
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }, [])
   return (
-    <>
-      {posts.length === 0 ? (
-        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
-      ) : (
-        <ol data-testid="posts" className="post-grid mt-4">
+    <div className={selected ? 'post-layout has-focus' : 'post-layout'}>
+      <div className="min-w-0">
+        <ol data-testid="posts" className="post-grid">
+          {leading ? <li className="min-w-0">{leading}</li> : null}
           {posts.map((post) => (
-            <PostItem key={post.eventId} heard={heard} post={post} showAuthor={showAuthor} />
+            <PostTile
+              key={post.eventId}
+              heard={heard}
+              post={post}
+              showAuthor={showAuthor}
+              selected={post.eventId === selectedId}
+              onOpen={(button) => {
+                trigger.current = button
+                setSelectedId(post.eventId)
+              }}
+            />
           ))}
         </ol>
-      )}
-      <PostHistory key={scope} heard={heard} scope={scope} />
-    </>
+        {posts.length === 0 ? (
+          <p className="mt-4 text-sm text-gray-500">Nothing here yet.</p>
+        ) : null}
+        <PostHistory key={scope} heard={heard} scope={scope} />
+      </div>
+      {selected ? <PostFocus heard={heard} post={selected} onClose={close} /> : null}
+    </div>
+  )
+}
+
+function PostTile({
+  heard,
+  post,
+  showAuthor,
+  selected,
+  onOpen,
+}: {
+  heard: HeardClient
+  post: HeardPost
+  showAuthor: boolean
+  selected: boolean
+  onOpen: (button: HTMLButtonElement) => void
+}) {
+  const room = heard.matrix.getRoom(post.roomId)
+  const count = room ? commentCount(room, post.eventId) : 0
+  const tallies = room ? reactions(room, post.eventId, heard.userId) : []
+  const photo = post.images[0]
+  return (
+    <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
+      <button
+        type="button"
+        className={photo ? 'post-tile photo-tile' : 'post-tile text-tile'}
+        aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+        aria-expanded={selected}
+        aria-controls={selected ? 'post-focus' : undefined}
+        onClick={(event) => onOpen(event.currentTarget)}
+      >
+        {photo ? (
+          <div className="tile-photo" data-testid="post-images">
+            <AttachmentImage heard={heard} attachment={photo} />
+          </div>
+        ) : null}
+        <span className="tile-meta">
+          {showAuthor ? (
+            <span className="truncate">
+              {room?.getMember(post.author)?.name ?? localpart(post.author)}
+            </span>
+          ) : null}
+          <span>{when(post.ts)}</span>
+          {room && heardGroupState(room)?.audience === 'everyone' ? (
+            <span data-testid="public-badge">Public</span>
+          ) : null}
+          {post.via ? <ViaChip via={post.via} /> : null}
+          {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
+        </span>
+        <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
+          <span>{post.body}</span>
+        </span>
+        <span className="tile-footer">
+          <span>{tallies.map((t) => `${t.key} ${t.count}`).join(' ') || '♡'}</span>
+          <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+function PostFocus({
+  heard,
+  post,
+  onClose,
+}: {
+  heard: HeardClient
+  post: HeardPost
+  onClose: () => void
+}) {
+  const panel = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = panel.current
+    if (!dialog) return
+    const mobile = window.matchMedia('(max-width: 1023px)')
+    const previousOverflow = document.body.style.overflow
+    const update = () => {
+      dialog.close()
+      if (mobile.matches) {
+        dialog.showModal()
+        document.body.style.overflow = 'hidden'
+      } else {
+        dialog.show()
+        document.body.style.overflow = previousOverflow
+      }
+    }
+    update()
+    mobile.addEventListener('change', update)
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      mobile.removeEventListener('change', update)
+      document.removeEventListener('keydown', escape)
+      document.body.style.overflow = previousOverflow
+      dialog.close()
+    }
+  }, [onClose])
+  return (
+    <dialog
+      ref={panel}
+      id="post-focus"
+      aria-label="Post details"
+      className="post-focus"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="font-semibold">Post</h2>
+        <button type="button" autoFocus onClick={onClose} className="rounded-full border px-4 py-2">
+          Close
+        </button>
+      </div>
+      <PostItem key={post.eventId} heard={heard} post={post} showAuthor />
+    </dialog>
   )
 }
 
@@ -154,7 +299,7 @@ function PostItem({
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.author
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
@@ -186,9 +331,9 @@ function PostItem({
   }
 
   return (
-    <li
+    <article
       className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"
-      data-testid="post"
+      data-testid="focused-post"
       data-event-id={post.eventId}
     >
       {showAuthor ? (
@@ -212,7 +357,9 @@ function PostItem({
         </p>
       )}
       {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
-      <PostImages heard={heard} images={post.images} />
+      <div className="focus-images">
+        <PostImages heard={heard} images={post.images} />
+      </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {QUICK_REACTIONS.map((key) => {
@@ -289,6 +436,6 @@ function PostItem({
           </form>
         </div>
       ) : null}
-    </li>
+    </article>
   )
 }

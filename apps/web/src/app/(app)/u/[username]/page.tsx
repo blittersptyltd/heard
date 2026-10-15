@@ -116,215 +116,206 @@ export default function ProfilePage() {
     }, 'Could not change the photo. Try again.')
   }
 
+  const profileCard = (
+    <div data-testid="profile-tile" className="profile-tile">
+      <div className="flex items-center gap-4">
+        <Avatar heard={heard} mxc={profile?.avatarUrl ?? null} name={name} size={72} />
+        <div className="min-w-0">
+          <h1 data-testid="profile-name" className="truncate text-2xl font-semibold tracking-tight">
+            {name}
+          </h1>
+          <p className="truncate text-sm text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
+        </div>
+      </div>
+      <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
+        {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
+        {relation !== 'self' && following ? ' You follow their public posts.' : ''}
+      </p>
+      <FormError message={startError ?? error} />
+      <div className="mt-4 w-full space-y-3">
+        {blocked ? (
+          <SecondaryButton
+            onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
+          >
+            Unblock
+          </SecondaryButton>
+        ) : null}
+        {relation === 'self' ? (
+          <>
+            <input
+              ref={photoInput}
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void changePhoto(file)
+              }}
+            />
+            <SecondaryButton onClick={() => photoInput.current?.click()}>
+              Change photo
+            </SecondaryButton>
+          </>
+        ) : null}
+        {!blocked && relation === 'none' ? (
+          <PrimaryButton
+            type="button"
+            disabled={busy || !heard || profile === undefined}
+            onClick={() =>
+              run(
+                () => heard!.requestConnection(userId),
+                'Could not send the request. Check the link and try again.',
+              )
+            }
+          >
+            Connect
+          </PrimaryButton>
+        ) : null}
+        {!blocked && relation === 'connected' ? (
+          <PrimaryButton
+            type="button"
+            disabled={busy || !heard}
+            onClick={() =>
+              run(async () => {
+                const roomId = await heard!.ensureDm(userId)
+                router.push(`/dm/${encodeURIComponent(roomId)}`)
+              }, 'Could not open a conversation. Try again.')
+            }
+          >
+            Message
+          </PrimaryButton>
+        ) : null}
+        {relation !== 'self' && publicExists && !following ? (
+          <SecondaryButton
+            onClick={() =>
+              run(
+                () => followPublic(heard!.matrix, userId),
+                'Could not follow. Their profile may not be public.',
+              )
+            }
+          >
+            Follow public posts
+          </SecondaryButton>
+        ) : null}
+        {relation !== 'self' && following ? (
+          <SecondaryButton
+            onClick={() => run(() => unfollowPublic(heard!.matrix, userId), 'Could not unfollow.')}
+          >
+            Unfollow
+          </SecondaryButton>
+        ) : null}
+        {!blocked && relation !== 'self' ? (
+          <div className="flex gap-4 text-sm">
+            <button
+              type="button"
+              data-testid="block"
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    `Block ${name}? They will not reach you, any conversation ends, and they lose access to your posts.`,
+                  )
+                )
+                  return
+                run(() => blockUser(heard!.matrix, userId), 'Could not block.')
+              }}
+              className="text-red-600 underline"
+            >
+              Block
+            </button>
+            <button
+              type="button"
+              data-testid="report-person"
+              onClick={() =>
+                run(
+                  () =>
+                    reportWithPrompt(heard!, {
+                      roomId: privateRoomId ?? publicRoom?.roomId ?? '-',
+                      reportedUserId: userId,
+                    }),
+                  'Could not send the report.',
+                )
+              }
+              className="underline"
+            >
+              Report
+            </button>
+          </div>
+        ) : null}
+        {relation === 'self' ? (
+          <>
+            <SecondaryButton onClick={() => router.push('/welcome')}>Edit profile</SecondaryButton>
+            <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+              <input
+                type="checkbox"
+                data-testid="public-toggle"
+                checked={selfPublic}
+                disabled={busy || !heard}
+                onChange={(e) => {
+                  const on = e.target.checked
+                  if (
+                    on &&
+                    !window.confirm(
+                      'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
+                    )
+                  )
+                    return
+                  run(
+                    () => setProfilePublic(heard!.matrix, on, profile?.displayName ?? undefined),
+                    'Could not change that.',
+                  )
+                }}
+                className="mt-0.5 h-5 w-5"
+              />
+              <span>
+                <span className="font-medium">Public profile</span>
+                <span className="block text-gray-500 dark:text-gray-400">
+                  {selfPublic ? (
+                    <>
+                      On. Anyone can read your public posts at{' '}
+                      <Link href={`/p/${params.username}`} className="underline">
+                        /p/{params.username}
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    'Off. Only connections can read your posts.'
+                  )}
+                </span>
+              </span>
+            </label>
+          </>
+        ) : null}
+      </div>
+    </div>
+  )
   return (
-    <main className="mx-auto flex min-h-dvh w-full flex-col p-6 lg:p-8">
-      <button
-        type="button"
-        onClick={() => router.back()}
-        className="mb-4 -ml-2 self-start text-sm text-gray-500"
-      >
+    <main className="min-h-dvh w-full p-6 lg:p-8">
+      <button type="button" onClick={() => router.back()} className="mb-4 text-sm text-gray-500">
         ← Back
       </button>
       {profile === null ? (
-        <p className="text-gray-600 dark:text-gray-300">No one is here by that name.</p>
+        <p>No one is here by that name.</p>
       ) : (
         <>
-          <div className="flex items-center gap-4">
-            <Avatar heard={heard} mxc={profile?.avatarUrl ?? null} name={name} size={72} />
-            <div className="min-w-0">
-              <h1
-                data-testid="profile-name"
-                className="truncate text-2xl font-semibold tracking-tight"
-              >
-                {name}
-              </h1>
-              <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                {handleOf(userId)}
-              </p>
-            </div>
-          </div>
-          <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-            {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
-            {relation !== 'self' && following ? ' You follow their public posts.' : ''}
-          </p>
-          <FormError message={startError ?? error} />
-          <div className="mt-6 w-full max-w-md space-y-3">
-            {blocked ? (
-              <SecondaryButton
-                onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
-              >
-                Unblock
-              </SecondaryButton>
-            ) : null}
-            {relation === 'self' ? (
-              <>
-                <input
-                  ref={photoInput}
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (file) void changePhoto(file)
-                  }}
-                />
-                <SecondaryButton onClick={() => photoInput.current?.click()}>
-                  Change photo
-                </SecondaryButton>
-              </>
-            ) : null}
-            {!blocked && relation === 'none' ? (
-              <PrimaryButton
-                type="button"
-                disabled={busy || !heard || profile === undefined}
-                onClick={() =>
-                  run(
-                    () => heard!.requestConnection(userId),
-                    'Could not send the request. Check the link and try again.',
-                  )
-                }
-              >
-                Connect
-              </PrimaryButton>
-            ) : null}
-            {!blocked && relation === 'connected' ? (
-              <PrimaryButton
-                type="button"
-                disabled={busy || !heard}
-                onClick={() =>
-                  run(async () => {
-                    const roomId = await heard!.ensureDm(userId)
-                    router.push(`/dm/${encodeURIComponent(roomId)}`)
-                  }, 'Could not open a conversation. Try again.')
-                }
-              >
-                Message
-              </PrimaryButton>
-            ) : null}
-            {relation !== 'self' && publicExists && !following ? (
-              <SecondaryButton
-                onClick={() =>
-                  run(
-                    () => followPublic(heard!.matrix, userId),
-                    'Could not follow. Their profile may not be public.',
-                  )
-                }
-              >
-                Follow public posts
-              </SecondaryButton>
-            ) : null}
-            {relation !== 'self' && following ? (
-              <SecondaryButton
-                onClick={() =>
-                  run(() => unfollowPublic(heard!.matrix, userId), 'Could not unfollow.')
-                }
-              >
-                Unfollow
-              </SecondaryButton>
-            ) : null}
-            {!blocked && relation !== 'self' ? (
-              <div className="flex gap-4 text-sm">
-                <button
-                  type="button"
-                  data-testid="block"
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        `Block ${name}? They will not reach you, any conversation ends, and they lose access to your posts.`,
-                      )
-                    )
-                      return
-                    run(() => blockUser(heard!.matrix, userId), 'Could not block.')
-                  }}
-                  className="text-red-600 underline"
-                >
-                  Block
-                </button>
-                <button
-                  type="button"
-                  data-testid="report-person"
-                  onClick={() =>
-                    run(
-                      () =>
-                        reportWithPrompt(heard!, {
-                          roomId: privateRoomId ?? publicRoom?.roomId ?? '-',
-                          reportedUserId: userId,
-                        }),
-                      'Could not send the report.',
-                    )
-                  }
-                  className="underline"
-                >
-                  Report
-                </button>
-              </div>
-            ) : null}
-            {relation === 'self' ? (
-              <>
-                <SecondaryButton onClick={() => router.push('/welcome')}>
-                  Edit profile
-                </SecondaryButton>
-                <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-                  <input
-                    type="checkbox"
-                    data-testid="public-toggle"
-                    checked={selfPublic}
-                    disabled={busy || !heard}
-                    onChange={(e) => {
-                      const on = e.target.checked
-                      if (
-                        on &&
-                        !window.confirm(
-                          'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
-                        )
-                      )
-                        return
-                      run(
-                        () =>
-                          setProfilePublic(heard!.matrix, on, profile?.displayName ?? undefined),
-                        'Could not change that.',
-                      )
-                    }}
-                    className="mt-0.5 h-5 w-5"
-                  />
-                  <span>
-                    <span className="font-medium">Public profile</span>
-                    <span className="block text-gray-500 dark:text-gray-400">
-                      {selfPublic ? (
-                        <>
-                          On. Anyone can read your public posts at{' '}
-                          <Link href={`/p/${params.username}`} className="underline">
-                            /p/{params.username}
-                          </Link>
-                          .
-                        </>
-                      ) : (
-                        'Off. Only connections can read your posts.'
-                      )}
-                    </span>
-                  </span>
-                </label>
-              </>
-            ) : null}
-          </div>
+          {heard ? (
+            <PostList
+              key={userId}
+              heard={heard}
+              posts={posts}
+              showAuthor={false}
+              leading={profileCard}
+              roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
+                (id): id is string => id !== null,
+              )}
+            />
+          ) : (
+            <div className="post-grid">{profileCard}</div>
+          )}
           {heard && relation === 'self' && privateRoomId ? (
             <div className="mt-6 w-full max-w-2xl">
               <PostComposer heard={heard} audiences={ownAudiences(heard)} />
             </div>
-          ) : null}
-          {heard && (privateRoomId || following) ? (
-            <section className="mt-6">
-              <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Posts</h2>
-              <PostList
-                heard={heard}
-                posts={posts}
-                showAuthor={false}
-                roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
-                  (id): id is string => id !== null,
-                )}
-              />
-            </section>
           ) : null}
         </>
       )}
