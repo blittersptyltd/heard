@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   QUICK_REACTIONS,
+  feedRooms,
+  loadOlder,
   comment,
   commentCount,
   comments,
@@ -31,19 +33,95 @@ export function PostList({
   heard,
   posts,
   showAuthor = true,
+  roomIds,
 }: {
   heard: HeardClient
   posts: HeardPost[]
   showAuthor?: boolean
+  roomIds?: string[]
 }) {
-  if (posts.length === 0)
-    return <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
+  const scope = JSON.stringify(
+    (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
+  )
   return (
-    <ol data-testid="posts" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-      {posts.map((post) => (
-        <PostItem key={post.eventId} heard={heard} post={post} showAuthor={showAuthor} />
-      ))}
-    </ol>
+    <>
+      {posts.length === 0 ? (
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Nothing here yet.</p>
+      ) : (
+        <ol data-testid="posts" className="post-grid mt-4">
+          {posts.map((post) => (
+            <PostItem key={post.eventId} heard={heard} post={post} showAuthor={showAuthor} />
+          ))}
+        </ol>
+      )}
+      <PostHistory key={scope} heard={heard} scope={scope} />
+    </>
+  )
+}
+
+/** One loader per room set. Errors pause automatic loading until an explicit retry. */
+function PostHistory({ heard, scope }: { heard: HeardClient; scope: string }) {
+  const sentinel = useRef<HTMLDivElement>(null)
+  const loading = useRef(false)
+  const initialized = useRef(new Set<string>())
+  const [state, setState] = useState<'idle' | 'loading' | 'error' | 'done'>('idle')
+
+  const next = useCallback(async () => {
+    if (loading.current) return
+    loading.current = true
+    setState('loading')
+    try {
+      const ids: string[] = JSON.parse(scope)
+      let more = false
+      for (const id of ids) {
+        const room = heard.matrix.getRoom(id)
+        if (!room) continue
+        if (initialized.current.has(id) && room.oldState.paginationToken === null) continue
+        await loadOlder(heard.matrix, room, 30)
+        initialized.current.add(id)
+        if (room.oldState.paginationToken !== null) more = true
+      }
+      setState(more ? 'idle' : 'done')
+    } catch {
+      setState('error')
+    } finally {
+      loading.current = false
+    }
+  }, [heard, scope])
+
+  useEffect(() => {
+    if (state !== 'idle' || !sentinel.current) return
+    // Fetch the first page even when navigation or existing cards put the sentinel offscreen.
+    if (initialized.current.size === 0 && scope !== '[]') {
+      void next()
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void next()
+      },
+      { rootMargin: '400px' },
+    )
+    observer.observe(sentinel.current)
+    return () => observer.disconnect()
+  }, [next, state, scope])
+
+  return (
+    <div ref={sentinel} data-testid="post-history" className="py-6 text-center text-sm">
+      <p role="status">
+        {state === 'loading'
+          ? 'Loading older posts…'
+          : state === 'done'
+            ? 'You’re up to date.'
+            : ''}
+        {state === 'error' ? 'Could not load older posts.' : ''}
+      </p>
+      {state === 'idle' || state === 'error' ? (
+        <button type="button" onClick={() => void next()} className="mt-2 underline">
+          {state === 'error' ? 'Try again' : 'Load older'}
+        </button>
+      ) : null}
+    </div>
   )
 }
 
@@ -108,7 +186,11 @@ function PostItem({
   }
 
   return (
-    <li className="py-4" data-testid="post" data-event-id={post.eventId}>
+    <li
+      className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"
+      data-testid="post"
+      data-event-id={post.eventId}
+    >
       {showAuthor ? (
         <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
           <Avatar heard={heard} mxc={member?.getMxcAvatarUrl() ?? null} name={name} size={36} />
@@ -195,7 +277,7 @@ function PostItem({
               onChange={(e) => setText(e.target.value)}
               placeholder="Add a comment"
               autoComplete="off"
-              className="h-10 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
+              className="h-10 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
             />
             <button
               type="submit"

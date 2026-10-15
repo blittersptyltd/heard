@@ -35,8 +35,7 @@ export default function HomePage() {
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const version = useRoomsVersion(heard)
   void version
-  const { posts, loadOlder } = useFeed(heard)
-  const [olderBusy, setOlderBusy] = useState(false)
+  const { posts } = useFeed(heard)
 
   useEffect(() => {
     if (session === null) {
@@ -91,7 +90,7 @@ export default function HomePage() {
     typeof window !== 'undefined' ? `${window.location.origin}/u/${localpart(session.userId)}` : ''
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col p-6 lg:p-8">
+    <main className="mx-auto flex min-h-dvh w-full flex-col p-6 lg:p-8">
       <AppHeader heard={heard} profile={profile} />
       <DeviceApprovalBanner heard={heard} />
       <UnverifiedDeviceBanner heard={heard} />
@@ -102,29 +101,10 @@ export default function HomePage() {
         {handleOf(session.userId)}
       </p>
 
-      <section className="mt-6 space-y-6">
+      <section className="mt-6 grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
         {heard?.profileRoomId ? (
           <PostComposer heard={heard} audiences={ownAudiences(heard)} />
         ) : null}
-
-        <div>
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Feed</h2>
-          {heard ? <PostList heard={heard} posts={posts} /> : null}
-          {posts.length > 0 ? (
-            <button
-              type="button"
-              disabled={olderBusy}
-              onClick={async () => {
-                setOlderBusy(true)
-                await loadOlder().catch(() => false)
-                setOlderBusy(false)
-              }}
-              className="mt-2 text-sm underline"
-            >
-              {olderBusy ? 'Loading…' : 'Load older'}
-            </button>
-          ) : null}
-        </div>
 
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
 
@@ -270,6 +250,11 @@ export default function HomePage() {
           )}
         </div>
       </section>
+
+      <div>
+        <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Feed</h2>
+        {heard ? <PostList heard={heard} posts={posts} /> : null}
+      </div>
 
       <button
         type="button"

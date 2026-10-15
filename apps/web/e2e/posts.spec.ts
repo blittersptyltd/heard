@@ -66,3 +66,76 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   await fay.context().close()
   await gus.context().close()
 })
+
+test('post cards resize and profile history retries a failed request', async ({ page }) => {
+  const stamp = Date.now().toString(36)
+  const username = `tiles_${stamp}`
+  await join(page, username, 'Tile tester')
+  for (const body of ['First card', 'Second card', 'Third card']) {
+    await page.getByLabel('Share something').fill(body)
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(page.getByTestId('posts')).toContainText(body)
+  }
+
+  for (const path of ['/home', `/u/${username}`]) {
+    await page.goto(path)
+    const cards = page.getByTestId('post')
+    await expect(cards).toHaveCount(3)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await expect
+      .poll(async () => {
+        const a = await cards.nth(0).boundingBox()
+        const b = await cards.nth(1).boundingBox()
+        return !!a && !!b && Math.abs(a.y - b.y) < 2 && b.x > a.x
+      })
+      .toBe(true)
+    if (path.startsWith('/u/'))
+      await page.screenshot({ path: '/tmp/heard-post-cards-desktop.png', fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect
+      .poll(async () => {
+        const a = await cards.nth(0).boundingBox()
+        const b = await cards.nth(1).boundingBox()
+        return !!a && !!b && Math.abs(a.x - b.x) < 2 && b.y >= a.y + a.height
+      })
+      .toBe(true)
+    if (path.startsWith('/u/'))
+      await page.screenshot({ path: '/tmp/heard-post-cards-mobile.png', fullPage: true })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await cards.first().getByTestId('comments-toggle').click()
+    await expect(cards.first().getByLabel('Add a comment')).toBeVisible()
+  }
+
+  // The first profile-history request fails; automatic loading must pause for a retry.
+  let failHistory = true
+  let historyRequests = 0
+  await page.route('**/_matrix/client/**/rooms/**/messages?*', async (route) => {
+    historyRequests++
+    if (failHistory)
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Temporary test failure' }),
+      })
+    else {
+      const url = new URL(route.request().url())
+      url.searchParams.set('limit', '3')
+      await route.continue({ url: url.toString() })
+    }
+  })
+  await page.goto(`/u/${username}`)
+  await page.getByTestId('post-history').scrollIntoViewIfNeeded()
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible({
+    timeout: 60000,
+  })
+  const failedRequests = historyRequests
+  await page.waitForTimeout(1200)
+  expect(historyRequests).toBe(failedRequests)
+  failHistory = false
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('post-history')).toContainText('You’re up to date.', {
+    timeout: 60000,
+  })
+  expect(historyRequests - failedRequests).toBeGreaterThan(1)
+  await expect(page.getByTestId('post')).toHaveCount(3)
+})

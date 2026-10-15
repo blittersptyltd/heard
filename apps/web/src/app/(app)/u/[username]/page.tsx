@@ -117,7 +117,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
+    <main className="mx-auto flex min-h-dvh w-full flex-col p-6 lg:p-8">
       <button
         type="button"
         onClick={() => router.back()}
@@ -148,7 +148,7 @@ export default function ProfilePage() {
             {relation !== 'self' && following ? ' You follow their public posts.' : ''}
           </p>
           <FormError message={startError ?? error} />
-          <div className="mt-6 space-y-3">
+          <div className="mt-6 w-full max-w-md space-y-3">
             {blocked ? (
               <SecondaryButton
                 onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
@@ -309,14 +309,21 @@ export default function ProfilePage() {
             ) : null}
           </div>
           {heard && relation === 'self' && privateRoomId ? (
-            <div className="mt-6">
+            <div className="mt-6 w-full max-w-2xl">
               <PostComposer heard={heard} audiences={ownAudiences(heard)} />
             </div>
           ) : null}
           {heard && (privateRoomId || following) ? (
             <section className="mt-6">
               <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Posts</h2>
-              <PostList heard={heard} posts={posts} showAuthor={false} />
+              <PostList
+                heard={heard}
+                posts={posts}
+                showAuthor={false}
+                roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
+                  (id): id is string => id !== null,
+                )}
+              />
             </section>
           ) : null}
         </>
