@@ -1,0 +1,126 @@
+import 'server-only'
+import { z } from 'zod'
+import { createAdminClient } from './supabase-admin'
+import { decryptSecret, encryptSecret } from './secrets'
+import { OperatorError, type OperatorDeps, type ProviderConfig } from './operator'
+
+export function operatorDeps(): OperatorDeps {
+  const db = createAdminClient()
+  return {
+    async provider(name) {
+      const { data, error } = await db
+        .from('delivery_providers')
+        .select('provider, sender, encrypted_key, enabled')
+        .eq('provider', name)
+        .maybeSingle()
+      if (error) throw new Error('provider_read_failed')
+      return data as ProviderConfig | null
+    },
+    async mutate(actor, action, data) {
+      const { error } = await db.rpc('operator_action', {
+        p_actor: actor,
+        p_action: action,
+        p_data: data,
+      })
+      if (error?.message === 'rate_limited')
+        throw new OperatorError(429, 'Five checks per hour are allowed. Try again later.')
+      if (error?.message === 'not_found')
+        throw new OperatorError(409, 'This item changed. Refresh and try again.')
+      if (error) throw new Error('operator_write_failed')
+    },
+    async finishDelivery(id, status, result) {
+      const { error } = await db.from('delivery_checks').update({ status, result }).eq('id', id)
+      if (error) throw new Error('delivery_result_write_failed')
+    },
+    encrypt: encryptSecret,
+    decrypt: decryptSecret,
+    fetch,
+  }
+}
+
+export async function operatorOverview() {
+  const db = createAdminClient()
+  const results = await Promise.all([
+    // Explicit projection: encrypted keys must never be returned to the browser.
+    db.from('delivery_providers').select('provider, sender, enabled, updated_at').order('provider'),
+    db
+      .from('invites')
+      .select('code, created_by, uses_left, expires_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    db
+      .from('reports')
+      .select('id, reporter_user_id, reported_user_id, reason, created_at, resolved_at, resolution')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    db
+      .from('admin_audit')
+      .select('id, actor, action, target, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    db
+      .from('delivery_checks')
+      .select('id, actor, provider, status, result, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ])
+  if (results.some((r) => r.error)) throw new Error('operator_overview_failed')
+  return {
+    providers: results[0]?.data ?? [],
+    invites: results[1]?.data ?? [],
+    reports: results[2]?.data ?? [],
+    audit: results[3]?.data ?? [],
+    deliveries: results[4]?.data ?? [],
+  }
+}
+
+export async function lookupOperatorAccount(
+  userId: string,
+  homeserver: string,
+  token: string | undefined,
+  fetchImpl: typeof fetch = fetch,
+) {
+  if (!token)
+    throw new OperatorError(
+      503,
+      'Account lookup is not configured. A server admin credential is required.',
+    )
+  try {
+    const response = await fetchImpl(
+      `${homeserver}/_synapse/admin/v2/users/${encodeURIComponent(userId)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+        cache: 'no-store',
+      },
+    )
+    if (response.status === 404) throw new OperatorError(404, 'Account not found.')
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+      throw new OperatorError(
+        502,
+        'Account lookup is unavailable. Check the server admin credential.',
+      )
+    const parsed = z
+      .object({
+        displayname: z.string().nullable().optional(),
+        deactivated: z.boolean(),
+        locked: z.boolean().optional(),
+        admin: z.boolean(),
+      })
+      .safeParse(await response.json())
+    if (!parsed.success)
+      throw new OperatorError(502, 'The account service returned an invalid response.')
+    const value = parsed.data
+    return {
+      userId,
+      displayName: typeof value.displayname === 'string' ? value.displayname : null,
+      deactivated: value.deactivated === true,
+      locked: value.locked === true,
+      admin: value.admin === true,
+    }
+  } catch (error) {
+    if (error instanceof OperatorError) throw error
+    throw new OperatorError(502, 'Could not reach the account service.')
+  }
+}

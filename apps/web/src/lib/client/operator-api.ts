@@ -1,0 +1,66 @@
+import type { HeardClient } from '@heard/core'
+
+export interface OperatorOverview {
+  me: string
+  providers: {
+    provider: 'resend' | 'kudosity'
+    sender: string
+    enabled: boolean
+    updated_at: string
+  }[]
+  invites: {
+    code: string
+    created_by: string | null
+    uses_left: number
+    expires_at: string | null
+    created_at: string
+  }[]
+  reports: {
+    id: number
+    reporter_user_id: string
+    reported_user_id: string
+    reason: string
+    created_at: string
+    resolved_at: string | null
+    resolution: string | null
+  }[]
+  audit: { id: number; actor: string; action: string; target: string; created_at: string }[]
+  deliveries: {
+    id: string
+    actor: string
+    provider: string
+    status: string
+    result: string | null
+    created_at: string
+  }[]
+}
+export async function operatorRequest<T>(
+  heard: HeardClient,
+  body?: unknown,
+  accessOnly = false,
+  userId?: string,
+  smsSenders = false,
+): Promise<T> {
+  try {
+    const response = await fetch(
+      `/api/operator${smsSenders ? '?smsSenders=1' : userId ? `?userId=${encodeURIComponent(userId)}` : accessOnly ? '?access=1' : ''}`,
+      {
+        method: body ? 'POST' : 'GET',
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+          'Content-Type': 'application/json',
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    )
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw new Error('Could not reach heard admin.')
+    const data = await response.json()
+    if (!response.ok)
+      throw new Error(typeof data.error === 'string' ? data.error : 'Request failed.')
+    return data as T
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('Could not reach heard admin.')
+  }
+}

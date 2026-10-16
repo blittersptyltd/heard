@@ -1,0 +1,153 @@
+import { expect, test } from '@playwright/test'
+
+// UI contract tests. Server authorization and mutations are covered separately.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __heard: { isStarted: true, matrix: { getAccessToken: () => 'ui-test-token' } },
+    })
+  })
+})
+for (const width of [390, 1440]) {
+  test(`operator settings and management at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const data = {
+      me: '@admin:localhost',
+      providers: [] as { provider: string; sender: string; enabled: boolean; updated_at: string }[],
+      invites: [
+        {
+          code: 'test-invite',
+          created_by: '@member:localhost',
+          uses_left: 5,
+          expires_at: null,
+          created_at: '2026-10-16T00:00:00Z',
+        },
+      ],
+      reports: [
+        {
+          id: 1,
+          reporter_user_id: '@member:localhost',
+          reported_user_id: '@other:localhost',
+          reason: 'Test report',
+          resolved_at: null as string | null,
+          resolution: null as string | null,
+          created_at: '2026-10-16T00:00:00Z',
+        },
+      ],
+      audit: [],
+      deliveries: [],
+    }
+    await page.route('**/api/operator', async (route) => {
+      if (route.request().method() === 'POST') {
+        const action = route.request().postDataJSON()
+        if (action.action === 'provider.save')
+          data.providers = [
+            {
+              provider: action.provider,
+              sender: action.sender,
+              enabled: action.enabled,
+              updated_at: new Date().toISOString(),
+            },
+          ]
+        if (action.action === 'report.resolve') {
+          data.reports[0]!.resolved_at = new Date().toISOString()
+          data.reports[0]!.resolution = action.resolution
+        }
+        if (action.action === 'invite.revoke') data.invites[0]!.uses_left = 0
+        await route.fulfill({
+          json: {
+            message:
+              action.action === 'delivery.test'
+                ? 'Provider accepted the message. Delivery is not yet confirmed.'
+                : 'Saved.',
+          },
+        })
+      } else await route.fulfill({ json: data })
+    })
+    await page.goto('/operator')
+    await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
+    await page.getByLabel('Sender email', { exact: true }).fill('hello@example.com')
+    await page.getByLabel('Resend API key', { exact: true }).fill('private-test-key-12345')
+    await page.getByLabel('Enable email', { exact: true }).check()
+    await page.getByRole('button', { name: 'Save email settings' }).click()
+    await expect(page.getByLabel('Resend API key', { exact: true })).toHaveValue('')
+    await page.getByLabel('Test email recipient').fill('me@example.com')
+    await page.getByRole('button', { name: 'Send test email' }).click()
+    await expect(page.getByRole('status')).toContainText('not yet confirmed')
+    await page.getByLabel('Resolution for report 1').fill('Reviewed and handled')
+    await page.getByRole('button', { name: 'Mark resolved' }).click()
+    await expect(page.getByText('Resolved: Reviewed and handled')).toBeVisible()
+    page.on('dialog', async (dialog) => {
+      await dialog.accept()
+    })
+    await page.getByRole('button', { name: 'Revoke', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Revoke', exact: true })).toBeDisabled()
+    await page.screenshot({ path: `/tmp/heard-admin-${width}.png`, fullPage: true })
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  })
+}
+test('forbidden operator page has no settings controls', async ({ page }) => {
+  await page.route('**/api/operator', async (route) => {
+    await route.fulfill({ status: 403, json: { error: 'This area is for heard operators.' } })
+  })
+  await page.goto('/operator')
+  await expect(page.getByRole('alert').filter({ hasText: 'for heard operators' })).toContainText(
+    'for heard operators',
+  )
+  await expect(page.getByLabel('Resend API key')).toHaveCount(0)
+})
+
+test('Kudosity connects with key and secret before sender selection', async ({ page }) => {
+  let connected = false
+  let enabled = false
+  let sender = ''
+  await page.route('**/api/operator*', async (route) => {
+    if (route.request().url().includes('smsSenders=1')) {
+      await route.fulfill({ json: { senders: ['61412345678'] } })
+      return
+    }
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON()
+      if (body.action === 'kudosity.connect') {
+        expect(body.apiSecret).toBe('test-secret')
+        connected = true
+      } else {
+        expect(body.action).toBe('provider.save')
+        expect(body.apiSecret).toBeUndefined()
+        sender = body.sender
+        enabled = body.enabled
+      }
+      await route.fulfill({ json: { message: 'Saved.' } })
+      return
+    }
+    await route.fulfill({
+      json: {
+        me: '@admin:localhost',
+        providers: connected
+          ? [{ provider: 'kudosity', sender, enabled, updated_at: new Date().toISOString() }]
+          : [],
+        invites: [],
+        reports: [],
+        deliveries: [],
+        audit: [],
+      },
+    })
+  })
+  await page.goto('/operator')
+  await expect(page.getByLabel('Kudosity API secret', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'SMS sender', exact: true })).toHaveCount(0)
+  await page.getByLabel('Kudosity API key', { exact: true }).fill('test-key')
+  await page.getByLabel('Kudosity API secret', { exact: true }).fill('test-secret')
+  await page.getByRole('button', { name: 'Connect Kudosity' }).click()
+  await expect(page.getByLabel('Kudosity API secret', { exact: true })).toHaveValue('')
+  await page.getByRole('combobox', { name: 'SMS sender', exact: true }).selectOption('61412345678')
+  await page.getByLabel('Enable SMS', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save SMS settings' }).click()
+  await expect(page.getByRole('button', { name: 'Send test SMS', exact: true })).toBeEnabled()
+  await expect(page.getByLabel('Username', { exact: true })).toHaveAttribute(
+    'placeholder',
+    'braddown',
+  )
+})

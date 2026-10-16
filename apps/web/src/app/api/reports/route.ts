@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
+import { isOperator } from '@/lib/server/operator'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { serverEnv } from '@/lib/server/env'
 import { createAdminClient } from '@/lib/server/supabase-admin'
@@ -10,14 +11,6 @@ const REPORT = z.object({
   reportedUserId: z.string().regex(/^@[^:]+:.+$/),
   reason: z.string().trim().min(1).max(1000),
 })
-
-function isOperator(userId: string): boolean {
-  return serverEnv()
-    .OPERATOR_USER_IDS.split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .includes(userId)
-}
 
 /** Anyone signed in can report. The body carries ids and a reason, never message content. */
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -47,7 +40,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
-  if (!isOperator(me)) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  if (!isOperator(me, serverEnv().OPERATOR_USER_IDS))
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   try {
     const { data, error } = await createAdminClient()
       .from('reports')

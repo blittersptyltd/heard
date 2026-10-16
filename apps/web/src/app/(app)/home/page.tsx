@@ -25,6 +25,7 @@ import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { NotificationsToggle } from '@/components/notifications-toggle'
 import { handleOf } from '@/lib/client/profile'
+import { operatorRequest } from '@/lib/client/operator-api'
 
 export default function HomePage() {
   const router = useRouter()
@@ -33,6 +34,21 @@ export default function HomePage() {
   const [heard, setHeard] = useState<HeardClient | null>(null)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
+  const [operator, setOperator] = useState(false)
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    operatorRequest<{ operator: boolean }>(heard, undefined, true)
+      .then((result) => {
+        if (active) setOperator(result.operator)
+      })
+      .catch(() => {
+        if (active) setOperator(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [heard])
   const version = useRoomsVersion(heard)
   void version
   const { posts } = useFeed(heard)
@@ -109,6 +125,15 @@ export default function HomePage() {
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
 
         <NotificationsToggle heard={heard} />
+        {operator && (
+          <Link
+            href="/operator"
+            data-testid="admin-link"
+            className="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700"
+          >
+            heard admin <span className="float-right text-gray-500">Settings and reports</span>
+          </Link>
+        )}
 
         <Link
           href="/invites"

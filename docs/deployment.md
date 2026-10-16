@@ -124,7 +124,7 @@ Then, in the dashboard:
    | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)              |
    | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                  |
    | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                      |
-   | `OPERATOR_USER_IDS`                                 | `@admin:heardme.app` plus whoever reads reports             |
+   | `OPERATOR_USER_IDS`                                 | `@braddown:heardme.app` only (sole heard app administrator)             |
    | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once |
    | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                           |
    | `PUSH_GATEWAY_URL`                                  | `https://heardme.app/api/push/_matrix/push/v1/notify`       |
@@ -179,7 +179,7 @@ From the BOS security baseline, applied to heard:
 - [ ] Preview and Production env vars are separate. Previews never see production data.
 - [ ] Registration stays token-only; `TUWUNEL_ALLOW_REGISTRATION` is on only because the heard service registers through the token.
 - [ ] Federation matches the decision above. Off means `TUWUNEL_ALLOW_FEDERATION=false` and the server well-known is inert.
-- [ ] `OPERATOR_USER_IDS` lists exactly who may read reports.
+- [ ] `OPERATOR_USER_IDS` is exactly `@braddown:heardme.app`; other accounts must not access admin APIs.
 - [ ] Volume backups scheduled and one restore rehearsed.
 - [ ] Tuwunel image pinned to a release tag.
 - [ ] Smoke test above completed on a phone.

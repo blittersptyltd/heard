@@ -1,0 +1,231 @@
+import 'server-only'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { kudosityAuthorization, kudosityCredentials, kudositySenders } from './kudosity'
+
+export function isOperator(userId: string, allowlist: string): boolean {
+  return allowlist
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .includes(userId)
+}
+
+const PROVIDER = z.enum(['resend', 'kudosity'])
+const EMAIL = z.string().trim().email().max(254)
+const PHONE = z
+  .string()
+  .trim()
+  .regex(/^\+[1-9]\d{7,14}$/)
+export const OPERATOR_ACTION = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('kudosity.connect'),
+      apiKey: z.string().trim().min(1).max(512),
+      apiSecret: z.string().trim().min(1).max(512),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('provider.save'),
+      provider: PROVIDER,
+      sender: z.string().trim().max(254),
+      apiKey: z.string().trim().max(512).optional(),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('delivery.test'),
+      provider: PROVIDER,
+      recipient: z.string().trim().min(1).max(254),
+    })
+    .strict(),
+  z.object({ action: z.literal('invite.create'), uses: z.number().int().min(1).max(100) }).strict(),
+  z
+    .object({ action: z.literal('invite.revoke'), code: z.string().trim().min(1).max(128) })
+    .strict(),
+  z
+    .object({
+      action: z.literal('report.resolve'),
+      id: z.number().int().positive(),
+      resolution: z.string().trim().min(1).max(1000),
+    })
+    .strict(),
+])
+export interface ProviderConfig {
+  provider: 'resend' | 'kudosity'
+  sender: string
+  encrypted_key: string
+  enabled: boolean
+}
+export interface OperatorDeps {
+  provider(name: string): Promise<ProviderConfig | null>
+  mutate(actor: string, action: string, data: Record<string, unknown>): Promise<void>
+  finishDelivery(
+    id: string,
+    status: 'accepted' | 'failed' | 'unknown',
+    result: string,
+  ): Promise<void>
+  encrypt(value: string): string
+  decrypt(value: string): string
+  fetch: typeof fetch
+}
+export class OperatorError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** Caller must authenticate and authorize before constructing deps or invoking this function. */
+export async function operatorAction(
+  deps: OperatorDeps,
+  actor: string,
+  input: unknown,
+): Promise<{ message: string }> {
+  const parsed = OPERATOR_ACTION.safeParse(input)
+  if (!parsed.success) throw new OperatorError(400, 'Check the fields and try again.')
+  const data = parsed.data
+  if (data.action === 'kudosity.connect') {
+    try {
+      const credentials = kudosityCredentials(data)
+      await kudositySenders(credentials, deps.fetch)
+      await deps.mutate(actor, 'provider.save', {
+        provider: 'kudosity',
+        sender: '',
+        enabled: false,
+        encrypted_key: deps.encrypt(JSON.stringify(credentials)),
+      })
+      return { message: 'Kudosity connected. Choose your sender, then enable SMS.' }
+    } catch {
+      throw new OperatorError(
+        400,
+        'Could not connect to Kudosity. Check the API key and secret, then try again.',
+      )
+    }
+  }
+  if (data.action === 'provider.save') {
+    if (data.provider === 'kudosity') {
+      if (data.apiKey)
+        throw new OperatorError(400, 'Use Connect Kudosity to update both credentials.')
+      const stored = await deps.provider('kudosity')
+      if (!stored) throw new OperatorError(400, 'Connect Kudosity with your key and secret first.')
+      try {
+        const numbers = await kudositySenders(
+          JSON.parse(deps.decrypt(stored.encrypted_key)),
+          deps.fetch,
+        )
+        if (data.sender && !numbers.includes(data.sender)) throw new Error('invalid_sender')
+      } catch {
+        throw new OperatorError(
+          400,
+          'Could not verify this sender. Reconnect Kudosity or refresh the sender list.',
+        )
+      }
+    } else {
+      if (!EMAIL.safeParse(data.sender).success)
+        throw new OperatorError(400, 'Enter a valid sender email.')
+      if (data.apiKey && (data.apiKey.length < 16 || /\s/.test(data.apiKey)))
+        throw new OperatorError(400, 'Enter a valid API key.')
+      if (!data.apiKey && !(await deps.provider('resend')))
+        throw new OperatorError(400, 'An API key is required for first setup.')
+    }
+    await deps.mutate(actor, data.action, {
+      provider: data.provider,
+      sender: data.sender,
+      enabled: data.enabled,
+      encrypted_key: data.apiKey ? deps.encrypt(data.apiKey) : null,
+    })
+    return { message: 'Provider settings saved.' }
+  }
+  if (data.action !== 'delivery.test') {
+    const values =
+      data.action === 'invite.create'
+        ? { code: `heard-${randomBytes(16).toString('hex')}`, uses: data.uses }
+        : data
+    await deps.mutate(actor, data.action, values)
+    return {
+      message:
+        data.action === 'invite.create'
+          ? 'Invitation created.'
+          : data.action === 'invite.revoke'
+            ? 'Invitation revoked.'
+            : 'Report resolved.',
+    }
+  }
+  if (!(data.provider === 'resend' ? EMAIL : PHONE).safeParse(data.recipient).success)
+    throw new OperatorError(400, 'Enter a valid email or international phone number, including +.')
+  const config = await deps.provider(data.provider)
+  if (!config?.enabled) throw new OperatorError(400, 'Save and enable this provider first.')
+  const id = randomUUID()
+  // Reserve before sending: database locking makes the limit safe across parallel requests.
+  await deps.mutate(actor, data.action, { provider: data.provider, id })
+  let status: 'accepted' | 'failed' | 'unknown' = 'unknown'
+  let result = 'No confirmation received; check the provider before retrying.'
+  try {
+    const key = deps.decrypt(config.encrypted_key)
+    const email = data.provider === 'resend'
+    const response = await deps.fetch(
+      email ? 'https://api.resend.com/emails' : 'https://api.transmitsms.com/send-sms.json',
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+        headers: email
+          ? {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+              'Idempotency-Key': id,
+            }
+          : {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json',
+              Authorization: kudosityAuthorization(JSON.parse(key)),
+            },
+        body: email
+          ? JSON.stringify({
+              from: config.sender,
+              to: [data.recipient],
+              subject: 'heard delivery check',
+              text: 'This is the delivery check you requested from heard admin. No action is needed.',
+            })
+          : new URLSearchParams({
+              to: data.recipient.slice(1),
+              message: 'heard delivery check. No action is needed.',
+              ...(config.sender ? { from: config.sender } : {}),
+            }).toString(),
+      },
+    )
+    if (!response.ok) {
+      status = 'failed'
+      result = `Provider rejected the request (HTTP ${response.status}).`
+    } else if (response.headers.get('content-type')?.includes('application/json')) {
+      const body = (await response.json()) as {
+        id?: unknown
+        message_id?: unknown
+        error?: { code?: unknown }
+      }
+      if (!email && typeof body.error?.code === 'string' && body.error.code !== 'SUCCESS') {
+        status = 'failed'
+        result = 'Kudosity rejected the request. Check the account settings.'
+      }
+      if (
+        email
+          ? typeof body.id === 'string' && body.id
+          : body.error?.code === 'SUCCESS' &&
+            typeof body.message_id === 'number' &&
+            body.message_id > 0
+      ) {
+        status = 'accepted'
+        result = 'Provider accepted the message. Delivery is not yet confirmed.'
+      }
+    }
+  } catch {
+    // Never log provider response bodies, credentials or recipients.
+  }
+  await deps.finishDelivery(id, status, result)
+  return { message: result }
+}

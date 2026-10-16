@@ -14,8 +14,10 @@ const schema = z.object({
   VAPID_PRIVATE_KEY: z.string().min(20),
   VAPID_SUBJECT: z.string().min(8),
   PUSH_GATEWAY_URL: z.string().url(),
-  /** Comma-separated Matrix user ids who may read reports. */
+  /** Comma-separated Matrix user ids who may access admin settings and reports. */
   OPERATOR_USER_IDS: z.string().default(''),
+  /** Optional read-only dashboard lookup uses the Matrix admin API, never sent to clients. */
+  HOMESERVER_ADMIN_ACCESS_TOKEN: z.string().trim().min(1).optional(),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 })

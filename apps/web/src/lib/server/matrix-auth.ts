@@ -16,7 +16,7 @@ export async function whoIs(
   const res = await fetchImpl(`${serverEnv().HOMESERVER_URL}/_matrix/client/v3/account/whoami`, {
     headers: { Authorization: `Bearer ${token}` },
   }).catch(() => null)
-  if (!res?.ok) return null
+  if (!res?.ok || !res.headers.get('content-type')?.includes('application/json')) return null
   const json = (await res.json().catch(() => ({}))) as { user_id?: string }
   return typeof json.user_id === 'string' ? json.user_id : null
 }
