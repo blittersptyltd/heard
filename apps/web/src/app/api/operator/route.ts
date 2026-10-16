@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { kudositySenders } from '@/lib/server/kudosity'
+import { KudosityError, kudositySenders } from '@/lib/server/kudosity'
 import { NextResponse, type NextRequest } from 'next/server'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { serverEnv } from '@/lib/server/env'
@@ -40,8 +40,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
             deps.fetch,
           ),
         })
-      } catch {
-        throw new OperatorError(502, 'Could not load senders. Check your Kudosity credentials.')
+      } catch (error) {
+        throw new OperatorError(
+          502,
+          error instanceof KudosityError
+            ? error.message
+            : 'Could not load senders. Try again shortly.',
+        )
       }
     }
     const userId = req.nextUrl.searchParams.get('userId')

@@ -16,8 +16,11 @@ const schema = z.object({
   PUSH_GATEWAY_URL: z.string().url(),
   /** Comma-separated Matrix user ids who may access admin settings and reports. */
   OPERATOR_USER_IDS: z.string().default(''),
-  /** Optional read-only dashboard lookup uses the Matrix admin API, never sent to clients. */
+  /** Server-only Matrix administration for account lookup and verified password recovery. */
   HOMESERVER_ADMIN_ACCESS_TOKEN: z.string().trim().min(1).optional(),
+  /** Shared only with the Matrix authentication gateway. */
+  AUTH_GATEWAY_KEY: z.string().min(32).optional(),
+  AUTH_SECURITY_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 })

@@ -1,0 +1,59 @@
+import { loadSession } from './session'
+export interface Factor {
+  type: 'totp' | 'sms' | 'backup'
+  code: string
+  challengeId?: string
+}
+export interface SecuritySummary {
+  email: string | null
+  phone: string | null
+  totpEnabled: boolean
+  smsEnabled: boolean
+  backupCodesRemaining: number
+}
+export interface SecurityResult {
+  message?: string
+  challengeId?: string
+  smsChallengeId?: string
+  code?: string
+  secret?: string
+  uri?: string
+  backupCodes?: string[]
+  session?: { user_id: string; device_id: string; access_token: string }
+}
+export class SecurityRequestError extends Error {
+  constructor(
+    message: string,
+    readonly methods?: string[],
+  ) {
+    super(message)
+  }
+}
+export async function securityRequest<T = SecurityResult>(
+  body?: Record<string, unknown>,
+  authenticated = false,
+): Promise<T> {
+  try {
+    const token = authenticated ? loadSession()?.accessToken : null
+    const response = await fetch(authenticated ? '/api/security' : '/api/auth', {
+      method: body ? 'POST' : 'GET',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw new Error('Could not reach account security.')
+    const data = await response.json()
+    if (!response.ok)
+      throw new SecurityRequestError(
+        typeof data.error === 'string' ? data.error : 'Could not complete the request.',
+        data.methods,
+      )
+    return data as T
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('Could not reach account security.')
+  }
+}

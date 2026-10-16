@@ -190,7 +190,7 @@ describe('operator security and delivery', () => {
         apiKey: 'key',
         apiSecret: 'secret',
       }),
-    ).rejects.toMatchObject({ status: 400 })
+    ).rejects.toMatchObject({ status: 502 })
     expect(d.mutate).not.toHaveBeenCalled()
   })
   it('requires connection before sender selection and rejects numbers outside the account', async () => {
@@ -254,4 +254,31 @@ describe('operator security and delivery', () => {
     expect(d.mutate).not.toHaveBeenCalled()
     expect(d.fetch).not.toHaveBeenCalled()
   })
+})
+
+it('does not blame credentials when saving a validated connection fails', async () => {
+  const d = deps()
+  d.fetch = vi.fn(async () =>
+    Response.json({ error: { code: 'SUCCESS' }, numbers: [], page: { number: 1, count: 1 } }),
+  )
+  d.mutate = vi.fn(async () => {
+    throw new Error('sensitive database detail')
+  })
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await expect(
+      operatorAction(d, 'admin', {
+        action: 'kudosity.connect',
+        apiKey: 'key',
+        apiSecret: 'secret',
+      }),
+    ).rejects.toMatchObject({
+      status: 500,
+      message:
+        'Kudosity accepted the connection, but heard could not save the settings. Try again shortly.',
+    })
+    expect(log).toHaveBeenCalledWith('Kudosity connection failed', { stage: 'settings_save' })
+  } finally {
+    log.mockRestore()
+  }
 })

@@ -1,0 +1,400 @@
+import 'server-only'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { backupCodes, emailCode, securityHash, verifyTotp, totpSecret } from './security-crypto'
+import type { SecurityAccount, SecurityChallenge, SecurityStore } from './security-store'
+
+const PASSWORD = z.string().min(1).max(1024)
+const NEW_PASSWORD = z.string().min(12).max(1024)
+const CODE = z.string().trim().min(1).max(128)
+const USERNAME = z.string().trim().min(1).max(255)
+const FACTOR = z
+  .object({
+    type: z.enum(['totp', 'sms', 'backup']),
+    code: CODE,
+    challengeId: z.string().uuid().optional(),
+  })
+  .strict()
+const STEP = { password: PASSWORD, factor: FACTOR.optional() }
+export const SECURITY_ACTION = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('login'),
+      username: USERNAME,
+      password: PASSWORD,
+      deviceId: z.string().min(1).max(255).optional(),
+      factor: FACTOR.optional(),
+    })
+    .strict(),
+  z.object({ action: z.literal('login.sms'), username: USERNAME, password: PASSWORD }).strict(),
+  z
+    .object({
+      action: z.literal('reset.start'),
+      username: USERNAME,
+      email: z.string().trim().email().max(254),
+    })
+    .strict(),
+  z.object({ action: z.literal('reset.sms'), challengeId: z.string().uuid(), code: CODE }).strict(),
+  z
+    .object({
+      action: z.literal('reset.finish'),
+      challengeId: z.string().uuid(),
+      code: CODE,
+      newPassword: NEW_PASSWORD,
+      factor: FACTOR.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('email.start'),
+      email: z.string().trim().email().max(254),
+      ...STEP,
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('email.verify'), challengeId: z.string().uuid(), code: CODE })
+    .strict(),
+  z
+    .object({
+      action: z.literal('phone.start'),
+      phone: z
+        .string()
+        .trim()
+        .regex(/^\+[1-9]\d{7,14}$/),
+      ...STEP,
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('phone.verify'), challengeId: z.string().uuid(), code: CODE })
+    .strict(),
+  z.object({ action: z.literal('totp.start'), ...STEP }).strict(),
+  z
+    .object({ action: z.literal('totp.verify'), challengeId: z.string().uuid(), code: CODE })
+    .strict(),
+  z.object({ action: z.literal('step.sms'), password: PASSWORD }).strict(),
+  z.object({ action: z.literal('mfa.disable'), ...STEP }).strict(),
+  z.object({ action: z.literal('backup.regenerate'), ...STEP }).strict(),
+])
+type Factor = z.infer<typeof FACTOR>
+export class SecurityError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly methods?: string[],
+  ) {
+    super(message)
+  }
+}
+export interface SecurityDeps {
+  store: SecurityStore
+  hashKey: string
+  serverName: string
+  now(): number
+  encrypt(value: string): string
+  decrypt(value: string): string
+  login(
+    userId: string,
+    password: string,
+    deviceId?: string,
+  ): Promise<{ user_id: string; device_id: string; access_token: string }>
+  logout(token: string): Promise<void>
+  resetPassword(userId: string, password: string): Promise<void>
+  send(channel: 'email' | 'sms', to: string, code: string): Promise<void>
+}
+const INVALID = 'The code is incorrect, expired, or already used. Request a new code if needed.'
+export function securityUser(username: string, serverName: string): string {
+  const name = username.trim().toLowerCase()
+  const full = name.startsWith('@') ? name : `@${name}:${serverName}`
+  const [local, domain, ...rest] = full.slice(1).split(':')
+  if (!local || !/^[a-z0-9._=-]+$/.test(local) || domain !== serverName || rest.length)
+    throw new SecurityError(400, 'Enter your heard username.')
+  return full
+}
+function methods(a: SecurityAccount): string[] {
+  return [
+    ...(a.totp_secret ? ['totp'] : []),
+    ...(a.sms_enabled ? ['sms'] : []),
+    ...(a.backup_hashes.length ? ['backup'] : []),
+  ]
+}
+export async function securitySummary(deps: SecurityDeps, user: string) {
+  const a = await deps.store.account(user, true)
+  if (!a) throw new Error('security_account_missing')
+  return {
+    email: a.email,
+    phone: a.phone,
+    totpEnabled: !!a.totp_secret,
+    smsEnabled: a.sms_enabled,
+    backupCodesRemaining: a.backup_hashes.length,
+  }
+}
+async function limit(deps: SecurityDeps, bucket: string, max = 10, seconds = 900) {
+  if (!(await deps.store.rate(securityHash(deps.hashKey, 'rate', bucket), max, seconds)))
+    throw new SecurityError(429, 'Too many attempts. Try again later.')
+}
+async function passwordCheck(deps: SecurityDeps, user: string, password: string) {
+  // Never reuse an existing device for a step-up/password check.
+  const session = await deps.login(user, password)
+  await deps.logout(session.access_token)
+  if (session.user_id !== user) throw new SecurityError(401, 'Wrong username or password.')
+}
+function hash(deps: SecurityDeps, id: string, code: string) {
+  return securityHash(deps.hashKey, id, code)
+}
+async function challenge(
+  deps: SecurityDeps,
+  a: SecurityAccount,
+  purpose: string,
+  payload: string | null,
+  channel?: 'email' | 'sms',
+  recipient?: string,
+) {
+  const id = randomUUID(),
+    code = emailCode()
+  const row = {
+    id,
+    user_id: a.user_id,
+    version: a.version,
+    purpose,
+    code_hash: hash(deps, id, code),
+    payload: payload === null ? null : deps.encrypt(payload),
+    expires_at: new Date(deps.now() + 600_000).toISOString(),
+  }
+  if (channel) await limit(deps, `send:${a.user_id}`, 5, 3600)
+  await deps.store.createChallenge(row)
+  if (channel && recipient) {
+    try {
+      await deps.send(channel, recipient, code)
+    } catch (error) {
+      await deps.store.invalidate(id)
+      throw error
+    }
+  }
+  return id
+}
+async function getChallenge(deps: SecurityDeps, id: string, purpose: string, user?: string) {
+  const c = await deps.store.challenge(id)
+  if (
+    !c ||
+    c.purpose !== purpose ||
+    (user && c.user_id !== user) ||
+    c.used_at ||
+    c.attempts >= 5 ||
+    Date.parse(c.expires_at) <= deps.now()
+  )
+    throw new SecurityError(400, INVALID)
+  const a = await deps.store.account(c.user_id)
+  if (!a || a.version !== c.version) throw new SecurityError(400, INVALID)
+  return { c, a }
+}
+function proof(
+  deps: SecurityDeps,
+  a: SecurityAccount,
+  factor: Factor | undefined,
+  purpose: string,
+): Record<string, unknown> {
+  if (factor?.type === 'totp' && a.totp_secret) {
+    const step = verifyTotp(deps.decrypt(a.totp_secret), factor.code, deps.now())
+    return step === null ? {} : { totp_step: step }
+  }
+  if (factor?.type === 'backup')
+    return {
+      backup_hash: hash(
+        deps,
+        `backup:${a.user_id}`,
+        factor.code.toLowerCase().replace(/[-\s]/g, ''),
+      ),
+    }
+  if (factor?.type === 'sms' && factor.challengeId)
+    return {
+      sms_id: factor.challengeId,
+      sms_hash: hash(deps, factor.challengeId, factor.code),
+      sms_purpose: purpose,
+    }
+  return {}
+}
+function makeBackup(deps: SecurityDeps, user: string) {
+  const codes = backupCodes()
+  return { codes, hashes: codes.map((code) => hash(deps, `backup:${user}`, code)) }
+}
+async function authorize(
+  deps: SecurityDeps,
+  a: SecurityAccount,
+  factor: Factor | undefined,
+  purpose: string,
+  change: Record<string, unknown> = {},
+  c: SecurityChallenge | null = null,
+  code: string | null = null,
+  requireMfa = true,
+) {
+  const ok = await deps.store.authorize(
+    a,
+    proof(deps, a, factor, purpose),
+    requireMfa,
+    c,
+    c && code !== null ? hash(deps, c.id, code) : null,
+    change,
+  )
+  if (!ok) throw new SecurityError(400, INVALID)
+}
+
+export async function securityAction(
+  deps: SecurityDeps,
+  input: unknown,
+  ip: string,
+  actor: string | null = null,
+): Promise<Record<string, unknown>> {
+  const parsed = SECURITY_ACTION.safeParse(input)
+  if (!parsed.success)
+    throw new SecurityError(400, 'Check the fields. New passwords need at least 12 characters.')
+  const data = parsed.data
+  await limit(deps, `ip:${ip}`, 60)
+  if (data.action === 'login' || data.action === 'login.sms') {
+    const user = securityUser(data.username, deps.serverName)
+    await limit(deps, `login:${user}`, 20)
+    const a = await deps.store.account(user)
+    if (data.action === 'login' && (!a || !methods(a).length))
+      return { session: await deps.login(user, data.password, data.deviceId) }
+    await passwordCheck(deps, user, data.password)
+    if (!a) throw new SecurityError(400, 'SMS verification is not enabled.')
+    if (data.action === 'login.sms') {
+      if (!a.sms_enabled || !a.phone)
+        throw new SecurityError(400, 'SMS verification is not enabled.')
+      return { challengeId: await challenge(deps, a, 'login_sms', null, 'sms', a.phone) }
+    }
+    if (!data.factor) throw new SecurityError(401, 'Enter your second-factor code.', methods(a))
+    await authorize(deps, a, data.factor, 'login_sms')
+    return { session: await deps.login(user, data.password, data.deviceId) }
+  }
+  if (data.action === 'reset.start') {
+    const user = securityUser(data.username, deps.serverName)
+    await limit(deps, `reset:${user}`, 5, 3600)
+    const a = await deps.store.account(user)
+    let id = randomUUID()
+    if (a?.email === data.email.toLowerCase()) {
+      try {
+        id = await challenge(deps, a, 'reset', null, 'email', a.email)
+      } catch {
+        /* Same public response whether no binding or delivery failed. */
+      }
+    }
+    return {
+      challengeId: id,
+      message: 'If these details match a verified recovery email, a code has been sent.',
+    }
+  }
+  if (data.action === 'reset.finish' || data.action === 'reset.sms') {
+    const { c, a } = await getChallenge(deps, data.challengeId, 'reset')
+    await limit(deps, `reset-verify:${a.user_id}`, 15)
+    if (data.action === 'reset.sms') {
+      // Atomically consume the email challenge before sending an SMS. Issue a
+      // replacement email proof bound to the same account for the final reset.
+      if (!a.sms_enabled || !a.phone)
+        throw new SecurityError(400, 'SMS verification is not enabled.')
+      await authorize(deps, a, undefined, 'reset_sms', {}, c, data.code, false)
+      // The replacement proof is a random bearer secret, never an email code.
+      const replacementCode = emailCode()
+      const id = randomUUID()
+      await deps.store.createChallenge({
+        id,
+        user_id: a.user_id,
+        version: a.version,
+        purpose: 'reset',
+        code_hash: hash(deps, id, replacementCode),
+        payload: null,
+        expires_at: c.expires_at,
+      })
+      return {
+        challengeId: id,
+        code: replacementCode,
+        smsChallengeId: await challenge(deps, a, 'reset_sms', null, 'sms', a.phone),
+      }
+    }
+    // Invalidate all outstanding recovery/enrollment challenges after recovery.
+    await authorize(deps, a, data.factor, 'reset_sms', { password_reset: true }, c, data.code)
+    await deps.resetPassword(a.user_id, data.newPassword)
+    return {
+      message:
+        'Password changed. Log in with your new password. Existing devices and encryption keys are unchanged.',
+    }
+  }
+  if (!actor) throw new SecurityError(401, 'Please sign in.')
+  await limit(deps, `settings:${actor}`, 20)
+  const a = await deps.store.account(actor, true)
+  if (!a) throw new Error('security_account_missing')
+  if (
+    data.action === 'email.verify' ||
+    data.action === 'phone.verify' ||
+    data.action === 'totp.verify'
+  ) {
+    const purpose = data.action.split('.')[0]!
+    const { c, a: current } = await getChallenge(deps, data.challengeId, purpose, actor)
+    if (!c.payload) throw new SecurityError(400, INVALID)
+    const value = deps.decrypt(c.payload)
+    let change: Record<string, unknown>, codes: string[] | undefined
+    let codeHash = hash(deps, c.id, data.code)
+    if (data.action === 'totp.verify') {
+      const step = verifyTotp(value, data.code, deps.now())
+      // Incorrect authenticator codes still consume a bounded challenge attempt.
+      codeHash = step === null ? 'invalid' : c.code_hash
+      const backups = makeBackup(deps, actor)
+      codes = backups.codes
+      change = {
+        totp_secret: deps.encrypt(value),
+        totp_step: step ?? -1,
+        backup_hashes: backups.hashes,
+      }
+    } else if (data.action === 'phone.verify') {
+      const backups = makeBackup(deps, actor)
+      codes = backups.codes
+      change = { phone: value, sms_enabled: true, backup_hashes: backups.hashes }
+    } else change = { email: value }
+    if (!(await deps.store.authorize(current, {}, false, c, codeHash, change)))
+      throw new SecurityError(400, INVALID)
+    return {
+      message:
+        data.action === 'email.verify'
+          ? 'Recovery email verified.'
+          : 'Two-step verification enabled. Save your new backup codes; previous backup codes no longer work.',
+      ...(codes ? { backupCodes: codes } : {}),
+    }
+  }
+  await passwordCheck(deps, actor, data.password)
+  if (data.action === 'step.sms') {
+    if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is not enabled.')
+    return { challengeId: await challenge(deps, a, 'step_sms', null, 'sms', a.phone) }
+  }
+  if (data.action === 'mfa.disable') {
+    await authorize(deps, a, data.factor, 'step_sms', { disable: true })
+    return { message: 'Two-step verification disabled. Backup codes have been revoked.' }
+  }
+  if (data.action === 'backup.regenerate') {
+    if (!methods(a).length) throw new SecurityError(400, 'Enable two-step verification first.')
+    const backups = makeBackup(deps, actor)
+    await authorize(deps, a, data.factor, 'step_sms', { backup_hashes: backups.hashes })
+    return {
+      backupCodes: backups.codes,
+      message: 'Save these codes. Previous backup codes no longer work.',
+    }
+  }
+  await authorize(deps, a, data.factor, 'step_sms')
+  if (data.action === 'email.start')
+    return {
+      challengeId: await challenge(
+        deps,
+        a,
+        'email',
+        data.email.toLowerCase(),
+        'email',
+        data.email.toLowerCase(),
+      ),
+    }
+  if (data.action === 'phone.start')
+    return { challengeId: await challenge(deps, a, 'phone', data.phone, 'sms', data.phone) }
+  const secret = totpSecret()
+  return {
+    challengeId: await challenge(deps, a, 'totp', secret),
+    secret,
+    uri: `otpauth://totp/${encodeURIComponent(`heard:${actor}`)}?secret=${secret}&issuer=heard&algorithm=SHA1&digits=6&period=30`,
+  }
+}

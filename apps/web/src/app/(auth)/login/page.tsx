@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { SecurityFactor } from '@/components/security-factor'
+import { securityRequest, SecurityRequestError, type Factor } from '@/lib/client/security-api'
 import { useState, type FormEvent } from 'react'
 import {
   recallDeviceId,
@@ -15,6 +17,8 @@ import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-fo
 export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [methods, setMethods] = useState<string[]>([])
+  const [factor, setFactor] = useState<Factor>({ type: 'totp', code: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -32,7 +36,25 @@ export default function LoginPage() {
       const name = username.trim().toLowerCase()
       const heard = getHeardClient()
       const deviceId = await recallDeviceId(HOMESERVER_URL, name)
-      const session = await heard.login({ username: name, password, deviceId })
+      const config = await securityRequest<{ enabled: boolean }>()
+      let session
+      if (config.enabled) {
+        const result = await securityRequest({
+          action: 'login',
+          username: name,
+          password,
+          ...(deviceId ? { deviceId } : {}),
+          ...(methods.length ? { factor } : {}),
+        })
+        if (!result.session) throw new Error('No login session was returned.')
+        session = {
+          userId: result.session.user_id,
+          deviceId: result.session.device_id,
+          accessToken: result.session.access_token,
+          homeserverUrl: HOMESERVER_URL,
+        }
+        await heard.resume(session)
+      } else session = await heard.login({ username: name, password, deviceId })
       saveSession(session)
       await rememberDevice(HOMESERVER_URL, name, session)
       const status = await heard.recoveryStatus()
@@ -47,6 +69,14 @@ export default function LoginPage() {
       }
       window.location.href = next
     } catch (err) {
+      if (err instanceof SecurityRequestError) {
+        if (err.methods) {
+          setMethods(err.methods)
+          setFactor({ type: (err.methods[0] ?? 'totp') as Factor['type'], code: '' })
+        }
+        setError(err.message)
+        return
+      }
       const status = (err as { httpStatus?: number }).httpStatus
       setError(
         status === 403 ? 'Wrong username or password.' : 'Could not log in. Try again shortly.',
@@ -63,7 +93,11 @@ export default function LoginPage() {
           label="Username"
           id="username"
           value={username}
-          onChange={setUsername}
+          onChange={(value) => {
+            setUsername(value)
+            setMethods([])
+            setFactor({ type: 'totp', code: '' })
+          }}
           autoComplete="username"
         />
         <Field
@@ -74,9 +108,32 @@ export default function LoginPage() {
           onChange={setPassword}
           autoComplete="current-password"
         />
+        {methods.length > 0 && (
+          <SecurityFactor
+            value={factor}
+            onChange={setFactor}
+            busy={busy !== null}
+            methods={methods}
+            onSendSms={async () => {
+              setBusy('Sending code…')
+              setError(null)
+              try {
+                const result = await securityRequest({ action: 'login.sms', username, password })
+                setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Could not send code.')
+              } finally {
+                setBusy(null)
+              }
+            }}
+          />
+        )}
         <FormError message={error} />
         <PrimaryButton disabled={busy !== null}>{busy ?? 'Log in'}</PrimaryButton>
       </form>
+      <Link href="/reset-password" className="mt-4 block text-center text-sm underline">
+        Forgot password?
+      </Link>
       <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
         New here?{' '}
         <Link href="/signup" className="underline">

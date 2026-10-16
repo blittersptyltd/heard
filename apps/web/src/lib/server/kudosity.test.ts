@@ -33,6 +33,55 @@ it('rejects non-JSON and failed HTTP responses without leaking their bodies', as
         { apiKey: 'key', apiSecret: 'secret' },
         vi.fn(async () => response),
       ),
-    ).rejects.toThrow('kudosity_unavailable')
+    ).rejects.toThrow(/Kudosity (denied access|returned an unexpected response format)/)
   }
+})
+
+it('distinguishes network, JSON, provider and schema failures without exposing response values', async () => {
+  const credentials = { apiKey: 'private-key', apiSecret: 'private-secret' }
+  const fixtures = [
+    {
+      response: new Response('private-secret', { headers: { 'content-type': 'application/json' } }),
+      kind: 'json',
+    },
+    {
+      response: Response.json({ error: { code: 'private-secret', description: 'private-key' } }),
+      kind: 'provider',
+    },
+    {
+      response: Response.json({ error: { code: 'SUCCESS' }, numbers: 'private-secret' }),
+      kind: 'schema',
+    },
+  ]
+  for (const { response, kind } of fixtures) {
+    await expect(
+      kudositySenders(
+        credentials,
+        vi.fn(async () => response),
+      ),
+    ).rejects.toMatchObject({ kind })
+  }
+  await expect(
+    kudositySenders(
+      credentials,
+      vi.fn(async () => {
+        throw new Error('private-secret')
+      }),
+    ),
+  ).rejects.toMatchObject({
+    kind: 'network',
+    message: 'Could not reach Kudosity. Try again shortly.',
+  })
+})
+
+it('accepts account-approved alphanumeric senders alongside numeric senders', async () => {
+  const senders = Array.from({ length: 22 }, (_, i) => ({ number: String(61412345000 + i) }))
+  senders.push({ number: 'Heard' }, { number: '+61412345678' })
+  const fetcher = vi.fn(async () =>
+    Response.json({ error: { code: 'SUCCESS' }, page: { count: 1, number: 1 }, numbers: senders }),
+  )
+  const result = await kudositySenders({ apiKey: 'key', apiSecret: 'secret' }, fetcher)
+  expect(result).toHaveLength(24)
+  expect(result).toContain('Heard')
+  expect(result).toContain('+61412345678')
 })

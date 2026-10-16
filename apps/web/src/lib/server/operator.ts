@@ -1,7 +1,12 @@
 import 'server-only'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { kudosityAuthorization, kudosityCredentials, kudositySenders } from './kudosity'
+import {
+  KudosityError,
+  kudosityAuthorization,
+  kudosityCredentials,
+  kudositySenders,
+} from './kudosity'
 
 export function isOperator(userId: string, allowlist: string): boolean {
   return allowlist
@@ -90,23 +95,40 @@ export async function operatorAction(
   if (!parsed.success) throw new OperatorError(400, 'Check the fields and try again.')
   const data = parsed.data
   if (data.action === 'kudosity.connect') {
+    const credentials = kudosityCredentials(data)
     try {
-      const credentials = kudosityCredentials(data)
       await kudositySenders(credentials, deps.fetch)
+    } catch (error) {
+      console.error('Kudosity connection failed', {
+        stage: 'number_lookup',
+        kind: error instanceof KudosityError ? error.kind : 'unexpected',
+        httpStatus: error instanceof KudosityError ? error.httpStatus : undefined,
+        fields: error instanceof KudosityError ? error.fields : undefined,
+      })
+      throw new OperatorError(
+        502,
+        error instanceof KudosityError
+          ? error.message
+          : 'Could not check the Kudosity connection. Try again shortly.',
+      )
+    }
+    try {
       await deps.mutate(actor, 'provider.save', {
         provider: 'kudosity',
         sender: '',
         enabled: false,
         encrypted_key: deps.encrypt(JSON.stringify(credentials)),
       })
-      return { message: 'Kudosity connected. Choose your sender, then enable SMS.' }
     } catch {
+      console.error('Kudosity connection failed', { stage: 'settings_save' })
       throw new OperatorError(
-        400,
-        'Could not connect to Kudosity. Check the API key and secret, then try again.',
+        500,
+        'Kudosity accepted the connection, but heard could not save the settings. Try again shortly.',
       )
     }
+    return { message: 'Kudosity connected. Choose your sender, then enable SMS.' }
   }
+
   if (data.action === 'provider.save') {
     if (data.provider === 'kudosity') {
       if (data.apiKey)

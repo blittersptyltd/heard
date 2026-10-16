@@ -125,6 +125,14 @@ export default function HomePage() {
         {shareUrl ? <ShareLink url={shareUrl} /> : null}
 
         <NotificationsToggle heard={heard} />
+        <Link
+          href="/security"
+          data-testid="security-link"
+          className="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700"
+        >
+          Account security{' '}
+          <span className="float-right text-gray-500">Recovery and two-step verification</span>
+        </Link>
         {operator && (
           <Link
             href="/operator"

@@ -1,4 +1,5 @@
 import 'server-only'
+import { matrixPrivilegedFetch } from './matrix-fetch'
 import { registerMatrixAccount } from './homeserver-admin'
 
 export interface AgentSession {
@@ -12,7 +13,7 @@ export async function loginWithPassword(
   username: string,
   password: string,
   deviceName: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<AgentSession> {
   const res = await fetchImpl(`${homeserverUrl}/_matrix/client/v3/login`, {
     method: 'POST',
@@ -32,7 +33,7 @@ export async function loginWithPassword(
 export async function logout(
   homeserverUrl: string,
   accessToken: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<void> {
   await fetchImpl(`${homeserverUrl}/_matrix/client/v3/logout`, {
     method: 'POST',
@@ -44,7 +45,7 @@ export async function logout(
 export async function whoami(
   homeserverUrl: string,
   accessToken: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<string | null> {
   const res = await fetchImpl(`${homeserverUrl}/_matrix/client/v3/account/whoami`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -58,7 +59,7 @@ export async function whoami(
 export async function logoutAll(
   homeserverUrl: string,
   accessToken: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<void> {
   await fetchImpl(`${homeserverUrl}/_matrix/client/v3/logout/all`, {
     method: 'POST',
@@ -71,7 +72,7 @@ export async function setDisplayName(
   accessToken: string,
   userId: string,
   displayName: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<void> {
   await fetchImpl(
     `${homeserverUrl}/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`,

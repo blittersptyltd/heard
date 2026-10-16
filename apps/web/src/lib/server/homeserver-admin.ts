@@ -1,4 +1,5 @@
 import 'server-only'
+import { matrixPrivilegedFetch } from './matrix-fetch'
 
 export interface RegisterInput {
   username: string
@@ -24,7 +25,7 @@ export async function registerMatrixAccount(
   homeserverUrl: string,
   registrationToken: string,
   { username, password }: RegisterInput,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ): Promise<RegisterResult> {
   const url = `${homeserverUrl}/_matrix/client/v3/register`
   const body = { username, password, inhibit_login: true }

@@ -1,4 +1,5 @@
 import 'server-only'
+import { matrixPrivilegedFetch } from './matrix-fetch'
 import { z } from 'zod'
 import { createAdminClient } from './supabase-admin'
 import { decryptSecret, encryptSecret } from './secrets'
@@ -78,7 +79,7 @@ export async function lookupOperatorAccount(
   userId: string,
   homeserver: string,
   token: string | undefined,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = matrixPrivilegedFetch,
 ) {
   if (!token)
     throw new OperatorError(
