@@ -1,9 +1,13 @@
+import { z } from 'zod'
 import { readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { encryptAttachment, type IEncryptedFile } from 'matrix-encrypt-attachment'
 
 /** How many images one post may carry. Matches the web composer. */
 export const MAX_POST_IMAGES = 6
+/** Keep aligned with @heard/core MAX_POST_LENGTH without importing the browser SDK. */
+export const MAX_POST_LENGTH = 25_000
+const postTextSchema = z.string().trim().max(MAX_POST_LENGTH)
 
 const FALLBACK_UPLOAD_LIMIT = 24 * 1024 * 1024
 
@@ -90,7 +94,7 @@ const uploadLimits = new WeakMap<object, number>()
 
 /** The `au.heard.post` body the web app sends from createPost. */
 export function buildPostContent(body: string, images: HeardAttachment[] = []): PostContent {
-  const text = body.trim()
+  const text = postTextSchema.parse(body)
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
   if (images.length > MAX_POST_IMAGES) {
     throw new Error(`heard: a post can have at most ${MAX_POST_IMAGES} images`)

@@ -1,7 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { UploadTooLargeError, createPost, uploadAttachment, type HeardClient } from '@heard/core'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  MAX_POST_LENGTH,
+  postTextSchema,
+  UploadTooLargeError,
+  createPost,
+  uploadAttachment,
+  type HeardClient,
+} from '@heard/core'
 import { prepareImage } from '@/lib/client/images'
 import { PhotoPicker } from '@/components/photo-picker'
 
@@ -23,7 +30,14 @@ export function PostComposer({
   audiences: Audience[]
   onPosted?: () => void
 }) {
+  const editor = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
+  useEffect(() => {
+    const el = editor.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(320, Math.max(80, el.scrollHeight))}px`
+  }, [text])
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -34,7 +48,12 @@ export function PostComposer({
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
-    const body = text.trim()
+    const parsed = postTextSchema.safeParse(text)
+    if (!parsed.success) {
+      setError('Posts can contain up to 25,000 characters.')
+      return
+    }
+    const body = parsed.data
     if ((!body && files.length === 0) || !target) return
     setError(null)
     try {
@@ -66,15 +85,21 @@ export function PostComposer({
   return (
     <form onSubmit={submit} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
       <textarea
+        ref={editor}
         aria-label="Share something"
         disabled={busy !== null}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Share something"
         rows={3}
-        maxLength={4000}
+        maxLength={MAX_POST_LENGTH}
         className="w-full resize-none bg-transparent text-base outline-none"
       />
+      {text.length >= MAX_POST_LENGTH - 2500 && (
+        <p className="text-right text-xs text-gray-500" role="status">
+          {text.length.toLocaleString('en-US')} / 25,000 characters
+        </p>
+      )}
       {previews.length ? (
         <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
           {previews.map((src, i) => (

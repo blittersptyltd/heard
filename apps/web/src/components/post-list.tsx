@@ -166,30 +166,12 @@ function PostTile({
   return (
     <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
       <div className="masonry-content">
-        {home && mobile ? (
-          <MobilePost heard={heard} post={post} onOpen={onOpen} />
+        {home ? (
+          <FeedPost heard={heard} post={post} mobile={mobile} selected={selected} onOpen={onOpen} />
         ) : (
           <button
             type="button"
             className={`${photo ? 'post-tile photo-tile' : 'post-tile text-tile'} ${home ? 'desktop-post' : ''}`}
-            style={
-              home
-                ? {
-                    aspectRatio: photo
-                      ? String(
-                          Math.max(0.6, Math.min(1.6, (photo.info.w || 4) / (photo.info.h || 5))),
-                        )
-                      : 'auto',
-                    minHeight: photo
-                      ? undefined
-                      : post.body.length < 80
-                        ? 240
-                        : post.body.length < 300
-                          ? 320
-                          : 430,
-                  }
-                : undefined
-            }
             aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
             aria-expanded={selected}
             aria-controls={selected ? 'post-focus' : undefined}
@@ -227,11 +209,15 @@ function PostTile({
   )
 }
 
-function MobilePost({
+function FeedPost({
   heard,
   post,
+  mobile,
+  selected,
   onOpen,
 }: {
+  mobile: boolean
+  selected: boolean
   heard: HeardClient
   post: HeardPost
   onOpen: (button: HTMLButtonElement) => void
@@ -246,7 +232,8 @@ function MobilePost({
   const [error, setError] = useState('')
   return (
     <article
-      className={`mobile-post ${post.images.length ? 'mobile-photo-post' : 'text-tile'}`}
+      data-selected={selected}
+      className={`feed-post mobile-post ${post.images.length ? 'mobile-photo-post' : 'text-tile'}`}
       aria-label={`Post by ${name}`}
     >
       <div className="mobile-post-meta">
@@ -268,7 +255,11 @@ function MobilePost({
       )}
       {post.body && (
         <div className={`mobile-post-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
-          <p>{post.body}</p>
+          <p>
+            {post.body.length > (post.images.length ? 300 : 800)
+              ? `${post.body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
+              : post.body}
+          </p>
         </div>
       )}
       <div className="mobile-post-actions">
@@ -291,10 +282,16 @@ function MobilePost({
           ❤️ {heart?.count || ''}
         </button>
         <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
-          {count} comments
+          {count === 1 ? '1 comment' : `${count} comments`}
         </button>
-        <button onClick={(e) => onOpen(e.currentTarget)} className="ml-auto underline">
-          Read post
+        <button
+          onClick={(e) => onOpen(e.currentTarget)}
+          className="ml-auto underline"
+          aria-label={mobile ? 'Read post' : `Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+          aria-expanded={selected}
+          aria-controls={selected ? 'post-focus' : undefined}
+        >
+          {post.body.length > 120 ? 'Read more' : 'View post'}
         </button>
       </div>
       {error && (
@@ -521,10 +518,12 @@ function PostItem({
           </span>
         </p>
       )}
-      {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
       <div className="focus-images">
         <PostImages heard={heard} images={post.images} />
       </div>
+      {post.body ? (
+        <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{post.body}</p>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {QUICK_REACTIONS.map((key) => {

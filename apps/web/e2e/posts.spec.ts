@@ -189,7 +189,8 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
 }) => {
   await join(page, `home_${Date.now().toString(36)}`, 'Home tester')
   await page.getByTestId('create-post').locator('summary').click()
-  for (const body of ['A short thought', 'A longer note. '.repeat(35)]) {
+  const longPost = 'A longer note.\n\n'.repeat(2000).slice(0, 24992) + 'THE END.'
+  for (const body of ['A short thought', 'A small text-only update', longPost]) {
     if (body === 'A short thought') {
       const buffer = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/wMAAgQB/Zj9m+YAAAAASUVORK5CYII=',
@@ -201,14 +202,20 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
       ])
     }
     await page.getByLabel('Share something').fill(body)
+    if (body === longPost)
+      await expect(
+        page.getByRole('status').filter({ hasText: '/ 25,000 characters' }),
+      ).toBeVisible()
     await page.getByRole('button', { name: 'Post', exact: true }).click()
-    await expect(page.getByTestId('posts')).toContainText(body)
+    await expect(page.getByTestId('posts')).toContainText(body.slice(0, 100))
     await expect(page.getByLabel('Share something')).toHaveValue('')
   }
+  await page.reload()
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected')
   await page.setViewportSize({ width: 1440, height: 1000 })
   const controls = page.getByTestId('home-controls')
   const cards = page.getByTestId('post')
-  await expect(cards).toHaveCount(2)
+  await expect(cards).toHaveCount(3)
   await expect(page.getByTestId('security-link')).toHaveCount(0)
   const controlBox = await controls.boundingBox()
   const firstBox = await cards.first().boundingBox()
@@ -221,6 +228,16 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
       ),
     )
     .toBeGreaterThan(50)
+  expect(firstBox!.width).toBeGreaterThanOrEqual(320)
+  await expect(cards.first()).not.toContainText('THE END.')
+  const media = await cards.last().locator('.mobile-post-media').boundingBox()
+  const caption = await cards.last().locator('.mobile-post-copy').boundingBox()
+  expect(caption!.y).toBeGreaterThanOrEqual(media!.y + media!.height)
+  await expect(cards.last().getByTestId('attachment-image').first()).toHaveCSS(
+    'object-fit',
+    'contain',
+  )
+  await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await page.screenshot({ path: '/tmp/heard-home-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   const scroll = page.locator('.feed-scroll')
@@ -237,12 +254,15 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: '/tmp/heard-home-mobile.png' })
   await cards.first().getByRole('button', { name: 'Read post' }).click()
-  await expect(page.getByTestId('focused-post')).toContainText('A longer note. '.repeat(35))
+  await expect(page.getByTestId('focused-post')).toContainText(longPost)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await cards.last().scrollIntoViewIfNeeded()
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await cards.last().getByRole('button', { name: 'Next photo', exact: true }).click()
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('2 / 2')
+  const mobileMedia = await cards.last().locator('.mobile-post-media').boundingBox()
+  const mobileCaption = await cards.last().locator('.mobile-post-copy').boundingBox()
+  expect(mobileCaption!.y).toBeGreaterThanOrEqual(mobileMedia!.y + mobileMedia!.height)
   await page.getByTestId('settings-link').click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByTestId('security-link')).toBeVisible()

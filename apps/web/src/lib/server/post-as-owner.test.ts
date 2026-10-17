@@ -85,6 +85,20 @@ async function publish(
 }
 
 describe('publishAsOwner', () => {
+  it('accepts long posts and rejects oversized text before contacting the homeserver', async () => {
+    const hs = homeserver()
+    const accepted = await publish(
+      row(),
+      { agentToken: 'agent-token', text: 'a'.repeat(25_000) },
+      hs.fetchImpl,
+    )
+    expect(accepted.status).toBe(200)
+    const callsBefore = hs.calls.length
+    expect(
+      await publish(row(), { agentToken: 'agent-token', text: 'a'.repeat(25_001) }, hs.fetchImpl),
+    ).toEqual({ status: 400, error: 'invalid_input' })
+    expect(hs.calls).toHaveLength(callsBefore)
+  })
   it('rejects the agent when the grant is off', async () => {
     const { fetchImpl, calls } = homeserver()
     const out = await publish(

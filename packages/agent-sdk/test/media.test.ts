@@ -43,6 +43,10 @@ function client(opts: {
 }
 
 describe('post images', () => {
+  it('supports long posts and rejects text above the shared limit', () => {
+    expect(buildPostContent('a'.repeat(25_000)).body).toHaveLength(25_000)
+    expect(() => buildPostContent('a'.repeat(25_001))).toThrow()
+  })
   it('builds the same post content shape as createPost', () => {
     expect(buildPostContent('hello')).toEqual({ body: 'hello', version: 1 })
     const image = {

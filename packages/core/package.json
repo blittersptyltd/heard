@@ -29,7 +29,8 @@
   },
   "dependencies": {
     "matrix-encrypt-attachment": "^1.0.3",
-    "matrix-js-sdk": "^42.4.0"
+    "matrix-js-sdk": "^42.4.0",
+    "zod": "^4.6.5"
   },
   "license": "AGPL-3.0-only"
 }

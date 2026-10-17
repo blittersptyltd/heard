@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   ClientEvent,
   KnownMembership,
@@ -41,6 +42,9 @@ export interface PostContent {
   via?: PostVia
 }
 
+export const MAX_POST_LENGTH = 25_000
+export const postTextSchema = z.string().trim().max(MAX_POST_LENGTH)
+
 const MATRIX_USER_ID = /^@[^\s:]+:[^\s]+$/
 
 function visibleName(value: string): string {
@@ -68,7 +72,11 @@ export async function createPost(
   body: string,
   images: Attachment[] = [],
 ): Promise<string> {
-  const content: PostContent = { body, version: 1, ...(images.length ? { images } : {}) }
+  const content: PostContent = {
+    body: postTextSchema.parse(body),
+    version: 1,
+    ...(images.length ? { images } : {}),
+  }
   const { event_id } = await client.sendEvent(
     roomId,
     HEARD_POST_EVENT_TYPE as never,

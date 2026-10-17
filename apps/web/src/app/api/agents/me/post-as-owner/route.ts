@@ -20,7 +20,7 @@ const IMAGE = z.object({
 })
 
 const BODY = z.object({
-  text: z.string().max(4000).default(''),
+  text: z.string().trim().max(25_000).default(''),
   images: z.array(IMAGE).max(6).default([]),
   audience: z.enum(['connections', 'everyone']).default('connections'),
   viaAgent: z.boolean().default(true),

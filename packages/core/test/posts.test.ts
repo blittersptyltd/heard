@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EventType } from 'matrix-js-sdk'
 import {
   HeardClient,
+  postTextSchema,
   createPost,
   feed,
   isProfileRoomOf,
@@ -128,3 +129,21 @@ async function waitFor<T>(
     await new Promise((r) => setTimeout(r, 200))
   }
 }
+
+describe('long post validation', () => {
+  it('accepts 25,000 characters and rejects oversized text before sending', async () => {
+    expect(postTextSchema.parse('  ' + 'a'.repeat(25_000) + '  ')).toHaveLength(25_000)
+    const client = {
+      sendEvent: async () => {
+        throw new Error('must not send')
+      },
+    }
+    await expect(
+      createPost(
+        client as unknown as Parameters<typeof createPost>[0],
+        '!room:local',
+        'a'.repeat(25_001),
+      ),
+    ).rejects.toThrow(/25000/)
+  })
+})

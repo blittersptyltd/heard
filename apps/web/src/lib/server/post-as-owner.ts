@@ -79,7 +79,7 @@ export async function publishAsOwner(
     return { status: 400, error: 'invalid_input' }
   const text = input.text.trim()
   const images = input.images ?? []
-  if (text.length > 4000 || images.length > MAX_IMAGES)
+  if (text.length > 25_000 || images.length > MAX_IMAGES)
     return { status: 400, error: 'invalid_input' }
   if (!text && images.length === 0) return { status: 400, error: 'invalid_input' }
 

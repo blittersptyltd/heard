@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
+import { MAX_POST_LENGTH } from '../media.js'
 import { fetchBrandContext } from '../brand.js'
 import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
 
@@ -142,7 +143,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description: `Publish a profile or group post as this agent. heard shows it when your power level in the room is at least 50. Text, images, or both. ${IMAGE_HELP}`,
       inputSchema: {
         roomId: z.string(),
-        text: z.string().max(4000).default(''),
+        text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z.array(imageFile).max(6).default([]),
       },
     },
@@ -163,7 +164,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     {
       description: `Publish to the owner's Heard profile feed as the owner. The owner must turn on “Post on my profile as me” for this agent. The Matrix sender is the owner. A via chip is included unless viaAgent is false. audience is connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
-        text: z.string().max(4000).default(''),
+        text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z
           .array(
             imageFile.extend({
