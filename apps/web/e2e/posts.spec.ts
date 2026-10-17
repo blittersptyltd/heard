@@ -32,11 +32,15 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
 
   // Fay posts from home before anyone follows.
   const early = `early post ${stamp}`
+  if (!(await fay.getByLabel('Share something').isVisible()))
+    await fay.getByTestId('create-post').locator('summary').click()
   await fay.getByLabel('Share something').fill(early)
   await fay.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(fay.getByTestId('posts')).toContainText(early)
+  await expect(fay.getByLabel('Share something')).toHaveValue('')
 
   // Gus connects; Fay accepts.
+  await fay.goto('/settings')
   const link = (await fay.getByTestId('share-link').textContent())?.trim() ?? ''
   await gus.goto(link)
   await gus.getByRole('button', { name: 'Connect' }).click()
@@ -51,6 +55,8 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   await expect(gus.getByTestId('posts')).toContainText(early, { timeout: 30_000 })
   await fay.goto('/home')
   const later = `later post ${stamp}`
+  if (!(await fay.getByLabel('Share something').isVisible()))
+    await fay.getByTestId('create-post').locator('summary').click()
   await fay.getByLabel('Share something').fill(later)
   await fay.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(gus.getByTestId('posts')).toContainText(later, { timeout: 30_000 })
@@ -71,10 +77,12 @@ test('post cards resize and profile history retries a failed request', async ({ 
   const stamp = Date.now().toString(36)
   const username = `tiles_${stamp}`
   await join(page, username, 'Tile tester')
+  await page.getByTestId('create-post').locator('summary').click()
   for (const body of ['First card', 'Second card', 'Third card']) {
     await page.getByLabel('Share something').fill(body)
     await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(page.getByTestId('posts')).toContainText(body)
+    await expect(page.getByLabel('Share something')).toHaveValue('')
   }
 
   for (const path of ['/home', `/u/${username}`]) {
@@ -90,7 +98,7 @@ test('post cards resize and profile history retries a failed request', async ({ 
       })
       .toBe(true)
     const first = await cards.first().boundingBox()
-    expect(Math.abs(first!.width - first!.height)).toBeLessThan(2)
+    if (path.startsWith('/u/')) expect(Math.abs(first!.width - first!.height)).toBeLessThan(2)
     if (path.startsWith('/u/')) {
       const profile = await page.getByTestId('profile-tile').boundingBox()
       expect(Math.abs(profile!.width - first!.width)).toBeLessThan(2)
@@ -99,7 +107,10 @@ test('post cards resize and profile history retries a failed request', async ({ 
       expect(Math.abs(profile!.y - first!.y)).toBeLessThan(2)
       await page.screenshot({ path: '/tmp/heard-square-tiles.png', fullPage: true })
     }
-    await cards.first().getByRole('button').click()
+    await cards
+      .first()
+      .getByRole('button', { name: /^Open post:/ })
+      .click()
     const desktopFocus = page.getByRole('dialog', { name: 'Post details' })
     await expect(desktopFocus).toBeVisible()
     const panelBox = await desktopFocus.boundingBox()
@@ -125,7 +136,9 @@ test('post cards resize and profile history retries a failed request', async ({ 
     if (path.startsWith('/u/'))
       await page.screenshot({ path: '/tmp/heard-post-cards-mobile.png', fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const tile = cards.first().getByRole('button')
+    const tile = cards
+      .first()
+      .getByRole('button', { name: path === '/home' ? 'Read post' : /^Open post:/ })
     await tile.click()
     const focus = page.getByRole('dialog', { name: 'Post details' })
     await expect(focus).toBeVisible()
@@ -169,4 +182,70 @@ test('post cards resize and profile history retries a failed request', async ({ 
   })
   expect(historyRequests - failedRequests).toBeGreaterThan(1)
   await expect(page.getByTestId('post')).toHaveCount(3)
+})
+
+test('home puts actions first, moves settings out of the feed, and snaps mobile posts', async ({
+  page,
+}) => {
+  await join(page, `home_${Date.now().toString(36)}`, 'Home tester')
+  await page.getByTestId('create-post').locator('summary').click()
+  for (const body of ['A short thought', 'A longer note. '.repeat(35)]) {
+    if (body === 'A short thought') {
+      const buffer = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/wMAAgQB/Zj9m+YAAAAASUVORK5CYII=',
+        'base64',
+      )
+      await page.getByTestId('post-photo-input').setInputFiles([
+        { name: 'one.png', mimeType: 'image/png', buffer },
+        { name: 'two.png', mimeType: 'image/png', buffer },
+      ])
+    }
+    await page.getByLabel('Share something').fill(body)
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(page.getByTestId('posts')).toContainText(body)
+    await expect(page.getByLabel('Share something')).toHaveValue('')
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const controls = page.getByTestId('home-controls')
+  const cards = page.getByTestId('post')
+  await expect(cards).toHaveCount(2)
+  await expect(page.getByTestId('security-link')).toHaveCount(0)
+  const controlBox = await controls.boundingBox()
+  const firstBox = await cards.first().boundingBox()
+  expect(controlBox!.x).toBeLessThan(firstBox!.x)
+  expect(Math.abs(controlBox!.y - firstBox!.y)).toBeLessThan(2)
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await cards.first().boundingBox())!.height - (await cards.last().boundingBox())!.height,
+      ),
+    )
+    .toBeGreaterThan(50)
+  await page.screenshot({ path: '/tmp/heard-home-desktop.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const scroll = page.locator('.feed-scroll')
+  await cards.first().scrollIntoViewIfNeeded()
+  await expect
+    .poll(async () =>
+      Math.abs((await cards.first().boundingBox())!.y - (await scroll.boundingBox())!.y),
+    )
+    .toBeLessThan(3)
+  expect((await cards.first().boundingBox())!.height).toBeCloseTo(
+    (await scroll.boundingBox())!.height,
+    0,
+  )
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: '/tmp/heard-home-mobile.png' })
+  await cards.first().getByRole('button', { name: 'Read post' }).click()
+  await expect(page.getByTestId('focused-post')).toContainText('A longer note. '.repeat(35))
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await cards.last().scrollIntoViewIfNeeded()
+  await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
+  await cards.last().getByRole('button', { name: 'Next photo', exact: true }).click()
+  await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('2 / 2')
+  await page.getByTestId('settings-link').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page.getByTestId('security-link')).toBeVisible()
+  await expect(page.getByTestId('devices-link')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
 })

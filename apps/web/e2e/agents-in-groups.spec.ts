@@ -23,6 +23,7 @@ test('an agent in a group: added by its owner, badged, blocked by the switch, re
   await join(page, `pat_${stamp}`, 'Pat')
 
   // Pat registers an agent.
+  await page.goto('/settings')
   await page.getByTestId('agents-link').click()
   await page.getByLabel('Agent id').fill('helper')
   await page.getByLabel('Name').fill('Helper')

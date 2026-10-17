@@ -30,9 +30,12 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
 
   // Hal posts; Ivy connects and Hal accepts.
   const body = `movie night ${stamp}`
+  if (!(await hal.getByLabel('Share something').isVisible()))
+    await hal.getByTestId('create-post').locator('summary').click()
   await hal.getByLabel('Share something').fill(body)
   await hal.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(hal.getByTestId('posts')).toContainText(body)
+  await hal.goto('/settings')
   const link = (await hal.getByTestId('share-link').textContent())?.trim() ?? ''
   await ivy.goto(link)
   await ivy.getByRole('button', { name: 'Connect' }).click()
@@ -61,7 +64,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   // Hal sees the badge, the activity, the comment and the tally, and reacts too.
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveText('2', { timeout: 30_000 })
-  await hal.getByTestId('post').first().getByRole('button').click()
+  await hal.getByTestId('post').first().getByRole('button', { name: 'Read post' }).click()
   const halPost = hal.getByTestId('focused-post')
   await expect(halPost.getByTestId('comments-toggle')).toHaveText('1 comment', { timeout: 30_000 })
   await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })

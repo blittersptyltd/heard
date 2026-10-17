@@ -1,0 +1,93 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { localpart } from '@heard/core'
+import { useHeard } from '@/lib/client/use-heard'
+import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { clearSession } from '@/lib/client/session'
+import { operatorRequest } from '@/lib/client/operator-api'
+import { AppHeader } from '@/components/app-header'
+import { ShareLink } from '@/components/share-link'
+import { NotificationsToggle } from '@/components/notifications-toggle'
+
+export default function SettingsPage() {
+  const { heard, error } = useHeard()
+  const [profile, setProfile] = useState<OwnProfile | null>(null)
+  const [operator, setOperator] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    async function load() {
+      try {
+        const own = await loadOwnProfile(heard!)
+        if (active) setProfile(own)
+      } catch {
+        if (active) setFailure('Could not load your profile.')
+      }
+      try {
+        const result = await operatorRequest<{ operator: boolean }>(heard!, undefined, true)
+        if (active) setOperator(result.operator)
+      } catch {
+        if (active) setOperator(false)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [heard])
+  const links = [
+    ['/welcome', 'Edit profile', 'Your name and photo', 'profile-link'],
+    ['/security', 'Account security', 'Recovery and two-step verification', 'security-link'],
+    ['/settings/devices', 'Devices', 'Approve or sign out', 'devices-link'],
+    ['/settings/data', 'Your data', 'Export or delete', 'data-link'],
+    ['/settings/agents', 'Agents', 'Bring your own', 'agents-link'],
+    ...(operator ? [['/operator', 'heard admin', 'Settings and reports', 'admin-link']] : []),
+  ]
+  return (
+    <main className="settings-shell">
+      <AppHeader heard={heard} profile={profile} />
+      <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
+        <h1 className="text-3xl font-semibold">Settings</h1>
+        {(error || failure) && <p role="alert">{error ?? failure}</p>}
+        <div className="divide-y rounded-2xl border border-gray-200 dark:border-gray-800">
+          {links.map(([href, label, description, id]) => (
+            <Link
+              key={href}
+              href={href!}
+              data-testid={id}
+              className="flex flex-wrap items-center justify-between gap-2 p-5"
+            >
+              <span className="font-medium">{label}</span>
+              <span className="text-sm text-gray-500">{description}</span>
+            </Link>
+          ))}
+        </div>
+        <NotificationsToggle heard={heard} />
+        {heard && <ShareLink url={`${window.location.origin}/u/${localpart(heard.userId)}`} />}
+        <button
+          disabled={busy || !heard}
+          className="h-12 w-full rounded-xl border disabled:opacity-50"
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await heard?.logout()
+              clearSession()
+              // Drop the crypto store before another account signs in.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+              window.location.href = '/login'
+            } catch {
+              setFailure('Could not sign out. Please try again.')
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Signing out…' : 'Sign out'}
+        </button>
+      </div>
+    </main>
+  )
+}

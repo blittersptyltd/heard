@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
 import { useMediaUrl } from '@/lib/client/media'
@@ -13,6 +14,7 @@ export function AppHeader({
   heard: HeardClient | null
   profile: OwnProfile | null
 }) {
+  const path = usePathname()
   const avatar = useMediaUrl(heard, profile?.avatarUrl ?? null, 96)
   const initial = (profile?.displayName ?? profile?.userId ?? '?')
     .replace(/^@/, '')
@@ -20,7 +22,7 @@ export function AppHeader({
     .toUpperCase()
   const unseen = heard ? unseenNotificationCount(heard.matrix) : 0
   return (
-    <header className="flex items-center justify-between border-b border-gray-200 pb-4 dark:border-gray-800">
+    <header className="app-header">
       <Link
         href="/home"
         aria-label="heard"
@@ -29,22 +31,30 @@ export function AppHeader({
         <HeardMark size={24} />
         <span>heard</span>
       </Link>
-      <Link
-        href="/notifications"
-        data-testid="activity-link"
-        aria-label="Activity"
-        className="relative mr-4 ml-auto text-sm underline"
-      >
-        Activity
-        {unseen > 0 ? (
-          <span
-            data-testid="activity-badge"
-            className="absolute -top-2 -right-4 rounded-full bg-blue-600 px-1.5 text-xs text-white"
-          >
-            {unseen}
-          </span>
-        ) : null}
-      </Link>
+      <nav aria-label="Main navigation" className="app-nav">
+        <Link href="/home" aria-current={path === '/home' ? 'page' : undefined}>
+          Home
+        </Link>
+        <Link
+          href="/notifications"
+          data-testid="activity-link"
+          aria-current={path === '/notifications' ? 'page' : undefined}
+        >
+          Activity{' '}
+          {unseen > 0 && (
+            <span data-testid="activity-badge" className="nav-badge">
+              {unseen}
+            </span>
+          )}
+        </Link>
+        <Link
+          href="/settings"
+          data-testid="settings-link"
+          aria-current={path?.startsWith('/settings') ? 'page' : undefined}
+        >
+          Settings
+        </Link>
+      </nav>
       <Link href="/welcome" className="flex items-center gap-3" aria-label="Edit your profile">
         <span data-testid="display-name" className="text-sm text-gray-700 dark:text-gray-200">
           {profile?.displayName ?? profile?.userId ?? ''}

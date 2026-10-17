@@ -31,6 +31,7 @@ test('block, ban and report', async ({ browser, request }) => {
   tia.on('dialog', (d) => d.accept())
 
   // Connect and start a conversation, then Sam blocks Tia.
+  await sam.goto('/settings')
   const link = (await sam.getByTestId('share-link').textContent())?.trim() ?? ''
   await tia.goto(link)
   await tia.getByRole('button', { name: 'Connect' }).click()

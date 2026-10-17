@@ -1,7 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type FormEvent,
+} from 'react'
 import {
   QUICK_REACTIONS,
   feedRooms,
@@ -30,19 +38,31 @@ export function when(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+const MOBILE_QUERY = '(max-width: 1023px)'
+function subscribeMobile(callback: () => void) {
+  const query = window.matchMedia(MOBILE_QUERY)
+  query.addEventListener('change', callback)
+  return () => query.removeEventListener('change', callback)
+}
+const mobileSnapshot = () => window.matchMedia(MOBILE_QUERY).matches
+const serverMobileSnapshot = () => false
+
 export function PostList({
   heard,
   posts: incomingPosts,
   showAuthor = true,
   roomIds,
   leading,
+  presentation = 'profile',
 }: {
   heard: HeardClient
   posts: HeardPost[]
   showAuthor?: boolean
   roomIds?: string[]
   leading?: ReactNode
+  presentation?: 'home' | 'profile'
 }) {
+  const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
   const posts = [...new Map(incomingPosts.map((post) => [post.eventId, post])).values()]
   const scope = JSON.stringify(
@@ -55,17 +75,55 @@ export function PostList({
     setSelectedId(null)
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }, [])
+  const grid = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    if (presentation !== 'home' || !grid.current) return
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const elements = Array.from(grid.current.children) as HTMLLIElement[]
+    const resize = () => {
+      const spans = elements.map((item) => {
+        const content = item.firstElementChild as HTMLElement | null
+        return desktop.matches && content
+          ? `span ${Math.ceil((content.getBoundingClientRect().height + 16) / 24)}`
+          : ''
+      })
+      elements.forEach((item, index) => {
+        item.style.gridRowEnd = spans[index] ?? ''
+      })
+    }
+    const observer = new ResizeObserver(resize)
+    for (const item of elements)
+      if (item.firstElementChild) observer.observe(item.firstElementChild)
+    desktop.addEventListener('change', resize)
+    resize()
+    return () => {
+      observer.disconnect()
+      desktop.removeEventListener('change', resize)
+    }
+  }, [presentation, posts.length])
   return (
-    <div className={selected ? 'post-layout has-focus' : 'post-layout'}>
-      <div className="min-w-0">
-        <ol data-testid="posts" className="post-grid">
-          {leading ? <li className="min-w-0">{leading}</li> : null}
+    <div
+      className={`post-layout ${selected ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : ''}`}
+    >
+      <div
+        className="feed-scroll min-w-0"
+        tabIndex={presentation === 'home' ? 0 : undefined}
+        aria-label={presentation === 'home' ? 'Post feed' : undefined}
+      >
+        <ol ref={grid} data-testid="posts" className="post-grid">
+          {leading ? (
+            <li className="min-w-0 leading-tile">
+              <div className="masonry-content">{leading}</div>
+            </li>
+          ) : null}
           {posts.map((post) => (
             <PostTile
               key={post.eventId}
               heard={heard}
               post={post}
               showAuthor={showAuthor}
+              home={presentation === 'home'}
+              mobile={mobile}
               selected={post.eventId === selectedId}
               onOpen={(button) => {
                 trigger.current = button
@@ -89,12 +147,16 @@ function PostTile({
   post,
   showAuthor,
   selected,
+  home,
+  mobile,
   onOpen,
 }: {
   heard: HeardClient
   post: HeardPost
   showAuthor: boolean
   selected: boolean
+  home: boolean
+  mobile: boolean
   onOpen: (button: HTMLButtonElement) => void
 }) {
   const room = heard.matrix.getRoom(post.roomId)
@@ -103,41 +165,144 @@ function PostTile({
   const photo = post.images[0]
   return (
     <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
-      <button
-        type="button"
-        className={photo ? 'post-tile photo-tile' : 'post-tile text-tile'}
-        aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
-        aria-expanded={selected}
-        aria-controls={selected ? 'post-focus' : undefined}
-        onClick={(event) => onOpen(event.currentTarget)}
-      >
-        {photo ? (
-          <div className="tile-photo" data-testid="post-images">
-            <AttachmentImage heard={heard} attachment={photo} />
-          </div>
-        ) : null}
-        <span className="tile-meta">
-          {showAuthor ? (
-            <span className="truncate">
-              {room?.getMember(post.author)?.name ?? localpart(post.author)}
+      <div className="masonry-content">
+        {home && mobile ? (
+          <MobilePost heard={heard} post={post} onOpen={onOpen} />
+        ) : (
+          <button
+            type="button"
+            className={`${photo ? 'post-tile photo-tile' : 'post-tile text-tile'} ${home ? 'desktop-post' : ''}`}
+            style={
+              home
+                ? {
+                    aspectRatio: photo
+                      ? String(
+                          Math.max(0.6, Math.min(1.6, (photo.info.w || 4) / (photo.info.h || 5))),
+                        )
+                      : 'auto',
+                    minHeight: photo
+                      ? undefined
+                      : post.body.length < 80
+                        ? 240
+                        : post.body.length < 300
+                          ? 320
+                          : 430,
+                  }
+                : undefined
+            }
+            aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+            aria-expanded={selected}
+            aria-controls={selected ? 'post-focus' : undefined}
+            onClick={(event) => onOpen(event.currentTarget)}
+          >
+            {photo ? (
+              <div className="tile-photo" data-testid="post-images">
+                <AttachmentImage heard={heard} attachment={photo} />
+              </div>
+            ) : null}
+            <span className="tile-meta">
+              {showAuthor ? (
+                <span className="truncate">
+                  {room?.getMember(post.author)?.name ?? localpart(post.author)}
+                </span>
+              ) : null}
+              <span>{when(post.ts)}</span>
+              {room && heardGroupState(room)?.audience === 'everyone' ? (
+                <span data-testid="public-badge">Public</span>
+              ) : null}
+              {post.via ? <ViaChip via={post.via} /> : null}
+              {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
             </span>
-          ) : null}
-          <span>{when(post.ts)}</span>
-          {room && heardGroupState(room)?.audience === 'everyone' ? (
-            <span data-testid="public-badge">Public</span>
-          ) : null}
-          {post.via ? <ViaChip via={post.via} /> : null}
-          {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
-        </span>
-        <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
-          <span>{post.body}</span>
-        </span>
-        <span className="tile-footer">
-          <span>{tallies.map((t) => `${t.key} ${t.count}`).join(' ') || '♡'}</span>
-          <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
-        </span>
-      </button>
+            <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
+              <span>{post.body}</span>
+            </span>
+            <span className="tile-footer">
+              <span>{tallies.map((t) => `${t.key} ${t.count}`).join(' ') || '♡'}</span>
+              <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
+            </span>
+          </button>
+        )}
+      </div>
     </li>
+  )
+}
+
+function MobilePost({
+  heard,
+  post,
+  onOpen,
+}: {
+  heard: HeardClient
+  post: HeardPost
+  onOpen: (button: HTMLButtonElement) => void
+}) {
+  const room = heard.matrix.getRoom(post.roomId)
+  const name = room?.getMember(post.author)?.name ?? localpart(post.author)
+  const count = room ? commentCount(room, post.eventId) : 0
+  const heart = room
+    ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
+    : undefined
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <article
+      className={`mobile-post ${post.images.length ? 'mobile-photo-post' : 'text-tile'}`}
+      aria-label={`Post by ${name}`}
+    >
+      <div className="mobile-post-meta">
+        <Link href={`/u/${localpart(post.author)}`} className="font-medium truncate">
+          {name}
+        </Link>
+        <span className="text-xs opacity-60">{when(post.ts)}</span>
+        {room && heardGroupState(room)?.audience === 'everyone' && (
+          <span data-testid="public-badge" className="text-xs">
+            Public
+          </span>
+        )}
+        {post.via && <ViaChip via={post.via} />}
+      </div>
+      {post.images.length > 0 && (
+        <div className="mobile-post-media">
+          <PostImages heard={heard} images={post.images} />
+        </div>
+      )}
+      {post.body && (
+        <div className={`mobile-post-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
+          <p>{post.body}</p>
+        </div>
+      )}
+      <div className="mobile-post-actions">
+        <button
+          aria-label="React ❤️"
+          aria-pressed={heart?.mine ?? false}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setError('')
+            try {
+              await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
+            } catch {
+              setError('Could not react. Try again.')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          ❤️ {heart?.count || ''}
+        </button>
+        <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
+          {count} comments
+        </button>
+        <button onClick={(e) => onOpen(e.currentTarget)} className="ml-auto underline">
+          Read post
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="px-5 text-sm">
+          {error}
+        </p>
+      )}
+    </article>
   )
 }
 

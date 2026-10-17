@@ -33,6 +33,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   const ben = await person(browser, `ben_${stamp}`, 'Ben')
 
   // Ann shares her link; Ben opens it and asks to connect.
+  await ann.goto('/settings')
   const link = (await ann.getByTestId('share-link').textContent())?.trim() ?? ''
   expect(link).toMatch(/\/u\/ann_/)
   await ben.goto(link)
@@ -58,6 +59,10 @@ test('two people connect through a share link and exchange an encrypted DM', asy
 
   // Ann accepts the conversation and reads the message, decrypted.
   await ann.goto('/home')
+  await ann
+    .locator('summary')
+    .filter({ hasText: /^Messages/ })
+    .click()
   await ann.getByRole('button', { name: 'Accept' }).click()
   await expect(ann).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })

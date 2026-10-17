@@ -22,6 +22,7 @@ test('signing out and back in on the same browser does not ask to approve again'
   const stamp = Date.now().toString(36)
   const username = `same_${stamp}`
   await join(page, username, 'Same')
+  if (new URL(page.url()).pathname === '/home') await page.goto('/settings')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await page.getByLabel('Username').fill(username)
@@ -39,6 +40,8 @@ test('a second device is approved with one tap on the first, then signed out fro
   const username = `wes_${stamp}`
   await join(page, username, 'Wes')
   const body = `history for the new device ${stamp}`
+  if (!(await page.getByLabel('Share something').isVisible()))
+    await page.getByTestId('create-post').locator('summary').click()
   await page.getByLabel('Share something').fill(body)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(body)
@@ -72,6 +75,7 @@ test('a second device is approved with one tap on the first, then signed out fro
   await expect(second.getByTestId('posts')).toContainText(body, { timeout: 60_000 })
 
   // Devices page: two devices, both verified; sign the other out with the password.
+  await page.goto('/settings')
   await page.getByTestId('devices-link').click()
   await expect(page.getByTestId('device-row')).toHaveCount(2, { timeout: 30_000 })
   await expect(page.locator('[data-testid^="verified-"]', { hasText: /^Verified$/ })).toHaveCount(
@@ -79,6 +83,7 @@ test('a second device is approved with one tap on the first, then signed out fro
     { timeout: 30_000 },
   )
   page.on('dialog', (d) => d.accept('a long enough password'))
+  if (new URL(page.url()).pathname === '/home') await page.goto('/settings')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByTestId('device-row')).toHaveCount(1, { timeout: 30_000 })
   await second.context().close()

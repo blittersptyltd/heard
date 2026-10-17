@@ -31,6 +31,10 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   const dan = await person(browser, `dan_${stamp}`, 'Dan')
 
   // Cara creates a group and gets its link.
+  await cara
+    .locator('summary')
+    .filter({ hasText: /^Groups/ })
+    .click()
   await cara.getByTestId('new-group').click()
   await cara.getByLabel('Group name').fill('Family')
   await cara.getByRole('button', { name: 'Create group' }).click()

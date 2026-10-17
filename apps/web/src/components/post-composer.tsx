@@ -67,6 +67,7 @@ export function PostComposer({
     <form onSubmit={submit} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
       <textarea
         aria-label="Share something"
+        disabled={busy !== null}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Share something"

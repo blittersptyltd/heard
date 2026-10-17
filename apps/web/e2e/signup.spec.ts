@@ -80,6 +80,7 @@ test('a new browser needs the recovery key, and it unlocks the account', async (
 
   // The recovery unlock belongs to this browser's device. Signing in again must not
   // treat it as a new device that needs approval.
+  await page2.goto('/settings')
   await page2.getByRole('button', { name: 'Sign out' }).click()
   await expect(page2).toHaveURL(/\/login$/)
   await page2.getByLabel('Username').fill(username)
@@ -113,6 +114,7 @@ test('an unverified device can find its way back and start fresh without the key
 
   // The skip is for this installation. The next login here stays on Home, and a
   // different browser is still asked to approve.
+  await page2.goto('/settings')
   await page2.getByRole('button', { name: 'Sign out' }).click()
   await expect(page2).toHaveURL(/\/login$/)
   await page2.getByLabel('Username').fill(username)

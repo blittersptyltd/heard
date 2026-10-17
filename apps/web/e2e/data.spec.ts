@@ -22,11 +22,14 @@ test('export everything, then delete the account', async ({ page, request }) => 
   const username = `vic_${stamp}`
   await join(page, username, 'Vic')
   const body = `keep this ${stamp}`
+  if (!(await page.getByLabel('Share something').isVisible()))
+    await page.getByTestId('create-post').locator('summary').click()
   await page.getByLabel('Share something').fill(body)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(body)
 
   // An agent, so deletion has something to revoke.
+  await page.goto('/settings')
   await page.getByTestId('agents-link').click()
   await page.getByLabel('Agent id').fill('bot')
   await page.getByLabel('Name').fill('Bot')

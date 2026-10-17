@@ -36,15 +36,21 @@ test('photos in a post and in a DM are encrypted on the way and visible on the o
   const kim = await person(browser, `kim_${stamp}`, 'Kim')
 
   // Jo posts a photo.
+  await jo.getByTestId('create-post').locator('summary').click()
   await jo
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
   await expect(jo.getByTestId('composer-previews').locator('img')).toHaveCount(1)
+  if (!(await jo.getByLabel('Share something').isVisible()))
+    await jo.getByTestId('create-post').locator('summary').click()
   await jo.getByLabel('Share something').fill(`photo post ${stamp}`)
   await jo.getByRole('button', { name: 'Post', exact: true }).click()
-  await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, { timeout: 30_000 })
+  await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, {
+    timeout: 30_000,
+  })
 
   // Kim connects, Jo accepts; Kim sees the photo rendered on Jo's profile.
+  await jo.goto('/settings')
   const link = (await jo.getByTestId('share-link').textContent())?.trim() ?? ''
   await kim.goto(link)
   await kim.getByRole('button', { name: 'Connect' }).click()
@@ -91,6 +97,10 @@ test('photos in a post and in a DM are encrypted on the way and visible on the o
     timeout: 30_000,
   })
   await jo.goto('/home')
+  await jo
+    .locator('summary')
+    .filter({ hasText: /^Messages/ })
+    .click()
   await jo.getByRole('button', { name: 'Accept' }).click()
   await expect(jo).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
