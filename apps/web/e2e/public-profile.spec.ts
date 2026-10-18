@@ -60,6 +60,20 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(visitor.getByTestId('public-posts')).not.toContainText(secret)
   await expect(visitor.getByLabel('Add a comment')).toHaveCount(0)
 
+  // Public edits update the existing post for logged-out visitors as well.
+  await lou.getByTestId('post').filter({ hasText: open }).getByRole('button').click()
+  const ownerPost = lou.getByTestId('focused-post')
+  await ownerPost.getByLabel('Post options').click()
+  await ownerPost.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await ownerPost.getByLabel('Edit post text').fill(`${open} edited`)
+  await ownerPost.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(ownerPost.getByLabel('Edit post text')).toHaveCount(0)
+  await visitor.reload()
+  await expect(visitor.getByTestId('public-posts')).toContainText(`${open} edited`)
+  await expect(visitor.getByTestId('public-posts').locator('li')).toHaveCount(1)
+  await expect(visitor.getByTestId('public-posts')).toContainText('Edited')
+  await lou.getByRole('button', { name: 'Close', exact: true }).click()
+
   // Mo (not connected) follows and comments; Mo cannot see the private post.
   await mo.goto(`/u/lou_${stamp}`)
   await mo.getByRole('button', { name: 'Follow public posts' }).click()
@@ -68,6 +82,7 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(mo.getByTestId('posts')).not.toContainText(secret)
   await mo.getByTestId('post').first().getByRole('button').click()
   const post = mo.getByTestId('focused-post')
+  await expect(post.getByLabel('Post options')).toHaveCount(0)
   await post.getByLabel('Add a comment').fill(`hello from mo ${stamp}`)
   await post.getByRole('button', { name: 'Reply' }).click()
   await expect(post.getByTestId('comments')).toContainText(`hello from mo ${stamp}`, {

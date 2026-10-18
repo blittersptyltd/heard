@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   ClientEvent,
+  EventStatus,
   KnownMembership,
   MatrixEventEvent,
   RoomEvent,
@@ -13,6 +14,60 @@ import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
 import type { Attachment } from './attachments.js'
+
+const LINK_URL = z
+  .string()
+  .max(2048)
+  .url()
+  .refine((value) => {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+  })
+const PREVIEW_IMAGE = z
+  .object({
+    url: z.string().startsWith('mxc://').optional(),
+    file: z
+      .object({
+        url: z.string().startsWith('mxc://'),
+        key: z.object({
+          kty: z.literal('oct'),
+          key_ops: z.array(z.string()),
+          alg: z.literal('A256CTR'),
+          k: z.string(),
+          ext: z.boolean(),
+        }),
+        iv: z.string(),
+        hashes: z.record(z.string(), z.string()),
+        v: z.string(),
+      })
+      .optional(),
+    info: z.object({
+      mimetype: z.string(),
+      size: z.number().nonnegative(),
+      w: z.number().positive().optional(),
+      h: z.number().positive().optional(),
+    }),
+  })
+  .refine((value) => !!(value.url || value.file))
+export const linkPreviewSchema = z.object({
+  url: LINK_URL,
+  title: z.string().max(300),
+  description: z.string().max(600),
+  image: PREVIEW_IMAGE.optional(),
+})
+export interface LinkPreview {
+  url: string
+  title: string
+  description: string
+  image?: Attachment
+}
+
+/** Only explicit web links; trailing prose punctuation is not part of the address. */
+export function firstPostLink(body: string): string | undefined {
+  const match = body.match(/https?:\/\/[^\s<>]+/i)?.[0]?.replace(/[.,!?;:)\]]+$/, '')
+  const parsed = LINK_URL.safeParse(match)
+  return parsed.success ? parsed.data : undefined
+}
 
 /** Optional chip: the owner wrote the post, and this agent sent it for them. */
 export interface PostVia {
@@ -33,6 +88,8 @@ export interface HeardPost {
   images: Attachment[]
   /** Set when an agent published this post as the owner. */
   via?: PostVia
+  preview?: LinkPreview
+  editedAt?: number
 }
 
 export interface PostContent {
@@ -40,6 +97,7 @@ export interface PostContent {
   version: 1
   images?: Attachment[]
   via?: PostVia
+  preview?: LinkPreview
 }
 
 export const MAX_POST_LENGTH = 25_000
@@ -71,11 +129,13 @@ export async function createPost(
   roomId: string,
   body: string,
   images: Attachment[] = [],
+  preview?: LinkPreview,
 ): Promise<string> {
   const content: PostContent = {
     body: postTextSchema.parse(body),
     version: 1,
     ...(images.length ? { images } : {}),
+    ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
   }
   const { event_id } = await client.sendEvent(
     roomId,
@@ -85,30 +145,140 @@ export async function createPost(
   return event_id
 }
 
-export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
-  if (event.isDecryptionFailure() || event.isBeingDecrypted()) return null
-  if (!isValidPost(room, event)) return null
-  const content = event.getContent<Partial<PostContent>>()
-  if (typeof content.body !== 'string') return null
-  const via = viaFromContent(content)
+/** Edits are replacement events; comments/reactions keep targeting the original event. */
+export async function editPost(
+  client: MatrixClient,
+  post: HeardPost,
+  body: string,
+  images: Attachment[],
+  preview?: LinkPreview,
+): Promise<string> {
+  const room = client.getRoom(post.roomId)
+  const original = room?.findEventById(post.eventId)
+  if (
+    !room ||
+    !original ||
+    original.getSender() !== client.getUserId() ||
+    !isValidPost(room, original) ||
+    original.isRedacted() ||
+    original.getOriginalContent()['m.relates_to']?.rel_type === 'm.replace'
+  )
+    throw new Error('You can only edit your own posts.')
+  const text = postTextSchema.parse(body)
+  if (!text && !images.length) throw new Error('A post needs text or a photo.')
+  const validatedImages = z.array(PREVIEW_IMAGE).max(6).parse(images)
+  if (room.hasEncryptionStateEvent() && validatedImages.some((image) => !image.file))
+    throw new Error('Private photos must be encrypted.')
+  const content: PostContent = {
+    body: text,
+    version: 1,
+    images: validatedImages,
+    ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
+  }
+  if (room.hasEncryptionStateEvent() && content.preview?.image && !content.preview.image.file)
+    throw new Error('Private previews must be encrypted.')
+  const { event_id } = await client.sendEvent(
+    post.roomId,
+    HEARD_POST_EVENT_TYPE as never,
+    {
+      ...content,
+      'm.new_content': content,
+      'm.relates_to': { rel_type: 'm.replace', event_id: post.eventId },
+    } as never,
+  )
+  return event_id
+}
+
+function replacementTarget(event: MatrixEvent): string | undefined {
+  const relation = event.getOriginalContent()['m.relates_to']
+  return relation?.rel_type === 'm.replace' ? relation.event_id : undefined
+}
+
+const EDIT_CONTENT = z
+  .object({
+    version: z.literal(1),
+    body: postTextSchema,
+    images: z.array(PREVIEW_IMAGE).max(6).optional(),
+    preview: linkPreviewSchema.optional(),
+  })
+  .refine((value) => !!value.body || !!value.images?.length)
+
+function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPost | null {
+  if (event.isDecryptionFailure() || event.isBeingDecrypted() || event.isRedacted()) return null
+  if (
+    !isValidPost(room, event) ||
+    event.getOriginalContent()['m.relates_to']?.rel_type === 'm.replace'
+  )
+    return null
+  const original = event.getOriginalContent<Partial<PostContent>>()
+  if (typeof original.body !== 'string') return null
+  let content = original
+  let editedAt: number | undefined
+  let editId = ''
+  const bundled = event.replacingEvent()
+  for (const edit of bundled ? [...edits, bundled] : edits) {
+    if (
+      edit.isDecryptionFailure() ||
+      edit.isBeingDecrypted() ||
+      edit.isRedacted() ||
+      edit.status === EventStatus.NOT_SENT ||
+      edit.status === EventStatus.CANCELLED ||
+      edit.getType() !== HEARD_POST_EVENT_TYPE ||
+      edit.getSender() !== event.getSender() ||
+      replacementTarget(edit) !== event.getId() ||
+      (event.isEncrypted() && !edit.isEncrypted()) ||
+      edit.getTs() < event.getTs()
+    )
+      continue
+    const parsed = EDIT_CONTENT.safeParse(edit.getOriginalContent()['m.new_content'])
+    if (!parsed.success) continue
+    const id = edit.getId() ?? ''
+    if (
+      editedAt === undefined ||
+      edit.getTs() > editedAt ||
+      (edit.getTs() === editedAt && id > editId)
+    ) {
+      content = parsed.data
+      editedAt = edit.getTs()
+      editId = id
+    }
+  }
+  const via = viaFromContent(original)
+  const preview = linkPreviewSchema.safeParse(content.preview)
   return {
     roomId: room.roomId,
     eventId: event.getId() ?? '',
     author: event.getSender() ?? '',
-    body: content.body,
+    body: content.body!,
     ts: event.getTs(),
     wasEncrypted: event.isEncrypted(),
     images: Array.isArray(content.images)
       ? content.images.filter((i) => i && (i.file?.url || i.url))
       : [],
     ...(via ? { via } : {}),
+    ...(preview.success ? { preview: preview.data } : {}),
+    ...(editedAt !== undefined ? { editedAt } : {}),
   }
 }
 
-/** Valid posts loaded for one profile room, newest first. */
+export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
+  return readPost(
+    room,
+    event,
+    timelineWithPending(room).filter((edit) => replacementTarget(edit) === event.getId()),
+  )
+}
+
+/** Valid posts loaded for one profile room, newest first, with edits folded into originals. */
 export function roomPosts(room: Room): HeardPost[] {
-  return timelineWithPending(room)
-    .map((event) => toHeardPost(room, event))
+  const events = timelineWithPending(room)
+  const edits = new Map<string, MatrixEvent[]>()
+  for (const event of events) {
+    const target = replacementTarget(event)
+    if (target) edits.set(target, [...(edits.get(target) ?? []), event])
+  }
+  return events
+    .map((event) => readPost(room, event, edits.get(event.getId() ?? '') ?? []))
     .filter((p): p is HeardPost => p !== null)
     .sort((a, b) => b.ts - a.ts)
 }
@@ -162,11 +332,13 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
     onChange()
   }
   client.on(RoomEvent.Timeline, onTimeline)
+  client.on(RoomEvent.LocalEchoUpdated, onTimeline)
   // Rooms can arrive after start (restored store catching up, a new connection).
   client.on(ClientEvent.Room, onChange)
   client.on(RoomEvent.MyMembership, onChange)
   return () => {
     client.off(RoomEvent.Timeline, onTimeline)
+    client.off(RoomEvent.LocalEchoUpdated, onTimeline)
     client.off(ClientEvent.Room, onChange)
     client.off(RoomEvent.MyMembership, onChange)
     for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)

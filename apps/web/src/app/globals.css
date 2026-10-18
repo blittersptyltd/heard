@@ -565,3 +565,27 @@ body {
 .feed-post .mobile-post-media img {
   cursor: pointer;
 }
+
+.link-preview {
+  background: var(--background);
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}
+.link-preview:focus-visible {
+  outline: 3px solid #6366f1;
+  outline-offset: 2px;
+}
+.feed-post:has(.link-preview) .mobile-post-copy {
+  font-size: 1rem;
+  font-weight: 400;
+}
+@media (max-width: 1023px) {
+  .feed-post .link-preview img,
+  .feed-post .link-preview [data-testid='attachment-loading'] {
+    max-height: min(11rem, 22dvh);
+    object-fit: cover;
+  }
+  .feed-post:has(.link-preview) .mobile-post-copy p {
+    -webkit-line-clamp: 3;
+  }
+}

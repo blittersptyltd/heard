@@ -27,6 +27,8 @@ import {
 } from '@heard/core'
 import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
+import { PostLinkPreview } from '@/components/link-preview'
+import { PostComposer } from '@/components/post-composer'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 
@@ -188,7 +190,10 @@ function PostTile({
                   {room?.getMember(post.author)?.name ?? localpart(post.author)}
                 </span>
               ) : null}
-              <span>{when(post.ts)}</span>
+              <span>
+                {when(post.ts)}
+                {post.editedAt ? ' · Edited' : ''}
+              </span>
               {room && heardGroupState(room)?.audience === 'everyone' ? (
                 <span data-testid="public-badge">Public</span>
               ) : null}
@@ -269,7 +274,10 @@ function FeedPost({
         <Link href={`/u/${localpart(post.author)}`} className="font-medium truncate">
           {name}
         </Link>
-        <span className="text-xs opacity-60">{when(post.ts)}</span>
+        <span className="text-xs opacity-60">
+          {when(post.ts)}
+          {post.editedAt ? ' · Edited' : ''}
+        </span>
         {room && heardGroupState(room)?.audience === 'everyone' && (
           <span data-testid="public-badge" className="text-xs">
             Public
@@ -291,6 +299,12 @@ function FeedPost({
           </p>
         </div>
       )}
+      <PostLinkPreview
+        key={`${post.eventId}:${post.editedAt ?? 0}`}
+        heard={heard}
+        body={post.body}
+        preview={post.preview}
+      />
       <div className="mobile-post-actions">
         <button
           aria-label="React ❤️"
@@ -482,6 +496,7 @@ function PostItem({
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.author
   const [open, setOpen] = useState(true)
+  const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
@@ -518,6 +533,23 @@ function PostItem({
       data-testid="focused-post"
       data-event-id={post.eventId}
     >
+      {post.author === heard.userId && !editing && (
+        <details className="float-right relative ml-2">
+          <summary
+            aria-label="Post options"
+            className="cursor-pointer rounded-full px-3 py-2 list-none"
+          >
+            ⋯
+          </summary>
+          <button
+            type="button"
+            className="absolute right-0 z-10 whitespace-nowrap rounded-lg border bg-white px-4 py-2 text-sm dark:bg-gray-900"
+            onClick={() => setEditing(true)}
+          >
+            Edit post
+          </button>
+        </details>
+      )}
       {showAuthor ? (
         <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
           <Avatar heard={heard} mxc={member?.getMxcAvatarUrl() ?? null} name={name} size={36} />
@@ -526,7 +558,10 @@ function PostItem({
               <span className="truncate font-medium">{name}</span>
               {post.via ? <ViaChip via={post.via} /> : null}
             </span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400">
+              {when(post.ts)}
+              {post.editedAt ? ' · Edited' : ''}
+            </span>
           </span>
         </Link>
       ) : (
@@ -538,12 +573,32 @@ function PostItem({
           </span>
         </p>
       )}
-      <div className="focus-images">
-        <PostImages heard={heard} images={post.images} />
-      </div>
-      {post.body ? (
-        <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{post.body}</p>
-      ) : null}
+      {editing ? (
+        <div className="mt-4">
+          <PostComposer
+            heard={heard}
+            post={post}
+            audiences={[{ label: 'Current audience', roomId: post.roomId }]}
+            onPosted={() => setEditing(false)}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="focus-images">
+            <PostImages heard={heard} images={post.images} />
+          </div>
+          {post.body ? (
+            <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{post.body}</p>
+          ) : null}
+          <PostLinkPreview
+            key={post.eventId}
+            heard={heard}
+            body={post.body}
+            preview={post.preview}
+          />
+        </>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {QUICK_REACTIONS.map((key) => {

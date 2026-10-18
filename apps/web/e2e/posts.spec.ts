@@ -289,3 +289,174 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
   await expect(page.getByTestId('devices-link')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
 })
+
+test('link previews are opt-in, encrypted with posts and retained after reload', async ({
+  page,
+}) => {
+  const stamp = Date.now().toString(36)
+  await join(page, `links_${stamp}`, 'Link tester')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  let previewRequests = 0
+  let encryptedUploads = 0
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().includes('/upload') &&
+      request.headers()['content-type'] === 'application/octet-stream'
+    )
+      encryptedUploads++
+  })
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII='
+  await page.route('**/api/link-preview', async (route) => {
+    previewRequests++
+    expect(route.request().postDataJSON()).toEqual({ url: 'https://example.com/' })
+    await route.fulfill({
+      json: {
+        url: 'https://example.com/',
+        title: 'Example preview',
+        description: 'A useful description of this website.',
+        image: `data:image/png;base64,${png}`,
+      },
+    })
+  })
+  await page.getByTestId('create-post').locator('summary').click()
+  await page.getByLabel('Share something').fill('A website worth sharing https://example.com/')
+  expect(previewRequests).toBe(0)
+  await page.getByRole('button', { name: 'Add link preview', exact: true }).click()
+  await expect(page.getByTestId('link-preview')).toContainText('Example preview')
+  await page.getByRole('button', { name: 'Remove preview' }).click()
+  await expect(page.getByTestId('link-preview')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add link preview', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Remove preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByLabel('Share something')).toHaveValue('')
+  expect(encryptedUploads).toBeGreaterThan(0)
+  await page.reload()
+  const card = page.getByTestId('posts').getByTestId('link-preview')
+  await expect(card).toContainText('Example preview', { timeout: 30000 })
+  await expect(card.getByTestId('attachment-image')).toBeVisible()
+  expect(previewRequests).toBe(2)
+  await page.screenshot({ path: '/tmp/heard-link-preview-desktop.png', fullPage: true })
+  await expect(card).toHaveAttribute('href', 'https://example.com/')
+  await expect(card).toHaveAttribute('target', '_blank')
+  await page.getByTestId('posts').locator('.mobile-post-copy').click()
+  await expect(page.locator('#post-focus').getByTestId('link-preview')).toContainText(
+    'Example preview',
+  )
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const feedCard = page.getByTestId('posts').locator('.feed-post')
+  await feedCard.scrollIntoViewIfNeeded()
+  await expect(card).toBeVisible()
+  expect(await feedCard.evaluate((el) => el.scrollHeight <= el.clientHeight + 2)).toBe(true)
+  await page.screenshot({ path: '/tmp/heard-link-preview-mobile.png' })
+  expect(previewRequests).toBe(2)
+
+  // A post without saved metadata never fetches until the reader asks.
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByTestId('create-post').locator('summary').click()
+  await page.getByLabel('Share something').fill('Older link https://example.com/')
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByLabel('Share something')).toHaveValue('')
+  await page.getByTestId('posts').getByRole('button', { name: 'Load preview', exact: true }).click()
+  await expect(page.getByTestId('posts').getByTestId('link-preview')).toHaveCount(2)
+  expect(previewRequests).toBe(3)
+  await page.unroute('**/api/link-preview')
+
+  // Exercise the real server route: authenticated requests cannot reach local infrastructure.
+  const status = await page.evaluate(async () => {
+    const session = JSON.parse(localStorage.getItem('heard.session')!)
+    const response = await fetch('/api/link-preview', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ url: 'http://127.0.0.1/' }),
+    })
+    return response.status
+  })
+  expect(status).toBe(422)
+})
+
+test('edit own posts: cancel, save text/photos/preview, keep replies and reload on mobile', async ({
+  page,
+}) => {
+  const stamp = Date.now().toString(36)
+  await join(page, `edit_${stamp}`, 'Editor')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByTestId('create-post').locator('summary').click()
+  await page.getByLabel('Share something').fill('Original post')
+  const buffer = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
+    'base64',
+  )
+  await page
+    .getByTestId('post-photo-input')
+    .setInputFiles({ name: 'original.png', mimeType: 'image/png', buffer })
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByLabel('Share something')).toHaveValue('')
+  const originalId = await page.getByTestId('post').getAttribute('data-event-id')
+  await page.getByTestId('posts').locator('.mobile-post-copy').click()
+  const focus = page.getByTestId('focused-post')
+  await focus.getByLabel('Add a comment').fill('Keep my comment')
+  await focus.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(focus.getByLabel('Add a comment')).toHaveValue('')
+  await focus.getByRole('button', { name: 'React ❤️', exact: true }).click()
+  await expect(focus.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await focus.getByLabel('Post options').click()
+  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await focus.getByLabel('Edit post text').fill('Discard this draft')
+  await focus.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(focus).toContainText('Original post')
+  await expect(focus).not.toContainText('Discard this draft')
+  await focus.getByLabel('Post options').click()
+  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await focus.getByLabel('Edit post text').fill('Updated post https://example.com/')
+  await focus.getByRole('button', { name: 'Remove photo 1', exact: true }).click()
+  await focus.getByTestId('post-photo-input').setInputFiles([
+    { name: 'new-one.png', mimeType: 'image/png', buffer },
+    { name: 'new-two.png', mimeType: 'image/png', buffer },
+  ])
+  await page.route('**/api/link-preview', async (route) =>
+    route.fulfill({
+      json: { url: 'https://example.com/', title: 'Added by editing', description: 'New preview' },
+    }),
+  )
+  await focus.getByRole('button', { name: 'Add link preview', exact: true }).click()
+  await expect(focus.getByRole('button', { name: 'Remove preview', exact: true })).toBeVisible()
+  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
+  await expect(focus).toContainText('Updated post')
+  await expect(focus).toContainText('Edited')
+  await expect(focus).toContainText('Keep my comment')
+  await expect(focus.getByTestId('link-preview')).toContainText('Added by editing')
+  await expect(focus.getByTestId('image-carousel-slide')).toHaveCount(2)
+  await expect(page.getByTestId('post')).toHaveCount(1)
+  await expect(page.getByTestId('post')).toHaveAttribute('data-event-id', originalId!)
+  await page.reload()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const card = page.getByTestId('post')
+  await expect(card).toContainText('Updated post', { timeout: 30000 })
+  await card.getByRole('button', { name: 'Read post', exact: true }).press('Enter')
+  await expect(focus).toContainText('Edited')
+  await expect(focus).toContainText('Keep my comment')
+  await expect(focus.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await focus.getByLabel('Post options').click()
+  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await expect(focus.getByLabel('Edit post text')).toHaveValue('Updated post https://example.com/')
+  await focus.getByRole('button', { name: 'Remove preview', exact: true }).click()
+  await focus.getByLabel('Edit post text').fill('Mobile edit')
+  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
+  await expect(focus).toContainText('Mobile edit')
+  await expect(focus.getByTestId('link-preview')).toHaveCount(0)
+  await page.screenshot({ path: '/tmp/heard-edited-post-mobile.png' })
+})

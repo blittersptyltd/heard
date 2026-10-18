@@ -1,10 +1,12 @@
 import 'server-only'
+import { z } from 'zod'
 import { serverEnv } from './env'
 
 export interface PublicPost {
   eventId: string
   body: string
   ts: number
+  editedAt?: number
   images: { url: string; w?: number; h?: number; mimetype: string }[]
 }
 
@@ -14,6 +16,85 @@ export interface PublicProfile {
   avatarUrl: string | null
   roomId: string
   posts: PublicPost[]
+}
+
+interface PublicEvent {
+  event_id: string
+  sender: string
+  origin_server_ts: number
+  type: string
+  content: Record<string, unknown>
+}
+const CONTENT = z.object({
+  body: z.string().max(25_000),
+  images: z
+    .array(
+      z.object({
+        url: z.string().startsWith('mxc://'),
+        info: z
+          .object({
+            w: z.number().optional(),
+            h: z.number().optional(),
+            mimetype: z.string().optional(),
+          })
+          .optional(),
+      }),
+    )
+    .max(6)
+    .optional(),
+})
+const RELATION = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() })
+
+/** Resolve only same-author edits, keeping the original timestamp and id. */
+export function resolvePublicPosts(events: PublicEvent[], owner: string): PublicPost[] {
+  const owned = events.filter((event) => event.type === 'au.heard.post' && event.sender === owner)
+  return owned
+    .filter((event) => {
+      const relation = event.content['m.relates_to'] as { rel_type?: unknown } | undefined
+      return relation?.rel_type !== 'm.replace'
+    })
+    .flatMap((original) => {
+      let parsed = CONTENT.safeParse(original.content)
+      if (!parsed.success) return []
+      let editedAt: number | undefined
+      let latestId = ''
+      for (const edit of owned) {
+        const relation = RELATION.safeParse(edit.content['m.relates_to'])
+        if (
+          !relation.success ||
+          relation.data.event_id !== original.event_id ||
+          edit.origin_server_ts < original.origin_server_ts
+        )
+          continue
+        const next = CONTENT.safeParse(edit.content['m.new_content'])
+        if (!next.success || (!next.data.body.trim() && !next.data.images?.length)) continue
+        if (
+          editedAt === undefined ||
+          edit.origin_server_ts > editedAt ||
+          (edit.origin_server_ts === editedAt && edit.event_id > latestId)
+        ) {
+          parsed = next
+          editedAt = edit.origin_server_ts
+          latestId = edit.event_id
+        }
+      }
+      if (!parsed.success) return []
+      return [
+        {
+          eventId: original.event_id,
+          ts: original.origin_server_ts,
+          body: parsed.data.body,
+          ...(editedAt !== undefined ? { editedAt } : {}),
+          images: (parsed.data.images ?? []).map((image) => ({
+            url: image.url,
+            w: image.info?.w,
+            h: image.info?.h,
+            mimetype: image.info?.mimetype ?? 'image/jpeg',
+          })),
+        },
+      ]
+    })
+    .sort((a, b) => b.ts - a.ts)
 }
 
 let token: { value: string; at: number } | null = null
@@ -81,30 +162,7 @@ export async function loadPublicProfile(
       }[]
     }
   ).chunk
-  const posts: PublicPost[] = chunk
-    .filter(
-      (e) =>
-        e.type === 'au.heard.post' && e.sender === userId && typeof e.content['body'] === 'string',
-    )
-    .map((e) => ({
-      eventId: e.event_id,
-      body: e.content['body'] as string,
-      ts: e.origin_server_ts,
-      images: (Array.isArray(e.content['images'])
-        ? (e.content['images'] as {
-            url?: string
-            info?: { w?: number; h?: number; mimetype?: string }
-          }[])
-        : []
-      )
-        .filter((i) => typeof i.url === 'string')
-        .map((i) => ({
-          url: i.url as string,
-          w: i.info?.w,
-          h: i.info?.h,
-          mimetype: i.info?.mimetype ?? 'image/jpeg',
-        })),
-    }))
+  const posts = resolvePublicPosts(chunk, userId)
   const displayName = name.ok
     ? (((await name.json()) as { name?: string }).name ?? username)
     : username

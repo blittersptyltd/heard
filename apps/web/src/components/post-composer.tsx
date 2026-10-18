@@ -3,13 +3,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   MAX_POST_LENGTH,
+  firstPostLink,
+  type LinkPreview,
   postTextSchema,
   UploadTooLargeError,
   createPost,
+  editPost,
+  type HeardPost,
   uploadAttachment,
   type HeardClient,
 } from '@heard/core'
 import { prepareImage } from '@/lib/client/images'
+import { fetchLinkPreview, PreviewCard, type FetchedPreview } from '@/components/link-preview'
+import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
 
 export interface Audience {
@@ -25,19 +31,35 @@ export function PostComposer({
   heard,
   audiences,
   onPosted,
+  post,
+  onCancel,
 }: {
   heard: HeardClient
   audiences: Audience[]
+  post?: HeardPost
+  onCancel?: () => void
   onPosted?: () => void
 }) {
   const editor = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(post?.body ?? '')
+  const link = firstPostLink(text)
+  const [linkPreview, setLinkPreview] = useState<{
+    url: string
+    data: FetchedPreview | LinkPreview
+  } | null>(() =>
+    post?.preview
+      ? { url: firstPostLink(post.body) ?? post.preview.url, data: post.preview }
+      : null,
+  )
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const activePreview = linkPreview && linkPreview.url === link ? linkPreview.data : null
   useEffect(() => {
     const el = editor.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(320, Math.max(80, el.scrollHeight))}px`
   }, [text])
+  const [existingImages, setExistingImages] = useState(post?.images ?? [])
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,18 +76,42 @@ export function PostComposer({
       return
     }
     const body = parsed.data
-    if ((!body && files.length === 0) || !target) return
+    if (
+      busy ||
+      loadingPreview ||
+      (!body && files.length === 0 && existingImages.length === 0) ||
+      !target
+    )
+      return
     setError(null)
     try {
       const room = heard.matrix.getRoom(target.roomId)
       if (!room) throw new Error('no room')
-      const images = []
+      const images = [...existingImages]
       for (const [i, file] of files.entries()) {
         setBusy(`Uploading photo ${i + 1} of ${files.length}…`)
         images.push(await uploadAttachment(heard.matrix, room, await prepareImage(file)))
       }
-      setBusy('Posting…')
-      await createPost(heard.matrix, target.roomId, body, images)
+      let preview: LinkPreview | undefined
+      if (activePreview) {
+        const { image, ...metadata } = activePreview
+        preview = metadata
+        if (typeof image === 'string') {
+          setBusy('Preparing link preview…')
+          const blob = await (await fetch(image)).blob()
+          preview.image = await uploadAttachment(
+            heard.matrix,
+            room,
+            await prepareImage(new File([blob], 'preview', { type: blob.type })),
+          )
+        }
+      }
+      if (activePreview?.image && typeof activePreview.image !== 'string' && preview)
+        preview.image = activePreview.image
+      setBusy(post ? 'Saving…' : 'Posting…')
+      if (post) await editPost(heard.matrix, post, body, images, preview)
+      else await createPost(heard.matrix, target.roomId, body, images, preview)
+      setLinkPreview(null)
       setText('')
       setFiles([])
       onPosted?.()
@@ -73,7 +119,9 @@ export function PostComposer({
       setError(
         err instanceof UploadTooLargeError
           ? `That photo is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : 'Could not post. Try again.',
+          : post
+            ? 'Could not save changes. Try again.'
+            : 'Could not post. Try again.',
       )
     } finally {
       setBusy(null)
@@ -86,7 +134,8 @@ export function PostComposer({
     <form onSubmit={submit} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
       <textarea
         ref={editor}
-        aria-label="Share something"
+        aria-label={post ? 'Edit post text' : 'Share something'}
+        autoFocus={!!post}
         disabled={busy !== null}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -100,6 +149,65 @@ export function PostComposer({
           {text.length.toLocaleString('en-US')} / 25,000 characters
         </p>
       )}
+      {link && (
+        <div className="my-3">
+          {activePreview ? (
+            <>
+              <PreviewCard heard={heard} preview={activePreview} />
+              <button
+                type="button"
+                disabled={busy !== null}
+                className="mt-2 text-sm underline"
+                onClick={() => setLinkPreview(null)}
+              >
+                Remove preview
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={loadingPreview || busy !== null}
+                className="text-sm underline"
+                onClick={async () => {
+                  setLoadingPreview(true)
+                  setError(null)
+                  try {
+                    setLinkPreview({ url: link, data: await fetchLinkPreview(heard, link) })
+                  } catch {
+                    setError('Preview unavailable. You can still post the link.')
+                  } finally {
+                    setLoadingPreview(false)
+                  }
+                }}
+              >
+                {loadingPreview ? 'Loading preview…' : 'Add link preview'}
+              </button>
+              <p className="mt-1 text-xs text-gray-500">
+                Shares this link with heard’s preview service. The preview is saved with your post.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+      {existingImages.length > 0 && (
+        <div className="my-3 flex flex-wrap gap-2">
+          {existingImages.map((image, index) => (
+            <div key={image.file?.url ?? image.url} className="w-24">
+              <AttachmentImage heard={heard} attachment={image} className="h-20" />
+              <button
+                type="button"
+                disabled={busy !== null}
+                aria-label={`Remove photo ${index + 1}`}
+                className="text-sm underline"
+                onClick={() => setExistingImages((images) => images.filter((_, i) => i !== index))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {previews.length ? (
         <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
           {previews.map((src, i) => (
@@ -109,7 +217,9 @@ export function PostComposer({
               src={src}
               alt=""
               className="h-20 w-20 shrink-0 rounded object-cover"
-              onClick={() => setFiles((f) => f.filter((_, j) => j !== i))}
+              onClick={() => {
+                if (!busy) setFiles((f) => f.filter((_, j) => j !== i))
+              }}
             />
           ))}
         </div>
@@ -125,9 +235,11 @@ export function PostComposer({
           testId="post-photo-input"
           multiple
           disabled={busy !== null}
-          onPick={(picked) => setFiles((f) => [...f, ...picked].slice(0, 6))}
+          onPick={(picked) =>
+            setFiles((f) => [...f, ...picked].slice(0, Math.max(0, 6 - existingImages.length)))
+          }
         />
-        {audiences.length > 1 ? (
+        {!post && audiences.length > 1 ? (
           <select
             aria-label="Who can see this"
             data-testid="audience"
@@ -142,12 +254,26 @@ export function PostComposer({
             ))}
           </select>
         ) : null}
+        {onCancel && (
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={onCancel}
+            className="h-10 rounded-full border px-4 text-sm"
+          >
+            Cancel
+          </button>
+        )}
         <button
           type="submit"
-          disabled={busy !== null || (!text.trim() && files.length === 0)}
+          disabled={
+            busy !== null ||
+            loadingPreview ||
+            (!text.trim() && files.length === 0 && existingImages.length === 0)
+          }
           className="ml-auto h-10 rounded-full bg-gray-900 px-5 text-sm font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
         >
-          {busy ?? 'Post'}
+          {busy ?? (post ? 'Save changes' : 'Post')}
         </button>
       </div>
     </form>

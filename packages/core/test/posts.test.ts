@@ -7,7 +7,14 @@ import { EventType } from 'matrix-js-sdk'
 import {
   HeardClient,
   postTextSchema,
+  linkPreviewSchema,
+  firstPostLink,
   createPost,
+  editPost,
+  comment,
+  comments,
+  toggleReaction,
+  reactions,
   feed,
   isProfileRoomOf,
   loadOlderFeed,
@@ -68,7 +75,11 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
 
     // alice posts before anyone follows her.
     const first = `first post ${Date.now()}`
-    await createPost(alice.matrix, roomId, first)
+    await createPost(alice.matrix, roomId, first, [], {
+      url: 'https://example.com/',
+      title: 'Example',
+      description: 'Encrypted preview',
+    })
     const second = `second post ${Date.now()}`
     await createPost(alice.matrix, roomId, second)
 
@@ -90,6 +101,7 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
       const posts = feed(bob.matrix).filter((p) => p.roomId === roomId)
       return posts.length >= 2 ? posts : null
     })
+    expect(bobFeed.find((p) => p.body === first)?.preview?.title).toBe('Example')
     expect(bobFeed.map((p) => p.body)).toEqual([second, first])
     expect(bobFeed.every((p) => p.author === alice.userId && p.wasEncrypted)).toBe(true)
 
@@ -114,6 +126,64 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
         .filter((p) => p.roomId === roomId)
         .map((p) => p.body),
     ).toEqual([second, first])
+  }, 60_000)
+
+  it('only the author can edit; encrypted edits retain identity, order and replies', async () => {
+    const original = roomPosts(alice.matrix.getRoom(roomId)!)[0]!
+    await comment(bob.matrix, roomId, original.eventId, 'Keep this comment')
+    await toggleReaction(bob.matrix, roomId, original.eventId, '❤️')
+    await expect(editPost(bob.matrix, original, 'forged edit', [])).rejects.toThrow('own posts')
+    const editId = await editPost(
+      alice.matrix,
+      original,
+      'Updated with a link https://example.com/',
+      [],
+      { url: 'https://example.com/', title: 'Updated preview', description: '' },
+    )
+    await waitFor(async () =>
+      feed(bob.matrix)
+        .find((p) => p.eventId === original.eventId)
+        ?.body.startsWith('Updated'),
+    )
+    const updated = feed(bob.matrix).find((p) => p.eventId === original.eventId)!
+    expect(updated.ts).toBe(original.ts)
+    expect(updated.editedAt).toBeDefined()
+    expect(updated.preview?.title).toBe('Updated preview')
+    expect(updated.wasEncrypted).toBe(true)
+    expect(bob.matrix.getRoom(roomId)!.findEventById(editId)?.isEncrypted()).toBe(true)
+    expect(feed(bob.matrix).filter((p) => p.roomId === roomId)).toHaveLength(2)
+    await waitFor(async () =>
+      comments(bob.matrix.getRoom(roomId)!, original.eventId).some(
+        (c) => c.body === 'Keep this comment',
+      ),
+    )
+    expect(
+      reactions(bob.matrix.getRoom(roomId)!, original.eventId, bob.userId).find(
+        (r) => r.key === '❤️',
+      )?.count,
+    ).toBe(1)
+    // Even a valid encrypted event from another member cannot replace the author's content.
+    await bob.matrix.sendEvent(
+      roomId,
+      HEARD_POST_EVENT_TYPE as never,
+      {
+        body: 'forged',
+        version: 1,
+        'm.new_content': { body: 'forged', version: 1 },
+        'm.relates_to': { rel_type: 'm.replace', event_id: original.eventId },
+      } as never,
+    )
+    await loadOlderFeed(alice.matrix, 20)
+    expect(
+      roomPosts(alice.matrix.getRoom(roomId)!).find((p) => p.eventId === original.eventId)?.body,
+    ).toBe(updated.body)
+    await editPost(alice.matrix, updated, 'Second edit', [])
+    await waitFor(
+      async () =>
+        feed(bob.matrix).find((p) => p.eventId === original.eventId)?.body === 'Second edit',
+    )
+    expect(feed(bob.matrix).find((p) => p.eventId === original.eventId)?.preview).toBeUndefined()
+    await expect(editPost(alice.matrix, updated, ' ', [])).rejects.toThrow('needs text')
   }, 60_000)
 })
 
@@ -146,4 +216,22 @@ describe('long post validation', () => {
       ),
     ).rejects.toThrow(/25000/)
   })
+})
+
+it('validates link metadata and extracts only explicit web URLs', () => {
+  expect(firstPostLink('See https://example.com/page.')).toBe('https://example.com/page')
+  expect(firstPostLink('javascript:alert(1)')).toBeUndefined()
+  expect(firstPostLink('https://user:secret@example.com')).toBeUndefined()
+  expect(
+    linkPreviewSchema.safeParse({ url: 'javascript:alert(1)', title: 'bad', description: '' })
+      .success,
+  ).toBe(false)
+  expect(
+    linkPreviewSchema.safeParse({
+      url: 'https://example.com',
+      title: 'ok',
+      description: '',
+      image: { url: 'https://tracker.example/a', info: { mimetype: 'image/png', size: 10 } },
+    }).success,
+  ).toBe(false)
 })

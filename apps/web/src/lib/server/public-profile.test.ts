@@ -1,0 +1,45 @@
+import { expect, it } from 'vitest'
+import { resolvePublicPosts } from './public-profile'
+
+const original = {
+  event_id: '$post',
+  sender: '@alice:local',
+  origin_server_ts: 100,
+  type: 'au.heard.post',
+  content: { body: 'Before', version: 1 },
+}
+const edit = (id: string, ts: number, body: string, sender = original.sender) => ({
+  event_id: id,
+  sender,
+  origin_server_ts: ts,
+  type: 'au.heard.post',
+  content: {
+    body,
+    version: 1,
+    'm.new_content': { body, version: 1 },
+    'm.relates_to': { rel_type: 'm.replace', event_id: '$post' },
+  },
+})
+it('public readers see the latest edit once, at the original position', () => {
+  const other = {
+    ...original,
+    event_id: '$newer',
+    origin_server_ts: 150,
+    content: { body: 'Newer post', version: 1 },
+  }
+  const posts = resolvePublicPosts(
+    [edit('$last', 300, 'After'), other, edit('$earlier', 200, 'Middle'), original],
+    original.sender,
+  )
+  expect(posts.map((post) => post.body)).toEqual(['Newer post', 'After'])
+  expect(posts[1]).toMatchObject({ eventId: '$post', ts: 100, editedAt: 300 })
+})
+it('ignores other authors, invalid content, and edits without a loaded original', () => {
+  expect(
+    resolvePublicPosts(
+      [edit('$forged', 400, 'Forged', '@bob:local'), edit('$empty', 500, ''), original],
+      original.sender,
+    ),
+  ).toEqual([{ eventId: '$post', ts: 100, body: 'Before', images: [] }])
+  expect(resolvePublicPosts([edit('$orphan', 600, 'After')], original.sender)).toEqual([])
+})

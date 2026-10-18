@@ -79,7 +79,10 @@ export default async function PublicProfilePage({
         >
           {profile.posts.map((post) => (
             <li key={post.eventId} className="py-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400">{when(post.ts)}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {when(post.ts)}
+                {post.editedAt ? ' · Edited' : ''}
+              </p>
               {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
               {post.images.length ? (
                 <ImageCarousel>
