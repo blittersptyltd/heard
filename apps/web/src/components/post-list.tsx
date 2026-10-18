@@ -222,6 +222,8 @@ function FeedPost({
   post: HeardPost
   onOpen: (button: HTMLButtonElement) => void
 }) {
+  const openButton = useRef<HTMLButtonElement>(null)
+  const gesture = useRef({ x: 0, y: 0, moved: false })
   const room = heard.matrix.getRoom(post.roomId)
   const name = room?.getMember(post.author)?.name ?? localpart(post.author)
   const count = room ? commentCount(room, post.eventId) : 0
@@ -233,9 +235,36 @@ function FeedPost({
   return (
     <article
       data-selected={selected}
+      onPointerDownCapture={(event) => {
+        gesture.current = { x: event.clientX, y: event.clientY, moved: false }
+      }}
+      onPointerMoveCapture={(event) => {
+        if (Math.hypot(event.clientX - gesture.current.x, event.clientY - gesture.current.y) > 8)
+          gesture.current.moved = true
+      }}
+      onPointerCancelCapture={() => {
+        gesture.current.moved = true
+      }}
+      onClickCapture={(event) => {
+        if ((event.target as HTMLElement).closest('a, button, input, textarea, select, summary'))
+          return
+        // Don't let image zoom handlers run in a feed preview, or interpret a swipe as a tap.
+        event.stopPropagation()
+        if (gesture.current.moved || window.getSelection()?.toString()) return
+        if (openButton.current) onOpen(openButton.current)
+      }}
       className={`feed-post mobile-post ${post.images.length ? 'mobile-photo-post' : 'text-tile'}`}
       aria-label={`Post by ${name}`}
     >
+      <button
+        ref={openButton}
+        type="button"
+        className="feed-open sr-only"
+        aria-label={mobile ? 'Read post' : `Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+        aria-expanded={selected}
+        aria-controls={selected ? 'post-focus' : undefined}
+        onClick={(event) => onOpen(event.currentTarget)}
+      />
       <div className="mobile-post-meta">
         <Link href={`/u/${localpart(post.author)}`} className="font-medium truncate">
           {name}
@@ -283,15 +312,6 @@ function FeedPost({
         </button>
         <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
           {count === 1 ? '1 comment' : `${count} comments`}
-        </button>
-        <button
-          onClick={(e) => onOpen(e.currentTarget)}
-          className="ml-auto underline"
-          aria-label={mobile ? 'Read post' : `Open post: ${post.body.slice(0, 80) || 'Photo'}`}
-          aria-expanded={selected}
-          aria-controls={selected ? 'post-focus' : undefined}
-        >
-          {post.body.length > 120 ? 'Read more' : 'View post'}
         </button>
       </div>
       {error && (

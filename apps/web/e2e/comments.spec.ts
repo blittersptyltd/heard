@@ -35,6 +35,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await hal.getByLabel('Share something').fill(body)
   await hal.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(hal.getByTestId('posts')).toContainText(body)
+  await expect(hal.getByLabel('Share something')).toHaveValue('')
   await hal.goto('/settings')
   const link = (await hal.getByTestId('share-link').textContent())?.trim() ?? ''
   await ivy.goto(link)
@@ -64,7 +65,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   // Hal sees the badge, the activity, the comment and the tally, and reacts too.
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveText('2', { timeout: 30_000 })
-  await hal.getByTestId('post').first().getByRole('button', { name: 'Read post' }).click()
+  await hal.getByTestId('post').first().locator('.mobile-post-copy').click()
   const halPost = hal.getByTestId('focused-post')
   await expect(halPost.getByTestId('comments-toggle')).toHaveText('1 comment', { timeout: 30_000 })
   await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })

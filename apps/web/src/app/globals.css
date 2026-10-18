@@ -554,3 +554,14 @@ body {
   margin-top: 0;
   padding: 0.5rem;
 }
+
+.feed-post {
+  cursor: pointer;
+}
+.feed-post:has(.feed-open:focus-visible) {
+  outline: 3px solid #6366f1;
+  outline-offset: 3px;
+}
+.feed-post .mobile-post-media img {
+  cursor: pointer;
+}
