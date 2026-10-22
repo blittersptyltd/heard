@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { firstPostLink, type HeardClient, type LinkPreview } from '@heard/core'
 import { AttachmentImage } from './attachment-image'
@@ -99,10 +99,12 @@ export function PostLinkPreview({
   heard,
   body,
   preview,
+  children,
 }: {
   heard: HeardClient
   body: string
   preview?: LinkPreview
+  children?: (text: string) => ReactNode
 }) {
   const url = firstPostLink(body)
   const container = useRef<HTMLDivElement>(null)
@@ -125,21 +127,32 @@ export function PostLinkPreview({
     }
   }, [heard, url, preview])
   const visible = preview ?? (loaded && loaded.url === url ? loaded.preview : undefined)
-  if (!url && !preview) return null
+  const displayBody =
+    visible && url
+      ? body
+          .replace(url, '')
+          .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n')
+          .trim()
+      : body
   return (
-    <div ref={container} className="post-link-preview">
-      {visible ? (
-        <PreviewCard heard={heard} preview={visible} />
-      ) : url ? (
-        <a
-          className="block truncate text-sm underline"
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {new URL(url).hostname} ↗
-        </a>
-      ) : null}
-    </div>
+    <>
+      {children?.(displayBody)}
+      {(url || preview) && (
+        <div ref={container} className="post-link-preview">
+          {visible ? (
+            <PreviewCard heard={heard} preview={visible} />
+          ) : url ? (
+            <a
+              className="block truncate text-sm underline"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {new URL(url).hostname} ↗
+            </a>
+          ) : null}
+        </div>
+      )}
+    </>
   )
 }

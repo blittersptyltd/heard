@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
+import { readFile } from 'node:fs/promises'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -348,12 +349,16 @@ test('link previews load automatically, stay separated and survive encrypted rel
   await expect(card.getByTestId('attachment-image')).toBeVisible()
   expect(previewRequests).toBe(2)
   await page.screenshot({ path: '/tmp/heard-link-preview-desktop.png', fullPage: true })
+  await expect(page.getByTestId('posts').locator('.mobile-post-copy')).toHaveText(
+    'A website worth sharing',
+  )
   await expect(card).toHaveAttribute('href', 'https://example.com/')
   await expect(card).toHaveAttribute('target', '_blank')
   await page.getByTestId('posts').locator('.mobile-post-copy').click()
   await expect(page.locator('#post-focus').getByTestId('link-preview')).toContainText(
     'Example preview',
   )
+  await expect(page.locator('#post-focus')).not.toContainText('https://example.com/')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   const feedCard = page.getByTestId('posts').locator('.feed-post')
@@ -430,10 +435,12 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByTestId('create-post').locator('summary').click()
   await page.getByLabel('Share something').fill('Original post')
-  const buffer = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
-    'base64',
-  )
+  const buffer = process.env.HEARD_E2E_IMAGE
+    ? await readFile(process.env.HEARD_E2E_IMAGE)
+    : Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=',
+        'base64',
+      )
   await page
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'original.png', mimeType: 'image/png', buffer })
@@ -465,10 +472,15 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   )
   await focus.getByLabel('Edit post text').fill('Updated post https://example.com/')
   await focus.getByRole('button', { name: 'Remove photo 1', exact: true }).click()
-  await focus.getByTestId('post-photo-input').setInputFiles([
+  const chooserOpened = page.waitForEvent('filechooser')
+  await focus.getByText('Photo', { exact: true }).click()
+  const chooser = await chooserOpened
+  await chooser.setFiles([
     { name: 'new-one.png', mimeType: 'image/png', buffer },
     { name: 'new-two.png', mimeType: 'image/png', buffer },
   ])
+  await expect(focus.getByTestId('composer-previews').locator('img')).toHaveCount(2)
+  await expect(page.getByTestId('create-post').getByTestId('composer-previews')).toHaveCount(0)
   await expect(focus.getByRole('button', { name: 'Remove preview', exact: true })).toBeVisible()
   await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(focus.getByLabel('Edit post text')).toHaveCount(0)

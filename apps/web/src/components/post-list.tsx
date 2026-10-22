@@ -293,21 +293,24 @@ function FeedPost({
           <PostImages heard={heard} images={post.images} />
         </div>
       )}
-      {post.body && (
-        <div className={`mobile-post-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
-          <p>
-            {post.body.length > (post.images.length ? 300 : 800)
-              ? `${post.body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
-              : post.body}
-          </p>
-        </div>
-      )}
       <PostLinkPreview
         key={`${post.eventId}:${post.editedAt ?? 0}`}
         heard={heard}
         body={post.body}
         preview={post.preview}
-      />
+      >
+        {(body) =>
+          body ? (
+            <div className={`mobile-post-copy ${body.length < 80 ? 'short-copy' : ''}`}>
+              <p>
+                {body.length > (post.images.length ? 300 : 800)
+                  ? `${body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
+                  : body}
+              </p>
+            </div>
+          ) : null
+        }
+      </PostLinkPreview>
       <div className="mobile-post-actions">
         <button
           aria-label="React ❤️"
@@ -591,15 +594,18 @@ function PostItem({
           <div className="focus-images">
             <PostImages heard={heard} images={post.images} />
           </div>
-          {post.body ? (
-            <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{post.body}</p>
-          ) : null}
           <PostLinkPreview
-            key={post.eventId}
+            key={`${post.eventId}:${post.editedAt ?? 0}`}
             heard={heard}
             body={post.body}
             preview={post.preview}
-          />
+          >
+            {(body) =>
+              body ? (
+                <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{body}</p>
+              ) : null
+            }
+          </PostLinkPreview>
         </>
       )}
 

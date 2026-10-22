@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   MAX_POST_LENGTH,
   firstPostLink,
@@ -40,6 +40,7 @@ export function PostComposer({
   onCancel?: () => void
   onPosted?: () => void
 }) {
+  const photoInputId = useId()
   const editor = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(post?.body ?? '')
   const link = firstPostLink(text)
@@ -241,7 +242,7 @@ export function PostComposer({
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <PhotoPicker
-          id={`post-photo-${target.roomId}`}
+          id={photoInputId}
           testId="post-photo-input"
           multiple
           disabled={busy !== null}
