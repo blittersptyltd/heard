@@ -15,6 +15,8 @@ import {
   roomMessages,
   roomPosts,
   sendImage,
+  sendVideo,
+  editPost,
   uploadAttachment,
 } from '../src/index.js'
 
@@ -114,6 +116,38 @@ describe.skipIf(!(await homeserverUp()))('attachments', () => {
     const blob = await downloadAttachment(bob.matrix, message.image!)
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(PNG)
     expect(blob.type).toBe('image/png')
+
+    const videoInput = {
+      blob: new Blob([PNG], { type: 'video/mp4' }),
+      mimetype: 'video/mp4',
+      duration: 2000,
+      thumbnail: {
+        blob: new Blob([PNG], { type: 'image/png' }),
+        mimetype: 'image/png',
+        width: 1,
+        height: 1,
+      },
+    }
+    const videoId = await sendVideo(alice.matrix, roomId, videoInput)
+    const videoMessage = await waitFor(async () =>
+      roomMessages(bob.matrix.getRoom(roomId)!).find((m) => m.eventId === videoId),
+    )
+    expect(videoMessage.video?.file?.url).toMatch(/^mxc:\/\//)
+    expect(videoMessage.video?.thumbnail?.file?.url).toMatch(/^mxc:\/\//)
+    expect(videoMessage.wasEncrypted).toBe(true)
+    expect(
+      new Uint8Array(
+        await (await downloadAttachment(bob.matrix, videoMessage.video!)).arrayBuffer(),
+      ),
+    ).toEqual(PNG)
+    expect(
+      new Uint8Array(
+        await (await downloadAttachment(bob.matrix, videoMessage.video!.thumbnail!)).arrayBuffer(),
+      ),
+    ).toEqual(PNG)
+    await expect(
+      sendVideo(alice.matrix, roomId, { ...videoInput, duration: 180001 }),
+    ).rejects.toThrow()
   }, 60_000)
 
   it('a post carries images and the limit is enforced before upload', async () => {
@@ -129,6 +163,28 @@ describe.skipIf(!(await homeserverUp()))('attachments', () => {
     await createPost(alice.matrix, roomId, 'look', [image])
     const post = await waitFor(async () => roomPosts(room).find((p) => p.body === 'look') ?? null)
     expect(post.images).toHaveLength(1)
+    const video = await uploadAttachment(alice.matrix, room, {
+      blob: new Blob([PNG], { type: 'video/webm' }),
+      mimetype: 'video/webm',
+      duration: 2000,
+      thumbnail: { blob: new Blob([PNG]), mimetype: 'image/png', width: 1, height: 1 },
+    })
+    const videoPostId = await createPost(alice.matrix, roomId, 'video', [], undefined, [video])
+    const videoPost = await waitFor(
+      async () =>
+        room.findEventById(videoPostId) && roomPosts(room).find((p) => p.eventId === videoPostId),
+    )
+    expect(videoPost.videos?.[0]?.thumbnail?.file).toBeDefined()
+    await editPost(alice.matrix, videoPost, 'edited video', [], undefined, [video])
+    const edited = await waitFor(async () => roomPosts(room).find((p) => p.body === 'edited video'))
+    expect(edited.videos?.[0]?.info.duration).toBe(2000)
+    expect(edited.videos?.[0]?.thumbnail?.file).toBeDefined()
+    await expect(
+      createPost(alice.matrix, roomId, '', [], undefined, [
+        { ...video, file: undefined, url: 'mxc://unsafe/video' },
+      ]),
+    ).rejects.toThrow('encrypted')
+
     expect(
       new Uint8Array(await (await downloadAttachment(alice.matrix, post.images[0]!)).arrayBuffer()),
     ).toEqual(PNG)

@@ -7,7 +7,9 @@ export function PhotoPicker({
   multiple = false,
   disabled,
   onPick,
+  video = false,
 }: {
+  video?: boolean
   id: string
   testId?: string
   multiple?: boolean
@@ -21,13 +23,13 @@ export function PhotoPicker({
         aria-disabled={disabled}
         className="inline-flex h-10 cursor-pointer items-center rounded-full border border-gray-300 px-3 text-sm dark:border-gray-700"
       >
-        Photo
+        {video ? 'Photo or video' : 'Photo'}
       </label>
       <input
         id={id}
         data-testid={testId}
         type="file"
-        accept="image/*"
+        accept={video ? 'image/*,video/mp4,video/webm' : 'image/*'}
         multiple={multiple}
         disabled={disabled}
         className="sr-only"

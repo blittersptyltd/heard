@@ -473,7 +473,7 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await focus.getByLabel('Edit post text').fill('Updated post https://example.com/')
   await focus.getByRole('button', { name: 'Remove photo 1', exact: true }).click()
   const chooserOpened = page.waitForEvent('filechooser')
-  await focus.getByText('Photo', { exact: true }).click()
+  await focus.getByText('Photo or video', { exact: true }).click()
   const chooser = await chooserOpened
   await chooser.setFiles([
     { name: 'new-one.png', mimeType: 'image/png', buffer },

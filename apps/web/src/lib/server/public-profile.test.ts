@@ -43,3 +43,27 @@ it('ignores other authors, invalid content, and edits without a loaded original'
   ).toEqual([{ eventId: '$post', ts: 100, body: 'Before', images: [] }])
   expect(resolvePublicPosts([edit('$orphan', 600, 'After')], original.sender)).toEqual([])
 })
+
+it('preserves public video metadata through edits and rejects encrypted-only video descriptors', () => {
+  const video = {
+    url: 'mxc://local/video',
+    info: { mimetype: 'video/mp4', size: 1000, duration: 2000 },
+    thumbnail: { url: 'mxc://local/poster' },
+  }
+  const source = { ...original, content: { body: '', videos: [video] } }
+  const posts = resolvePublicPosts([source], original.sender)
+  expect(posts[0]?.videos).toEqual([
+    { url: video.url, duration: 2000, thumbnailUrl: video.thumbnail.url },
+  ])
+  expect(
+    resolvePublicPosts(
+      [
+        {
+          ...source,
+          content: { body: '', videos: [{ ...video, url: undefined, file: { url: video.url } }] },
+        },
+      ],
+      original.sender,
+    ),
+  ).toEqual([])
+})

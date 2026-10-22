@@ -30,6 +30,7 @@ import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PostLinkPreview } from '@/components/link-preview'
 import { PostComposer } from '@/components/post-composer'
+import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 
@@ -167,7 +168,7 @@ function PostTile({
   const room = heard.matrix.getRoom(post.roomId)
   const count = room ? commentCount(room, post.eventId) : 0
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
-  const photo = post.images[0]
+  const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
   return (
     <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
       <div className="masonry-content">
@@ -201,6 +202,7 @@ function PostTile({
                 <span data-testid="public-badge">Public</span>
               ) : null}
               {post.via ? <ViaChip via={post.via} /> : null}
+              {post.videos?.length ? <span>▶ Video</span> : null}
               {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
             </span>
             <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
@@ -254,14 +256,18 @@ function FeedPost({
         gesture.current.moved = true
       }}
       onClickCapture={(event) => {
-        if ((event.target as HTMLElement).closest('a, button, input, textarea, select, summary'))
+        if (
+          (event.target as HTMLElement).closest(
+            'a, button, input, textarea, select, summary, video',
+          )
+        )
           return
         // Don't let image zoom handlers run in a feed preview, or interpret a swipe as a tap.
         event.stopPropagation()
         if (gesture.current.moved || window.getSelection()?.toString()) return
         if (openButton.current) onOpen(openButton.current)
       }}
-      className={`feed-post mobile-post ${post.images.length ? 'mobile-photo-post' : 'text-tile'}`}
+      className={`feed-post mobile-post ${post.images.length || post.videos?.length ? 'mobile-photo-post' : 'text-tile'}`}
       aria-label={`Post by ${name}`}
     >
       <button
@@ -293,6 +299,9 @@ function FeedPost({
           <PostImages heard={heard} images={post.images} />
         </div>
       )}
+      {post.videos?.map((video) => (
+        <AttachmentVideo key={video.file?.url ?? video.url} heard={heard} attachment={video} />
+      ))}
       <PostLinkPreview
         key={`${post.eventId}:${post.editedAt ?? 0}`}
         heard={heard}
@@ -593,6 +602,13 @@ function PostItem({
         <>
           <div className="focus-images">
             <PostImages heard={heard} images={post.images} zoomable />
+            {post.videos?.map((video) => (
+              <AttachmentVideo
+                key={video.file?.url ?? video.url}
+                heard={heard}
+                attachment={video}
+              />
+            ))}
           </div>
           <PostLinkPreview
             key={`${post.eventId}:${post.editedAt ?? 0}`}

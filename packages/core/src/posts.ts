@@ -13,7 +13,7 @@ import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
-import type { Attachment } from './attachments.js'
+import { videoInfoSchema, type Attachment } from './attachments.js'
 
 const LINK_URL = z
   .string()
@@ -49,6 +49,13 @@ const PREVIEW_IMAGE = z
     }),
   })
   .refine((value) => !!(value.url || value.file))
+const VIDEO = z
+  .object({
+    ...PREVIEW_IMAGE.shape,
+    info: PREVIEW_IMAGE.shape.info.extend(videoInfoSchema.shape),
+    thumbnail: PREVIEW_IMAGE.optional(),
+  })
+  .refine((value) => !!(value.file || value.url))
 export const linkPreviewSchema = z.object({
   url: LINK_URL,
   title: z.string().max(300),
@@ -86,6 +93,7 @@ export interface HeardPost {
   ts: number
   wasEncrypted: boolean
   images: Attachment[]
+  videos?: Attachment[]
   /** Set when an agent published this post as the owner. */
   via?: PostVia
   preview?: LinkPreview
@@ -96,6 +104,7 @@ export interface PostContent {
   body: string
   version: 1
   images?: Attachment[]
+  videos?: Attachment[]
   via?: PostVia
   preview?: LinkPreview
 }
@@ -130,10 +139,12 @@ export async function createPost(
   body: string,
   images: Attachment[] = [],
   preview?: LinkPreview,
+  videos: Attachment[] = [],
 ): Promise<string> {
   const content: PostContent = {
     body: postTextSchema.parse(body),
     version: 1,
+    videos: validateVideos(client, roomId, videos),
     ...(images.length ? { images } : {}),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
   }
@@ -152,6 +163,7 @@ export async function editPost(
   body: string,
   images: Attachment[],
   preview?: LinkPreview,
+  videos: Attachment[] = [],
 ): Promise<string> {
   const room = client.getRoom(post.roomId)
   const original = room?.findEventById(post.eventId)
@@ -165,7 +177,8 @@ export async function editPost(
   )
     throw new Error('You can only edit your own posts.')
   const text = postTextSchema.parse(body)
-  if (!text && !images.length) throw new Error('A post needs text or a photo.')
+  if (!text && !images.length && !videos.length)
+    throw new Error('A post needs text, a photo or a video.')
   const validatedImages = z.array(PREVIEW_IMAGE).max(6).parse(images)
   if (room.hasEncryptionStateEvent() && validatedImages.some((image) => !image.file))
     throw new Error('Private photos must be encrypted.')
@@ -173,6 +186,7 @@ export async function editPost(
     body: text,
     version: 1,
     images: validatedImages,
+    videos: validateVideos(client, post.roomId, videos),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
   }
   if (room.hasEncryptionStateEvent() && content.preview?.image && !content.preview.image.file)
@@ -199,9 +213,10 @@ const EDIT_CONTENT = z
     version: z.literal(1),
     body: postTextSchema,
     images: z.array(PREVIEW_IMAGE).max(6).optional(),
+    videos: z.array(VIDEO).max(1).optional(),
     preview: linkPreviewSchema.optional(),
   })
-  .refine((value) => !!value.body || !!value.images?.length)
+  .refine((value) => !!value.body || !!value.images?.length || !!value.videos?.length)
 
 function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPost | null {
   if (event.isDecryptionFailure() || event.isBeingDecrypted() || event.isRedacted()) return null
@@ -255,6 +270,11 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     images: Array.isArray(content.images)
       ? content.images.filter((i) => i && (i.file?.url || i.url))
       : [],
+    videos: z
+      .array(VIDEO)
+      .max(1)
+      .catch([])
+      .parse(content.videos ?? []),
     ...(via ? { via } : {}),
     ...(preview.success ? { preview: preview.data } : {}),
     ...(editedAt !== undefined ? { editedAt } : {}),
@@ -344,4 +364,14 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
     for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
     watched.clear()
   }
+}
+
+function validateVideos(client: MatrixClient, roomId: string, videos: Attachment[]): Attachment[] {
+  const parsed = z.array(VIDEO).max(1).parse(videos)
+  if (
+    client.getRoom(roomId)?.hasEncryptionStateEvent() &&
+    parsed.some((v) => !v.file || (v.thumbnail && !v.thumbnail.file))
+  )
+    throw new Error('Private videos and thumbnails must be encrypted.')
+  return parsed
 }

@@ -95,6 +95,7 @@ export interface HeardMessage {
   /** Server timestamp, ms since epoch. */
   ts: number
   /** Present for image messages. */
+  video?: Attachment
   image?: Attachment
 }
 

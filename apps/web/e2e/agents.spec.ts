@@ -37,6 +37,45 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   await expect(page.getByTestId('agent-token')).toContainText(agentId)
   await expect(page.getByTestId('agents')).toContainText('Jarvis')
 
+  // Setup is available for existing agents without copying their secret token.
+  await page.getByText('Setup prompt', { exact: true }).click()
+  const prompt = page.getByRole('textbox', { name: 'Setup prompt for Jarvis' })
+  const setup = await prompt.inputValue()
+  expect(setup).toContain(agentId)
+  expect(setup).toContain('http://localhost:6167')
+  expect(setup).toContain(`@ned_${stamp}:localhost`)
+  expect(setup).toContain('Ned’s laptop')
+  expect(setup).toContain('currently disabled')
+  expect(setup).not.toContain(token)
+  await page.evaluate(() => {
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          copied = value
+        },
+        readText: async () => copied,
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await expect(page.getByRole('status')).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setup)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error('Clipboard denied')
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await expect(page.getByRole('status')).toContainText('Select and copy')
+  await expect(prompt).toHaveValue(setup)
+
   // The token really is the agent's, and the agent carries its heard display name.
   const whoami = await request.get('http://localhost:6167/_matrix/client/v3/account/whoami', {
     headers: { Authorization: `Bearer ${token}` },
@@ -80,6 +119,7 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   page.on('dialog', (d) => d.accept())
   await page.getByRole('button', { name: 'Revoke' }).click()
   await expect(page.getByTestId('agents')).toContainText('revoked', { timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'Copy setup prompt' })).toHaveCount(0)
   expect(
     (
       await request.get('http://localhost:6167/_matrix/client/v3/account/whoami', {

@@ -7,11 +7,15 @@ import {
   loadOlder,
   roomMessages,
   sendImage,
+  sendVideo,
+  mediaUploadLimit,
   watchRoom,
   type HeardClient,
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
+import { AttachmentVideo } from '@/components/attachment-video'
+import { prepareVideo, VideoInputError } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoViewer } from '@/components/post-images'
@@ -66,13 +70,23 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
     setSending(true)
     setError(null)
     try {
-      for (const file of files)
-        await sendImage(heard.matrix, roomId, await prepareImage(file), file.name || 'Photo')
+      for (const file of files) {
+        if (file.type.startsWith('video/'))
+          await sendVideo(
+            heard.matrix,
+            roomId,
+            await prepareVideo(file, await mediaUploadLimit(heard.matrix)),
+            file.name || 'Video',
+          )
+        else await sendImage(heard.matrix, roomId, await prepareImage(file), file.name || 'Photo')
+      }
     } catch (err) {
       setError(
         err instanceof UploadTooLargeError
-          ? `That photo is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : 'Could not send the photo.',
+          ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
+          : err instanceof VideoInputError
+            ? err.message
+            : 'Could not send the file.',
       )
     } finally {
       setSending(false)
@@ -100,7 +114,11 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
                 <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
               </span>
             ) : null}
-            {m.image ? (
+            {m.video ? (
+              <div className="w-72 max-w-full">
+                <AttachmentVideo heard={heard} attachment={m.video} />
+              </div>
+            ) : m.image ? (
               <button
                 type="button"
                 aria-label={`Enlarge photo: ${m.body || 'Photo'}`}
@@ -133,6 +151,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
         <PhotoPicker
           id={`chat-photo-${roomId}`}
           testId="chat-photo-input"
+          video
           multiple
           disabled={sending}
           onPick={sendPhotos}

@@ -17,13 +17,21 @@ export interface ExportedRoom {
   name: string
   kind: string
   members: { userId: string; displayName: string | null }[]
-  messages: { eventId: string; sender: string; body: string; ts: number; image?: string }[]
+  messages: {
+    eventId: string
+    sender: string
+    body: string
+    ts: number
+    image?: string
+    video?: string
+  }[]
   posts: {
     eventId: string
     author: string
     body: string
     ts: number
     images: string[]
+    videos?: string[]
     comments: { eventId: string; sender: string; body: string; ts: number }[]
     via?: PostVia
   }[]
@@ -44,9 +52,14 @@ export interface ExportProgress {
 
 function extensionFor(mimetype: string): string {
   return (
-    { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' }[
-      mimetype
-    ] ?? 'bin'
+    {
+      'video/mp4': 'mp4',
+      'video/webm': 'webm',
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/gif': 'gif',
+      'image/webp': 'webp',
+    }[mimetype] ?? 'bin'
   )
 }
 
@@ -111,6 +124,7 @@ export async function collectExport(
         sender: m.sender,
         body: m.body,
         ts: m.ts,
+        ...(m.video ? { video: await mediaPath(m.video, m.eventId, 0) } : {}),
         ...(m.image ? { image: await mediaPath(m.image, m.eventId, 0) } : {}),
       })
     }
@@ -118,12 +132,16 @@ export async function collectExport(
     for (const p of roomPosts(room)) {
       const images: string[] = []
       for (const [n, image] of p.images.entries()) images.push(await mediaPath(image, p.eventId, n))
+      const videos: string[] = []
+      for (const [n, video] of (p.videos ?? []).entries())
+        videos.push(await mediaPath(video, p.eventId, p.images.length + n))
       posts.push({
         eventId: p.eventId,
         author: p.author,
         body: p.body,
         ts: p.ts,
         images,
+        ...(videos.length ? { videos } : {}),
         comments: comments(room, p.eventId).map((c) => ({
           eventId: c.eventId,
           sender: c.sender,

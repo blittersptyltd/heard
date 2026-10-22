@@ -7,6 +7,7 @@ export interface PublicPost {
   body: string
   ts: number
   editedAt?: number
+  videos?: { url: string; duration: number; thumbnailUrl?: string }[]
   images: { url: string; w?: number; h?: number; mimetype: string }[]
 }
 
@@ -25,7 +26,20 @@ interface PublicEvent {
   type: string
   content: Record<string, unknown>
 }
+const PUBLIC_VIDEO = z.object({
+  url: z.string().startsWith('mxc://'),
+  info: z.object({
+    mimetype: z.enum(['video/mp4', 'video/webm']),
+    size: z
+      .number()
+      .positive()
+      .max(24 * 1024 * 1024),
+    duration: z.number().positive().max(180_000),
+  }),
+  thumbnail: z.object({ url: z.string().startsWith('mxc://') }).optional(),
+})
 const CONTENT = z.object({
+  videos: z.array(PUBLIC_VIDEO).max(1).optional(),
   body: z.string().max(25_000),
   images: z
     .array(
@@ -67,7 +81,11 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
         )
           continue
         const next = CONTENT.safeParse(edit.content['m.new_content'])
-        if (!next.success || (!next.data.body.trim() && !next.data.images?.length)) continue
+        if (
+          !next.success ||
+          (!next.data.body.trim() && !next.data.images?.length && !next.data.videos?.length)
+        )
+          continue
         if (
           editedAt === undefined ||
           edit.origin_server_ts > editedAt ||
@@ -85,6 +103,15 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
           ts: original.origin_server_ts,
           body: parsed.data.body,
           ...(editedAt !== undefined ? { editedAt } : {}),
+          ...(parsed.data.videos?.length
+            ? {
+                videos: parsed.data.videos.map((v) => ({
+                  url: v.url,
+                  duration: v.info.duration,
+                  thumbnailUrl: v.thumbnail?.url,
+                })),
+              }
+            : {}),
           images: (parsed.data.images ?? []).map((image) => ({
             url: image.url,
             w: image.info?.w,
@@ -118,10 +145,13 @@ async function serviceToken(): Promise<string> {
   return token.value
 }
 
-async function matrixGet(path: string): Promise<Response> {
+async function matrixGet(path: string, range?: string): Promise<Response> {
   const env = serverEnv()
   return fetch(`${env.HOMESERVER_URL}${path}`, {
-    headers: { Authorization: `Bearer ${await serviceToken()}` },
+    headers: {
+      Authorization: `Bearer ${await serviceToken()}`,
+      ...(range ? { Range: range } : {}),
+    },
   })
 }
 
@@ -171,10 +201,11 @@ export async function loadPublicProfile(
 }
 
 /** Streams a public (unencrypted) media item through the service account. */
-export async function fetchPublicMedia(mxc: string): Promise<Response> {
+export async function fetchPublicMedia(mxc: string, range?: string): Promise<Response> {
   const match = /^mxc:\/\/([^/]+)\/(.+)$/.exec(mxc)
   if (!match) return new Response('bad mxc', { status: 400 })
   return matrixGet(
     `/_matrix/client/v1/media/download/${encodeURIComponent(match[1]!)}/${encodeURIComponent(match[2]!)}`,
+    range,
   )
 }

@@ -84,6 +84,22 @@ export default async function PublicProfilePage({
                 {post.editedAt ? ' · Edited' : ''}
               </p>
               {post.body ? <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p> : null}
+              {post.videos?.map((video) => (
+                <video
+                  key={video.url}
+                  controls
+                  playsInline
+                  preload="none"
+                  aria-label="Video player"
+                  className="mt-3 max-h-[65dvh] w-full rounded-lg bg-black"
+                  src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
+                  poster={
+                    video.thumbnailUrl
+                      ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
+                      : undefined
+                  }
+                />
+              ))}
               {post.images.length ? (
                 <ImageCarousel>
                   {post.images.map((image, i) => (

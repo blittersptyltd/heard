@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   MAX_POST_LENGTH,
+  mediaUploadLimit,
   firstPostLink,
   type LinkPreview,
   postTextSchema,
@@ -13,6 +14,8 @@ import {
   uploadAttachment,
   type HeardClient,
 } from '@heard/core'
+import { AttachmentVideo } from '@/components/attachment-video'
+import { prepareVideo, VideoInputError } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
 import { fetchLinkPreview, PreviewCard, type FetchedPreview } from '@/components/link-preview'
 import { AttachmentImage } from '@/components/attachment-image'
@@ -78,6 +81,7 @@ export function PostComposer({
     el.style.height = 'auto'
     el.style.height = `${Math.min(320, Math.max(80, el.scrollHeight))}px`
   }, [text])
+  const [existingVideos, setExistingVideos] = useState(post?.videos ?? [])
   const [existingImages, setExistingImages] = useState(post?.images ?? [])
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
@@ -98,7 +102,7 @@ export function PostComposer({
     if (
       busy ||
       loadingPreview ||
-      (!body && files.length === 0 && existingImages.length === 0) ||
+      (!body && files.length === 0 && existingImages.length === 0 && existingVideos.length === 0) ||
       !target
     )
       return
@@ -107,9 +111,18 @@ export function PostComposer({
       const room = heard.matrix.getRoom(target.roomId)
       if (!room) throw new Error('no room')
       const images = [...existingImages]
+      const videos = [...existingVideos]
       for (const [i, file] of files.entries()) {
-        setBusy(`Uploading photo ${i + 1} of ${files.length}…`)
-        images.push(await uploadAttachment(heard.matrix, room, await prepareImage(file)))
+        setBusy(`Uploading file ${i + 1} of ${files.length}…`)
+        if (file.type.startsWith('video/')) {
+          videos.push(
+            await uploadAttachment(
+              heard.matrix,
+              room,
+              await prepareVideo(file, await mediaUploadLimit(heard.matrix)),
+            ),
+          )
+        } else images.push(await uploadAttachment(heard.matrix, room, await prepareImage(file)))
       }
       let preview: LinkPreview | undefined
       if (activePreview) {
@@ -128,8 +141,8 @@ export function PostComposer({
       if (activePreview?.image && typeof activePreview.image !== 'string' && preview)
         preview.image = activePreview.image
       setBusy(post ? 'Saving…' : 'Posting…')
-      if (post) await editPost(heard.matrix, post, body, images, preview)
-      else await createPost(heard.matrix, target.roomId, body, images, preview)
+      if (post) await editPost(heard.matrix, post, body, images, preview, videos)
+      else await createPost(heard.matrix, target.roomId, body, images, preview, videos)
       setLinkPreview(null)
       setText('')
       setFiles([])
@@ -137,10 +150,12 @@ export function PostComposer({
     } catch (err) {
       setError(
         err instanceof UploadTooLargeError
-          ? `That photo is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : post
-            ? 'Could not save changes. Try again.'
-            : 'Could not post. Try again.',
+          ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
+          : err instanceof VideoInputError
+            ? err.message
+            : post
+              ? 'Could not save changes. Try again.'
+              : 'Could not post. Try again.',
       )
     } finally {
       setBusy(null)
@@ -201,6 +216,18 @@ export function PostComposer({
           ) : null}
         </div>
       )}
+      {existingVideos.map((video, index) => (
+        <div key={video.file?.url ?? video.url}>
+          <AttachmentVideo heard={heard} attachment={video} />
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => setExistingVideos((v) => v.filter((_, i) => i !== index))}
+          >
+            Remove video
+          </button>
+        </div>
+      ))}
       {existingImages.length > 0 && (
         <div className="my-3 flex flex-wrap gap-2">
           {existingImages.map((image, index) => (
@@ -221,20 +248,44 @@ export function PostComposer({
       )}
       {previews.length ? (
         <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
-          {previews.map((src, i) => (
-            // eslint-disable-next-line @next/next/no-img-element -- local preview
-            <img
-              key={src}
-              src={src}
-              alt=""
-              className="h-20 w-20 shrink-0 rounded object-cover"
-              onClick={() => {
-                if (!busy) setFiles((f) => f.filter((_, j) => j !== i))
-              }}
-            />
-          ))}
+          {previews.map((src, i) =>
+            files[i]?.type.startsWith('video/') ? (
+              <div key={src} className="shrink-0">
+                <video
+                  src={src}
+                  controls
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="h-20 w-28"
+                  aria-label="Selected video"
+                />
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => setFiles((f) => f.filter((_, j) => j !== i))}
+                >
+                  Remove video
+                </button>
+              </div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- local preview
+              <img
+                key={src}
+                src={src}
+                alt=""
+                className="h-20 w-20 shrink-0 rounded object-cover"
+                onClick={() => {
+                  if (!busy) setFiles((f) => f.filter((_, j) => j !== i))
+                }}
+              />
+            ),
+          )}
         </div>
       ) : null}
+      <p className="mt-2 text-xs text-gray-500">
+        Videos: MP4 or WebM, up to 3 minutes and 24 MB. Your server may allow less.
+      </p>
       {error ? (
         <p data-testid="composer-error" className="mt-2 text-sm text-red-600">
           {error}
@@ -244,11 +295,28 @@ export function PostComposer({
         <PhotoPicker
           id={photoInputId}
           testId="post-photo-input"
+          video
           multiple
           disabled={busy !== null}
-          onPick={(picked) =>
-            setFiles((f) => [...f, ...picked].slice(0, Math.max(0, 6 - existingImages.length)))
-          }
+          onPick={(picked) => {
+            const next = [...files, ...picked]
+            if (
+              existingVideos.length + next.filter((f) => f.type.startsWith('video/')).length >
+              1
+            ) {
+              setError('Choose one video per post.')
+              return
+            }
+            if (
+              existingImages.length + next.filter((f) => !f.type.startsWith('video/')).length >
+              6
+            ) {
+              setError('Choose up to six photos per post.')
+              return
+            }
+            setError(null)
+            setFiles(next)
+          }}
         />
         {!post && audiences.length > 1 ? (
           <select
@@ -280,7 +348,10 @@ export function PostComposer({
           disabled={
             busy !== null ||
             loadingPreview ||
-            (!text.trim() && files.length === 0 && existingImages.length === 0)
+            (!text.trim() &&
+              files.length === 0 &&
+              existingImages.length === 0 &&
+              existingVideos.length === 0)
           }
           className="ml-auto h-10 rounded-full bg-gray-900 px-5 text-sm font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
         >

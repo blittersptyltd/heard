@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { EventType, MsgType, type MatrixClient, type Room } from 'matrix-js-sdk'
 import {
   decryptAttachment,
@@ -11,7 +12,7 @@ export interface Attachment {
   file?: IEncryptedFile & { url: string }
   /** Plain mxc url. Present in unencrypted rooms only. */
   url?: string
-  info: { mimetype: string; size: number; w?: number; h?: number }
+  info: { mimetype: string; size: number; w?: number; h?: number; duration?: number }
   /** Optional small preview, same encryption rules as the main file. */
   thumbnail?: Attachment
 }
@@ -21,6 +22,7 @@ export interface UploadInput {
   mimetype: string
   width?: number
   height?: number
+  duration?: number
   thumbnail?: { blob: Blob; mimetype: string; width: number; height: number }
 }
 
@@ -81,7 +83,13 @@ export async function uploadAttachment(
   const main = await uploadOne(client, encrypted, input.blob, input.mimetype)
   const attachment: Attachment = {
     ...main,
-    info: { mimetype: input.mimetype, size: input.blob.size, w: input.width, h: input.height },
+    info: {
+      mimetype: input.mimetype,
+      size: input.blob.size,
+      w: input.width,
+      h: input.height,
+      duration: input.duration,
+    },
   }
   if (input.thumbnail) {
     const thumb = await uploadOne(client, encrypted, input.thumbnail.blob, input.thumbnail.mimetype)
@@ -124,11 +132,35 @@ export async function sendImage(
   input: UploadInput,
   body = 'Photo',
 ): Promise<string> {
+  return sendMedia(client, roomId, input, body, MsgType.Image)
+}
+
+export async function sendVideo(
+  client: MatrixClient,
+  roomId: string,
+  input: UploadInput,
+  body = 'Video',
+): Promise<string> {
+  videoInfoSchema.parse({
+    mimetype: input.mimetype,
+    size: input.blob.size,
+    duration: input.duration,
+  })
+  return sendMedia(client, roomId, input, body, MsgType.Video)
+}
+
+async function sendMedia(
+  client: MatrixClient,
+  roomId: string,
+  input: UploadInput,
+  body: string,
+  msgtype: MsgType,
+): Promise<string> {
   const room = client.getRoom(roomId)
   if (!room) throw new Error('heard: unknown room')
   const attachment = await uploadAttachment(client, room, input)
   const content: Record<string, unknown> = {
-    msgtype: MsgType.Image,
+    msgtype,
     body,
     info: {
       ...attachment.info,
@@ -147,6 +179,24 @@ export async function sendImage(
 /** Reads an m.image message's attachment, if any. */
 export function imageAttachmentOf(content: Record<string, unknown>): Attachment | null {
   if (content['msgtype'] !== MsgType.Image) return null
+  return mediaAttachmentOf(content)
+}
+
+export const MAX_VIDEO_BYTES = 24 * 1024 * 1024
+export const MAX_VIDEO_DURATION_MS = 180_000
+export const videoInfoSchema = z.object({
+  mimetype: z.enum(['video/mp4', 'video/webm']),
+  size: z.number().positive().max(MAX_VIDEO_BYTES),
+  duration: z.number().positive().max(MAX_VIDEO_DURATION_MS),
+})
+
+export function videoAttachmentOf(content: Record<string, unknown>): Attachment | null {
+  if (content['msgtype'] !== MsgType.Video || !videoInfoSchema.safeParse(content['info']).success)
+    return null
+  return mediaAttachmentOf(content)
+}
+
+function mediaAttachmentOf(content: Record<string, unknown>): Attachment | null {
   const info = (content['info'] ?? {}) as Record<string, unknown>
   const file = content['file'] as (IEncryptedFile & { url: string }) | undefined
   const url = content['url'] as string | undefined
@@ -162,6 +212,7 @@ export function imageAttachmentOf(content: Record<string, unknown>): Attachment 
       size: Number(info['size'] ?? 0),
       w: info['w'] as number | undefined,
       h: info['h'] as number | undefined,
+      duration: info['duration'] as number | undefined,
     },
     thumbnail:
       thumbFile || thumbUrl
