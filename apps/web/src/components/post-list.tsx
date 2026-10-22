@@ -592,7 +592,7 @@ function PostItem({
       ) : (
         <>
           <div className="focus-images">
-            <PostImages heard={heard} images={post.images} />
+            <PostImages heard={heard} images={post.images} zoomable />
           </div>
           <PostLinkPreview
             key={`${post.eventId}:${post.editedAt ?? 0}`}

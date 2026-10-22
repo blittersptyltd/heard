@@ -12,6 +12,7 @@ export function AttachmentImage({
   alt = '',
   className = '',
   fit = 'cover',
+  fullResolution = false,
 }: {
   heard: HeardClient
   attachment: Attachment
@@ -19,10 +20,11 @@ export function AttachmentImage({
   className?: string
   /** `contain` fills a carousel frame without cropping. `cover` is a single photo. */
   fit?: 'cover' | 'contain'
+  fullResolution?: boolean
 }) {
   const [loaded, setLoaded] = useState<Record<string, string>>({})
   const [full, setFull] = useState(false)
-  const source = full || !attachment.thumbnail ? attachment : attachment.thumbnail
+  const source = fullResolution || full || !attachment.thumbnail ? attachment : attachment.thumbnail
   const key = source.file?.url ?? source.url ?? ''
   const src = cache.get(key) ?? loaded[key] ?? null
 
