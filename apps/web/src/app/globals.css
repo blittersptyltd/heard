@@ -566,10 +566,32 @@ body {
   cursor: pointer;
 }
 
+.home-presentation .masonry-content {
+  display: flow-root;
+}
+.post-link-preview {
+  margin: 0.75rem;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.link-preview .preview-image,
+.link-preview [data-testid='attachment-loading'] {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.91;
+  object-fit: cover;
+  border-radius: 0;
+}
+.link-preview .preview-caption {
+  padding: 1rem;
+  border-top: 1px solid #8882;
+}
 .link-preview {
   background: var(--background);
   overflow-wrap: anywhere;
   color: var(--foreground);
+  isolation: isolate;
 }
 .link-preview:focus-visible {
   outline: 3px solid #6366f1;

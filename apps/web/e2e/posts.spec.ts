@@ -291,7 +291,7 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
 })
 
-test('link previews are opt-in, encrypted with posts and retained after reload', async ({
+test('link previews load automatically, stay separated and survive encrypted reload', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
@@ -327,7 +327,6 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
   await page.getByTestId('create-post').locator('summary').click()
   await page.getByLabel('Share something').fill('A website worth sharing https://example.com/')
   expect(previewRequests).toBe(0)
-  await page.getByRole('button', { name: 'Add link preview', exact: true }).click()
   await expect(page.getByTestId('link-preview')).toContainText('Example preview')
   await expect(page.getByTestId('link-preview').locator('img')).toHaveJSProperty(
     'naturalWidth',
@@ -335,7 +334,10 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
   )
   await page.getByRole('button', { name: 'Remove preview' }).click()
   await expect(page.getByTestId('link-preview')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Add link preview', exact: true }).click()
+  await page.waitForTimeout(800)
+  expect(previewRequests).toBe(1)
+  await page.getByLabel('Share something').fill('No link for now')
+  await page.getByLabel('Share something').fill('A website worth sharing https://example.com/')
   await expect(page.getByRole('button', { name: 'Remove preview' })).toBeVisible()
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByLabel('Share something')).toHaveValue('')
@@ -361,15 +363,47 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
   await page.screenshot({ path: '/tmp/heard-link-preview-mobile.png' })
   expect(previewRequests).toBe(2)
 
-  // A post without saved metadata never fetches until the reader asks.
+  // A link posted without saved metadata loads automatically when it enters view.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByTestId('create-post').locator('summary').click()
   await page.getByLabel('Share something').fill('Older link https://example.com/')
+  await expect(page.getByRole('button', { name: 'Remove preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove preview' }).click()
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByLabel('Share something')).toHaveValue('')
-  await page.getByTestId('posts').getByRole('button', { name: 'Load preview', exact: true }).click()
   await expect(page.getByTestId('posts').getByTestId('link-preview')).toHaveCount(2)
-  expect(previewRequests).toBe(3)
+  expect(previewRequests).toBe(4)
+  await expect(page.getByRole('button', { name: /^(Add link preview|Load preview)$/ })).toHaveCount(
+    0,
+  )
+  for (let i = 0; i < 4; i++) {
+    await page.getByLabel('Share something').fill('A little update from today. '.repeat(i + 1))
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(page.getByLabel('Share something')).toHaveValue('')
+  }
+  await expect(page.getByTestId('post')).toHaveCount(6)
+  // Acknowledging a send swaps the pending event for a new DOM card. Its height must still be measured.
+  await expect
+    .poll(async () =>
+      page
+        .getByTestId('posts')
+        .locator(':scope > li')
+        .evaluateAll((items) => {
+          const rects = items.map((item) => item.firstElementChild!.getBoundingClientRect())
+          return rects.every((a, i) =>
+            rects.every(
+              (b, j) =>
+                i === j ||
+                a.right <= b.left ||
+                b.right <= a.left ||
+                a.bottom <= b.top ||
+                b.bottom <= a.top,
+            ),
+          )
+        }),
+    )
+    .toBe(true)
+  await page.screenshot({ path: '/tmp/heard-auto-preview-layout.png', fullPage: true })
   await page.unroute('**/api/link-preview')
 
   // Exercise the real server route: authenticated requests cannot reach local infrastructure.
@@ -424,18 +458,17 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await expect(focus).not.toContainText('Discard this draft')
   await focus.getByLabel('Post options').click()
   await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await page.route('**/api/link-preview', async (route) =>
+    route.fulfill({
+      json: { url: 'https://example.com/', title: 'Added by editing', description: 'New preview' },
+    }),
+  )
   await focus.getByLabel('Edit post text').fill('Updated post https://example.com/')
   await focus.getByRole('button', { name: 'Remove photo 1', exact: true }).click()
   await focus.getByTestId('post-photo-input').setInputFiles([
     { name: 'new-one.png', mimeType: 'image/png', buffer },
     { name: 'new-two.png', mimeType: 'image/png', buffer },
   ])
-  await page.route('**/api/link-preview', async (route) =>
-    route.fulfill({
-      json: { url: 'https://example.com/', title: 'Added by editing', description: 'New preview' },
-    }),
-  )
-  await focus.getByRole('button', { name: 'Add link preview', exact: true }).click()
   await expect(focus.getByRole('button', { name: 'Remove preview', exact: true })).toBeVisible()
   await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
@@ -467,4 +500,42 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await expect(focus).toContainText('Mobile edit')
   await expect(focus.getByTestId('link-preview')).toHaveCount(0)
   await page.screenshot({ path: '/tmp/heard-edited-post-mobile.png' })
+})
+
+test('automatic previews ignore stale results and allow posting when a preview fails', async ({
+  page,
+}) => {
+  await join(page, 'autolinks_' + Date.now().toString(36), 'Auto preview tester')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByTestId('create-post').locator('summary').click()
+  let releaseOld: () => void = () => {}
+  const oldGate = new Promise<void>((resolve) => {
+    releaseOld = resolve
+  })
+  await page.route('**/api/link-preview', async (route) => {
+    const { url } = route.request().postDataJSON()
+    if (url === 'https://example.com/old') {
+      await oldGate
+      await route.fulfill({ json: { url, title: 'Old result', description: '' } })
+    } else {
+      await route.fulfill({ status: 422, json: { error: 'preview_unavailable' } })
+    }
+  })
+  const started = page.waitForRequest('**/api/link-preview')
+  await page.getByLabel('Share something').fill('https://example.com/old')
+  await started
+  await page.getByLabel('Share something').fill('https://example.com/new')
+  const oldFinished = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/link-preview') &&
+      response.request().postDataJSON().url === 'https://example.com/old',
+  )
+  releaseOld()
+  await oldFinished
+  await expect(page.getByText('The link will be included without a preview.')).toBeVisible()
+  await expect(page.getByTestId('link-preview')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Post', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByTestId('post')).toContainText('https://example.com/new')
+  await expect(page.getByText('Old result')).toHaveCount(0)
 })

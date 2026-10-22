@@ -51,8 +51,26 @@ export function PostComposer({
       ? { url: firstPostLink(post.body) ?? post.preview.url, data: post.preview }
       : null,
   )
-  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [dismissedLink, setDismissedLink] = useState<string | null>(null)
+  const [failedLink, setFailedLink] = useState<string | null>(null)
   const activePreview = linkPreview && linkPreview.url === link ? linkPreview.data : null
+  const loadingPreview = !!link && !activePreview && dismissedLink !== link && failedLink !== link
+  useEffect(() => {
+    if (!link || activePreview || dismissedLink === link || failedLink === link) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const data = await fetchLinkPreview(heard, link)
+        if (!cancelled) setLinkPreview({ url: link, data })
+      } catch {
+        if (!cancelled) setFailedLink(link)
+      }
+    }, 600)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [heard, link, activePreview, dismissedLink, failedLink])
   useEffect(() => {
     const el = editor.current
     if (!el) return
@@ -138,7 +156,14 @@ export function PostComposer({
         autoFocus={!!post}
         disabled={busy !== null}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          if (firstPostLink(e.target.value) !== link) {
+            setDismissedLink(null)
+            setFailedLink(null)
+            setLinkPreview(null)
+          }
+          setText(e.target.value)
+        }}
         placeholder="Share something"
         rows={3}
         maxLength={MAX_POST_LENGTH}
@@ -158,36 +183,21 @@ export function PostComposer({
                 type="button"
                 disabled={busy !== null}
                 className="mt-2 text-sm underline"
-                onClick={() => setLinkPreview(null)}
+                onClick={() => {
+                  setDismissedLink(link)
+                  setLinkPreview(null)
+                }}
               >
                 Remove preview
               </button>
             </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={loadingPreview || busy !== null}
-                className="text-sm underline"
-                onClick={async () => {
-                  setLoadingPreview(true)
-                  setError(null)
-                  try {
-                    setLinkPreview({ url: link, data: await fetchLinkPreview(heard, link) })
-                  } catch {
-                    setError('Preview unavailable. You can still post the link.')
-                  } finally {
-                    setLoadingPreview(false)
-                  }
-                }}
-              >
-                {loadingPreview ? 'Loading preview…' : 'Add link preview'}
-              </button>
-              <p className="mt-1 text-xs text-gray-500">
-                Shares this link with heard’s preview service. The preview is saved with your post.
-              </p>
-            </>
-          )}
+          ) : loadingPreview ? (
+            <p role="status" className="text-sm text-gray-500">
+              Loading preview…
+            </p>
+          ) : failedLink === link ? (
+            <p className="text-sm text-gray-500">The link will be included without a preview.</p>
+          ) : null}
         </div>
       )}
       {existingImages.length > 0 && (

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -78,7 +79,9 @@ export function PostList({
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }, [])
   const grid = useRef<HTMLOListElement>(null)
-  useEffect(() => {
+  const hasLeading = Boolean(leading)
+  const postKeys = posts.map((post) => post.eventId).join(',')
+  useLayoutEffect(() => {
     if (presentation !== 'home' || !grid.current) return
     const desktop = window.matchMedia('(min-width: 1024px)')
     const elements = Array.from(grid.current.children) as HTMLLIElement[]
@@ -102,7 +105,7 @@ export function PostList({
       observer.disconnect()
       desktop.removeEventListener('change', resize)
     }
-  }, [presentation, posts.length])
+  }, [presentation, postKeys, mobile, hasLeading])
   return (
     <div
       className={`post-layout ${selected ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : ''}`}
