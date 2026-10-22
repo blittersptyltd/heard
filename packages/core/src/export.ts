@@ -55,6 +55,7 @@ function extensionFor(mimetype: string): string {
     {
       'video/mp4': 'mp4',
       'video/webm': 'webm',
+      'video/quicktime': 'mov',
       'image/jpeg': 'jpg',
       'image/png': 'png',
       'image/gif': 'gif',

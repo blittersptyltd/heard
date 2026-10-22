@@ -15,7 +15,7 @@ import {
   type HeardClient,
 } from '@heard/core'
 import { AttachmentVideo } from '@/components/attachment-video'
-import { prepareVideo, VideoInputError } from '@/lib/client/videos'
+import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
 import { fetchLinkPreview, PreviewCard, type FetchedPreview } from '@/components/link-preview'
 import { AttachmentImage } from '@/components/attachment-image'
@@ -114,7 +114,7 @@ export function PostComposer({
       const videos = [...existingVideos]
       for (const [i, file] of files.entries()) {
         setBusy(`Uploading file ${i + 1} of ${files.length}…`)
-        if (file.type.startsWith('video/')) {
+        if (isVideoFile(file)) {
           videos.push(
             await uploadAttachment(
               heard.matrix,
@@ -249,7 +249,7 @@ export function PostComposer({
       {previews.length ? (
         <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
           {previews.map((src, i) =>
-            files[i]?.type.startsWith('video/') ? (
+            files[i] && isVideoFile(files[i]) ? (
               <div key={src} className="shrink-0">
                 <video
                   src={src}
@@ -284,7 +284,7 @@ export function PostComposer({
         </div>
       ) : null}
       <p className="mt-2 text-xs text-gray-500">
-        Videos: MP4 or WebM, up to 3 minutes and 24 MB. Your server may allow less.
+        Videos: MP4, MOV or WebM, up to 3 minutes and 24 MB. Your server may allow less.
       </p>
       {error ? (
         <p data-testid="composer-error" className="mt-2 text-sm text-red-600">
@@ -300,17 +300,11 @@ export function PostComposer({
           disabled={busy !== null}
           onPick={(picked) => {
             const next = [...files, ...picked]
-            if (
-              existingVideos.length + next.filter((f) => f.type.startsWith('video/')).length >
-              1
-            ) {
+            if (existingVideos.length + next.filter((f) => isVideoFile(f)).length > 1) {
               setError('Choose one video per post.')
               return
             }
-            if (
-              existingImages.length + next.filter((f) => !f.type.startsWith('video/')).length >
-              6
-            ) {
+            if (existingImages.length + next.filter((f) => !isVideoFile(f)).length > 6) {
               setError('Choose up to six photos per post.')
               return
             }

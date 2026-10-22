@@ -29,7 +29,7 @@ export function PhotoPicker({
         id={id}
         data-testid={testId}
         type="file"
-        accept={video ? 'image/*,video/mp4,video/webm' : 'image/*'}
+        accept={video ? 'image/*,video/*' : 'image/*'}
         multiple={multiple}
         disabled={disabled}
         className="sr-only"

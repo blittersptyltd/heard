@@ -15,7 +15,7 @@ import {
   type Attachment,
 } from '@heard/core'
 import { AttachmentVideo } from '@/components/attachment-video'
-import { prepareVideo, VideoInputError } from '@/lib/client/videos'
+import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoViewer } from '@/components/post-images'
@@ -71,7 +71,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
     setError(null)
     try {
       for (const file of files) {
-        if (file.type.startsWith('video/'))
+        if (isVideoFile(file))
           await sendVideo(
             heard.matrix,
             roomId,

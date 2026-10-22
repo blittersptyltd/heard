@@ -29,7 +29,7 @@ interface PublicEvent {
 const PUBLIC_VIDEO = z.object({
   url: z.string().startsWith('mxc://'),
   info: z.object({
-    mimetype: z.enum(['video/mp4', 'video/webm']),
+    mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
     size: z
       .number()
       .positive()

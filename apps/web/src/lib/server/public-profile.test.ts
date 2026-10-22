@@ -47,7 +47,7 @@ it('ignores other authors, invalid content, and edits without a loaded original'
 it('preserves public video metadata through edits and rejects encrypted-only video descriptors', () => {
   const video = {
     url: 'mxc://local/video',
-    info: { mimetype: 'video/mp4', size: 1000, duration: 2000 },
+    info: { mimetype: 'video/quicktime', size: 1000, duration: 2000 },
     thumbnail: { url: 'mxc://local/poster' },
   }
   const source = { ...original, content: { body: '', videos: [video] } }

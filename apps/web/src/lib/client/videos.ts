@@ -9,12 +9,32 @@ import {
 
 export class VideoInputError extends Error {}
 
+/** Some camera pickers omit MIME metadata; infer only recognised video extensions. */
+export function videoMimeType(file: Pick<File, 'type' | 'name'>): string {
+  const type = file.type.toLowerCase().split(';')[0]?.trim() ?? ''
+  if (type && type !== 'application/octet-stream') return type
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  return (
+    (
+      { mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' } as Record<
+        string,
+        string
+      >
+    )[extension ?? ''] ?? type
+  )
+}
+
+export function isVideoFile(file: Pick<File, 'type' | 'name'>): boolean {
+  return videoMimeType(file).startsWith('video/')
+}
+
 /** Validate and create a poster locally, before any private bytes leave the device. */
 export async function prepareVideo(file: File, serverLimit: number): Promise<UploadInput> {
   const limit = Math.min(serverLimit, MAX_VIDEO_BYTES)
   if (file.size > limit) throw new UploadTooLargeError(file.size, limit)
-  if (!['video/mp4', 'video/webm'].includes(file.type))
-    throw new VideoInputError('Choose an MP4 or WebM video. Export other formats as MP4 first.')
+  const mimetype = videoMimeType(file)
+  if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mimetype))
+    throw new VideoInputError('Choose an MP4, MOV or WebM video.')
   const video = document.createElement('video')
   const url = URL.createObjectURL(file)
   video.muted = true
@@ -56,7 +76,7 @@ export async function prepareVideo(file: File, serverLimit: number): Promise<Upl
     if (!poster) throw new VideoInputError('Could not create a video preview.')
     return {
       blob: file,
-      mimetype: file.type,
+      mimetype,
       width: video.videoWidth,
       height: video.videoHeight,
       duration,

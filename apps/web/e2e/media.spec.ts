@@ -7,6 +7,12 @@ const VIDEO = Buffer.from(
   'base64',
 )
 
+// QuickTime container with H.264 video, matching the camera picker MIME type.
+const MOV = Buffer.from(
+  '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',
+  'base64',
+)
+
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/wMAAgQB/Zj9m+YAAAAASUVORK5CYII=',
   'base64',
@@ -35,200 +41,210 @@ async function person(browser: Browser, username: string, name: string): Promise
   return page
 }
 
-test('photos in a post and in a DM are encrypted on the way and visible on the other side', async ({
-  browser,
-}) => {
-  const stamp = Date.now().toString(36)
-  const jo = await person(browser, `jo_${stamp}`, 'Jo')
-  const kim = await person(browser, `kim_${stamp}`, 'Kim')
+for (const clip of [
+  { name: 'clip.webm', mimeType: 'video/webm', buffer: VIDEO },
+  { name: 'camera.MOV', mimeType: 'video/quicktime', buffer: MOV },
+]) {
+  test(`photos and ${clip.mimeType} video in posts and DMs are encrypted and playable`, async ({
+    browser,
+  }) => {
+    const stamp = Date.now().toString(36)
+    const jo = await person(browser, `jo_${stamp}`, 'Jo')
+    const kim = await person(browser, `kim_${stamp}`, 'Kim')
 
-  // Jo posts a photo.
-  await jo.getByTestId('create-post').locator('summary').click()
-  await jo
-    .getByTestId('post-photo-input')
-    .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
-  await expect(jo.getByTestId('composer-previews').locator('img')).toHaveCount(1)
-  if (!(await jo.getByLabel('Share something').isVisible()))
+    // Jo posts a photo.
     await jo.getByTestId('create-post').locator('summary').click()
-  await jo.getByLabel('Share something').fill(`photo post ${stamp}`)
-  await jo.getByRole('button', { name: 'Post', exact: true }).click()
-  await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, {
-    timeout: 30_000,
-  })
+    await jo
+      .getByTestId('post-photo-input')
+      .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
+    await expect(jo.getByTestId('composer-previews').locator('img')).toHaveCount(1)
+    if (!(await jo.getByLabel('Share something').isVisible()))
+      await jo.getByTestId('create-post').locator('summary').click()
+    await jo.getByLabel('Share something').fill(`photo post ${stamp}`)
+    await jo.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, {
+      timeout: 30_000,
+    })
 
-  // Kim connects, Jo accepts; Kim sees the photo rendered on Jo's profile.
-  await jo.goto('/settings')
-  const link = (await jo.getByTestId('share-link').textContent())?.trim() ?? ''
-  await kim.goto(link)
-  await kim.getByRole('button', { name: 'Connect' }).click()
-  await jo.goto('/connections')
-  await expect(jo.getByTestId('requests')).toContainText('Kim', { timeout: 30_000 })
-  await jo.getByRole('button', { name: 'Accept' }).click()
-  await expect(kim.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
-  const img = kim.getByTestId('post-images').locator('img').first()
-  await expect(img).toBeVisible({ timeout: 30_000 })
-  expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    // Kim connects, Jo accepts; Kim sees the photo rendered on Jo's profile.
+    await jo.goto('/settings')
+    const link = (await jo.getByTestId('share-link').textContent())?.trim() ?? ''
+    await kim.goto(link)
+    await kim.getByRole('button', { name: 'Connect' }).click()
+    await jo.goto('/connections')
+    await expect(jo.getByTestId('requests')).toContainText('Kim', { timeout: 30_000 })
+    await jo.getByRole('button', { name: 'Accept' }).click()
+    await expect(kim.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
+    const img = kim.getByTestId('post-images').locator('img').first()
+    await expect(img).toBeVisible({ timeout: 30_000 })
+    expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
 
-  // On the wire the post is m.room.encrypted; no media url is visible to the server.
-  const wire = await kim.evaluate(async () => {
-    const h = (
-      window as unknown as {
-        __heard: {
-          matrix: {
-            getRooms(): {
-              name: string
-              getLiveTimeline(): { getEvents(): { getType(): string; getWireContent(): unknown }[] }
-            }[]
+    // On the wire the post is m.room.encrypted; no media url is visible to the server.
+    const wire = await kim.evaluate(async () => {
+      const h = (
+        window as unknown as {
+          __heard: {
+            matrix: {
+              getRooms(): {
+                name: string
+                getLiveTimeline(): {
+                  getEvents(): { getType(): string; getWireContent(): unknown }[]
+                }
+              }[]
+            }
           }
         }
-      }
-    ).__heard
-    const room = h.matrix.getRooms().find((r) => r.name === 'Jo')!
-    return room
-      .getLiveTimeline()
-      .getEvents()
-      .filter((e) => e.getType() === 'au.heard.post')
-      .map((e) => JSON.stringify(e.getWireContent()))
-      .join('')
-  })
-  expect(wire).toContain('ciphertext')
-  expect(wire).not.toContain('mxc://')
+      ).__heard
+      const room = h.matrix.getRooms().find((r) => r.name === 'Jo')!
+      return room
+        .getLiveTimeline()
+        .getEvents()
+        .filter((e) => e.getType() === 'au.heard.post')
+        .map((e) => JSON.stringify(e.getWireContent()))
+        .join('')
+    })
+    expect(wire).toContain('ciphertext')
+    expect(wire).not.toContain('mxc://')
 
-  // Kim sends a photo in a DM; Jo sees it.
-  const chatPhoto = await sharp({
-    create: { width: 1600, height: 1000, channels: 3, background: '#287ca0' },
-  })
-    .jpeg()
-    .toBuffer()
-  await kim.getByRole('button', { name: 'Message' }).click()
-  await expect(kim).toHaveURL(/\/dm\//, { timeout: 30_000 })
-  await kim
-    .getByTestId('chat-photo-input')
-    .setInputFiles({ name: 'chat.jpg', mimeType: 'image/jpeg', buffer: chatPhoto })
-  await expect(kim.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
-    timeout: 30_000,
-  })
-  await jo.goto('/home')
-  await jo
-    .locator('summary')
-    .filter({ hasText: /^Messages/ })
-    .click()
-  await jo.getByRole('button', { name: 'Accept' }).click()
-  await expect(jo).toHaveURL(/\/dm\//, { timeout: 30_000 })
-  await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
-    timeout: 30_000,
-  })
+    // Kim sends a photo in a DM; Jo sees it.
+    const chatPhoto = await sharp({
+      create: { width: 1600, height: 1000, channels: 3, background: '#287ca0' },
+    })
+      .jpeg()
+      .toBuffer()
+    await kim.getByRole('button', { name: 'Message' }).click()
+    await expect(kim).toHaveURL(/\/dm\//, { timeout: 30_000 })
+    await kim
+      .getByTestId('chat-photo-input')
+      .setInputFiles({ name: 'chat.jpg', mimeType: 'image/jpeg', buffer: chatPhoto })
+    await expect(kim.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
+      timeout: 30_000,
+    })
+    await jo.goto('/home')
+    await jo
+      .locator('summary')
+      .filter({ hasText: /^Messages/ })
+      .click()
+    await jo.getByRole('button', { name: 'Accept' }).click()
+    await expect(jo).toHaveURL(/\/dm\//, { timeout: 30_000 })
+    await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
+      timeout: 30_000,
+    })
 
-  // Both sender and recipient can enlarge the encrypted image and return to the chat.
-  for (const [page, viewport] of [
-    [kim, { width: 1440, height: 1000 }],
-    [jo, { width: 390, height: 844 }],
-  ] as const) {
-    await page.setViewportSize(viewport)
-    await page.getByLabel('Message', { exact: true }).fill('Draft stays here')
-    const enlarge = page.getByRole('button', { name: 'Enlarge photo: chat.jpg' })
-    await enlarge.click()
-    const viewer = page.getByRole('dialog', { name: 'Full-size photo' })
-    await expect(viewer).toBeVisible()
-    const photo = viewer.getByRole('img', { name: 'Full-size photo' })
+    // Both sender and recipient can enlarge the encrypted image and return to the chat.
+    for (const [page, viewport] of [
+      [kim, { width: 1440, height: 1000 }],
+      [jo, { width: 390, height: 844 }],
+    ] as const) {
+      await page.setViewportSize(viewport)
+      await page.getByLabel('Message', { exact: true }).fill('Draft stays here')
+      const enlarge = page.getByRole('button', { name: 'Enlarge photo: chat.jpg' })
+      await enlarge.click()
+      const viewer = page.getByRole('dialog', { name: 'Full-size photo' })
+      await expect(viewer).toBeVisible()
+      const photo = viewer.getByRole('img', { name: 'Full-size photo' })
+      await expect
+        .poll(() => photo.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+        .toBe(1600)
+      const bounds = (await photo.boundingBox())!
+      expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2)
+      expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2)
+      await page.keyboard.press('Escape')
+      await expect(viewer).toHaveCount(0)
+      await expect(enlarge).toBeFocused()
+      await expect(page.getByLabel('Message', { exact: true })).toHaveValue('Draft stays here')
+      await enlarge.press('Enter')
+      await page.getByRole('button', { name: 'Close photo', exact: true }).click()
+      await expect(viewer).toHaveCount(0)
+    }
+
+    // Videos use the same private media path and only fetch the clip after Play.
+    await kim.getByTestId('chat-photo-input').setInputFiles(clip)
+    const received = jo.getByTestId('messages').getByTestId('attachment-video')
+    await expect(received.getByRole('button', { name: 'Play video' })).toBeVisible({
+      timeout: 30000,
+    })
+    await expect(received.locator('video')).toHaveCount(0)
+    await received.getByRole('button', { name: 'Play video' }).click()
+    const player = received.locator('video')
     await expect
-      .poll(() => photo.evaluate((el) => (el as HTMLImageElement).naturalWidth))
-      .toBe(1600)
-    const bounds = (await photo.boundingBox())!
-    expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2)
-    expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2)
-    await page.keyboard.press('Escape')
-    await expect(viewer).toHaveCount(0)
-    await expect(enlarge).toBeFocused()
-    await expect(page.getByLabel('Message', { exact: true })).toHaveValue('Draft stays here')
-    await enlarge.press('Enter')
-    await page.getByRole('button', { name: 'Close photo', exact: true }).click()
-    await expect(viewer).toHaveCount(0)
-  }
+      .poll(() => player.evaluate((v) => (v as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(2)
+    await player.evaluate(async (v) => {
+      ;(v as HTMLVideoElement).currentTime = 0.5
+      await (v as HTMLVideoElement).play()
+    })
+    await expect
+      .poll(() => player.evaluate((v) => (v as HTMLVideoElement).currentTime))
+      .toBeGreaterThan(0.5)
+    await received.evaluate((el) => {
+      el.style.display = 'none'
+    })
+    await expect.poll(() => player.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true)
+    await received.evaluate((el) => {
+      el.style.display = ''
+    })
 
-  // Videos use the same private media path and only fetch the clip after Play.
-  await kim
-    .getByTestId('chat-photo-input')
-    .setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: VIDEO })
-  const received = jo.getByTestId('messages').getByTestId('attachment-video')
-  await expect(received.getByRole('button', { name: 'Play video' })).toBeVisible({ timeout: 30000 })
-  await expect(received.locator('video')).toHaveCount(0)
-  await received.getByRole('button', { name: 'Play video' }).click()
-  const player = received.locator('video')
-  await expect
-    .poll(() => player.evaluate((v) => (v as HTMLVideoElement).readyState))
-    .toBeGreaterThanOrEqual(2)
-  await player.evaluate(async (v) => {
-    ;(v as HTMLVideoElement).currentTime = 0.5
-    await (v as HTMLVideoElement).play()
-  })
-  await expect
-    .poll(() => player.evaluate((v) => (v as HTMLVideoElement).currentTime))
-    .toBeGreaterThan(0.5)
-  await received.evaluate((el) => {
-    el.style.display = 'none'
-  })
-  await expect.poll(() => player.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true)
-  await received.evaluate((el) => {
-    el.style.display = ''
-  })
+    const sourceBefore = await player.getAttribute('src')
+    await kim.getByLabel('Message', { exact: true }).fill('Video stays loaded')
+    await kim.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(jo.getByTestId('messages')).toContainText('Video stays loaded')
+    await expect(player).toHaveAttribute('src', sourceBefore!)
 
-  const sourceBefore = await player.getAttribute('src')
-  await kim.getByLabel('Message', { exact: true }).fill('Video stays loaded')
-  await kim.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(jo.getByTestId('messages')).toContainText('Video stays loaded')
-  await expect(player).toHaveAttribute('src', sourceBefore!)
+    await kim
+      .getByTestId('chat-photo-input')
+      .setInputFiles({ name: 'bad.avi', mimeType: 'video/x-msvideo', buffer: VIDEO })
+    await expect(kim.getByTestId('chat-error')).toContainText('MP4, MOV or WebM')
+    await kim.getByTestId('chat-photo-input').setInputFiles({
+      name: 'big.webm',
+      mimeType: 'video/webm',
+      buffer: Buffer.alloc(24 * 1024 * 1024 + 1),
+    })
+    await expect(kim.getByTestId('chat-error')).toContainText('too big')
 
-  await kim
-    .getByTestId('chat-photo-input')
-    .setInputFiles({ name: 'bad.mov', mimeType: 'video/quicktime', buffer: VIDEO })
-  await expect(kim.getByTestId('chat-error')).toContainText('MP4 or WebM')
-  await kim.getByTestId('chat-photo-input').setInputFiles({
-    name: 'big.webm',
-    mimeType: 'video/webm',
-    buffer: Buffer.alloc(24 * 1024 * 1024 + 1),
+    await jo.goto('/home')
+    await jo.getByTestId('create-post').locator('summary').click()
+    await jo
+      .getByTestId('post-photo-input')
+      .setInputFiles({
+        ...clip,
+        mimeType: clip.mimeType === 'video/quicktime' ? '' : clip.mimeType,
+      })
+    await jo.getByLabel('Share something').fill('Video post')
+    await jo.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(jo.getByLabel('Share something')).toHaveValue('')
+    const videoPost = jo.getByTestId('post').filter({ hasText: 'Video post' })
+    await expect(videoPost.getByRole('button', { name: 'Play video' })).toBeVisible({
+      timeout: 30000,
+    })
+    await videoPost.getByRole('button', { name: 'Play video' }).click()
+    await expect
+      .poll(() => videoPost.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(2)
+    await jo.screenshot({ path: '/tmp/heard-video-mobile.png' })
+    await jo.setViewportSize({ width: 1440, height: 1000 })
+    await videoPost.scrollIntoViewIfNeeded()
+    await jo.screenshot({ path: '/tmp/heard-video-desktop.png' })
+    await videoPost.locator('.mobile-post-copy').click()
+    const focus = jo.getByTestId('focused-post')
+    await focus.getByLabel('Post options').click()
+    await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+    await focus.getByLabel('Edit post text').fill('Edited video')
+    await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
+    await expect(focus.getByRole('button', { name: 'Play video' })).toBeVisible()
+    await focus.getByRole('button', { name: 'Play video' }).click()
+    await expect
+      .poll(() => focus.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(2)
+    await focus.getByLabel('Post options').click()
+    await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+    await focus.getByRole('button', { name: 'Remove video', exact: true }).click()
+    await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
+    await expect(focus.getByTestId('attachment-video')).toHaveCount(0)
+
+    await jo.context().close()
+    await kim.context().close()
   })
-  await expect(kim.getByTestId('chat-error')).toContainText('too big')
-
-  await jo.goto('/home')
-  await jo.getByTestId('create-post').locator('summary').click()
-  await jo
-    .getByTestId('post-photo-input')
-    .setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: VIDEO })
-  await jo.getByLabel('Share something').fill('Video post')
-  await jo.getByRole('button', { name: 'Post', exact: true }).click()
-  await expect(jo.getByLabel('Share something')).toHaveValue('')
-  const videoPost = jo.getByTestId('post').filter({ hasText: 'Video post' })
-  await expect(videoPost.getByRole('button', { name: 'Play video' })).toBeVisible({
-    timeout: 30000,
-  })
-  await videoPost.getByRole('button', { name: 'Play video' }).click()
-  await expect
-    .poll(() => videoPost.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
-    .toBeGreaterThanOrEqual(2)
-  await jo.screenshot({ path: '/tmp/heard-video-mobile.png' })
-  await jo.setViewportSize({ width: 1440, height: 1000 })
-  await videoPost.scrollIntoViewIfNeeded()
-  await jo.screenshot({ path: '/tmp/heard-video-desktop.png' })
-  await videoPost.locator('.mobile-post-copy').click()
-  const focus = jo.getByTestId('focused-post')
-  await focus.getByLabel('Post options').click()
-  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
-  await focus.getByLabel('Edit post text').fill('Edited video')
-  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
-  await expect(focus.getByRole('button', { name: 'Play video' })).toBeVisible()
-  await focus.getByRole('button', { name: 'Play video' }).click()
-  await expect
-    .poll(() => focus.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
-    .toBeGreaterThanOrEqual(2)
-  await focus.getByLabel('Post options').click()
-  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
-  await focus.getByRole('button', { name: 'Remove video', exact: true }).click()
-  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
-  await expect(focus.getByTestId('attachment-video')).toHaveCount(0)
-
-  await jo.context().close()
-  await kim.context().close()
-})
+}

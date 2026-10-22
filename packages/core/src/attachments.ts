@@ -185,7 +185,7 @@ export function imageAttachmentOf(content: Record<string, unknown>): Attachment 
 export const MAX_VIDEO_BYTES = 24 * 1024 * 1024
 export const MAX_VIDEO_DURATION_MS = 180_000
 export const videoInfoSchema = z.object({
-  mimetype: z.enum(['video/mp4', 'video/webm']),
+  mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
   size: z.number().positive().max(MAX_VIDEO_BYTES),
   duration: z.number().positive().max(MAX_VIDEO_DURATION_MS),
 })

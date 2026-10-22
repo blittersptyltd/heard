@@ -98,13 +98,13 @@ describe.skipIf(!(await homeserverUp()))('export and delete', () => {
       mimetype: 'image/png',
     })
     const video = await uploadAttachment(alice.matrix, alice.matrix.getRoom(profile)!, {
-      blob: new Blob([PNG], { type: 'video/webm' }),
-      mimetype: 'video/webm',
+      blob: new Blob([PNG], { type: 'video/quicktime' }),
+      mimetype: 'video/quicktime',
       duration: 1000,
     })
     await sendVideo(alice.matrix, groupId, {
-      blob: new Blob([PNG], { type: 'video/webm' }),
-      mimetype: 'video/webm',
+      blob: new Blob([PNG], { type: 'video/quicktime' }),
+      mimetype: 'video/quicktime',
       duration: 1000,
     })
     await createPost(alice.matrix, profile, 'exported post', [image], undefined, [video])
@@ -122,7 +122,7 @@ describe.skipIf(!(await homeserverUp()))('export and delete', () => {
     const prof = result.rooms.find((r) => r.roomId === profile)!
     const post = prof.posts.find((p) => p.body === 'exported post')!
     const withVideo = group.messages.find((m) => m.video)!
-    expect(withVideo.video).toMatch(/\.webm$/)
+    expect(withVideo.video).toMatch(/\.mov$/)
     expect(result.files.find((f) => f.path === withVideo.video)?.bytes).toEqual(PNG)
     expect(post.videos).toHaveLength(1)
     expect(result.files.find((f) => f.path === post.videos?.[0])?.bytes).toEqual(PNG)
