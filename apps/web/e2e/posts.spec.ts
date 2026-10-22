@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import sharp from 'sharp'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -306,8 +307,11 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
     )
       encryptedUploads++
   })
-  const png =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII='
+  const thumbnail = await sharp({
+    create: { width: 1200, height: 630, channels: 3, background: '#8ea8bc' },
+  })
+    .webp({ quality: 80 })
+    .toBuffer()
   await page.route('**/api/link-preview', async (route) => {
     previewRequests++
     expect(route.request().postDataJSON()).toEqual({ url: 'https://example.com/' })
@@ -316,7 +320,7 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
         url: 'https://example.com/',
         title: 'Example preview',
         description: 'A useful description of this website.',
-        image: `data:image/png;base64,${png}`,
+        image: `data:image/webp;base64,${thumbnail.toString('base64')}`,
       },
     })
   })
@@ -325,6 +329,10 @@ test('link previews are opt-in, encrypted with posts and retained after reload',
   expect(previewRequests).toBe(0)
   await page.getByRole('button', { name: 'Add link preview', exact: true }).click()
   await expect(page.getByTestId('link-preview')).toContainText('Example preview')
+  await expect(page.getByTestId('link-preview').locator('img')).toHaveJSProperty(
+    'naturalWidth',
+    1200,
+  )
   await page.getByRole('button', { name: 'Remove preview' }).click()
   await expect(page.getByTestId('link-preview')).toHaveCount(0)
   await page.getByRole('button', { name: 'Add link preview', exact: true }).click()

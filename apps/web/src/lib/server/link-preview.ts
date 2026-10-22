@@ -4,6 +4,10 @@ import { request } from 'node:https'
 import { request as httpRequest } from 'node:http'
 import { load } from 'cheerio'
 import ipaddr from 'ipaddr.js'
+import sharp from 'sharp'
+
+const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_PREVIEW_IMAGE_BYTES = 1024 * 1024
 
 export function previewUrl(input: string): URL {
   if (input.length > 2048) throw new Error('unsupported_url')
@@ -35,7 +39,7 @@ export async function fetchPublic(
   if (!addresses.length || addresses.some(({ address }) => !publicAddress(address)))
     throw new Error('private_address')
   const address = addresses[0]!
-  const limit = image ? 2 * 1024 * 1024 : 512 * 1024
+  const limit = image ? MAX_SOURCE_IMAGE_BYTES : 512 * 1024
   // Node's streaming HTTP API needs an event adapter; no cookies or caller headers are forwarded.
   const result = await new Promise<{ bytes: Buffer; type: string; location?: string }>(
     (resolve, reject) => {
@@ -125,7 +129,20 @@ export async function getLinkPreview(url: string, fetcher = fetchPublic) {
   if (imageUrl) {
     try {
       const result = await fetcher(imageUrl, true)
-      image = `data:${result.type};base64,${result.bytes.toString('base64')}`
+      if (result.bytes.length > MAX_SOURCE_IMAGE_BYTES) throw new Error('response_too_large')
+      // Decode only the first frame, bound pixel allocation, and strip source metadata.
+      const processor = sharp(result.bytes, { limitInputPixels: 40_000_000, animated: false })
+      const source = await processor.metadata()
+      if (!['jpeg', 'png', 'webp', 'gif'].includes(source.format ?? ''))
+        throw new Error('unsupported_image')
+      const thumbnail = await processor
+        .rotate()
+        .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .timeout({ seconds: 5 })
+        .toBuffer()
+      if (thumbnail.length > MAX_PREVIEW_IMAGE_BYTES) throw new Error('preview_too_large')
+      image = `data:image/webp;base64,${thumbnail.toString('base64')}`
     } catch {
       /* A missing/blocked image must not discard the page title. */
     }

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { EventEmitter } from 'node:events'
+import { randomBytes } from 'node:crypto'
+import sharp from 'sharp'
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import {
@@ -145,4 +147,68 @@ it('keeps text metadata if image retrieval is blocked', async () => {
     title: 'Hello',
     description: '',
   })
+})
+
+it('accepts images above 2 MiB but rejects streams above 10 MiB', async () => {
+  respond(200, { 'content-type': 'image/jpeg' }, 'x'.repeat(3 * 1024 * 1024))
+  expect((await fetchPublic('https://example.com/image', true)).bytes.length).toBe(3 * 1024 * 1024)
+  respond(200, { 'content-type': 'image/jpeg' }, 'x'.repeat(10 * 1024 * 1024 + 1))
+  await expect(fetchPublic('https://example.com/image', true)).rejects.toThrow('response_too_large')
+})
+
+function imageFetcher(bytes: Buffer) {
+  return vi
+    .fn()
+    .mockResolvedValueOnce({
+      bytes: Buffer.from('<title>Article</title><meta property="og:image" content="/photo">'),
+      type: 'text/html',
+      url: 'https://example.com/',
+    })
+    .mockResolvedValueOnce({ bytes, type: 'image/jpeg', url: 'https://example.com/photo' })
+}
+
+it('compresses a large sharing image into a bounded preview', async () => {
+  const bytes = await sharp(randomBytes(1800 * 1800 * 3), {
+    raw: { width: 1800, height: 1800, channels: 3 },
+  })
+    .png()
+    .toBuffer()
+  expect(bytes.length).toBeGreaterThan(2 * 1024 * 1024)
+  const preview = await getLinkPreview('https://example.com/', imageFetcher(bytes))
+  expect(preview.image?.startsWith('data:image/webp;base64,')).toBe(true)
+  const output = Buffer.from(preview.image!.split(',')[1]!, 'base64')
+  expect(output.length).toBeLessThanOrEqual(1024 * 1024)
+  const metadata = await sharp(output).metadata()
+  expect([metadata.width, metadata.height]).toEqual([1200, 1200])
+  expect(metadata.exif).toBeUndefined()
+})
+
+it('does not upscale small images', async () => {
+  const bytes = await sharp({ create: { width: 80, height: 40, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer()
+  const preview = await getLinkPreview('https://example.com/', imageFetcher(bytes))
+  const metadata = await sharp(Buffer.from(preview.image!.split(',')[1]!, 'base64')).metadata()
+  expect([metadata.width, metadata.height]).toEqual([80, 40])
+})
+
+it.each([
+  Buffer.from('not an image'),
+  Buffer.from('<svg width="10" height="10"></svg>'),
+  Buffer.alloc(10 * 1024 * 1024 + 1),
+])('keeps text for invalid or oversized images', async (bytes) => {
+  const preview = await getLinkPreview('https://example.com/', imageFetcher(bytes))
+  expect(preview.title).toBe('Article')
+  expect(preview.image).toBeUndefined()
+})
+
+it('rejects images exceeding the decoded pixel limit', async () => {
+  const bytes = await sharp({
+    create: { width: 6400, height: 6400, channels: 3, background: 'red' },
+  })
+    .png()
+    .toBuffer()
+  const preview = await getLinkPreview('https://example.com/', imageFetcher(bytes))
+  expect(preview.title).toBe('Article')
+  expect(preview.image).toBeUndefined()
 })
