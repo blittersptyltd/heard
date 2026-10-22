@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import sharp from 'sharp'
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/wMAAgQB/Zj9m+YAAAAASUVORK5CYII=',
@@ -88,11 +89,16 @@ test('photos in a post and in a DM are encrypted on the way and visible on the o
   expect(wire).not.toContain('mxc://')
 
   // Kim sends a photo in a DM; Jo sees it.
+  const chatPhoto = await sharp({
+    create: { width: 1600, height: 1000, channels: 3, background: '#287ca0' },
+  })
+    .jpeg()
+    .toBuffer()
   await kim.getByRole('button', { name: 'Message' }).click()
   await expect(kim).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await kim
     .getByTestId('chat-photo-input')
-    .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
+    .setInputFiles({ name: 'chat.jpg', mimeType: 'image/jpeg', buffer: chatPhoto })
   await expect(kim.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
     timeout: 30_000,
   })
@@ -106,6 +112,33 @@ test('photos in a post and in a DM are encrypted on the way and visible on the o
   await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
     timeout: 30_000,
   })
+
+  // Both sender and recipient can enlarge the encrypted image and return to the chat.
+  for (const [page, viewport] of [
+    [kim, { width: 1440, height: 1000 }],
+    [jo, { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(viewport)
+    await page.getByLabel('Message', { exact: true }).fill('Draft stays here')
+    const enlarge = page.getByRole('button', { name: 'Enlarge photo: chat.jpg' })
+    await enlarge.click()
+    const viewer = page.getByRole('dialog', { name: 'Full-size photo' })
+    await expect(viewer).toBeVisible()
+    const photo = viewer.getByRole('img', { name: 'Full-size photo' })
+    await expect
+      .poll(() => photo.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(1600)
+    const bounds = (await photo.boundingBox())!
+    expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2)
+    expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2)
+    await page.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
+    await expect(enlarge).toBeFocused()
+    await expect(page.getByLabel('Message', { exact: true })).toHaveValue('Draft stays here')
+    await enlarge.press('Enter')
+    await page.getByRole('button', { name: 'Close photo', exact: true }).click()
+    await expect(viewer).toHaveCount(0)
+  }
 
   await jo.context().close()
   await kim.context().close()

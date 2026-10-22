@@ -55,7 +55,7 @@ export function PostImages({
   )
 }
 
-function PhotoViewer({
+export function PhotoViewer({
   heard,
   image,
   onClose,

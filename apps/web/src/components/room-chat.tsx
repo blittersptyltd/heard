@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   UploadTooLargeError,
   loadOlder,
@@ -9,9 +10,11 @@ import {
   watchRoom,
   type HeardClient,
   type HeardMessage,
+  type Attachment,
 } from '@heard/core'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
+import { PhotoViewer } from '@/components/post-images'
 import { PhotoPicker } from '@/components/photo-picker'
 import { AgentBadge } from '@/components/agent-badge'
 
@@ -21,6 +24,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
@@ -97,12 +101,14 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
               </span>
             ) : null}
             {m.image ? (
-              <AttachmentImage
-                heard={heard}
-                attachment={m.image}
-                alt={m.body}
-                className="max-w-xs"
-              />
+              <button
+                type="button"
+                aria-label={`Enlarge photo: ${m.body || 'Photo'}`}
+                className="block max-w-xs cursor-zoom-in"
+                onClick={() => setZoomed(m.image!)}
+              >
+                <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
+              </button>
             ) : (
               m.body
             )}
@@ -110,6 +116,11 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
         ))}
         <div ref={bottom} />
       </ol>
+      {zoomed &&
+        createPortal(
+          <PhotoViewer heard={heard} image={zoomed} onClose={() => setZoomed(null)} />,
+          document.body,
+        )}
       {error ? (
         <p data-testid="chat-error" className="text-sm text-red-600">
           {error}
