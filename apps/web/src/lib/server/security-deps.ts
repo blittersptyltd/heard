@@ -68,7 +68,7 @@ export function securityDeps(): SecurityDeps {
       )
       if (!response.ok) throw new Error('matrix_password_reset_failed')
     },
-    async send(channel, to, code) {
+    async send(channel, to, code, resetChallengeId) {
       const config = await operatorDeps().provider(channel === 'email' ? 'resend' : 'kudosity')
       if (!config?.enabled)
         throw new SecurityError(
@@ -76,7 +76,12 @@ export function securityDeps(): SecurityDeps {
           `${channel === 'email' ? 'Email' : 'SMS'} delivery is unavailable. Try again later.`,
         )
       const key = decryptSecret(config.encrypted_key)
-      const message = `Your heard security code is ${code}. It expires in 10 minutes. Do not share it.`
+      let message = `Your heard security code is ${code}. It expires in 10 minutes. Do not share it.`
+      if (channel === 'email' && resetChallengeId && env.ACCOUNT_SECURITY_APP_URL) {
+        const url = new URL('/reset-password', env.ACCOUNT_SECURITY_APP_URL)
+        url.searchParams.set('challenge', resetChallengeId)
+        message += `\n\nOpen this page and enter the code above to reset your password:\n${url}\n\nThis link and code belong together. If you requested another code, use the link in that email.`
+      }
       const response = await fetch(
         channel === 'email'
           ? 'https://api.resend.com/emails'

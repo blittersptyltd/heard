@@ -136,6 +136,7 @@ Then, in the dashboard:
    | Variable                                            | Production value                                            |
    | --------------------------------------------------- | ----------------------------------------------------------- |
    | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heardme.app`                                |
+   | `ACCOUNT_SECURITY_APP_URL`                         | `https://heardme.app` (trusted origin for recovery-email links) |
    | `NEXT_PUBLIC_SERVER_NAME`                           | `heardme.app`                                               |
    | `HOMESERVER_REGISTRATION_TOKEN`                     | The Tuwunel token                                           |
    | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`         | From step 1                                                 |

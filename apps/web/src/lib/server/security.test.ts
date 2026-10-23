@@ -121,6 +121,7 @@ it('stores only a challenge-bound code hash and invalidates failed deliveries', 
   const code = vi.mocked(deps.send).mock.calls[0]![2]
   expect(row.code_hash).toBe(securityHash(deps.hashKey, row.id, code))
   expect(row.code_hash).not.toBe(code)
+  expect(deps.send).toHaveBeenCalledWith('email', account.email, code, row.id)
   expect(row.used_at).not.toBeNull()
 })
 it('reset cannot bypass existing MFA and never changes a password after proof rejection', async () => {

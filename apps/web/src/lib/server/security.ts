@@ -103,7 +103,7 @@ export interface SecurityDeps {
   logout(token: string): Promise<void>
   auditRecovery(userId: string): Promise<void>
   resetPassword(userId: string, password: string): Promise<void>
-  send(channel: 'email' | 'sms', to: string, code: string): Promise<void>
+  send(channel: 'email' | 'sms', to: string, code: string, resetChallengeId?: string): Promise<void>
 }
 const INVALID = 'The code is incorrect, expired, or already used. Request a new code if needed.'
 export function securityUser(username: string, serverName: string): string {
@@ -187,7 +187,7 @@ async function challenge(
   await deps.store.createChallenge(row)
   if (channel && recipient) {
     try {
-      await deps.send(channel, recipient, code)
+      await deps.send(channel, recipient, code, purpose === 'reset' ? id : undefined)
     } catch (error) {
       await deps.store.invalidate(id)
       throw error

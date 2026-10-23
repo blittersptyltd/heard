@@ -21,6 +21,8 @@ const schema = z.object({
   /** Shared only with the Matrix authentication gateway. */
   AUTH_GATEWAY_KEY: z.string().min(32).optional(),
   AUTH_SECURITY_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Trusted web origin for recovery-email links; never derived from request headers. */
+  ACCOUNT_SECURITY_APP_URL: z.string().url().optional(),
   /** Temporary infrastructure-authorized recovery for an unenrolled operator only. */
   OPERATOR_RECOVERY_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
