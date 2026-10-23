@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 import {
   disableNotifications,
@@ -10,9 +10,13 @@ import {
 } from '@/lib/client/push'
 
 export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
-  const [state, setState] = useState<PushState>(() =>
-    typeof window === 'undefined' ? 'off' : pushState(),
-  )
+  const [state, setState] = useState<PushState>('off')
+  useEffect(() => {
+    // Browser permissions are unavailable during SSR. Read them after hydration
+    // so a denied permission cannot cause React to replace the settings page.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setState(pushState())
+  }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (state === 'unsupported') {

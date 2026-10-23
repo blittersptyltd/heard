@@ -99,7 +99,10 @@ export default function SecurityPage() {
       </p>
       <FormError message={error ?? connectionError} />
       {message && (
-        <p role="status" className="rounded-lg bg-emerald-50 p-4 text-emerald-900">
+        <p
+          role="status"
+          className="rounded-lg bg-emerald-50 p-4 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+        >
           {message}
         </p>
       )}

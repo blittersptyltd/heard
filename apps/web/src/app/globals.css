@@ -1,8 +1,10 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #111827;
 }
 
 @theme inline {
@@ -12,11 +14,9 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.dark {
+  --background: #030712;
+  --foreground: #f3f4f6;
 }
 
 body {
@@ -187,27 +187,25 @@ body {
     grid-template-columns: minmax(0, 1fr) minmax(0, 42rem);
   }
 }
-@media (prefers-color-scheme: dark) {
-  .profile-tile {
-    background: #28241f;
-  }
-  .post-tile,
-  .profile-tile,
-  .post-focus {
-    border-color: #374151;
-  }
-  .text-tile {
-    background: #282621;
-    color: #eee8de;
-  }
-  .post-grid > li:nth-child(3n) .text-tile {
-    background: #21352d;
-    color: #e3efe8;
-  }
-  .post-grid > li:nth-child(3n + 1) .text-tile {
-    background: #272c41;
-    color: #e7eaf5;
-  }
+.dark .profile-tile {
+  background: #28241f;
+}
+.dark .post-tile,
+.dark .profile-tile,
+.dark .post-focus {
+  border-color: #374151;
+}
+.dark .text-tile {
+  background: #282621;
+  color: #eee8de;
+}
+.dark .post-grid > li:nth-child(3n) .text-tile {
+  background: #21352d;
+  color: #e3efe8;
+}
+.dark .post-grid > li:nth-child(3n + 1) .text-tile {
+  background: #272c41;
+  color: #e7eaf5;
 }
 
 /* Home owns its viewport on mobile; other post/profile pages keep their layout. */
@@ -460,15 +458,13 @@ body {
     scroll-snap-align: start;
   }
 }
-@media (prefers-color-scheme: dark) {
-  .home-controls {
-    background: #28241f;
-    color: #eee8de;
-    border-color: #374151;
-  }
-  .home-action {
-    border-color: #484139;
-  }
+.dark .home-controls {
+  background: #28241f;
+  color: #eee8de;
+  border-color: #374151;
+}
+.dark .home-action {
+  border-color: #484139;
 }
 
 /* Media and captions remain separate at every home-feed size. */

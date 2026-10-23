@@ -10,6 +10,7 @@ import { operatorRequest } from '@/lib/client/operator-api'
 import { AppHeader } from '@/components/app-header'
 import { ShareLink } from '@/components/share-link'
 import { NotificationsToggle } from '@/components/notifications-toggle'
+import { AppearanceSelector } from '@/components/appearance'
 
 export default function SettingsPage() {
   const { heard, error } = useHeard()
@@ -53,7 +54,8 @@ export default function SettingsPage() {
       <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
         <h1 className="text-3xl font-semibold">Settings</h1>
         {(error || failure) && <p role="alert">{error ?? failure}</p>}
-        <div className="divide-y rounded-2xl border border-gray-200 dark:border-gray-800">
+        <AppearanceSelector />
+        <div className="divide-y divide-gray-200 rounded-2xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
           {links.map(([href, label, description, id]) => (
             <Link
               key={href}
@@ -62,7 +64,7 @@ export default function SettingsPage() {
               className="flex flex-wrap items-center justify-between gap-2 p-5"
             >
               <span className="font-medium">{label}</span>
-              <span className="text-sm text-gray-500">{description}</span>
+              <span className="text-sm text-gray-500 dark:text-gray-400">{description}</span>
             </Link>
           ))}
         </div>
