@@ -98,6 +98,7 @@ export interface SecurityDeps {
     deviceId?: string,
   ): Promise<{ user_id: string; device_id: string; access_token: string }>
   logout(token: string): Promise<void>
+  auditRecovery(userId: string): Promise<void>
   resetPassword(userId: string, password: string): Promise<void>
   send(channel: 'email' | 'sms', to: string, code: string): Promise<void>
 }
@@ -127,6 +128,25 @@ export async function securitySummary(deps: SecurityDeps, user: string) {
     smsEnabled: a.sms_enabled,
     backupCodesRemaining: a.backup_hashes.length,
   }
+}
+
+/** Called only after the route verifies the infrastructure key and operator allowlist. */
+export async function startOperatorRecovery(
+  deps: SecurityDeps,
+  user: string,
+  email: string,
+  ip: string,
+) {
+  await limit(deps, `ip:${ip}`, 60)
+  await limit(deps, `reset:${user}`, 5, 3600)
+  const a = await deps.store.account(user, true)
+  if (!a) throw new Error('security_account_missing')
+  // Never replace an enrolled recovery identity or bypass an existing factor.
+  if (a.email || a.phone || methods(a).length)
+    throw new SecurityError(409, 'This account already has recovery or verification configured.')
+  await deps.auditRecovery(user)
+  const challengeId = await challenge(deps, a, 'reset', email, 'email', email)
+  return { challengeId, message: 'Enter the emailed code to choose a new password.' }
 }
 async function limit(deps: SecurityDeps, bucket: string, max = 10, seconds = 900) {
   if (!(await deps.store.rate(securityHash(deps.hashKey, 'rate', bucket), max, seconds)))
@@ -311,7 +331,12 @@ export async function securityAction(
       }
     }
     // Invalidate all outstanding recovery/enrollment challenges after recovery.
-    await authorize(deps, a, data.factor, 'reset_sms', { password_reset: true }, c, data.code)
+    const change = {
+      password_reset: true,
+      // Assisted recovery proves the supplied email only when its code is consumed.
+      ...(c.payload ? { email: z.string().email().parse(deps.decrypt(c.payload)) } : {}),
+    }
+    await authorize(deps, a, data.factor, 'reset_sms', change, c, data.code)
     await deps.resetPassword(a.user_id, data.newPassword)
     return {
       message:

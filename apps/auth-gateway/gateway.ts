@@ -33,6 +33,10 @@ export function routeRequest(
   if (!/^\/(?:_matrix\/|_synapse\/admin\/|\.well-known\/matrix\/)/.test(path)) return 'deny'
   if (trusted) return 'proxy'
   if (path.startsWith('/_synapse/')) return 'deny'
+  // SDKs discover supported versions before login/sync. This endpoint is
+  // deliberately unversioned and does not issue credentials.
+  if (path === '/_matrix/client/versions')
+    return method === 'GET' || method === 'HEAD' ? 'proxy' : 'deny'
   if (
     path.startsWith('/_matrix/client/') &&
     !/^\/_matrix\/client\/(?:v1|v3|r0|unstable)\//.test(path)

@@ -4,6 +4,25 @@ heard is three services: a Tuwunel homeserver (Railway), the web app plus its sm
 
 Blitters accounts only. The Kudosity Vercel and Supabase organisations are not to be used for heard.
 
+## Account security routing (23 October 2026)
+
+Password recovery and optional authenticator/SMS MFA are enabled in production.
+`matrix.heardme.app` now routes through the Railway `heard-auth-gateway` service,
+which reaches Tuwunel only over `http://tuwunel.railway.internal:8008`. Tuwunel
+has no public custom domain, Railway service domain or TCP proxy. Do not recreate
+a direct public route: it would bypass MFA.
+
+VentraIP's `matrix` CNAME is `9cr75vtx.up.railway.app` (TTL 300). The existing
+`_railway-verify.matrix` TXT record is unchanged. The domain attachment is now
+`cb722072-1aca-48e3-b66e-2af972eecf14` on gateway service
+`7e2e90c8-4898-4d35-9eec-9ecf100a87b0`. The original direct URLs and bootstrap
+steps below are historical; preserve the gateway boundary on future deploys.
+
+Vercel production has `AUTH_SECURITY_ENABLED=true` and a sensitive
+`AUTH_GATEWAY_KEY` shared with the gateway. Operator-assisted initial recovery
+is separately gated by `OPERATOR_RECOVERY_ENABLED`, defaults off, and must be
+disabled after support use. See the [rollout and recovery procedure](plans/2026-10-23-account-security-rollout.md).
+
 ## Decisions that must be made first
 
 | Decision                       | Why it matters                                                                                                                                     |

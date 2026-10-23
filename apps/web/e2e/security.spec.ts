@@ -1,5 +1,31 @@
 import { expect, test } from '@playwright/test'
 
+test('assisted recovery link still requires the emailed code and a matching new password', async ({
+  page,
+}) => {
+  const challengeId = '00000000-0000-4000-8000-000000000123'
+  await page.route('**/api/auth', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      action: 'reset.finish',
+      challengeId,
+      code: '12345678',
+      newPassword: 'a new long password',
+    })
+    return route.fulfill({ json: { message: 'Password changed.' } })
+  })
+  await page.goto(`/reset-password?challenge=${challengeId}`)
+  await expect(page.getByLabel('Email code', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Username', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Email code', { exact: true }).fill('12345678')
+  await page.getByLabel('New password', { exact: true }).fill('a new long password')
+  await page.getByLabel('Confirm new password', { exact: true }).fill('different password')
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(page.getByTestId('form-error')).toHaveText('The passwords do not match.')
+  await page.getByLabel('Confirm new password', { exact: true }).fill('a new long password')
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(page.getByRole('status')).toHaveText('Password changed.')
+})
+
 // UI contract tests use deterministic delivery responses; provider and proof
 // enforcement are tested separately in the server and PostgreSQL suites.
 test('password recovery carries the verified email continuation into SMS verification', async ({

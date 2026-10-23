@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { securityAction, type SecurityDeps } from './security'
+import { securityAction, startOperatorRecovery, type SecurityDeps } from './security'
 import { securityHash, totpCode } from './security-crypto'
 import type { SecurityAccount, SecurityChallenge } from './security-store'
 const USER = '@alice:heardme.app'
@@ -27,6 +27,7 @@ beforeEach(() => {
     decrypt: (v) => v.replace(/^encrypted:/, ''),
     login: vi.fn(async () => ({ user_id: USER, device_id: 'temporary', access_token: 'token' })),
     logout: vi.fn(async () => {}),
+    auditRecovery: vi.fn(async () => {}),
     resetPassword: vi.fn(async () => {}),
     send: vi.fn(async () => {}),
     store: {
@@ -203,4 +204,69 @@ it('fails closed when rate limits are exhausted', async () => {
     securityAction(deps, { action: 'login', username: 'alice', password: 'password' }, 'ip'),
   ).rejects.toMatchObject({ status: 429 })
   expect(deps.login).not.toHaveBeenCalled()
+})
+
+it('refuses assisted recovery when an email or any factor is already enrolled', async () => {
+  for (const change of [
+    { email: 'alice@example.com' },
+    { phone: '+61400000000' },
+    { totp_secret: 'encrypted' },
+    { sms_enabled: true },
+    { backup_hashes: ['hash'] },
+  ]) {
+    Object.assign(
+      account,
+      { email: null, phone: null, totp_secret: null, sms_enabled: false, backup_hashes: [] },
+      change,
+    )
+    await expect(startOperatorRecovery(deps, USER, 'new@example.com', 'ip')).rejects.toMatchObject({
+      status: 409,
+    })
+  }
+  expect(deps.send).not.toHaveBeenCalled()
+})
+
+it('audits assisted recovery and binds the email only on successful code authorization', async () => {
+  account.email = null
+  account.phone = null
+  const result = await startOperatorRecovery(deps, USER, 'alice@example.com', 'ip')
+  expect(deps.auditRecovery).toHaveBeenCalledWith(USER)
+  expect(account.email).toBeNull()
+  expect(deps.store.authorize).not.toHaveBeenCalled()
+  const code = vi.mocked(deps.send).mock.calls[0]![2]
+  const input = {
+    action: 'reset.finish',
+    challengeId: result.challengeId,
+    code,
+    newPassword: 'new long password',
+  }
+  vi.mocked(deps.store.authorize).mockResolvedValue(false)
+  await expect(securityAction(deps, input, 'ip')).rejects.toMatchObject({ status: 400 })
+  expect(deps.resetPassword).not.toHaveBeenCalled()
+  vi.mocked(deps.store.authorize).mockResolvedValue(true)
+  await securityAction(deps, input, 'ip')
+  expect(deps.store.authorize).toHaveBeenLastCalledWith(
+    account,
+    {},
+    true,
+    expect.any(Object),
+    expect.any(String),
+    { password_reset: true, email: 'alice@example.com' },
+  )
+  expect(deps.resetPassword).toHaveBeenCalledWith(USER, 'new long password')
+})
+
+it('does not send an assisted code when auditing fails, and invalidates failed delivery', async () => {
+  account.email = null
+  account.phone = null
+  vi.mocked(deps.auditRecovery).mockRejectedValueOnce(new Error('audit failed'))
+  await expect(startOperatorRecovery(deps, USER, 'alice@example.com', 'ip')).rejects.toThrow(
+    'audit failed',
+  )
+  expect(deps.send).not.toHaveBeenCalled()
+  vi.mocked(deps.send).mockRejectedValueOnce(new Error('delivery failed'))
+  await expect(startOperatorRecovery(deps, USER, 'alice@example.com', 'ip')).rejects.toThrow(
+    'delivery failed',
+  )
+  expect([...rows.values()][0]!.used_at).not.toBeNull()
 })

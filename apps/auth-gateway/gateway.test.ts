@@ -2,6 +2,13 @@ import { test } from 'node:test'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { routeRequest, trustedHeader } from './gateway.ts'
+test('allows unversioned Matrix discovery without opening unversioned credential routes', () => {
+  for (const method of ['GET', 'HEAD'])
+    assert.equal(routeRequest('/_matrix/client/versions', method, false), 'proxy')
+  assert.equal(routeRequest('/_matrix/client/versions', 'POST', false), 'deny')
+  assert.equal(routeRequest('/_matrix/client/login', 'POST', false), 'deny')
+  assert.equal(routeRequest('/_matrix/client/account/password', 'POST', false), 'deny')
+})
 test('intercepts password login across Matrix API versions', () => {
   for (const version of ['v3', 'r0', 'v1', 'unstable']) {
     assert.equal(routeRequest(`/_matrix/client/${version}/login`, 'POST', false), 'login')

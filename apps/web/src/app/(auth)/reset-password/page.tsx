@@ -1,27 +1,48 @@
 'use client'
 import Link from 'next/link'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 import { SecurityFactor } from '@/components/security-factor'
 import { securityRequest, type Factor } from '@/lib/client/security-api'
 export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<p>Loading password recovery…</p>}>
+      <ResetPasswordForm />
+    </Suspense>
+  )
+}
+function ResetPasswordForm() {
+  const params = useSearchParams()
+  const continuation = params.get('challenge') ?? ''
+  const initialChallenge = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    continuation,
+  )
+    ? continuation
+    : null
   const [username, setUsername] = useState(''),
     [email, setEmail] = useState(''),
     [code, setCode] = useState(''),
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('')
-  const [challengeId, setChallengeId] = useState<string | null>(null),
+  const [challengeId, setChallengeId] = useState<string | null>(initialChallenge),
     [emailProof, setEmailProof] = useState<{ challengeId: string; code: string } | null>(null)
   const [useMfa, setUseMfa] = useState(false),
     [factor, setFactor] = useState<Factor>({ type: 'totp', code: '' })
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
-    [message, setMessage] = useState(''),
+    [message, setMessage] = useState(
+      initialChallenge ? 'Enter the code sent to your email. It expires in 10 minutes.' : '',
+    ),
     [done, setDone] = useState(false)
   return (
     <AuthShell
       title="Reset your password"
-      intro="Use the recovery email you previously verified in account security."
+      intro={
+        challengeId
+          ? 'Enter your email code and choose a new password.'
+          : 'Use the recovery email you previously verified in account security.'
+      }
       leading={
         <Link href="/login" className="underline">
           ← Log in

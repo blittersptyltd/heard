@@ -6,6 +6,7 @@ import { operatorDeps } from './operator-deps'
 import { kudosityAuthorization } from './kudosity'
 import { matrixServerFetch } from './matrix-fetch'
 import { securityStore } from './security-store'
+import { createAdminClient } from './supabase-admin'
 import { SecurityError, type SecurityDeps } from './security'
 
 const SESSION = z
@@ -20,6 +21,14 @@ export function securityDeps(): SecurityDeps {
     decrypt: decryptSecret,
     serverName: process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost',
     now: Date.now,
+    async auditRecovery(userId) {
+      const { error } = await createAdminClient().from('admin_audit').insert({
+        actor: 'infrastructure-operator',
+        action: 'security.operator_recovery',
+        target: userId,
+      })
+      if (error) throw new Error('recovery_audit_failed')
+    },
     async login(userId, password, deviceId) {
       const response = await matrixServerFetch('/_matrix/client/v3/login', {
         method: 'POST',
