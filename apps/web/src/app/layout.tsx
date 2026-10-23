@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from 'next'
+import { AppearanceSync } from '@/components/appearance'
+import { appearanceScript } from '@/lib/appearance'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -20,16 +22,16 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#F7F2EA' },
-    { media: '(prefers-color-scheme: dark)', color: '#3B2F2A' },
-  ],
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="bg-white text-gray-900 antialiased dark:bg-gray-950 dark:text-gray-100">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: appearanceScript }} />
+      </head>
+      <body className="antialiased">
+        <AppearanceSync />
         {children}
       </body>
     </html>

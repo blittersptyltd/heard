@@ -15,13 +15,13 @@ export function SecurityFactor({
   methods?: string[]
 }) {
   return (
-    <fieldset className="space-y-3 rounded-lg border border-gray-200 p-4">
+    <fieldset className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
       <legend className="px-1 text-sm font-medium">Two-step verification</legend>
       <label className="block text-sm">
         Verification method
         <select
           aria-label="Verification method"
-          className="mt-1 w-full rounded-lg border bg-white p-3 text-gray-900"
+          className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
           value={value.type}
           disabled={busy}
           onChange={(e) => onChange({ type: e.target.value as Factor['type'], code: '' })}

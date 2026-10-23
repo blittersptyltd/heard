@@ -370,7 +370,10 @@ export default function OperatorPage() {
         </p>
       )}
       {notice && (
-        <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-4 text-emerald-900">
+        <p
+          role="status"
+          className="mt-4 rounded-lg bg-emerald-50 p-4 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+        >
           {notice}
         </p>
       )}
