@@ -270,3 +270,151 @@ it('does not send an assisted code when auditing fails, and invalidates failed d
   )
   expect([...rows.values()][0]!.used_at).not.toBeNull()
 })
+
+it.each([
+  { totp_secret: null, sms_enabled: false, backup_hashes: [], expected: [] },
+  {
+    totp_secret: `encrypted:${SECRET}`,
+    sms_enabled: false,
+    backup_hashes: ['backup'],
+    expected: ['totp', 'backup'],
+  },
+  { totp_secret: null, sms_enabled: true, backup_hashes: [], expected: ['sms'] },
+])(
+  'reveals only enrolled reset methods after consuming email proof: $expected',
+  async ({ expected, ...settings }) => {
+    Object.assign(account, settings)
+    const started = await securityAction(
+      deps,
+      { action: 'reset.start', username: 'alice', email: account.email },
+      'ip',
+    )
+    const original = rows.get(started.challengeId as string)!
+    const code = vi.mocked(deps.send).mock.calls[0]![2]
+    vi.mocked(deps.store.authorize).mockImplementationOnce(async () => {
+      original.used_at = 'used'
+      return true
+    })
+    const verified = await securityAction(
+      deps,
+      { action: 'reset.verify', challengeId: original.id, code },
+      'ip',
+    )
+    expect(verified.methods).toEqual(expected)
+    expect(deps.store.authorize).toHaveBeenCalledWith(
+      account,
+      {},
+      false,
+      original,
+      securityHash(deps.hashKey, original.id, code),
+      {},
+    )
+    const replacement = rows.get(verified.challengeId as string)!
+    expect(replacement).toMatchObject({
+      version: original.version,
+      expires_at: original.expires_at,
+      payload: original.payload,
+      used_at: null,
+    })
+    expect(verified.code).not.toBe(code)
+    expect((verified.code as string).length).toBeGreaterThanOrEqual(43)
+    expect(replacement.code_hash).toBe(
+      securityHash(deps.hashKey, replacement.id, verified.code as string),
+    )
+    expect(deps.resetPassword).not.toHaveBeenCalled()
+    await expect(
+      securityAction(deps, { action: 'reset.verify', challengeId: original.id, code }, 'ip'),
+    ).rejects.toMatchObject({ status: 400 })
+  },
+)
+
+it('reveals no MFA methods and creates no continuation for rejected email proof', async () => {
+  account.totp_secret = `encrypted:${SECRET}`
+  const started = await securityAction(
+    deps,
+    { action: 'reset.start', username: 'alice', email: account.email },
+    'ip',
+  )
+  vi.mocked(deps.store.authorize).mockResolvedValue(false)
+  const failure = securityAction(
+    deps,
+    { action: 'reset.verify', challengeId: started.challengeId, code: 'wrong-code' },
+    'ip',
+  )
+  await expect(failure).rejects.toMatchObject({ status: 400, methods: undefined })
+  expect(rows.size).toBe(1)
+  expect(deps.resetPassword).not.toHaveBeenCalled()
+})
+
+it('retains assisted recovery binding across email verification without updating the account early', async () => {
+  account.email = null
+  account.phone = null
+  const started = await startOperatorRecovery(deps, USER, 'alice@example.com', 'ip')
+  const verified = await securityAction(
+    deps,
+    {
+      action: 'reset.verify',
+      challengeId: started.challengeId,
+      code: vi.mocked(deps.send).mock.calls[0]![2],
+    },
+    'ip',
+  )
+  expect(account.email).toBeNull()
+  await securityAction(
+    deps,
+    {
+      action: 'reset.finish',
+      challengeId: verified.challengeId,
+      code: verified.code,
+      newPassword: 'new long password',
+    },
+    'ip',
+  )
+  expect(deps.store.authorize).toHaveBeenLastCalledWith(
+    account,
+    {},
+    true,
+    expect.any(Object),
+    expect.any(String),
+    { password_reset: true, email: 'alice@example.com' },
+  )
+})
+
+it('does not bypass MFA or account changes with an email-verified continuation', async () => {
+  account.totp_secret = `encrypted:${SECRET}`
+  const started = await securityAction(
+    deps,
+    { action: 'reset.start', username: 'alice', email: account.email },
+    'ip',
+  )
+  const verified = await securityAction(
+    deps,
+    {
+      action: 'reset.verify',
+      challengeId: started.challengeId,
+      code: vi.mocked(deps.send).mock.calls[0]![2],
+    },
+    'ip',
+  )
+  const finish = {
+    action: 'reset.finish',
+    challengeId: verified.challengeId,
+    code: verified.code,
+    newPassword: 'new long password',
+  }
+  vi.mocked(deps.store.authorize).mockResolvedValue(false)
+  await expect(securityAction(deps, finish, 'ip')).rejects.toMatchObject({ status: 400 })
+  expect(deps.store.authorize).toHaveBeenLastCalledWith(
+    account,
+    {},
+    true,
+    expect.any(Object),
+    expect.any(String),
+    { password_reset: true },
+  )
+  vi.mocked(deps.store.authorize).mockClear()
+  account.version++
+  await expect(securityAction(deps, finish, 'ip')).rejects.toMatchObject({ status: 400 })
+  expect(deps.store.authorize).not.toHaveBeenCalled()
+  expect(deps.resetPassword).not.toHaveBeenCalled()
+})

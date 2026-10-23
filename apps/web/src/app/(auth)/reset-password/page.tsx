@@ -27,7 +27,7 @@ function ResetPasswordForm() {
     [confirm, setConfirm] = useState('')
   const [challengeId, setChallengeId] = useState<string | null>(initialChallenge),
     [emailProof, setEmailProof] = useState<{ challengeId: string; code: string } | null>(null)
-  const [useMfa, setUseMfa] = useState(false),
+  const [methods, setMethods] = useState<string[]>([]),
     [factor, setFactor] = useState<Factor>({ type: 'totp', code: '' })
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
@@ -40,7 +40,9 @@ function ResetPasswordForm() {
       title="Reset your password"
       intro={
         challengeId
-          ? 'Enter your email code and choose a new password.'
+          ? emailProof
+            ? 'Choose a new password to finish recovering your account.'
+            : 'Verify the code sent to your recovery email.'
           : 'Use the recovery email you previously verified in account security.'
       }
       leading={
@@ -65,13 +67,25 @@ function ResetPasswordForm() {
                 const result = await securityRequest({ action: 'reset.start', username, email })
                 setChallengeId(result.challengeId!)
                 setMessage(result.message ?? '')
+              } else if (!emailProof) {
+                const result = await securityRequest({ action: 'reset.verify', challengeId, code })
+                setEmailProof({ challengeId: result.challengeId!, code: result.code! })
+                setCode('')
+                const enrolled = result.methods ?? []
+                setMethods(enrolled)
+                setFactor({ type: (enrolled[0] as Factor['type']) ?? 'totp', code: '' })
+                setMessage(
+                  enrolled.length
+                    ? 'Email verified. Complete two-step verification and choose a new password.'
+                    : 'Email verified. Choose a new password.',
+                )
               } else {
                 if (password !== confirm) throw new Error('The passwords do not match.')
                 const result = await securityRequest({
                   action: 'reset.finish',
                   ...(emailProof ?? { challengeId, code }),
                   newPassword: password,
-                  ...(useMfa ? { factor } : {}),
+                  ...(methods.length ? { factor } : {}),
                 })
                 setMessage(result.message ?? 'Password changed.')
                 setDone(true)
@@ -118,55 +132,52 @@ function ResetPasswordForm() {
                 />
               )}
               {emailProof && (
-                <p className="text-sm">Email verified. Enter the SMS code to finish.</p>
-              )}
-              <Field
-                label="New password"
-                id="new-password"
-                type="password"
-                value={password}
-                onChange={setPassword}
-                autoComplete="new-password"
-                hint="At least 12 characters."
-              />
-              <Field
-                label="Confirm new password"
-                id="confirm-password"
-                type="password"
-                value={confirm}
-                onChange={setConfirm}
-                autoComplete="new-password"
-              />
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={useMfa}
-                  onChange={(e) => setUseMfa(e.target.checked)}
-                />
-                I have two-step verification enabled
-              </label>
-              {useMfa && (
-                <SecurityFactor
-                  value={factor}
-                  onChange={setFactor}
-                  busy={busy}
-                  onSendSms={async () => {
-                    setError(null)
-                    setBusy(true)
-                    try {
-                      const result = await securityRequest({
-                        action: 'reset.sms',
-                        ...(emailProof ?? { challengeId, code }),
-                      })
-                      setEmailProof({ challengeId: result.challengeId!, code: result.code! })
-                      setFactor({ type: 'sms', code: '', challengeId: result.smsChallengeId })
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Could not send code.')
-                    } finally {
-                      setBusy(false)
-                    }
-                  }}
-                />
+                <>
+                  <Field
+                    label="New password"
+                    id="new-password"
+                    type="password"
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete="new-password"
+                    hint="At least 12 characters."
+                  />
+                  <Field
+                    label="Confirm new password"
+                    id="confirm-password"
+                    type="password"
+                    value={confirm}
+                    onChange={setConfirm}
+                    autoComplete="new-password"
+                  />
+                  {methods.length > 0 && (
+                    <SecurityFactor
+                      methods={methods}
+                      value={factor}
+                      onChange={setFactor}
+                      busy={busy}
+                      onSendSms={async () => {
+                        setError(null)
+                        setBusy(true)
+                        try {
+                          const result = await securityRequest({
+                            action: 'reset.sms',
+                            ...(emailProof ?? { challengeId, code }),
+                          })
+                          setEmailProof({ challengeId: result.challengeId!, code: result.code! })
+                          setMessage(
+                            'Email verified. Enter the SMS code and choose a new password.',
+                          )
+                          setFactor({ type: 'sms', code: '', challengeId: result.smsChallengeId })
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Could not send code.')
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                    />
+                  )}
+                </>
               )}
               <p className="text-sm text-gray-500">
                 Your message recovery key is separate. Keep it to restore encrypted history on a new
@@ -176,16 +187,28 @@ function ResetPasswordForm() {
           )}
           <FormError message={error} />
           <PrimaryButton disabled={busy}>
-            {busy ? 'Please wait…' : challengeId ? 'Change password' : 'Send email code'}
+            {busy
+              ? 'Please wait…'
+              : emailProof
+                ? 'Change password'
+                : challengeId
+                  ? 'Verify email code'
+                  : 'Send email code'}
           </PrimaryButton>
           {challengeId && (
             <button
               type="button"
+              disabled={busy}
               className="underline text-sm"
               onClick={() => {
                 setChallengeId(null)
                 setEmailProof(null)
                 setCode('')
+                setPassword('')
+                setConfirm('')
+                setMethods([])
+                setMessage('')
+                setError(null)
                 setFactor({ type: 'totp', code: '' })
               }}
             >

@@ -12,6 +12,7 @@ export interface SecuritySummary {
   backupCodesRemaining: number
 }
 export interface SecurityResult {
+  methods?: string[]
   message?: string
   challengeId?: string
   smsChallengeId?: string

@@ -5,10 +5,15 @@ test('assisted recovery link still requires the emailed code and a matching new 
 }) => {
   const challengeId = '00000000-0000-4000-8000-000000000123'
   await page.route('**/api/auth', async (route) => {
-    expect(route.request().postDataJSON()).toEqual({
+    const data = route.request().postDataJSON()
+    if (data.action === 'reset.verify') {
+      expect(data).toEqual({ action: 'reset.verify', challengeId, code: '12345678' })
+      return route.fulfill({ json: { challengeId: 'verified-email', code: 'proof', methods: [] } })
+    }
+    expect(data).toEqual({
       action: 'reset.finish',
-      challengeId,
-      code: '12345678',
+      challengeId: 'verified-email',
+      code: 'proof',
       newPassword: 'a new long password',
     })
     return route.fulfill({ json: { message: 'Password changed.' } })
@@ -16,7 +21,11 @@ test('assisted recovery link still requires the emailed code and a matching new 
   await page.goto(`/reset-password?challenge=${challengeId}`)
   await expect(page.getByLabel('Email code', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Username', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
   await page.getByLabel('Email code', { exact: true }).fill('12345678')
+  await page.getByRole('button', { name: 'Verify email code' }).click()
+  await expect(page.getByLabel('Verification method')).toHaveCount(0)
   await page.getByLabel('New password', { exact: true }).fill('a new long password')
   await page.getByLabel('Confirm new password', { exact: true }).fill('different password')
   await page.getByRole('button', { name: 'Change password' }).click()
@@ -42,8 +51,18 @@ test('password recovery carries the verified email continuation into SMS verific
         },
       })
     }
-    if (data.action === 'reset.sms') {
+    if (data.action === 'reset.verify') {
       expect(data.code).toBe('12345678')
+      return route.fulfill({
+        json: { challengeId: 'verified-email', code: 'email-proof', methods: ['sms'] },
+      })
+    }
+    if (data.action === 'reset.sms') {
+      expect(data).toEqual({
+        action: 'reset.sms',
+        challengeId: 'verified-email',
+        code: 'email-proof',
+      })
       return route.fulfill({
         json: {
           challengeId: 'continuation',
@@ -64,13 +83,18 @@ test('password recovery carries the verified email continuation into SMS verific
   await page.getByLabel('Username', { exact: true }).fill('alice')
   await page.getByLabel('Recovery email', { exact: true }).fill('alice@example.com')
   await page.getByRole('button', { name: 'Send email code' }).click()
+  await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
   await page.getByLabel('Email code', { exact: true }).fill('12345678')
+  await page.getByRole('button', { name: 'Verify email code' }).click()
   await page.getByLabel('New password', { exact: true }).fill('a new long password')
   await page.getByLabel('Confirm new password', { exact: true }).fill('a new long password')
-  await page.getByLabel('I have two-step verification enabled').check()
-  await page.getByLabel('Verification method').selectOption('sms')
+  await expect(page.getByLabel('Verification method')).toHaveValue('sms')
+  await expect(page.getByRole('option')).toHaveText(['Text message'])
   await page.getByRole('button', { name: 'Send SMS code' }).click()
-  await expect(page.getByText('Email verified. Enter the SMS code to finish.')).toBeVisible()
+  await expect(
+    page.getByText('Email verified. Enter the SMS code and choose a new password.'),
+  ).toBeVisible()
   await page.getByLabel('Verification code', { exact: true }).fill('87654321')
   await page.getByRole('button', { name: 'Change password' }).click()
   await expect(page.getByRole('status')).toHaveText('Password changed.')
@@ -104,4 +128,47 @@ test('login prompts for a second factor and keeps the user signed out on rejecti
     'The code is incorrect, expired, or already used.',
   )
   await expect(page).toHaveURL(/\/login$/)
+})
+
+test('reset discovers authenticator methods only after valid email proof and clears them on restart', async ({
+  page,
+}) => {
+  const challengeId = '00000000-0000-4000-8000-000000000124'
+  await page.route('**/api/auth', async (route) => {
+    const data = route.request().postDataJSON()
+    if (data.action === 'reset.verify') {
+      if (data.code !== '12345678')
+        return route.fulfill({ status: 400, json: { error: 'The code is incorrect or expired.' } })
+      return route.fulfill({
+        json: { challengeId: 'verified-email', code: 'proof', methods: ['totp', 'backup'] },
+      })
+    }
+    expect(data).toMatchObject({
+      action: 'reset.finish',
+      challengeId: 'verified-email',
+      code: 'proof',
+      factor: { type: 'totp', code: '123456' },
+    })
+    return route.fulfill({ status: 400, json: { error: 'The verification code is incorrect.' } })
+  })
+  await page.goto(`/reset-password?challenge=${challengeId}`)
+  await page.getByLabel('Email code', { exact: true }).fill('wrong')
+  await page.getByRole('button', { name: 'Verify email code' }).click()
+  await expect(page.getByTestId('form-error')).toHaveText('The code is incorrect or expired.')
+  await expect(page.getByLabel('Verification method')).toHaveCount(0)
+  await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Email code', { exact: true }).fill('12345678')
+  await page.getByRole('button', { name: 'Verify email code' }).click()
+  await expect(page.getByLabel('Email code', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Verification method')).toHaveValue('totp')
+  await expect(page.getByRole('option')).toHaveText(['Authenticator app', 'Backup code'])
+  await page.getByLabel('New password', { exact: true }).fill('a new long password')
+  await page.getByLabel('Confirm new password', { exact: true }).fill('a new long password')
+  await page.getByLabel('Verification code', { exact: true }).fill('123456')
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(page.getByTestId('form-error')).toHaveText('The verification code is incorrect.')
+  await page.getByRole('button', { name: 'Start again' }).click()
+  await expect(page.getByLabel('Username', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Verification method')).toHaveCount(0)
+  await expect(page.getByTestId('form-error')).toHaveCount(0)
 })

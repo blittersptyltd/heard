@@ -1,5 +1,5 @@
 import 'server-only'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { backupCodes, emailCode, securityHash, verifyTotp, totpSecret } from './security-crypto'
 import type { SecurityAccount, SecurityChallenge, SecurityStore } from './security-store'
@@ -35,6 +35,9 @@ export const SECURITY_ACTION = z.discriminatedUnion('action', [
     })
     .strict(),
   z.object({ action: z.literal('reset.sms'), challengeId: z.string().uuid(), code: CODE }).strict(),
+  z
+    .object({ action: z.literal('reset.verify'), challengeId: z.string().uuid(), code: CODE })
+    .strict(),
   z
     .object({
       action: z.literal('reset.finish'),
@@ -207,6 +210,20 @@ async function getChallenge(deps: SecurityDeps, id: string, purpose: string, use
   if (!a || a.version !== c.version) throw new SecurityError(400, INVALID)
   return { c, a }
 }
+async function resetContinuation(deps: SecurityDeps, c: SecurityChallenge) {
+  const challengeId = randomUUID(),
+    code = randomBytes(32).toString('base64url')
+  await deps.store.createChallenge({
+    id: challengeId,
+    user_id: c.user_id,
+    version: c.version,
+    purpose: 'reset',
+    code_hash: hash(deps, challengeId, code),
+    payload: c.payload,
+    expires_at: c.expires_at,
+  })
+  return { challengeId, code }
+}
 function proof(
   deps: SecurityDeps,
   a: SecurityAccount,
@@ -303,30 +320,27 @@ export async function securityAction(
       message: 'If these details match a verified recovery email, a code has been sent.',
     }
   }
-  if (data.action === 'reset.finish' || data.action === 'reset.sms') {
+  if (
+    data.action === 'reset.finish' ||
+    data.action === 'reset.sms' ||
+    data.action === 'reset.verify'
+  ) {
     const { c, a } = await getChallenge(deps, data.challengeId, 'reset')
     await limit(deps, `reset-verify:${a.user_id}`, 15)
+    if (data.action === 'reset.verify') {
+      // Reveal enrolled methods only after atomically consuming a valid email proof.
+      // The replacement proof retains the original expiry and account version.
+      await authorize(deps, a, undefined, 'reset_sms', {}, c, data.code, false)
+      return { ...(await resetContinuation(deps, c)), methods: methods(a) }
+    }
     if (data.action === 'reset.sms') {
       // Atomically consume the email challenge before sending an SMS. Issue a
       // replacement email proof bound to the same account for the final reset.
       if (!a.sms_enabled || !a.phone)
         throw new SecurityError(400, 'SMS verification is not enabled.')
       await authorize(deps, a, undefined, 'reset_sms', {}, c, data.code, false)
-      // The replacement proof is a random bearer secret, never an email code.
-      const replacementCode = emailCode()
-      const id = randomUUID()
-      await deps.store.createChallenge({
-        id,
-        user_id: a.user_id,
-        version: a.version,
-        purpose: 'reset',
-        code_hash: hash(deps, id, replacementCode),
-        payload: null,
-        expires_at: c.expires_at,
-      })
       return {
-        challengeId: id,
-        code: replacementCode,
+        ...(await resetContinuation(deps, c)),
         smsChallengeId: await challenge(deps, a, 'reset_sms', null, 'sms', a.phone),
       }
     }
