@@ -31,6 +31,7 @@ beforeEach(() => {
     resetPassword: vi.fn(async () => {}),
     send: vi.fn(async () => {}),
     store: {
+      userForEmail: vi.fn(async (email) => (account.email === email ? account.user_id : null)),
       account: vi.fn(async () => account),
       challenge: vi.fn(async (id) => rows.get(id) ?? null),
       createChallenge: vi.fn(async (c) => {
@@ -418,4 +419,94 @@ it('does not bypass MFA or account changes with an email-verified continuation',
   await expect(securityAction(deps, finish, 'ip')).rejects.toMatchObject({ status: 400 })
   expect(deps.store.authorize).not.toHaveBeenCalled()
   expect(deps.resetPassword).not.toHaveBeenCalled()
+})
+
+it.each(['alice', '@ALICE:heardme.app', '  Alice@Example.com  '])(
+  'logs in with %s using the canonical account and rate limit',
+  async (identifier) => {
+    const result = await securityAction(
+      deps,
+      { action: 'login', username: identifier, password: 'password', deviceId: 'existing' },
+      'ip',
+    )
+    expect(result.session).toMatchObject({ user_id: USER })
+    expect(deps.login).toHaveBeenCalledExactlyOnceWith(USER, 'password', 'existing')
+    expect(deps.store.rate).toHaveBeenCalledWith(
+      securityHash(deps.hashKey, 'rate', `login:${USER}`),
+      20,
+      900,
+    )
+    if (identifier.includes('Example'))
+      expect(deps.store.userForEmail).toHaveBeenCalledWith('alice@example.com')
+    else expect(deps.store.userForEmail).not.toHaveBeenCalled()
+  },
+)
+
+it('rejects unknown and unverified emails without guessing usernames or sending codes', async () => {
+  account.email = null
+  for (const action of ['login', 'login.sms']) {
+    await expect(
+      securityAction(deps, { action, username: 'alice@example.com', password: 'password' }, 'ip'),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: 'Wrong username, email or password.',
+      methods: undefined,
+    })
+  }
+  expect(deps.login).not.toHaveBeenCalled()
+  expect(deps.send).not.toHaveBeenCalled()
+})
+
+it('requires the existing authenticator factor after resolving an email login', async () => {
+  account.totp_secret = `encrypted:${SECRET}`
+  const input = {
+    action: 'login',
+    username: 'ALICE@EXAMPLE.COM',
+    password: 'password',
+    deviceId: 'existing',
+  }
+  await expect(securityAction(deps, input, 'ip')).rejects.toMatchObject({
+    status: 401,
+    methods: ['totp'],
+  })
+  expect(deps.login).toHaveBeenCalledExactlyOnceWith(USER, 'password')
+  expect(deps.logout).toHaveBeenCalledWith('token')
+  vi.mocked(deps.store.authorize).mockResolvedValue(false)
+  await expect(
+    securityAction(deps, { ...input, factor: { type: 'totp', code: '000000' } }, 'ip'),
+  ).rejects.toMatchObject({ status: 400 })
+  expect(deps.login).not.toHaveBeenCalledWith(USER, 'password', 'existing')
+  vi.mocked(deps.store.authorize).mockResolvedValue(true)
+  await securityAction(
+    deps,
+    { ...input, factor: { type: 'totp', code: totpCode(SECRET, Math.floor(deps.now() / 30000)) } },
+    'ip',
+  )
+  expect(deps.login).toHaveBeenLastCalledWith(USER, 'password', 'existing')
+})
+
+it('resolves email for SMS login and verifies the password before sending', async () => {
+  account.sms_enabled = true
+  const input = { action: 'login.sms', username: 'Alice@Example.com', password: 'password' }
+  vi.mocked(deps.login).mockRejectedValueOnce(new Error('bad password'))
+  await expect(securityAction(deps, input, 'ip')).rejects.toThrow('bad password')
+  expect(deps.send).not.toHaveBeenCalled()
+  const result = await securityAction(deps, input, 'ip')
+  expect(rows.get(result.challengeId as string)).toMatchObject({
+    user_id: USER,
+    purpose: 'login_sms',
+  })
+  expect(deps.send).toHaveBeenCalledWith('sms', account.phone, expect.any(String), undefined)
+})
+
+it('fails closed if the verified email lookup is unavailable', async () => {
+  vi.mocked(deps.store.userForEmail).mockRejectedValue(new Error('security_store_unavailable'))
+  await expect(
+    securityAction(
+      deps,
+      { action: 'login', username: 'alice@example.com', password: 'password' },
+      'ip',
+    ),
+  ).rejects.toThrow('security_store_unavailable')
+  expect(deps.login).not.toHaveBeenCalled()
 })

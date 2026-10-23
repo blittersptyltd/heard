@@ -159,7 +159,7 @@ async function passwordCheck(deps: SecurityDeps, user: string, password: string)
   // Never reuse an existing device for a step-up/password check.
   const session = await deps.login(user, password)
   await deps.logout(session.access_token)
-  if (session.user_id !== user) throw new SecurityError(401, 'Wrong username or password.')
+  if (session.user_id !== user) throw new SecurityError(401, 'Wrong username, email or password.')
 }
 function hash(deps: SecurityDeps, id: string, code: string) {
   return securityHash(deps.hashKey, id, code)
@@ -287,7 +287,19 @@ export async function securityAction(
   const data = parsed.data
   await limit(deps, `ip:${ip}`, 60)
   if (data.action === 'login' || data.action === 'login.sms') {
-    const user = securityUser(data.username, deps.serverName)
+    const identifier = data.username.trim().toLowerCase()
+    let user: string
+    if (!identifier.startsWith('@') && identifier.includes('@')) {
+      const resolved = z.string().email().safeParse(identifier).success
+        ? await deps.store.userForEmail(identifier)
+        : null
+      if (!resolved) {
+        await limit(deps, `login:${identifier}`, 20)
+        throw new SecurityError(401, 'Wrong username, email or password.')
+      }
+      user = securityUser(resolved, deps.serverName)
+    } else user = securityUser(identifier, deps.serverName)
+    // Email and username attempts share the same account rate limit and MFA policy.
     await limit(deps, `login:${user}`, 20)
     const a = await deps.store.account(user)
     if (data.action === 'login' && (!a || !methods(a).length))

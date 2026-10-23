@@ -24,6 +24,7 @@ export interface SecurityChallenge {
 }
 export interface SecurityStore {
   account(userId: string, create?: boolean): Promise<SecurityAccount | null>
+  userForEmail(email: string): Promise<string | null>
   challenge(id: string): Promise<SecurityChallenge | null>
   createChallenge(challenge: Omit<SecurityChallenge, 'used_at' | 'attempts'>): Promise<void>
   invalidate(id: string): Promise<void>
@@ -40,6 +41,16 @@ export interface SecurityStore {
 export function securityStore(): SecurityStore {
   const db = createAdminClient()
   return {
+    async userForEmail(email) {
+      // This column is populated only after email proof has been verified.
+      const { data, error } = await db
+        .from('account_security')
+        .select('user_id')
+        .eq('email', email)
+        .maybeSingle()
+      if (error) throw new Error('security_store_unavailable')
+      return data?.user_id ?? null
+    },
     async account(userId, create = false) {
       if (create) {
         const { error } = await db

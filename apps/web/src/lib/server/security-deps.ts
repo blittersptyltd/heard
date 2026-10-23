@@ -41,7 +41,7 @@ export function securityDeps(): SecurityDeps {
           initial_device_display_name: 'heard',
         }),
       })
-      if (!response.ok) throw new SecurityError(401, 'Wrong username or password.')
+      if (!response.ok) throw new SecurityError(401, 'Wrong username, email or password.')
       if (!response.headers.get('content-type')?.includes('application/json'))
         throw new Error('matrix_invalid_response')
       return SESSION.parse(await response.json())

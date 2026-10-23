@@ -26,7 +26,7 @@ export default function LoginPage() {
     event.preventDefault()
     setError(null)
     if (!username.trim() || !password) {
-      setError('Enter your username and password.')
+      setError('Enter your username or email and password.')
       return
     }
     setBusy('Logging in…')
@@ -79,7 +79,9 @@ export default function LoginPage() {
       }
       const status = (err as { httpStatus?: number }).httpStatus
       setError(
-        status === 403 ? 'Wrong username or password.' : 'Could not log in. Try again shortly.',
+        status === 403
+          ? 'Wrong username, email or password.'
+          : 'Could not log in. Try again shortly.',
       )
     } finally {
       setBusy(null)
@@ -90,7 +92,7 @@ export default function LoginPage() {
     <AuthShell title="Log in">
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field
-          label="Username"
+          label="Username or email"
           id="username"
           value={username}
           onChange={(value) => {

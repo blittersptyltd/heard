@@ -126,6 +126,7 @@ test('login prompts for a second factor and keeps the user signed out on rejecti
   await page.route('**/api/auth', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } })
     const data = route.request().postDataJSON()
+    expect(data.username).toBe('alice@example.com')
     if (!data.factor)
       return route.fulfill({
         status: 401,
@@ -138,7 +139,7 @@ test('login prompts for a second factor and keeps the user signed out on rejecti
     })
   })
   await page.goto('/login')
-  await page.getByLabel('Username', { exact: true }).fill('alice')
+  await page.getByLabel('Username or email', { exact: true }).fill(' Alice@Example.com ')
   await page.getByLabel('Password', { exact: true }).fill('password')
   await page.getByRole('button', { name: 'Log in', exact: true }).click()
   await expect(page.getByLabel('Verification method')).toBeVisible()
