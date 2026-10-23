@@ -32,7 +32,17 @@ test('assisted recovery link still requires the emailed code and a matching new 
   await expect(page.getByTestId('form-error')).toHaveText('The passwords do not match.')
   await page.getByLabel('Confirm new password', { exact: true }).fill('a new long password')
   await page.getByRole('button', { name: 'Change password' }).click()
-  await expect(page.getByRole('status')).toHaveText('Password changed.')
+  await expect(
+    page.getByRole('heading', { name: 'Password successfully reset', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('You can now log in with your new password.')
+  await expect(
+    page.getByText('Choose a new password to finish recovering your account.'),
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Log in', exact: true })).toHaveAttribute(
+    'href',
+    '/login',
+  )
 })
 
 // UI contract tests use deterministic delivery responses; provider and proof
@@ -97,7 +107,17 @@ test('password recovery carries the verified email continuation into SMS verific
   ).toBeVisible()
   await page.getByLabel('Verification code', { exact: true }).fill('87654321')
   await page.getByRole('button', { name: 'Change password' }).click()
-  await expect(page.getByRole('status')).toHaveText('Password changed.')
+  await expect(
+    page.getByRole('heading', { name: 'Password successfully reset', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('You can now log in with your new password.')
+  await expect(
+    page.getByText('Choose a new password to finish recovering your account.'),
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Log in', exact: true })).toHaveAttribute(
+    'href',
+    '/login',
+  )
 })
 
 test('login prompts for a second factor and keeps the user signed out on rejection', async ({

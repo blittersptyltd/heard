@@ -37,24 +37,34 @@ function ResetPasswordForm() {
     [done, setDone] = useState(false)
   return (
     <AuthShell
-      title="Reset your password"
+      title={done ? 'Password successfully reset' : 'Reset your password'}
       intro={
-        challengeId
-          ? emailProof
-            ? 'Choose a new password to finish recovering your account.'
-            : 'Verify the code sent to your recovery email.'
-          : 'Use the recovery email you previously verified in account security.'
+        done
+          ? undefined
+          : challengeId
+            ? emailProof
+              ? 'Choose a new password to finish recovering your account.'
+              : 'Verify the code sent to your recovery email.'
+            : 'Use the recovery email you previously verified in account security.'
       }
       leading={
-        <Link href="/login" className="underline">
-          ← Log in
-        </Link>
+        !done && (
+          <Link href="/login" className="underline">
+            ← Log in
+          </Link>
+        )
       }
     >
       {done ? (
-        <p className="mt-6" role="status">
-          {message}
-        </p>
+        <div className="mt-6 space-y-6">
+          <p role="status">You can now log in with your new password.</p>
+          <Link
+            href="/login"
+            className="flex h-12 w-full items-center justify-center rounded-lg bg-gray-900 text-base font-medium text-white dark:bg-white dark:text-gray-900"
+          >
+            Log in
+          </Link>
+        </div>
       ) : (
         <form
           className="mt-6 space-y-4"
