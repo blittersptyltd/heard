@@ -58,6 +58,7 @@ export function PostList({
   roomIds,
   leading,
   presentation = 'profile',
+  allowEdit = true,
 }: {
   heard: HeardClient
   posts: HeardPost[]
@@ -65,6 +66,7 @@ export function PostList({
   roomIds?: string[]
   leading?: ReactNode
   presentation?: 'home' | 'profile'
+  allowEdit?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
@@ -143,7 +145,9 @@ export function PostList({
         ) : null}
         <PostHistory key={scope} heard={heard} scope={scope} />
       </div>
-      {selected ? <PostFocus heard={heard} post={selected} onClose={close} /> : null}
+      {selected ? (
+        <PostFocus heard={heard} post={selected} onClose={close} allowEdit={allowEdit} />
+      ) : null}
     </div>
   )
 }
@@ -356,10 +360,12 @@ function PostFocus({
   heard,
   post,
   onClose,
+  allowEdit,
 }: {
   heard: HeardClient
   post: HeardPost
   onClose: () => void
+  allowEdit: boolean
 }) {
   const panel = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -410,7 +416,7 @@ function PostFocus({
           Close
         </button>
       </div>
-      <PostItem key={post.eventId} heard={heard} post={post} showAuthor />
+      <PostItem key={post.eventId} heard={heard} post={post} showAuthor allowEdit={allowEdit} />
     </dialog>
   )
 }
@@ -502,10 +508,12 @@ function PostItem({
   heard,
   post,
   showAuthor,
+  allowEdit,
 }: {
   heard: HeardClient
   post: HeardPost
   showAuthor: boolean
+  allowEdit: boolean
 }) {
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
@@ -548,7 +556,7 @@ function PostItem({
       data-testid="focused-post"
       data-event-id={post.eventId}
     >
-      {post.author === heard.userId && !editing && (
+      {allowEdit && post.author === heard.userId && !editing && (
         <details className="float-right relative ml-2">
           <summary
             aria-label="Post options"

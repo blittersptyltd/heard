@@ -1,18 +1,15 @@
 'use client'
 
-import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   blockUser,
   isBlocked,
   unblockUser,
   findPublicProfileRoom,
   followPublic,
-  isProfilePublic,
   looksLikeProfileRoomOf,
   publicAliasFor,
-  setProfilePublic,
   unfollowPublic,
   type HeardPost,
   type ProfileRelation,
@@ -20,19 +17,17 @@ import {
 import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useRoomPosts } from '@/lib/client/use-feed'
-import { ownAudiences } from '@/lib/client/audiences'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
-import { PostComposer } from '@/components/post-composer'
 import { PostList } from '@/components/post-list'
-import { prepareAvatar } from '@/lib/client/images'
-import { handleOf, rememberOwnProfile } from '@/lib/client/profile'
+import { handleOf, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { AppHeader } from '@/components/app-header'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
 const RELATION_TEXT: Record<ProfileRelation, string> = {
-  self: 'This is you.',
+  self: '',
   connected: 'You are connected.',
   requested: 'Request sent. They will see it next time they open heard.',
   invited: 'They accepted. Joining…',
@@ -51,6 +46,17 @@ export default function ProfilePage() {
   const [publicExists, setPublicExists] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    void loadOwnProfile(heard).then((value) => {
+      if (active) setOwnProfile(value)
+    })
+    return () => {
+      active = false
+    }
+  }, [heard])
 
   useEffect(() => {
     if (!heard) return
@@ -87,7 +93,6 @@ export default function ProfilePage() {
   const privatePosts = useRoomPosts(heard, privateRoomId)
   const publicPosts = useRoomPosts(heard, following ? publicRoom!.roomId : null)
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
-  const selfPublic = heard && relation === 'self' ? isProfilePublic(heard.matrix) : false
   const blocked = heard && relation !== 'self' ? isBlocked(heard.matrix, userId) : false
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
@@ -104,20 +109,8 @@ export default function ProfilePage() {
   }
 
   const name = profile?.displayName ?? params.username
-  const photoInput = useRef<HTMLInputElement>(null)
-
-  async function changePhoto(file: File): Promise<void> {
-    await run(async () => {
-      const prepared = await prepareAvatar(file)
-      const avatarUrl = await heard!.setAvatar(prepared.blob, prepared.mimetype)
-      const displayName = profile?.displayName ?? null
-      setProfile({ displayName, avatarUrl })
-      rememberOwnProfile({ userId: heard!.userId, displayName, avatarUrl })
-    }, 'Could not change the photo. Try again.')
-  }
-
   const profileCard = (
-    <div data-testid="profile-tile" className="profile-tile">
+    <div data-testid="profile-tile" className="profile-tile !aspect-auto">
       <div className="flex items-center gap-4">
         <Avatar heard={heard} mxc={profile?.avatarUrl ?? null} name={name} size={72} />
         <div className="min-w-0">
@@ -140,24 +133,7 @@ export default function ProfilePage() {
             Unblock
           </SecondaryButton>
         ) : null}
-        {relation === 'self' ? (
-          <>
-            <input
-              ref={photoInput}
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) void changePhoto(file)
-              }}
-            />
-            <SecondaryButton onClick={() => photoInput.current?.click()}>
-              Change photo
-            </SecondaryButton>
-          </>
-        ) : null}
+
         {!blocked && relation === 'none' ? (
           <PrimaryButton
             type="button"
@@ -242,81 +218,34 @@ export default function ProfilePage() {
             </button>
           </div>
         ) : null}
-        {relation === 'self' ? (
-          <>
-            <SecondaryButton onClick={() => router.push('/welcome')}>Edit profile</SecondaryButton>
-            <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-              <input
-                type="checkbox"
-                data-testid="public-toggle"
-                checked={selfPublic}
-                disabled={busy || !heard}
-                onChange={(e) => {
-                  const on = e.target.checked
-                  if (
-                    on &&
-                    !window.confirm(
-                      'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
-                    )
-                  )
-                    return
-                  run(
-                    () => setProfilePublic(heard!.matrix, on, profile?.displayName ?? undefined),
-                    'Could not change that.',
-                  )
-                }}
-                className="mt-0.5 h-5 w-5"
-              />
-              <span>
-                <span className="font-medium">Public profile</span>
-                <span className="block text-gray-500 dark:text-gray-400">
-                  {selfPublic ? (
-                    <>
-                      On. Anyone can read your public posts at{' '}
-                      <Link href={`/p/${params.username}`} className="underline">
-                        /p/{params.username}
-                      </Link>
-                      .
-                    </>
-                  ) : (
-                    'Off. Only connections can read your posts.'
-                  )}
-                </span>
-              </span>
-            </label>
-          </>
-        ) : null}
       </div>
     </div>
   )
   return (
-    <main className="min-h-dvh w-full p-6 lg:p-8">
-      <button type="button" onClick={() => router.back()} className="mb-4 text-sm text-gray-500">
-        ← Back
-      </button>
+    <main className="home-shell profile-shell">
+      <AppHeader heard={heard} profile={ownProfile} />
       {profile === null ? (
         <p>No one is here by that name.</p>
       ) : (
         <>
-          {heard ? (
-            <PostList
-              key={userId}
-              heard={heard}
-              posts={posts}
-              showAuthor={false}
-              leading={profileCard}
-              roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
-                (id): id is string => id !== null,
-              )}
-            />
-          ) : (
-            <div className="post-grid">{profileCard}</div>
-          )}
-          {heard && relation === 'self' && privateRoomId ? (
-            <div className="mt-6 w-full max-w-2xl">
-              <PostComposer heard={heard} audiences={ownAudiences(heard)} />
-            </div>
-          ) : null}
+          <div className="home-feed">
+            {heard ? (
+              <PostList
+                key={userId}
+                heard={heard}
+                posts={posts}
+                showAuthor={false}
+                presentation="home"
+                allowEdit={false}
+                leading={profileCard}
+                roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
+                  (id): id is string => id !== null,
+                )}
+              />
+            ) : (
+              <div className="post-grid">{profileCard}</div>
+            )}
+          </div>
         </>
       )}
     </main>

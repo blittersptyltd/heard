@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
 import { useMediaUrl } from '@/lib/client/media'
-import type { OwnProfile } from '@/lib/client/profile'
+import { localpart, type OwnProfile } from '@/lib/client/profile'
 
 export function AppHeader({
   heard,
@@ -20,6 +20,7 @@ export function AppHeader({
     .replace(/^@/, '')
     .charAt(0)
     .toUpperCase()
+  const myPage = heard ? `/u/${encodeURIComponent(localpart(heard.userId))}` : '/home'
   const unseen = heard ? unseenNotificationCount(heard.matrix) : 0
   return (
     <header className="app-header">
@@ -54,8 +55,13 @@ export function AppHeader({
         >
           Settings
         </Link>
+        {heard && (
+          <Link href={myPage} aria-current={path === myPage ? 'page' : undefined}>
+            My page
+          </Link>
+        )}
       </nav>
-      <Link href="/welcome" className="flex items-center gap-3" aria-label="Edit your profile">
+      <Link href={myPage} className="flex items-center gap-3" aria-label="Your profile">
         <span data-testid="display-name" className="text-sm text-gray-700 dark:text-gray-200">
           {profile?.displayName ?? profile?.userId ?? ''}
         </span>

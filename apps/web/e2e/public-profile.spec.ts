@@ -36,17 +36,18 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(visitor.getByTestId('public-status')).toHaveText(/not public/)
 
   // Lou turns public on and posts to everyone, and one to connections only.
-  await lou.goto(`/u/lou_${stamp}`)
+  await lou.goto('/settings')
   lou.on('dialog', (d) => d.accept())
   await lou.getByTestId('public-toggle').click()
   await expect(lou.getByTestId('public-toggle')).toBeChecked({ timeout: 30_000 })
+  await lou.goto('/home')
+  await lou.getByTestId('create-post').locator('summary').click()
   await expect(lou.getByTestId('audience')).toBeVisible({ timeout: 30_000 })
   const open = `open to all ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Everyone' })
   await lou.getByLabel('Share something').fill(open)
   await lou.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(lou.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
-  await expect(lou.getByTestId('public-badge').first()).toBeVisible()
   const secret = `just us ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Connections' })
   await lou.getByLabel('Share something').fill(secret)
@@ -61,7 +62,11 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(visitor.getByLabel('Add a comment')).toHaveCount(0)
 
   // Public edits update the existing post for logged-out visitors as well.
-  await lou.getByTestId('post').filter({ hasText: open }).getByRole('button').click()
+  await lou
+    .getByTestId('post')
+    .filter({ hasText: open })
+    .getByRole('button', { name: 'Read post', exact: true })
+    .press('Enter')
   const ownerPost = lou.getByTestId('focused-post')
   await ownerPost.getByLabel('Post options').click()
   await ownerPost.getByRole('button', { name: 'Edit post', exact: true }).click()
@@ -80,7 +85,11 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(mo.getByTestId('relation')).toContainText('follow', { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).not.toContainText(secret)
-  await mo.getByTestId('post').first().getByRole('button').click()
+  await mo
+    .getByTestId('post')
+    .first()
+    .getByRole('button', { name: 'Read post', exact: true })
+    .press('Enter')
   const post = mo.getByTestId('focused-post')
   await expect(post.getByLabel('Post options')).toHaveCount(0)
   await post.getByLabel('Add a comment').fill(`hello from mo ${stamp}`)
@@ -90,6 +99,7 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   })
 
   // Lou switches public off: logged-out readers are shut out again.
+  await lou.goto('/settings')
   await lou.getByTestId('public-toggle').click()
   await expect(lou.getByTestId('public-toggle')).not.toBeChecked({ timeout: 30_000 })
   await visitor.goto(`/p/lou_${stamp}`)

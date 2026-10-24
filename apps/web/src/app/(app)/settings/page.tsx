@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { localpart } from '@heard/core'
-import { useHeard } from '@/lib/client/use-heard'
+import { localpart, isProfilePublic, setProfilePublic } from '@heard/core'
+import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { clearSession } from '@/lib/client/session'
 import { operatorRequest } from '@/lib/client/operator-api'
@@ -14,6 +14,7 @@ import { AppearanceSelector } from '@/components/appearance'
 
 export default function SettingsPage() {
   const { heard, error } = useHeard()
+  useRoomsVersion(heard)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [operator, setOperator] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -68,6 +69,51 @@ export default function SettingsPage() {
             </Link>
           ))}
         </div>
+        <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
+          <input
+            type="checkbox"
+            data-testid="public-toggle"
+            checked={heard ? isProfilePublic(heard.matrix) : false}
+            disabled={busy || !heard}
+            onChange={async (event) => {
+              const on = event.target.checked
+              if (
+                !heard ||
+                (on &&
+                  !window.confirm(
+                    'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
+                  ))
+              )
+                return
+              setBusy(true)
+              setFailure(null)
+              try {
+                await setProfilePublic(heard.matrix, on, profile?.displayName ?? undefined)
+              } catch {
+                setFailure('Could not change profile visibility. Try again.')
+              } finally {
+                setBusy(false)
+              }
+            }}
+            className="mt-1 h-5 w-5"
+          />
+          <span>
+            <span className="font-medium">Public profile</span>
+            <span className="block text-sm text-gray-500">
+              {heard && isProfilePublic(heard.matrix) ? (
+                <>
+                  Anyone can read posts shared with Everyone at{' '}
+                  <Link className="underline" href={`/p/${localpart(heard.userId)}`}>
+                    your public page
+                  </Link>
+                  .
+                </>
+              ) : (
+                'Off. Only connections can read your posts.'
+              )}
+            </span>
+          </span>
+        </label>
         <NotificationsToggle heard={heard} />
         {heard && <ShareLink url={`${window.location.origin}/u/${localpart(heard.userId)}`} />}
         <button

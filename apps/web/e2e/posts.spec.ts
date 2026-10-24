@@ -100,11 +100,9 @@ test('post cards resize and profile history retries a failed request', async ({ 
       })
       .toBe(true)
     const first = await cards.first().boundingBox()
-    if (path.startsWith('/u/')) expect(Math.abs(first!.width - first!.height)).toBeLessThan(2)
     if (path.startsWith('/u/')) {
       const profile = await page.getByTestId('profile-tile').boundingBox()
       expect(Math.abs(profile!.width - first!.width)).toBeLessThan(2)
-      expect(Math.abs(profile!.height - first!.height)).toBeLessThan(2)
       expect(profile!.x).toBeLessThan(first!.x)
       expect(Math.abs(profile!.y - first!.y)).toBeLessThan(2)
       await page.screenshot({ path: '/tmp/heard-square-tiles.png', fullPage: true })
@@ -138,9 +136,7 @@ test('post cards resize and profile history retries a failed request', async ({ 
     if (path.startsWith('/u/'))
       await page.screenshot({ path: '/tmp/heard-post-cards-mobile.png', fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const tile = cards
-      .first()
-      .getByRole('button', { name: path === '/home' ? 'Read post' : /^Open post:/ })
+    const tile = cards.first().getByRole('button', { name: 'Read post' })
     await tile.press('Enter')
     const focus = page.getByRole('dialog', { name: 'Post details' })
     await expect(focus).toBeVisible()
@@ -598,4 +594,50 @@ test('detail photo opens centered full-size viewer and closes without losing the
   await viewer.getByRole('button', { name: 'Close photo' }).click()
   await expect(viewer).toHaveCount(0)
   await expect(focus).toBeVisible()
+})
+
+test('profile viewing uses shared navigation and keeps management in settings and home', async ({
+  page,
+}) => {
+  const username = 'view_' + Date.now().toString(36)
+  await join(page, username, 'Profile viewer')
+  await page.getByTestId('create-post').locator('summary').click()
+  await page.getByLabel('Share something').fill('A post for my page')
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByTestId('posts')).toContainText('A post for my page')
+  await page.getByRole('link', { name: 'My page', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
+  await expect(page.getByTestId('profile-name')).toHaveText('Profile viewer')
+  await expect(page.getByLabel('Share something')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Back|Change photo|Edit profile/ })).toHaveCount(0)
+  await expect(page.getByTestId('public-toggle')).toHaveCount(0)
+  await expect(page.locator('.home-presentation')).toBeVisible()
+  for (const size of [
+    { width: 1440, height: 1000 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size)
+    await expect(page.getByRole('link', { name: 'My page', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await page
+      .getByTestId('post')
+      .getByRole('button', { name: /^(Read post|Open post:)/ })
+      .press('Enter')
+    await expect(page.getByTestId('focused-post')).toContainText('A post for my page')
+    await expect(page.getByLabel('Post options')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.screenshot({ path: `/tmp/heard-profile-${size.width}.png` })
+  }
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByTestId('public-toggle')).toBeVisible()
+  await expect(page.getByTestId('profile-link')).toBeVisible()
+  await page.getByRole('link', { name: 'Home', exact: true }).press('Enter')
+  await page
+    .getByTestId('post')
+    .getByRole('button', { name: /^(Read post|Open post:)/ })
+    .press('Enter')
+  await page.getByLabel('Post options').click()
+  await expect(page.getByRole('button', { name: 'Edit post', exact: true })).toBeVisible()
 })

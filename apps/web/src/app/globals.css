@@ -356,6 +356,9 @@ body {
     scroll-snap-align: start;
     scroll-snap-stop: always;
   }
+  .profile-shell .home-presentation .post-grid > .leading-tile {
+    height: auto;
+  }
   .home-presentation .masonry-content {
     height: 100%;
   }
