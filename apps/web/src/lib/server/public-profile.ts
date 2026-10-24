@@ -17,6 +17,7 @@ export interface PublicProfile {
   avatarUrl: string | null
   roomId: string
   posts: PublicPost[]
+  details?: PublicProfileDetails
 }
 
 interface PublicEvent {
@@ -27,6 +28,7 @@ interface PublicEvent {
   content: Record<string, unknown>
 }
 const PUBLIC_VIDEO = z.object({
+  file: z.never().optional(),
   url: z.string().startsWith('mxc://'),
   info: z.object({
     mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
@@ -36,8 +38,23 @@ const PUBLIC_VIDEO = z.object({
       .max(24 * 1024 * 1024),
     duration: z.number().positive().max(180_000),
   }),
-  thumbnail: z.object({ url: z.string().startsWith('mxc://') }).optional(),
+  thumbnail: z
+    .object({ url: z.string().startsWith('mxc://'), file: z.never().optional() })
+    .optional(),
 })
+const PUBLIC_DETAILS = z.object({
+  version: z.literal(1),
+  bio: z.string().trim().max(500),
+  intro: PUBLIC_VIDEO.nullable().default(null),
+  animation: PUBLIC_VIDEO.nullable().default(null),
+})
+type PublicProfileDetails = z.infer<typeof PUBLIC_DETAILS>
+const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
+  version: 1,
+  bio: '',
+  intro: null,
+  animation: null,
+}
 const CONTENT = z.object({
   videos: z.array(PUBLIC_VIDEO).max(1).optional(),
   body: z.string().max(25_000),
@@ -197,7 +214,20 @@ export async function loadPublicProfile(
     ? (((await name.json()) as { name?: string }).name ?? username)
     : username
   const avatarUrl = avatar.ok ? (((await avatar.json()) as { url?: string }).url ?? null) : null
-  return { userId, displayName, avatarUrl, roomId, posts }
+  let details: PublicProfileDetails = EMPTY_PROFILE_DETAILS
+  const pointer = await matrixGet(
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/au.heard.profile_details_pointer/`,
+  )
+  if (pointer.ok) {
+    const id = z.object({ event_id: z.string().startsWith('$') }).safeParse(await pointer.json())
+    if (id.success) {
+      const response = await matrixGet(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(id.data.event_id)}`,
+      )
+      if (response.ok) details = publicProfileDetails(await response.json(), userId)
+    }
+  }
+  return { userId, displayName, avatarUrl, roomId, posts, details }
 }
 
 /** Streams a public (unencrypted) media item through the service account. */
@@ -208,4 +238,21 @@ export async function fetchPublicMedia(mxc: string, range?: string): Promise<Res
     `/_matrix/client/v1/media/download/${encodeURIComponent(match[1]!)}/${encodeURIComponent(match[2]!)}`,
     range,
   )
+}
+
+/** Never expose encrypted descriptors through the logged-out profile proxy. */
+export function publicProfileDetails(event: unknown, owner: string): PublicProfileDetails {
+  const parsed = z
+    .object({
+      sender: z.literal(owner),
+      type: z.literal('au.heard.profile_details'),
+      content: PUBLIC_DETAILS,
+    })
+    .safeParse(event)
+  if (!parsed.success) return EMPTY_PROFILE_DETAILS
+  const details = parsed.data.content
+  for (const media of [details.intro, details.animation]) {
+    if (media && (media.file || !media.url || media.thumbnail?.file)) return EMPTY_PROFILE_DETAILS
+  }
+  return details
 }

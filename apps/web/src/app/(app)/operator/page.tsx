@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { AvatarAnimationSettings } from '@/components/avatar-generator'
 import type { HeardClient } from '@heard/core'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useHeard } from '@/lib/client/use-heard'
@@ -425,6 +426,7 @@ export default function OperatorPage() {
               />
             )}
           </div>
+          <AvatarAnimationSettings heard={heard!} />
           <section className={`${PANEL} mt-6`}>
             <h2 className="text-lg font-semibold">Delivery checks</h2>
             <p className="mt-1 text-sm text-gray-500">

@@ -1,0 +1,255 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import {
+  EMPTY_PROFILE_DETAILS,
+  loadProfileDetails,
+  saveProfileDetails,
+  getPublicProfileRoom,
+  isProfilePublic,
+  profileDetailsSchema,
+  uploadAttachment,
+  downloadAttachment,
+  mediaUploadLimit,
+  type HeardClient,
+  type Attachment,
+  type UploadInput,
+} from '@heard/core'
+import { prepareVideo } from '@/lib/client/videos'
+import { AttachmentVideo } from './attachment-video'
+import { AvatarGenerator } from './avatar-generator'
+
+type Media = Attachment | UploadInput | null
+const isUpload = (media: Exclude<Media, null>): media is UploadInput => 'blob' in media
+
+export function ProfileEditor({ heard }: { heard: HeardClient }) {
+  const [bio, setBio] = useState('')
+  const [intro, setIntro] = useState<Media>(null)
+  const [animation, setAnimation] = useState<Media>(null)
+  const [share, setShare] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        const id = await heard.ensureProfileRoom()
+        const value = await loadProfileDetails(heard.matrix, id)
+        const publicRoom = getPublicProfileRoom(heard.matrix)
+        const publicValue = publicRoom
+          ? await loadProfileDetails(heard.matrix, publicRoom.roomId)
+          : EMPTY_PROFILE_DETAILS
+        if (!active) return
+        setBio(value.bio)
+        setIntro(value.intro)
+        setAnimation(value.animation)
+        setShare(!!(publicValue.bio || publicValue.intro || publicValue.animation))
+        setLoaded(true)
+        setError('')
+      } catch {
+        if (active) setError('Could not load your introduction. Try again.')
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [heard, retry])
+  async function pick(file: File) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const video = await prepareVideo(file, await mediaUploadLimit(heard.matrix))
+      if ((video.duration ?? 0) > 60_000)
+        throw new Error('Choose an introduction up to one minute long.')
+      setIntro(video)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read this video.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function forRoom(media: Media, roomId: string): Promise<Attachment | null> {
+    if (!media) return null
+    const room = heard.matrix.getRoom(roomId)
+    if (!room) throw new Error('Profile is not ready.')
+    if (isUpload(media)) return uploadAttachment(heard.matrix, room, media)
+    if (room.hasEncryptionStateEvent() === !!media.file) return media
+    // A public copy is a new upload, never a leaked decryption key from the private room.
+    const blob = await downloadAttachment(heard.matrix, media)
+    const thumb = media.thumbnail ? await downloadAttachment(heard.matrix, media.thumbnail) : null
+    return uploadAttachment(heard.matrix, room, {
+      blob,
+      mimetype: media.info.mimetype,
+      duration: media.info.duration,
+      width: media.info.w,
+      height: media.info.h,
+      ...(thumb
+        ? {
+            thumbnail: {
+              blob: thumb,
+              mimetype: thumb.type,
+              width: media.thumbnail?.info.w ?? 640,
+              height: media.thumbnail?.info.h ?? 640,
+            },
+          }
+        : {}),
+    })
+  }
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const id = await heard.ensureProfileRoom()
+      const details = profileDetailsSchema.parse({
+        version: 1,
+        bio: bio.trim(),
+        intro: await forRoom(intro, id),
+        animation: await forRoom(animation, id),
+      })
+      await saveProfileDetails(heard.matrix, id, details)
+      const publicRoom = getPublicProfileRoom(heard.matrix)
+      if (publicRoom) {
+        await saveProfileDetails(
+          heard.matrix,
+          publicRoom.roomId,
+          share && isProfilePublic(heard.matrix)
+            ? profileDetailsSchema.parse({
+                ...details,
+                intro: await forRoom(intro, publicRoom.roomId),
+                animation: await forRoom(animation, publicRoom.roomId),
+              })
+            : EMPTY_PROFILE_DETAILS,
+        )
+      }
+      setIntro(details.intro)
+      setAnimation(details.animation)
+      setMessage('Introduction saved.')
+    } catch {
+      setError('Could not finish saving. Check your introduction and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-800">
+      <h2 className="text-lg font-semibold">Your introduction</h2>
+      <p className="mt-1 text-sm text-gray-500">Tell your people a little about yourself.</p>
+      {!loaded ? (
+        <>
+          <p role="alert">{error || 'Loading introduction…'}</p>
+          {error && <button onClick={() => setRetry(retry + 1)}>Try again</button>}
+        </>
+      ) : (
+        <form onSubmit={save} className="mt-4 space-y-4">
+          <label className="block text-sm">
+            About me
+            <textarea
+              data-testid="profile-bio-input"
+              maxLength={500}
+              value={bio}
+              disabled={busy}
+              onChange={(e) => setBio(e.target.value)}
+              className="mt-2 min-h-28 w-full rounded-lg border border-gray-300 p-3 dark:border-gray-700"
+            />
+          </label>
+          <p className="text-xs text-gray-500">{bio.length}/500 characters</p>
+          <fieldset disabled={busy} className="space-y-3">
+            <legend className="text-sm font-medium">Intro video</legend>
+            <p className="text-xs text-gray-500">
+              Up to one minute and 24 MB. Record on your phone or choose a video.
+            </p>
+            <input
+              aria-label="Choose intro video"
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void pick(f)
+              }}
+            />
+            {intro && (
+              <>
+                <MediaPreview heard={heard} media={intro} />
+                <button type="button" className="text-sm underline" onClick={() => setIntro(null)}>
+                  Remove intro video
+                </button>
+              </>
+            )}
+            <AvatarGenerator heard={heard} onChoose={setAnimation} />
+            {animation && (
+              <>
+                <MediaPreview heard={heard} media={animation} />
+                <button
+                  type="button"
+                  className="text-sm underline"
+                  onClick={() => setAnimation(null)}
+                >
+                  Remove animated avatar
+                </button>
+              </>
+            )}
+            {isProfilePublic(heard.matrix) ? (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={share}
+                  onChange={(e) => setShare(e.target.checked)}
+                />
+                Also show this introduction on my public profile. Anyone can view or save this copy.
+              </label>
+            ) : (
+              <p className="text-xs text-gray-500">
+                Only your connections can see your introduction. Public sharing is off.
+              </p>
+            )}
+            <button
+              type="submit"
+              className="rounded-full bg-gray-900 px-5 py-2 text-sm text-white dark:bg-white dark:text-gray-900"
+            >
+              {busy ? 'Saving…' : 'Save introduction'}
+            </button>
+          </fieldset>
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
+            </p>
+          )}
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
+        </form>
+      )}
+    </section>
+  )
+}
+
+function MediaPreview({ heard, media }: { heard: HeardClient; media: Exclude<Media, null> }) {
+  const player = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (!isUpload(media)) return
+    const src = URL.createObjectURL(media.blob)
+    if (player.current) player.current.src = src
+    return () => URL.revokeObjectURL(src)
+  }, [media])
+  return isUpload(media) ? (
+    <video
+      ref={player}
+      controls
+      playsInline
+      preload="metadata"
+      className="max-h-60 w-full rounded-lg"
+    />
+  ) : (
+    <AttachmentVideo heard={heard} attachment={media} />
+  )
+}

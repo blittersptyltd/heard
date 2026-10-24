@@ -49,7 +49,7 @@ const PREVIEW_IMAGE = z
     }),
   })
   .refine((value) => !!(value.url || value.file))
-const VIDEO = z
+export const profileVideoSchema = z
   .object({
     ...PREVIEW_IMAGE.shape,
     info: PREVIEW_IMAGE.shape.info.extend(videoInfoSchema.shape),
@@ -213,7 +213,7 @@ const EDIT_CONTENT = z
     version: z.literal(1),
     body: postTextSchema,
     images: z.array(PREVIEW_IMAGE).max(6).optional(),
-    videos: z.array(VIDEO).max(1).optional(),
+    videos: z.array(profileVideoSchema).max(1).optional(),
     preview: linkPreviewSchema.optional(),
   })
   .refine((value) => !!value.body || !!value.images?.length || !!value.videos?.length)
@@ -271,7 +271,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
       ? content.images.filter((i) => i && (i.file?.url || i.url))
       : [],
     videos: z
-      .array(VIDEO)
+      .array(profileVideoSchema)
       .max(1)
       .catch([])
       .parse(content.videos ?? []),
@@ -367,7 +367,7 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
 }
 
 function validateVideos(client: MatrixClient, roomId: string, videos: Attachment[]): Attachment[] {
-  const parsed = z.array(VIDEO).max(1).parse(videos)
+  const parsed = z.array(profileVideoSchema).max(1).parse(videos)
   if (
     client.getRoom(roomId)?.hasEncryptionStateEvent() &&
     parsed.some((v) => !v.file || (v.thumbnail && !v.thumbnail.file))

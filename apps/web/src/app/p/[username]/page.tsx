@@ -70,6 +70,41 @@ export default async function PublicProfilePage({
         </Link>{' '}
         to follow and comment.
       </p>
+      {profile.details?.bio && (
+        <p data-testid="public-bio" className="mt-4 text-sm whitespace-pre-wrap break-words">
+          {profile.details.bio}
+        </p>
+      )}
+      {profile.details?.intro?.url && (
+        <video
+          controls
+          playsInline
+          preload="none"
+          aria-label="Profile introduction"
+          className="mt-4 max-h-80 w-full rounded-lg"
+          src={`/api/public-media?mxc=${encodeURIComponent(profile.details.intro.url)}`}
+          poster={
+            profile.details.intro.thumbnail?.url
+              ? `/api/public-media?mxc=${encodeURIComponent(profile.details.intro.thumbnail.url)}`
+              : undefined
+          }
+        />
+      )}
+      {profile.details?.animation?.url && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm">Animated avatar</summary>
+          <video
+            controls
+            muted
+            loop
+            playsInline
+            preload="none"
+            aria-label="Animated avatar"
+            className="mt-2 h-24 w-24 rounded-full object-cover"
+            src={`/api/public-media?mxc=${encodeURIComponent(profile.details.animation.url)}`}
+          />
+        </details>
+      )}
       {profile.posts.length === 0 ? (
         <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">No public posts yet.</p>
       ) : (

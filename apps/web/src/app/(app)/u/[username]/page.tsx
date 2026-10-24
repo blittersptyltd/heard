@@ -18,10 +18,10 @@ import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useRoomPosts } from '@/lib/client/use-feed'
 import { reportWithPrompt } from '@/lib/client/reports-api'
-import { Avatar } from '@/components/person'
 import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 import { PostList } from '@/components/post-list'
-import { handleOf, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { ProfileAbout } from '@/components/profile-about'
 import { AppHeader } from '@/components/app-header'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
@@ -111,15 +111,16 @@ export default function ProfilePage() {
   const name = profile?.displayName ?? params.username
   const profileCard = (
     <div data-testid="profile-tile" className="profile-tile !aspect-auto">
-      <div className="flex items-center gap-4">
-        <Avatar heard={heard} mxc={profile?.avatarUrl ?? null} name={name} size={72} />
-        <div className="min-w-0">
-          <h1 data-testid="profile-name" className="truncate text-2xl font-semibold tracking-tight">
-            {name}
-          </h1>
-          <p className="truncate text-sm text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
-        </div>
-      </div>
+      {heard && (
+        <ProfileAbout
+          key={`${userId}:${blocked ? 'blocked' : (privateRoomId ?? (following ? publicRoom!.roomId : 'none'))}`}
+          heard={heard}
+          roomId={blocked ? null : (privateRoomId ?? (following ? publicRoom!.roomId : null))}
+          name={name}
+          avatarUrl={profile?.avatarUrl ?? null}
+          userId={userId}
+        />
+      )}
       <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
         {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
         {relation !== 'self' && following ? ' You follow their public posts.' : ''}

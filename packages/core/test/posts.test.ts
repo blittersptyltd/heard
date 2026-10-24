@@ -6,6 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EventType } from 'matrix-js-sdk'
 import {
   HeardClient,
+  saveProfileDetails,
+  loadProfileDetails,
+  EMPTY_PROFILE_DETAILS,
+  PROFILE_DETAILS_POINTER,
   postTextSchema,
   linkPreviewSchema,
   firstPostLink,
@@ -127,6 +131,27 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
         .map((p) => p.body),
     ).toEqual([second, first])
   }, 60_000)
+
+  it('profile introductions are encrypted, owner-only and separate from posts', async () => {
+    const details = { ...EMPTY_PROFILE_DETAILS, bio: 'Private introduction' }
+    await expect(saveProfileDetails(bob.matrix, roomId, details)).rejects.toThrow(
+      'only the profile owner',
+    )
+    await saveProfileDetails(alice.matrix, roomId, details)
+    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === details.bio)
+    const pointer = alice.matrix
+      .getRoom(roomId)!
+      .currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')!
+      .getContent()
+    expect(Object.keys(pointer)).toEqual(['event_id'])
+    const raw = await alice.matrix.fetchRoomEvent(roomId, pointer.event_id)
+    expect(raw.type).toBe('m.room.encrypted')
+    expect(JSON.stringify(raw)).not.toContain(details.bio)
+    await waitFor(async () => (await loadProfileDetails(bob.matrix, roomId)).bio === details.bio)
+    expect(roomPosts(alice.matrix.getRoom(roomId)!).some((p) => p.body === details.bio)).toBe(false)
+    await saveProfileDetails(alice.matrix, roomId, EMPTY_PROFILE_DETAILS)
+    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === '')
+  }, 30_000)
 
   it('only the author can edit; encrypted edits retain identity, order and replies', async () => {
     const original = roomPosts(alice.matrix.getRoom(roomId)!)[0]!

@@ -204,12 +204,10 @@ for (const clip of [
 
     await jo.goto('/home')
     await jo.getByTestId('create-post').locator('summary').click()
-    await jo
-      .getByTestId('post-photo-input')
-      .setInputFiles({
-        ...clip,
-        mimeType: clip.mimeType === 'video/quicktime' ? '' : clip.mimeType,
-      })
+    await jo.getByTestId('post-photo-input').setInputFiles({
+      ...clip,
+      mimeType: clip.mimeType === 'video/quicktime' ? '' : clip.mimeType,
+    })
     await jo.getByLabel('Share something').fill('Video post')
     await jo.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(jo.getByLabel('Share something')).toHaveValue('')
@@ -248,3 +246,94 @@ for (const clip of [
     await kim.context().close()
   })
 }
+
+test('profile introduction: encrypted video, explicit public sharing and animated avatar acceptance', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const username = `intro_${stamp}`
+  const owner = await person(browser, username, 'Intro tester')
+  const visitor = await (await browser.newContext()).newPage()
+  // No paid provider calls: exercise the UI with a deterministic generated clip.
+  let generations = 0
+  await owner.route('**/api/avatar-animation*', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (req.method() === 'POST') {
+      expect(req.postDataJSON().consent).toBe(true)
+      generations++
+      await route.fulfill({ json: { id: '986f6811-5268-4e62-8aa4-e98bbdff4f8e' }, status: 202 })
+    } else if (url.searchParams.has('download'))
+      await route.fulfill({ body: VIDEO, contentType: 'video/webm' })
+    else if (url.searchParams.has('id')) await route.fulfill({ json: { status: 'ready' } })
+    else await route.fulfill({ json: { enabled: true } })
+  })
+  await owner.goto('/welcome')
+  await owner.locator('#photo').setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: '#7369ac' } })
+      .png()
+      .toBuffer(),
+  })
+  await owner.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(owner).toHaveURL(/\/home$/)
+  await owner.goto('/welcome')
+  await expect(owner.getByTestId('profile-bio-input')).toBeEnabled()
+  await owner.getByTestId('profile-bio-input').fill('A little about me. I love the ocean.')
+  await owner
+    .getByLabel('Choose intro video')
+    .setInputFiles({ name: 'intro.webm', mimeType: 'video/webm', buffer: VIDEO })
+  await expect(owner.getByRole('button', { name: 'Remove intro video' })).toBeVisible()
+  const generate = owner.getByRole('button', { name: 'Generate animation' })
+  await expect(generate).toBeDisabled()
+  expect(generations).toBe(0)
+  await owner.getByRole('checkbox', { name: /I agree to send my saved photo/ }).check()
+  await generate.click()
+  await expect(owner.getByRole('button', { name: 'Use animation' })).toBeVisible({
+    timeout: 30_000,
+  })
+  expect(generations).toBe(1)
+  await owner.getByRole('button', { name: 'Use animation' }).click()
+  await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(owner.getByRole('status')).toHaveText('Introduction saved.', { timeout: 30_000 })
+  await owner.goto(`/u/${username}`)
+  await expect(owner.getByTestId('profile-bio')).toHaveText('A little about me. I love the ocean.')
+  await expect(owner.getByRole('button', { name: 'Play animated avatar' })).toBeVisible()
+  await owner.getByRole('button', { name: 'Play video', exact: true }).click()
+  await expect(owner.locator('video[aria-label="Video player"]')).toHaveJSProperty('readyState', 4)
+  await owner.setViewportSize({ width: 1440, height: 1000 })
+  await owner.screenshot({ path: '/tmp/heard-intro-desktop.png' })
+  await visitor.goto(`/p/${username}`)
+  await expect(visitor.getByTestId('public-status')).toContainText('not public')
+  await owner.goto('/settings')
+  owner.on('dialog', (d) => d.accept())
+  await owner.getByTestId('public-toggle').click()
+  await expect(owner.getByTestId('public-toggle')).toBeChecked()
+  await owner.goto('/welcome')
+  await expect(owner.getByTestId('profile-bio-input')).toHaveValue(
+    'A little about me. I love the ocean.',
+  )
+  // Enabling a public profile does not silently publish the encrypted introduction.
+  await visitor.reload()
+  await expect(visitor.getByTestId('public-bio')).toHaveCount(0)
+  await owner.getByRole('checkbox', { name: /Also show this introduction/ }).check()
+  await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(owner.getByRole('status')).toHaveText('Introduction saved.', { timeout: 30_000 })
+  await visitor.reload()
+  await expect(visitor.getByTestId('public-bio')).toHaveText('A little about me. I love the ocean.')
+  await expect(visitor.getByLabel('Profile introduction')).toBeVisible()
+  await owner.getByRole('checkbox', { name: /Also show this introduction/ }).uncheck()
+  await owner.getByRole('button', { name: 'Remove intro video' }).click()
+  await owner.getByRole('button', { name: 'Remove animated avatar' }).click()
+  await owner.getByTestId('profile-bio-input').fill('Updated introduction')
+  await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(owner.getByRole('status')).toHaveText('Introduction saved.', { timeout: 30_000 })
+  await visitor.reload()
+  await expect(visitor.getByTestId('public-bio')).toHaveCount(0)
+  await owner.goto(`/u/${username}`)
+  await expect(owner.getByTestId('profile-bio')).toHaveText('Updated introduction')
+  await expect(owner.getByRole('button', { name: 'Play video' })).toHaveCount(0)
+  await owner.context().close()
+  await visitor.context().close()
+})

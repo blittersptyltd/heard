@@ -67,3 +67,29 @@ it('preserves public video metadata through edits and rejects encrypted-only vid
     ),
   ).toEqual([])
 })
+
+it('public introduction accepts only owner content without private media keys', async () => {
+  const { publicProfileDetails } = await import('./public-profile')
+  const event = {
+    type: 'au.heard.profile_details',
+    sender: '@alice:local',
+    content: { version: 1, bio: 'Hello', intro: null, animation: null },
+  }
+  expect(publicProfileDetails(event, '@alice:local').bio).toBe('Hello')
+  expect(publicProfileDetails({ ...event, sender: '@bob:local' }, '@alice:local').bio).toBe('')
+  expect(
+    publicProfileDetails(
+      {
+        ...event,
+        content: {
+          ...event.content,
+          intro: {
+            url: 'https://evil.example/a.mp4',
+            info: { mimetype: 'video/mp4', size: 1, duration: 1000 },
+          },
+        },
+      },
+      '@alice:local',
+    ).bio,
+  ).toBe('')
+})

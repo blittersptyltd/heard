@@ -1,5 +1,6 @@
 'use client'
 
+import { ProfileEditor } from '@/components/profile-editor'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
@@ -99,7 +100,7 @@ export default function WelcomePage() {
 
   return (
     <AuthShell
-      title="Welcome to heard"
+      title={canLeave ? 'Edit profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
       leading={
         canLeave ? (
@@ -169,6 +170,7 @@ export default function WelcomePage() {
           </SecondaryButton>
         ) : null}
       </form>
+      {heard && canLeave && <ProfileEditor heard={heard} />}
     </AuthShell>
   )
 }

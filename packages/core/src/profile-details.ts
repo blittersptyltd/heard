@@ -1,0 +1,85 @@
+import { z } from 'zod'
+import type { MatrixClient } from 'matrix-js-sdk'
+import { profileOwner } from './connections.js'
+import { heardGroupState } from './heard-rooms.js'
+import { profileVideoSchema } from './posts.js'
+
+export const PROFILE_DETAILS_EVENT = 'au.heard.profile_details'
+export const PROFILE_DETAILS_POINTER = 'au.heard.profile_details_pointer'
+export const profileDetailsSchema = z
+  .object({
+    version: z.literal(1),
+    bio: z.string().trim().max(500),
+    intro: profileVideoSchema.nullable().default(null),
+    animation: profileVideoSchema.nullable().default(null),
+  })
+  .superRefine((value, ctx) => {
+    if (value.intro && value.intro.info.duration > 60_000)
+      ctx.addIssue({ code: 'custom', message: 'Introduction must be under one minute.' })
+    if (value.animation && value.animation.info.duration > 10_000)
+      ctx.addIssue({ code: 'custom', message: 'Avatar animation must be under ten seconds.' })
+  })
+export type ProfileDetails = z.infer<typeof profileDetailsSchema>
+export const EMPTY_PROFILE_DETAILS: ProfileDetails = {
+  version: 1,
+  bio: '',
+  intro: null,
+  animation: null,
+}
+
+function validateAudience(details: ProfileDetails, encrypted: boolean): void {
+  for (const media of [details.intro, details.animation]) {
+    if (!media) continue
+    for (const file of [media, media.thumbnail]) {
+      if (file && (encrypted ? !file.file || !!file.url : !!file.file || !file.url))
+        throw new Error('heard: profile media audience mismatch')
+    }
+  }
+}
+
+/** Only the opaque event id lives in state. Private descriptions and media keys are encrypted. */
+export async function saveProfileDetails(
+  client: MatrixClient,
+  roomId: string,
+  input: ProfileDetails,
+): Promise<void> {
+  const room = client.getRoom(roomId)
+  if (
+    !room ||
+    heardGroupState(room)?.kind !== 'profile' ||
+    profileOwner(room) !== client.getUserId()
+  )
+    throw new Error('heard: only the profile owner can edit this introduction')
+  const details = profileDetailsSchema.parse(input)
+  validateAudience(details, room.hasEncryptionStateEvent())
+  const { event_id } = await client.sendEvent(
+    roomId,
+    PROFILE_DETAILS_EVENT as never,
+    details as never,
+  )
+  await client.sendStateEvent(roomId, PROFILE_DETAILS_POINTER as never, { event_id } as never, '')
+}
+
+export async function loadProfileDetails(
+  client: MatrixClient,
+  roomId: string,
+): Promise<ProfileDetails> {
+  const room = client.getRoom(roomId)
+  if (!room || heardGroupState(room)?.kind !== 'profile') return EMPTY_PROFILE_DETAILS
+  const pointer = room.currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')
+  if (!pointer || pointer.getSender() !== profileOwner(room)) return EMPTY_PROFILE_DETAILS
+  const id = z.string().startsWith('$').safeParse(pointer.getContent()?.event_id)
+  if (!id.success) return EMPTY_PROFILE_DETAILS
+  const event = client.getEventMapper()({
+    ...(await client.fetchRoomEvent(roomId, id.data)),
+    room_id: roomId,
+  })
+  await client.decryptEventIfNeeded(event)
+  if (event.isDecryptionFailure()) throw new Error('heard: introduction could not be decrypted')
+  if (event.getType() !== PROFILE_DETAILS_EVENT || event.getSender() !== profileOwner(room))
+    return EMPTY_PROFILE_DETAILS
+  if (room.hasEncryptionStateEvent() && !event.isEncrypted()) return EMPTY_PROFILE_DETAILS
+  const details = profileDetailsSchema.parse(event.getContent())
+  validateAudience(details, room.hasEncryptionStateEvent())
+  return details
+}
