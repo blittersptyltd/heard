@@ -133,3 +133,96 @@ describe('AI avatar safety boundaries', () => {
     }
   })
 })
+
+describe('Google avatar generation', () => {
+  function googleDeps(overrides: Partial<AnimationDeps> = {}): AnimationDeps {
+    const d = deps()
+    return deps({
+      config: vi.fn(async () => ({
+        provider: 'google' as const,
+        encrypted_key: 'google-key',
+        enabled: true,
+        per_user_daily: 2,
+        global_daily: 20,
+      })),
+      job: vi.fn(async () => ({
+        ...(await d.job(ID, USER))!,
+        provider: 'google' as const,
+        encrypted_key: 'snapshot',
+        request_id: 'v1_google-job',
+      })),
+      ...overrides,
+    })
+  }
+  it('requires consent to the selected provider before reserving', async () => {
+    const d = googleDeps()
+    await expect(startAnimation(d, USER, input)).rejects.toThrow('provider changed')
+    expect(d.reserve).not.toHaveBeenCalled()
+    expect(d.fetch).not.toHaveBeenCalled()
+  })
+  it('submits the saved photo to the supported Google model, never a retired Veo model', async () => {
+    const d = googleDeps({ fetch: vi.fn(async () => json({ id: 'v1_google-job' })) })
+    await startAnimation(d, USER, { ...input, provider: 'google' })
+    const [url, options] = vi.mocked(d.fetch).mock.calls[0]!
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions')
+    expect(options?.headers).toMatchObject({ 'x-goog-api-key': 'secret' })
+    expect(JSON.parse(options?.body as string)).toMatchObject({
+      model: 'gemini-omni-1.1-flash',
+      background: true,
+      input: [{ type: 'image', data: 'YQ==', mime_type: 'image/jpeg' }, { type: 'text' }],
+    })
+    expect(d.update).toHaveBeenCalledWith(expect.any(String), {
+      request_id: 'v1_google-job',
+      status: 'queued',
+    })
+  })
+  it('uses the job credential after the admin changes providers', async () => {
+    const d = googleDeps({
+      config: vi.fn(async () => null),
+      fetch: vi.fn(async () => json({ status: 'in_progress' })),
+    })
+    expect(await animationResult(d, USER, ID)).toEqual({ status: 'queued' })
+    expect(d.decrypt).toHaveBeenCalledWith('snapshot')
+    expect(d.config).not.toHaveBeenCalled()
+  })
+  it('retrieves REST video content only from model output', async () => {
+    const d = googleDeps({
+      fetch: vi.fn(async () =>
+        json({
+          status: 'completed',
+          steps: [
+            {
+              type: 'user_input',
+              content: [{ type: 'video', mime_type: 'video/mp4', data: 'YmFk' }],
+            },
+            {
+              type: 'model_output',
+              content: [{ type: 'video', mime_type: 'video/mp4', data: 'YQ==' }],
+            },
+          ],
+        }),
+      ),
+    })
+    const result = await animationResult(d, USER, ID)
+    expect(result.status).toBe('ready')
+    expect(Array.from(result.video!)).toEqual([97])
+    expect(result.url).toBeUndefined()
+  })
+  it.each(['failed', 'cancelled', 'completed'])(
+    'fails safely for %s without a video',
+    async (status) => {
+      const d = googleDeps({ fetch: vi.fn(async () => json({ status })) })
+      await expect(animationResult(d, USER, ID)).rejects.toThrow('could not generate')
+      expect(d.update).toHaveBeenCalledWith(ID, { status: 'failed' })
+    },
+  )
+  it('does not retry or expose provider errors and credentials', async () => {
+    const d = googleDeps({
+      fetch: vi.fn(async () => new Response('secret-key-provider-error', { status: 403 })),
+    })
+    await expect(startAnimation(d, USER, { ...input, provider: 'google' })).rejects.toThrow(
+      'counts toward',
+    )
+    expect(d.fetch).toHaveBeenCalledTimes(1)
+  })
+})

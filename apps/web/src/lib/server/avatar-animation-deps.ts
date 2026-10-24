@@ -9,7 +9,7 @@ export function animationDeps(): AnimationDeps {
     async config() {
       const { data, error } = await db
         .from('avatar_animation_settings')
-        .select('encrypted_key, enabled, per_user_daily, global_daily')
+        .select('provider, encrypted_key, enabled, per_user_daily, global_daily')
         .eq('id', true)
         .maybeSingle()
       if (error) throw new Error('animation_config_read_failed')
@@ -28,7 +28,7 @@ export function animationDeps(): AnimationDeps {
     async job(id, user) {
       const { data, error } = await db
         .from('avatar_animation_jobs')
-        .select('id, user_id, request_id, status, created_at')
+        .select('id, user_id, request_id, status, created_at, provider, encrypted_key')
         .eq('id', id)
         .eq('user_id', user)
         .maybeSingle()

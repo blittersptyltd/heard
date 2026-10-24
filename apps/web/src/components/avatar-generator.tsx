@@ -32,6 +32,7 @@ export function AvatarGenerator({
   heard: HeardClient
   onChoose: (video: UploadInput) => void
 }) {
+  const [provider, setProvider] = useState<'fal' | 'google'>('fal')
   const [enabled, setEnabled] = useState(false)
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -49,6 +50,7 @@ export function AvatarGenerator({
         const data = await res.json()
         if (active) {
           setEnabled(data.enabled === true)
+          setProvider(data.provider === 'google' ? 'google' : 'fal')
           const saved = sessionStorage.getItem(storageKey)
           setId(saved)
           setBusy(!!saved)
@@ -133,6 +135,7 @@ export function AvatarGenerator({
       for (const byte of bytes) binary += String.fromCharCode(byte)
       const res = await request(heard, '/api/avatar-animation', {
         consent: true,
+        provider,
         image: `data:${prepared.mimetype};base64,${btoa(binary)}`,
       })
       const data = await res.json()
@@ -151,6 +154,12 @@ export function AvatarGenerator({
         Make a short, silent animation from your saved profile photo. Your original photo stays
         available.
       </p>
+      {provider === 'google' && enabled && (
+        <p className="text-sm text-gray-500">
+          Google stores the generation while it runs. Retention follows your AI Studio project
+          settings.
+        </p>
+      )}
       {!enabled ? (
         <p className="text-sm text-gray-500">AI animation is not enabled yet.</p>
       ) : (
@@ -164,8 +173,8 @@ export function AvatarGenerator({
                   onChange={(e) => setConsent(e.target.checked)}
                   disabled={busy}
                 />
-                I agree to send my saved photo to fal for AI animation. I have permission to use
-                this photo.
+                I agree to send my saved photo to {provider === 'google' ? 'Google' : 'fal'} for AI
+                animation. I have permission to use this photo.
               </label>
               <button
                 type="button"
@@ -254,10 +263,12 @@ export function AvatarGenerator({
 export function AvatarAnimationSettings({ heard }: { heard: HeardClient }) {
   const [config, setConfig] = useState<{
     configured: boolean
+    provider: 'fal' | 'google'
     enabled: boolean
     perUserDaily: number
     globalDaily: number
   } | null>(null)
+  const [savedProvider, setSavedProvider] = useState<'fal' | 'google' | null>(null)
   const [key, setKey] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -267,7 +278,10 @@ export function AvatarAnimationSettings({ heard }: { heard: HeardClient }) {
       try {
         const res = await request(heard, '/api/operator/avatar-animation')
         const data = await res.json()
-        if (active) setConfig(data)
+        if (active) {
+          setConfig(data)
+          setSavedProvider(data.configured ? data.provider : null)
+        }
       } catch {
         if (active)
           setMessage('Animation settings are unavailable. The service migration may be pending.')
@@ -286,11 +300,13 @@ export function AvatarAnimationSettings({ heard }: { heard: HeardClient }) {
     try {
       await request(heard, '/api/operator/avatar-animation', {
         apiKey: key.trim(),
+        provider: config.provider,
         enabled: config.enabled,
         perUserDaily: config.perUserDaily,
         globalDaily: config.globalDaily,
       })
       setKey('')
+      setSavedProvider(config.provider)
       setConfig({ ...config, configured: true })
       setMessage('Animation settings saved.')
     } catch (e) {
@@ -301,25 +317,47 @@ export function AvatarAnimationSettings({ heard }: { heard: HeardClient }) {
   }
   return (
     <section className="mt-6 rounded-2xl border border-gray-200 p-5 dark:border-gray-700">
-      <h2 className="text-lg font-semibold">AI avatar animation · fal</h2>
+      <h2 className="text-lg font-semibold">AI avatar animation</h2>
       <p className="mt-2 text-sm text-gray-500">
-        Five-second portrait clips using Kling 2.5 Turbo Standard. Provider charges apply to each
-        generation. Limits cover a rolling 24 hours, including failed attempts.
+        Short portrait clips using Google Gemini Omni Flash or fal Kling. Provider charges apply to
+        each generation. Limits cover a rolling 24 hours, including failed attempts.
       </p>
       {config && (
         <form onSubmit={save} className="mt-4 space-y-4">
           <fieldset disabled={busy} className="space-y-4">
             <label className="block text-sm">
-              fal API key
+              Animation provider
+              <select
+                className="mt-1 block w-full rounded-lg border p-3"
+                value={config.provider}
+                onChange={(e) => {
+                  setConfig({ ...config, provider: e.target.value as 'fal' | 'google' })
+                  setKey('')
+                }}
+              >
+                <option value="google">Google AI Studio · Gemini Omni Flash</option>
+                <option value="fal">fal · Kling</option>
+              </select>
+            </label>
+            {config.provider === 'google' && (
+              <p className="text-sm text-gray-500">
+                Use your Blitters AI Studio key with paid API access. Google bills generation
+                separately. A new key is required when changing provider.
+              </p>
+            )}
+            <label className="block text-sm">
+              {config.provider === 'google' ? 'Google AI Studio API key' : 'fal API key'}
               <input
                 type="password"
                 autoComplete="new-password"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
                 placeholder={
-                  config.configured ? 'Leave blank to keep the saved key' : 'Enter API key'
+                  config.configured && config.provider === savedProvider
+                    ? 'Leave blank to keep the saved key'
+                    : 'Enter API key'
                 }
-                required={!config.configured}
+                required={!config.configured || config.provider !== savedProvider}
                 className="mt-1 block w-full rounded-lg border p-3"
               />
             </label>

@@ -32,9 +32,26 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (!user) throw new AnimationError(401, 'Please sign in.')
     const deps = animationDeps()
     const id = req.nextUrl.searchParams.get('id')
-    if (!id)
-      return NextResponse.json({ enabled: !!(await deps.config())?.enabled }, { headers: HEADERS })
+    if (!id) {
+      const config = await deps.config()
+      return NextResponse.json(
+        { enabled: !!config?.enabled, provider: config?.provider ?? 'fal' },
+        { headers: HEADERS },
+      )
+    }
     const result = await animationResult(deps, user, id)
+    if (req.nextUrl.searchParams.get('download') === '1' && result.video) {
+      const video = result.video
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(video)
+            controller.close()
+          },
+        }),
+        { headers: { ...HEADERS, 'Content-Type': 'video/mp4' } },
+      )
+    }
     if (req.nextUrl.searchParams.get('download') === '1' && result.url)
       return new Response(await downloadAnimation(deps, result.url), {
         headers: { ...HEADERS, 'Content-Type': 'video/mp4' },
@@ -69,6 +86,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     const id = await startAnimation(animationDeps(), user, {
       consent: true,
+      provider: parsed.data.provider,
       image: `data:image/jpeg;base64,${photo.toString('base64')}`,
     })
     return NextResponse.json({ id }, { status: 202, headers: HEADERS })

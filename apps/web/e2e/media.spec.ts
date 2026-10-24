@@ -261,12 +261,13 @@ test('profile introduction: encrypted video, explicit public sharing and animate
     const url = new URL(req.url())
     if (req.method() === 'POST') {
       expect(req.postDataJSON().consent).toBe(true)
+      expect(req.postDataJSON().provider).toBe('google')
       generations++
       await route.fulfill({ json: { id: '986f6811-5268-4e62-8aa4-e98bbdff4f8e' }, status: 202 })
     } else if (url.searchParams.has('download'))
       await route.fulfill({ body: VIDEO, contentType: 'video/webm' })
     else if (url.searchParams.has('id')) await route.fulfill({ json: { status: 'ready' } })
-    else await route.fulfill({ json: { enabled: true } })
+    else await route.fulfill({ json: { enabled: true, provider: 'google' } })
   })
   await owner.goto('/welcome')
   await owner.locator('#photo').setInputFiles({
@@ -288,7 +289,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   const generate = owner.getByRole('button', { name: 'Generate animation' })
   await expect(generate).toBeDisabled()
   expect(generations).toBe(0)
-  await owner.getByRole('checkbox', { name: /I agree to send my saved photo/ }).check()
+  await owner.getByRole('checkbox', { name: /I agree to send my saved photo to Google/ }).check()
   await generate.click()
   await expect(owner.getByRole('button', { name: 'Use animation' })).toBeVisible({
     timeout: 30_000,

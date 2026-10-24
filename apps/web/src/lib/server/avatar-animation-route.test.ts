@@ -53,9 +53,32 @@ describe('animation route authorization', () => {
     expect(body).not.toContain('DO_NOT_EXPOSE')
     expect(JSON.parse(body)).toEqual({
       configured: true,
+      provider: 'fal',
       enabled: true,
       perUserDaily: 2,
       globalDaily: 20,
     })
   })
+})
+
+it('requires a new key when changing providers', async () => {
+  mocks.whoIs.mockResolvedValue('@braddown:heardme.app')
+  mocks.deps.mockReturnValue({
+    config: async () => ({ provider: 'fal', encrypted_key: 'existing-key' }),
+  })
+  const res = await POST(
+    new NextRequest('http://localhost/api/operator/avatar-animation', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'google',
+        apiKey: '',
+        enabled: true,
+        perUserDaily: 2,
+        globalDaily: 20,
+      }),
+    }),
+  )
+  expect(res.status).toBe(400)
+  expect(mocks.db).not.toHaveBeenCalled()
 })

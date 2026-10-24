@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         configured: !!config,
+        provider: config ? (config.provider ?? 'fal') : 'google',
         enabled: config?.enabled ?? false,
         perUserDaily: config?.per_user_daily ?? 2,
         globalDaily: config?.global_daily ?? 20,
@@ -57,24 +58,24 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) throw new AnimationError(400, 'Check the animation settings.')
     const input = parsed.data
     const existing = await animationDeps().config()
-    if (!input.apiKey && !existing) throw new AnimationError(400, 'Add a fal API key first.')
+    if (!input.apiKey && (!existing || (existing.provider ?? 'fal') !== input.provider))
+      throw new AnimationError(400, 'Add an API key for the selected provider first.')
     if (input.apiKey && (input.apiKey.length < 16 || /\s/.test(input.apiKey)))
-      throw new AnimationError(400, 'Enter a valid fal API key.')
+      throw new AnimationError(400, 'Enter a valid API key.')
     const db = createAdminClient()
-    const { error } = await db
-      .from('avatar_animation_settings')
-      .upsert({
-        id: true,
-        encrypted_key: input.apiKey ? encryptSecret(input.apiKey) : existing!.encrypted_key,
-        enabled: input.enabled,
-        per_user_daily: input.perUserDaily,
-        global_daily: input.globalDaily,
-        updated_at: new Date().toISOString(),
-      })
+    const { error } = await db.from('avatar_animation_settings').upsert({
+      id: true,
+      provider: input.provider,
+      encrypted_key: input.apiKey ? encryptSecret(input.apiKey) : existing!.encrypted_key,
+      enabled: input.enabled,
+      per_user_daily: input.perUserDaily,
+      global_daily: input.globalDaily,
+      updated_at: new Date().toISOString(),
+    })
     if (error) throw new Error('animation_config_write_failed')
     const audit = await db
       .from('admin_audit')
-      .insert({ actor: user, action: 'avatar_animation.save', target: 'fal' })
+      .insert({ actor: user, action: 'avatar_animation.save', target: input.provider })
     if (audit.error) console.error('avatar animation audit failed', { kind: 'audit_write' })
     return NextResponse.json({ message: 'Animation settings saved.' }, { headers: HEADERS })
   } catch (error) {
