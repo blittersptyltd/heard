@@ -1,12 +1,15 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { localpart } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
 import { ConnectionRequests } from '@/components/connection-requests'
 
 export default function ConnectionsPage() {
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
   const { heard } = useHeard()
   const version = useRoomsVersion(heard)
   void version
@@ -20,6 +23,15 @@ export default function ConnectionsPage() {
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">People</h1>
 
+      {notice && (
+        <p role="status" className="mt-3 text-sm">
+          {notice}
+        </p>
+      )}
+      <p className="mt-3 text-sm text-gray-500">
+        Connections share their profile feeds with each other. Private groups and messages stay
+        separate.
+      </p>
       <section className="mt-6">
         <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
           Requests ({requests.length})
@@ -52,6 +64,28 @@ export default function ConnectionsPage() {
                 displayName={p.displayName}
                 avatarUrl={p.avatarUrl}
               >
+                {(!p.theirProfileRoomId || !p.inOurProfile) && heard && (
+                  <button
+                    className="text-sm underline"
+                    disabled={busy === p.userId}
+                    onClick={async () => {
+                      setBusy(p.userId)
+                      try {
+                        await heard.requestConnection(p.userId)
+                        await heard.acceptPendingProfileInvites()
+                        setNotice(
+                          'Feed sharing requested. The other person may need to accept or open heard to finish connecting.',
+                        )
+                      } catch {
+                        setNotice('Could not finish connecting. Try again.')
+                      } finally {
+                        setBusy(null)
+                      }
+                    }}
+                  >
+                    Share feeds
+                  </button>
+                )}
                 <Link href={`/u/${localpart(p.userId)}`} className="text-sm underline">
                   View
                 </Link>

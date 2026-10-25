@@ -3,8 +3,14 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
-import { createGroup } from '@heard/core'
+import { createGroup, setGroupJoinMode } from '@heard/core'
 import { useHeard } from '@/lib/client/use-heard'
+import { directoryRequest } from '@/lib/client/group-directory'
+import {
+  DEFAULT_GROUP_DETAILS,
+  GroupDetailsFields,
+  uploadGroupImage,
+} from '@/components/group-directory-settings'
 import { groupRulesRequest } from '@/lib/client/group-rules'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 
@@ -12,6 +18,7 @@ export default function NewGroupPage() {
   const router = useRouter()
   const { heard, error: startError } = useHeard()
   const [name, setName] = useState('')
+  const [details, setDetails] = useState(DEFAULT_GROUP_DETAILS)
   const [rules, setRules] = useState('')
   const [createdRoom, setCreatedRoom] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -30,6 +37,8 @@ export default function NewGroupPage() {
       const roomId = createdRoom ?? (await createGroup(heard.matrix, trimmed))
       setCreatedRoom(roomId)
       await groupRulesRequest(heard, roomId, { action: 'save', rules })
+      await setGroupJoinMode(heard.matrix, roomId, details.joinMode)
+      await directoryRequest(heard, '', { ...details, name: trimmed, roomId })
       router.replace(`/g/${encodeURIComponent(roomId)}`)
     } catch {
       setError('Could not create the group. Try again.')
@@ -39,9 +48,26 @@ export default function NewGroupPage() {
   }
 
   return (
-    <AuthShell title="New group" intro="A private, encrypted space for the people you choose.">
+    <AuthShell title="New group" intro="An encrypted shared feed. Choose who can find and join it.">
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field label="Group name" id="name" value={name} onChange={setName} autoComplete="off" />
+        <GroupDetailsFields
+          value={details}
+          onChange={setDetails}
+          busy={busy}
+          onImage={async (file) => {
+            if (!heard) return
+            setBusy(true)
+            try {
+              const imageMxc = await uploadGroupImage(heard, file)
+              setDetails((old) => ({ ...old, imageMxc }))
+            } catch {
+              setError('Could not upload group image.')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
         <label className="block text-sm">
           Rules (optional)
           <textarea

@@ -28,6 +28,8 @@ import {
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
+import { directoryRequest } from '@/lib/client/group-directory'
+import { GroupDirectorySettings } from '@/components/group-directory-settings'
 import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
 import { AgentBadge } from '@/components/agent-badge'
@@ -87,11 +89,24 @@ export default function GroupMembersPage() {
     }
   }
 
+  async function syncListing(patch: { name?: string; joinMode?: 'open' | 'approval' }) {
+    if (room?.currentState.getStateEvents('m.room.create', '')?.getSender() !== me) return
+    const { entry } = await directoryRequest(heard!, `?roomId=${encodeURIComponent(roomId)}`)
+    if (entry) await directoryRequest(heard!, '', { ...entry, ...patch })
+  }
+
   async function onRename(event: FormEvent): Promise<void> {
     event.preventDefault()
     const next = (name ?? '').trim()
     if (!next) return
-    await run('rename', () => renameGroup(heard!.matrix, roomId, next), 'Renamed')
+    await run(
+      'rename',
+      async () => {
+        await renameGroup(heard!.matrix, roomId, next)
+        await syncListing({ name: next })
+      },
+      'Renamed',
+    )
     setName(null)
   }
 
@@ -150,6 +165,9 @@ export default function GroupMembersPage() {
         </p>
       ) : null}
 
+      {room.currentState.getStateEvents('m.room.create', '')?.getSender() === me && (
+        <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} />
+      )}
       {isAdmin ? (
         <section className="mt-6 space-y-3">
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Invite</h2>
@@ -162,9 +180,11 @@ export default function GroupMembersPage() {
                 checked={mode === 'open'}
                 disabled={busy === 'mode'}
                 onChange={(e) =>
-                  run('mode', () =>
-                    setGroupJoinMode(heard.matrix, roomId, e.target.checked ? 'open' : 'approval'),
-                  )
+                  run('mode', async () => {
+                    const joinMode = e.target.checked ? 'open' : 'approval'
+                    await setGroupJoinMode(heard.matrix, roomId, joinMode)
+                    await syncListing({ joinMode })
+                  })
                 }
                 className="h-5 w-5"
               />

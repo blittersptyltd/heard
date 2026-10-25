@@ -22,7 +22,7 @@ export default async function PublicProfilePage({
   params: Promise<{ username: string }>
 }) {
   const { username } = await params
-  const safe = /^[a-z0-9_]{3,32}$/.test(username) ? username : null
+  const safe = /^(?:ai\.)?[a-z0-9_]{3,32}$/.test(username) ? username : null
   const profile = safe ? await loadPublicProfile(safe, SERVER_NAME).catch(() => null) : null
 
   if (!profile) {
@@ -57,6 +57,7 @@ export default async function PublicProfilePage({
         <div className="min-w-0">
           <h1 data-testid="public-name" className="truncate text-2xl font-semibold tracking-tight">
             {profile.displayName}
+            {profile.userId.startsWith('@ai.') ? ' · AI' : ''}
           </h1>
           <p className="truncate text-sm text-gray-500 dark:text-gray-400">
             {handleOf(profile.userId)}

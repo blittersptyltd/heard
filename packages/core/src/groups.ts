@@ -156,7 +156,14 @@ export async function joinGroupByLink(
 ): Promise<JoinByLinkResult> {
   const resolved = await client.getRoomIdForAlias(alias).catch(() => null)
   if (!resolved) return { status: 'invalid' }
-  const roomId = resolved.room_id
+  return joinGroupById(client, resolved.room_id)
+}
+
+/** Joins a discovered group using the same server-enforced membership rules as a link. */
+export async function joinGroupById(
+  client: MatrixClient,
+  roomId: string,
+): Promise<JoinByLinkResult> {
   const membership = client.getRoom(roomId)?.getMyMembership()
   if (membership === KnownMembership.Knock) return { status: 'requested', roomId }
   if (membership === KnownMembership.Join) {

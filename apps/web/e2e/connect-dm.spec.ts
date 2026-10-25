@@ -32,6 +32,19 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   const ann = await person(browser, `ann_${stamp}`, 'Ann')
   const ben = await person(browser, `ben_${stamp}`, 'Ben')
 
+  const annPost = `Ann feed ${stamp}`
+  const benPost = `Ben feed ${stamp}`
+  for (const [page, body] of [
+    [ann, annPost],
+    [ben, benPost],
+  ] as const) {
+    if (!(await page.getByLabel('Share something').isVisible()))
+      await page.getByTestId('create-post').locator('summary').click()
+    await page.getByLabel('Share something').fill(body)
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(page.getByTestId('posts')).toContainText(body)
+  }
+
   // Ann shares her link; Ben opens it and asks to connect.
   await ann.goto('/settings')
   const link = (await ann.getByTestId('share-link').textContent())?.trim() ?? ''
@@ -94,6 +107,12 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   expect(raw).toContain('m.room.encrypted')
   expect(raw).not.toContain(secret)
   expect(raw).not.toContain(reply)
+
+  // Acceptance shares both profile feeds, including posts from before connecting.
+  await ann.goto('/home')
+  await ben.goto('/home')
+  await expect(ann.getByTestId('posts')).toContainText(benPost, { timeout: 30_000 })
+  await expect(ben.getByTestId('posts')).toContainText(annPost, { timeout: 30_000 })
 
   // Asking again reuses the same conversation.
   await ben.goto(link)

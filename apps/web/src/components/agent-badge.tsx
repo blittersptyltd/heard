@@ -1,7 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { agentMarkOf, isAgentUserId, localpart, type HeardClient } from '@heard/core'
+import {
+  agentMarkOf,
+  isAgentUserId,
+  isPersonaUserId,
+  localpart,
+  type HeardClient,
+} from '@heard/core'
 import { lookupAgents, type AgentInfo } from '@/lib/client/agents-api'
 
 /**
@@ -23,7 +29,7 @@ export function AgentBadge({
   const isAgent = isAgentUserId(userId) || mark !== null
 
   useEffect(() => {
-    if (!isAgent || mark) return
+    if (!isAgent || mark || isPersonaUserId(userId)) return
     lookupAgents([userId])
       .then((m) => setInfo(m.get(userId) ?? null))
       .catch(() => undefined)
@@ -38,7 +44,7 @@ export function AgentBadge({
       data-testid="agent-badge"
       className="inline-flex flex-wrap items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-900 dark:bg-violet-900 dark:text-violet-100"
     >
-      <span className="font-medium">Agent</span>
+      <span className="font-medium">{isPersonaUserId(userId) ? 'AI persona' : 'Agent'}</span>
       {ownerName ? <span>· owned by {ownerName}</span> : null}
       {runtime ? <span>· runs on {runtime}</span> : null}
     </span>

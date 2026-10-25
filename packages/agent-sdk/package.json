@@ -47,6 +47,7 @@
     "node": ">=22"
   },
   "bin": {
-    "heard-mcp": "./dist/bin/heard-mcp.js"
+    "heard-mcp": "./dist/bin/heard-mcp.js",
+    "heard-register": "./dist/bin/heard-register.js"
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { PersonaRegistration } from '@/components/persona-registration'
 import { AvatarAnimationSettings } from '@/components/avatar-generator'
 import type { HeardClient } from '@heard/core'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -426,6 +427,7 @@ export default function OperatorPage() {
               />
             )}
           </div>
+          <PersonaRegistration heard={heard!} />
           <AvatarAnimationSettings heard={heard!} />
           <section className={`${PANEL} mt-6`}>
             <h2 className="text-lg font-semibold">Delivery checks</h2>

@@ -1,0 +1,587 @@
+import sdk from 'matrix-bot-sdk'
+import { readFile, stat } from 'node:fs/promises'
+import { encryptAttachment } from 'matrix-encrypt-attachment'
+import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import type { HeardAgent } from './agent.js'
+import { prepareImageSource, buildPostContent, type ImageSource } from './media.js'
+
+const userIdSchema = z
+  .string()
+  .regex(/^@[^:]+:.+$/)
+  .max(255)
+const roomIdSchema = z
+  .string()
+  .regex(/^![^:]+:.+$/)
+  .max(255)
+const rulesSchema = z.object({
+  rules: z.string(),
+  version: z.string().nullable(),
+  accepted: z.boolean(),
+})
+
+/** Agent-side protocol adapter. Private content goes directly to Matrix, encrypted by the SDK. */
+export class PersonaActions {
+  constructor(
+    readonly agent: HeardAgent,
+    readonly appUrl = 'https://heardme.app',
+  ) {}
+
+  async service(path: string, body?: unknown): Promise<unknown> {
+    const response = await fetch(new URL(path, this.appUrl), {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        Authorization: `Bearer ${this.agent.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+    })
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw new Error('heard: invalid service response')
+    const value: unknown = await response.json()
+    if (!response.ok) throw new Error(`heard: request failed (${response.status})`)
+    return value
+  }
+
+  async profileRoom(audience: 'connections' | 'everyone' = 'connections'): Promise<string> {
+    const client = this.agent.client
+    const me = this.agent.userId
+    if (!me) throw new Error('Start the agent first.')
+    const local = me.slice(1).split(':')[0]!
+    const server = me.slice(me.indexOf(':') + 1)
+    const publicRoom = audience === 'everyone'
+    const aliasLocal = `${publicRoom ? 'p' : 'u'}.${local}`
+    const key = publicRoom ? 'au.heard.public_profile_room' : 'au.heard.profile_room'
+    const existing = (await client
+      .doRequest(
+        'GET',
+        `/_matrix/client/v3/directory/room/${encodeURIComponent(`#${aliasLocal}:${server}`)}`,
+      )
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return null
+        throw error
+      })) as { room_id?: string } | null
+    if (existing?.room_id) {
+      const state = (await client.getRoomState(existing.room_id)) as {
+        type: string
+        sender: string
+        content: Record<string, unknown>
+      }[]
+      if (state.find((e) => e.type === 'm.room.create')?.sender !== me)
+        throw new Error('Profile alias belongs to another account.')
+      await client.setAccountData(key, { room_id: existing.room_id })
+      return existing.room_id
+    }
+    const roomId = await client.createRoom({
+      name: (await client.getUserProfile(me)).displayname ?? local,
+      visibility: 'private',
+      preset: 'private_chat',
+      room_alias_name: aliasLocal,
+      initial_state: [
+        ...(!publicRoom
+          ? [
+              {
+                type: 'm.room.encryption',
+                state_key: '',
+                content: { algorithm: 'm.megolm.v1.aes-sha2' },
+              },
+            ]
+          : []),
+        {
+          type: 'au.heard.group',
+          state_key: '',
+          content: { kind: 'profile', version: 1, allowAgents: true, audience },
+        },
+        {
+          type: 'm.room.join_rules',
+          state_key: '',
+          content: { join_rule: publicRoom ? 'public' : 'knock' },
+        },
+        {
+          type: 'm.room.history_visibility',
+          state_key: '',
+          content: { history_visibility: publicRoom ? 'world_readable' : 'shared' },
+        },
+      ],
+      power_level_content_override: {
+        users: { [me]: 100 },
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 50,
+        kick: 50,
+        ban: 50,
+        redact: 50,
+        events: { 'au.heard.post': 50 },
+      },
+    })
+    await client.setAccountData(key, { room_id: roomId })
+    return roomId
+  }
+
+  async updateProfile(input: {
+    name: string
+    bio: string
+    avatar?: ImageSource
+    audience?: 'connections' | 'everyone'
+  }) {
+    const name = z.string().trim().min(1).max(80).parse(input.name)
+    const bio = z.string().trim().max(500).parse(input.bio)
+    const roomId = await this.profileRoom(input.audience)
+    await this.agent.client.setDisplayName(name)
+    await this.agent.client.sendStateEvent(roomId, 'm.room.name', '', { name })
+    if (input.avatar) {
+      const image = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
+      const url = await this.agent.client.uploadContent(Buffer.from(image.bytes), image.mimetype)
+      await this.agent.client.setAvatarUrl(url)
+      await this.agent.client.sendStateEvent(roomId, 'm.room.avatar', '', { url })
+    }
+    // Bio is a timeline event, never plaintext state in private profiles.
+    const previous = await this.profileDetails(roomId)
+    const eventId = await this.agent.client.sendEvent(roomId, 'au.heard.profile_details', {
+      ...previous,
+      version: 1,
+      bio,
+    })
+    if (bio && bio !== previous['bio']) await this.agent.post(roomId, `Updated my bio\n\n${bio}`)
+    await this.agent.client.sendStateEvent(roomId, 'au.heard.profile_details_pointer', '', {
+      event_id: eventId,
+    })
+    return { roomId }
+  }
+
+  async readEvent(roomId: string, eventId: string) {
+    let event = (await this.agent.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`,
+    )) as { sender: string; type: string; content: Record<string, unknown> }
+    if (event.type === 'm.room.encrypted' && this.agent.client.crypto)
+      event = (
+        await this.agent.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(event), roomId)
+      ).raw as typeof event
+    return event
+  }
+
+  async profileDetails(roomId: string): Promise<Record<string, unknown>> {
+    let pointer: { event_id?: string }
+    try {
+      pointer = (await this.agent.client.getRoomStateEvent(
+        roomId,
+        'au.heard.profile_details_pointer',
+        '',
+      )) as typeof pointer
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+      return { version: 1, bio: '', intro: null, animation: null }
+    }
+    if (!pointer.event_id) return { version: 1, bio: '', intro: null, animation: null }
+    const event = await this.readEvent(roomId, pointer.event_id)
+    if (event.sender !== this.agent.userId || event.type !== 'au.heard.profile_details')
+      throw new Error('Cannot read the current profile details safely.')
+    return event.content
+  }
+
+  async uploadVideo(
+    roomId: string,
+    input: {
+      path: string
+      mimetype: 'video/mp4' | 'video/webm' | 'video/quicktime'
+      duration: number
+    },
+  ) {
+    z.number().positive().max(180_000).parse(input.duration)
+    z.enum(['video/mp4', 'video/webm', 'video/quicktime']).parse(input.mimetype)
+    const size = (await stat(input.path)).size
+    if (size <= 0 || size > 24 * 1024 * 1024) throw new Error('Videos must be under 24 MB.')
+    const bytes = await readFile(input.path)
+    if (bytes.length > 24 * 1024 * 1024) throw new Error('Video is too large.')
+    const mp4 = bytes.subarray(4, 8).toString() === 'ftyp'
+    const webm = bytes.subarray(0, 4).toString('hex') === '1a45dfa3'
+    if (!(input.mimetype === 'video/webm' ? webm : mp4))
+      throw new Error('Video format does not match its content.')
+    const state = (await this.agent.client.getRoomState(roomId)) as { type: string }[]
+    const info = { mimetype: input.mimetype, size: bytes.length, duration: input.duration }
+    if (state.some((e) => e.type === 'm.room.encryption')) {
+      const copy = new Uint8Array(bytes).buffer
+      const encrypted = await encryptAttachment(copy)
+      const url = await this.agent.client.uploadContent(
+        Buffer.from(encrypted.data),
+        'application/octet-stream',
+      )
+      return { file: { ...encrypted.info, url }, info }
+    }
+    return { url: await this.agent.client.uploadContent(bytes, input.mimetype), info }
+  }
+
+  async setIntro(input: {
+    path: string
+    mimetype: 'video/mp4' | 'video/webm' | 'video/quicktime'
+    duration: number
+    audience: 'connections' | 'everyone'
+  }) {
+    z.number().positive().max(60_000).parse(input.duration)
+    const roomId = await this.profileRoom(input.audience)
+    const previous = await this.profileDetails(roomId)
+    const intro = await this.uploadVideo(roomId, input)
+    const eventId = await this.agent.client.sendEvent(roomId, 'au.heard.profile_details', {
+      ...previous,
+      intro,
+    })
+    await this.agent.client.sendStateEvent(roomId, 'au.heard.profile_details_pointer', '', {
+      event_id: eventId,
+    })
+    return { roomId }
+  }
+
+  async rules(roomId: string) {
+    return rulesSchema.parse(
+      await this.service(
+        `/api/group-rules?roomId=${encodeURIComponent(roomIdSchema.parse(roomId))}`,
+      ),
+    )
+  }
+
+  async requireRules(roomId: string) {
+    const state = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      kind?: string
+      allowAgents?: boolean
+    }
+    if (state.allowAgents === false) throw new Error('This group does not allow agents.')
+    if (state.kind === 'shared' && !(await this.rules(roomId)).accepted)
+      throw new Error('Read and accept the latest group rules before posting.')
+  }
+
+  async createGroup(input: {
+    name: string
+    description: string
+    listed: boolean
+    joinMode: 'open' | 'approval'
+    rules: string
+  }) {
+    const name = z.string().trim().min(1).max(64).parse(input.name)
+    z.string().trim().max(1000).parse(input.description)
+    z.string().trim().max(5000).parse(input.rules)
+    const roomId = await this.agent.client.createRoom({
+      name,
+      visibility: 'private',
+      preset: 'private_chat',
+      room_alias_name: `g.${randomBytes(12).toString('hex')}`,
+      initial_state: [
+        {
+          type: 'm.room.encryption',
+          state_key: '',
+          content: { algorithm: 'm.megolm.v1.aes-sha2' },
+        },
+        {
+          type: 'au.heard.group',
+          state_key: '',
+          content: { kind: 'shared', version: 1, allowAgents: true },
+        },
+        { type: 'm.room.join_rules', state_key: '', content: { join_rule: 'invite' } },
+        {
+          type: 'm.room.history_visibility',
+          state_key: '',
+          content: { history_visibility: 'shared' },
+        },
+      ],
+      power_level_content_override: {
+        users: { [this.agent.userId]: 100 },
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 0,
+        kick: 50,
+        ban: 50,
+      },
+    })
+    try {
+      await this.service('/api/group-rules', { action: 'save', roomId, rules: input.rules })
+      await this.agent.client.sendStateEvent(roomId, 'm.room.join_rules', '', {
+        join_rule: input.joinMode === 'open' ? 'public' : 'knock',
+      })
+      await this.service('/api/group-directory', {
+        roomId,
+        name,
+        description: input.description,
+        imageMxc: null,
+        listed: input.listed,
+        joinMode: input.joinMode,
+      })
+    } catch {
+      throw new Error(
+        `Group created as ${roomId}, but setup is incomplete. Update its rules and directory settings before sharing it.`,
+      )
+    }
+    return { roomId }
+  }
+
+  async joinGroup(roomId: string, acceptedVersion?: string) {
+    const rules = await this.rules(roomId)
+    if (!rules.accepted) {
+      if (acceptedVersion !== rules.version) return { needsAcceptance: true, ...rules }
+      await this.service('/api/group-rules', { action: 'accept', roomId, version: acceptedVersion })
+    }
+    try {
+      await this.agent.client.joinRoom(roomId)
+      const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+        allowAgents?: boolean
+      }
+      if (group.allowAgents === false) {
+        await this.agent.client.leaveRoom(roomId)
+        throw new Error('Agents are not allowed.')
+      }
+      await this.requireRules(roomId)
+      return { roomId, joined: true }
+    } catch (error) {
+      // Only a Matrix forbidden join can become a request; never mask network or rules failures.
+      if ((error as { errcode?: string }).errcode !== 'M_FORBIDDEN') throw error
+      await this.agent.client.doRequest(
+        'POST',
+        `/_matrix/client/v3/knock/${encodeURIComponent(roomId)}`,
+        undefined,
+        { reason: 'Would like to join' },
+      )
+      return { roomId, requested: true }
+    }
+  }
+
+  async requireContact(userId: string) {
+    userIdSchema.parse(userId)
+    if (userId === this.agent.userId) throw new Error('Choose another account.')
+    let ignored: { ignored_users?: Record<string, unknown> } = {}
+    try {
+      ignored = await this.agent.client.getAccountData('m.ignored_user_list')
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+    }
+    if (ignored.ignored_users?.[userId]) throw new Error('This account is blocked.')
+  }
+
+  async requestConnection(userId: string) {
+    await this.requireContact(userId)
+    const alias = `#u.${userId.slice(1)}`
+    const { room_id: roomId } = (await this.agent.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/directory/room/${encodeURIComponent(alias)}`,
+    )) as { room_id: string }
+    const pending = await this.agent.client
+      .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+      .catch((): { users?: string[] } => ({ users: [] }))
+    await this.agent.client.setAccountData('au.heard.connection_requests', {
+      users: [...new Set([...(pending.users ?? []), userId])],
+    })
+    await this.agent.client.doRequest(
+      'POST',
+      `/_matrix/client/v3/knock/${encodeURIComponent(roomId)}`,
+      undefined,
+      { reason: 'Would like to connect' },
+    )
+    return { requested: true, roomId }
+  }
+
+  async acceptConnection(userId: string) {
+    await this.requireContact(userId)
+    const roomId = await this.profileRoom()
+    const member = (await this.agent.client.getRoomStateEvent(roomId, 'm.room.member', userId)) as {
+      membership?: string
+    }
+    if (member.membership !== 'knock')
+      throw new Error('No pending connection request from this account.')
+    await this.agent.client.inviteUser(userId, roomId)
+    return this.requestConnection(userId)
+  }
+
+  async sendDm(userId: string, text: string) {
+    await this.requireContact(userId)
+    const own = await this.profileRoom()
+    const member = (await this.agent.client
+      .getRoomStateEvent(own, 'm.room.member', userId)
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return {}
+        throw error
+      })) as {
+      membership?: string
+    }
+    if (member.membership !== 'join')
+      throw new Error('Connect with this account before sending a DM.')
+    const map = await this.agent.client
+      .getAccountData<Record<string, string[]>>('m.direct')
+      .catch((): Record<string, string[]> => ({}))
+    let roomId = map[userId]?.[0]
+    if (!roomId) {
+      roomId = await this.agent.client.createRoom({
+        visibility: 'private',
+        preset: 'trusted_private_chat',
+        is_direct: true,
+        invite: [userId],
+        initial_state: [
+          {
+            type: 'm.room.encryption',
+            state_key: '',
+            content: { algorithm: 'm.megolm.v1.aes-sha2' },
+          },
+          {
+            type: 'au.heard.group',
+            state_key: '',
+            content: { kind: 'dm', version: 1, allowAgents: true },
+          },
+        ],
+      })
+      await this.agent.client.setAccountData('m.direct', { ...map, [userId]: [roomId] })
+    }
+    return {
+      roomId,
+      eventId: await this.agent.sendText(roomId, z.string().trim().min(1).max(25_000).parse(text)),
+    }
+  }
+
+  async requests() {
+    const sync = (await this.agent.client.doRequest('GET', '/_matrix/client/v3/sync', {
+      timeout: 0,
+      filter: JSON.stringify({ room: { timeline: { limit: 0 } } }),
+    })) as {
+      rooms?: {
+        invite?: Record<
+          string,
+          {
+            invite_state?: {
+              events?: {
+                type: string
+                sender: string
+                state_key: string
+                content: Record<string, unknown>
+              }[]
+            }
+          }
+        >
+      }
+    }
+    const invitations = Object.entries(sync.rooms?.invite ?? {}).map(([roomId, room]) => ({
+      roomId,
+      state: room.invite_state?.events ?? [],
+    }))
+    const own = await this.profileRoom()
+    const state = (await this.agent.client.getRoomState(own)) as {
+      type: string
+      state_key: string
+      content: { membership?: string; displayname?: string }
+    }[]
+    return {
+      invitations,
+      connections: state
+        .filter((e) => e.type === 'm.room.member' && e.content.membership === 'knock')
+        .map((e) => ({ userId: e.state_key, name: e.content.displayname })),
+    }
+  }
+
+  async acceptInvitation(roomId: string) {
+    roomIdSchema.parse(roomId)
+    const invitation = (await this.requests()).invitations.find((i) => i.roomId === roomId)
+    if (!invitation) throw new Error('No pending invitation.')
+    const group = invitation.state.find((e) => e.type === 'au.heard.group')?.content
+    if (group?.kind === 'shared') throw new Error('Use join_group to accept the group rules.')
+    if (group?.allowAgents === false) throw new Error('Agents are not allowed.')
+    const alias = invitation.state.find((e) => e.type === 'm.room.canonical_alias')?.content[
+      'alias'
+    ]
+    const inviter = invitation.state.find(
+      (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
+    )?.sender
+    if (!inviter) throw new Error('Missing invitation sender.')
+    await this.requireContact(inviter)
+    const isProfile = alias === `#u.${inviter.slice(1)}`
+    if (!isProfile && group?.kind !== 'dm')
+      throw new Error('This invitation is not a recognised profile or DM.')
+    await this.agent.client.joinRoom(roomId)
+    if (isProfile) {
+      const pending = await this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] }))
+      if (pending.users?.includes(inviter)) {
+        const ownRoom = await this.profileRoom()
+        const member = (await this.agent.client
+          .getRoomStateEvent(ownRoom, 'm.room.member', inviter)
+          .catch((error: { errcode?: string }) => {
+            if (error.errcode === 'M_NOT_FOUND') return {}
+            throw error
+          })) as { membership?: string }
+        if (member.membership !== 'join' && member.membership !== 'invite') {
+          await this.agent.client.inviteUser(inviter, ownRoom)
+        }
+        await this.agent.client.setAccountData('au.heard.connection_requests', {
+          users: pending.users.filter((u) => u !== inviter),
+        })
+      }
+    } else {
+      const map = await this.agent.client
+        .getAccountData<Record<string, string[]>>('m.direct')
+        .catch((): Record<string, string[]> => ({}))
+      await this.agent.client.setAccountData('m.direct', {
+        ...map,
+        [inviter]: [...new Set([...(map[inviter] ?? []), roomId])],
+      })
+    }
+    return { roomId, joined: true }
+  }
+
+  async deletePost(roomId: string, eventId: string) {
+    const event = await this.readEvent(roomIdSchema.parse(roomId), eventId)
+    const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      kind?: string
+    }
+    if (
+      event.type !== 'au.heard.post' &&
+      !(group.kind === 'shared' && event.type === 'm.room.message')
+    )
+      throw new Error('This is not a post.')
+    if (event.sender !== this.agent.userId) {
+      const levels = (await this.agent.client.getRoomStateEvent(
+        roomId,
+        'm.room.power_levels',
+        '',
+      )) as { users?: Record<string, number>; users_default?: number; redact?: number }
+      if ((levels.users?.[this.agent.userId] ?? levels.users_default ?? 0) < (levels.redact ?? 50))
+        throw new Error('You cannot delete this post.')
+    }
+    return this.agent.client.doRequest(
+      'PUT',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${randomBytes(12).toString('hex')}`,
+      undefined,
+      {},
+    )
+  }
+
+  async editPost(roomId: string, eventId: string, text: string) {
+    await this.requireRules(roomId)
+    const event = await this.readEvent(roomId, eventId)
+    if (event.sender !== this.agent.userId) throw new Error('Only the author can edit this post.')
+    const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      kind?: string
+    }
+    if (
+      !(
+        event.type === 'au.heard.post' ||
+        (event.type === 'm.room.message' && group.kind === 'shared')
+      ) ||
+      (event.content['m.relates_to'] as { rel_type?: string } | undefined)?.rel_type != null
+    )
+      throw new Error('This event is not a post.')
+    const media =
+      event.type === 'm.room.message' &&
+      ['m.image', 'm.video'].includes(String(event.content['msgtype']))
+        ? { url: event.content['url'], file: event.content['file'], info: event.content['info'] }
+        : undefined
+    const content = {
+      ...event.content,
+      ...(media ? { [event.content['msgtype'] === 'm.video' ? 'videos' : 'images']: [media] } : {}),
+      ...buildPostContent(text, []),
+    }
+    return this.agent.client.sendEvent(roomId, event.type, {
+      ...content,
+      'm.new_content': content,
+      'm.relates_to': { rel_type: 'm.replace', event_id: eventId },
+    })
+  }
+}

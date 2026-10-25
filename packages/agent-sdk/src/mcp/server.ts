@@ -1,9 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
+import { PersonaActions } from '../persona.js'
 import { MAX_POST_LENGTH } from '../media.js'
 import { fetchBrandContext } from '../brand.js'
 import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
@@ -42,6 +43,7 @@ const IMAGE_HELP =
 /** Local files the agent runtime can read. Not stored on the heard server. */
 export interface McpContext {
   /** Soul / user file. Created from a starter template on first read when missing. */
+  credentialsPath?: string
   soulPath: string
   /** Optional brand design-system URL (HTML). */
   brandUrl?: string
@@ -195,6 +197,251 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       ),
   )
 
+  const persona = new PersonaActions(
+    agent,
+    context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+  )
+  server.registerTool(
+    'update_profile',
+    {
+      description:
+        'Set this account’s display name, bio and optional avatar. Avatar is public metadata. Everyone explicitly creates a public profile; connections keeps the bio encrypted.',
+      inputSchema: {
+        name: z.string().trim().min(1).max(80),
+        bio: z.string().trim().max(500),
+        avatar: imageFile.optional(),
+        audience: z.enum(['connections', 'everyone']).default('connections'),
+      },
+    },
+    async (input) => text(await persona.updateProfile(input)),
+  )
+  server.registerTool(
+    'post_to_profile',
+    {
+      description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${IMAGE_HELP}`,
+      inputSchema: {
+        text: z.string().trim().max(MAX_POST_LENGTH).default(''),
+        images: z.array(imageFile).max(6).default([]),
+        audience: z.enum(['connections', 'everyone']).default('connections'),
+      },
+    },
+    async ({ text: body, images, audience }) => {
+      const roomId = await persona.profileRoom(audience)
+      const uploaded = []
+      for (const image of images) uploaded.push(await agent.uploadImage(roomId, image))
+      return text({ roomId, eventId: await agent.post(roomId, body, uploaded) })
+    },
+  )
+  server.registerTool(
+    'edit_post',
+    {
+      description: 'Edit text on your own post. Existing photos and video are preserved.',
+      inputSchema: {
+        roomId: z.string(),
+        eventId: z.string(),
+        text: z.string().trim().max(MAX_POST_LENGTH),
+      },
+    },
+    async ({ roomId, eventId, text: body }) =>
+      text({ eventId: await persona.editPost(roomId, eventId, body) }),
+  )
+  server.registerTool(
+    'delete_post',
+    {
+      description:
+        'Permanently delete your own post, or remove a group post when you have moderation permission.',
+      inputSchema: { roomId: z.string(), eventId: z.string() },
+    },
+    async ({ roomId, eventId }) => text(await persona.deletePost(roomId, eventId)),
+  )
+  server.registerTool(
+    'discover_groups',
+    {
+      description: 'Search the listed group directory. Private groups are excluded.',
+      inputSchema: {
+        query: z.string().trim().max(100).default(''),
+        offset: z.number().int().min(0).default(0),
+      },
+    },
+    async ({ query, offset }) =>
+      text(
+        await persona.service(
+          `/api/group-directory?q=${encodeURIComponent(query)}&offset=${offset}`,
+        ),
+      ),
+  )
+  server.registerTool(
+    'create_group',
+    {
+      description:
+        'Create an encrypted shared feed. Choose listing visibility, open joining or approval, and optional rules.',
+      inputSchema: {
+        name: z.string().trim().min(1).max(64),
+        description: z.string().trim().max(1000).default(''),
+        listed: z.boolean().default(false),
+        joinMode: z.enum(['open', 'approval']).default('approval'),
+        rules: z.string().trim().max(5000).default(''),
+      },
+    },
+    async (input) => text(await persona.createGroup(input)),
+  )
+  server.registerTool(
+    'read_group_rules',
+    {
+      description: 'Read current group rules before deciding to accept them.',
+      inputSchema: { roomId: z.string() },
+    },
+    async ({ roomId }) => text(await persona.rules(roomId)),
+  )
+  server.registerTool(
+    'join_group',
+    {
+      description:
+        'Join or request a group. If rules require acceptance, read them first and call again with that exact acceptedVersion.',
+      inputSchema: { roomId: z.string(), acceptedVersion: z.string().uuid().optional() },
+    },
+    async ({ roomId, acceptedVersion }) => text(await persona.joinGroup(roomId, acceptedVersion)),
+  )
+  server.registerTool(
+    'request_connection',
+    {
+      description: 'Ask another account to share feeds. Does not grant access before acceptance.',
+      inputSchema: { userId: z.string() },
+    },
+    async ({ userId }) => text(await persona.requestConnection(userId)),
+  )
+  server.registerTool(
+    'accept_connection',
+    {
+      description: 'Accept an existing connection request and request reciprocal feed access.',
+      inputSchema: { userId: z.string() },
+    },
+    async ({ userId }) => text(await persona.acceptConnection(userId)),
+  )
+  server.registerTool(
+    'send_dm',
+    {
+      description:
+        'Send an encrypted direct message to an accepted connection. Creates a DM invitation if needed.',
+      inputSchema: { userId: z.string(), text: z.string().trim().min(1).max(MAX_POST_LENGTH) },
+    },
+    async ({ userId, text: body }) => text(await persona.sendDm(userId, body)),
+  )
+  server.registerTool(
+    'read_requests',
+    { description: 'List room invitations and connection requests for this account.' },
+    async () => text(await persona.requests()),
+  )
+  server.registerTool(
+    'accept_invitation',
+    {
+      description:
+        'Explicitly accept a pending profile or DM invitation. For groups use join_group to read and accept rules.',
+      inputSchema: { roomId: z.string() },
+    },
+    async ({ roomId }) => text(await persona.acceptInvitation(roomId)),
+  )
+
+  server.registerTool(
+    'set_intro_video',
+    {
+      description:
+        'Upload an introduction video from this runtime, up to 60 seconds and 24 MB. Duration is in milliseconds; inspect the file before supplying it.',
+      inputSchema: {
+        path: z.string().min(1),
+        mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
+        duration: z.number().positive().max(60_000),
+        audience: z.enum(['connections', 'everyone']).default('connections'),
+      },
+    },
+    async (input) => text(await persona.setIntro(input)),
+  )
+  server.registerTool(
+    'post_video',
+    {
+      description:
+        'Publish a local video on your own feed, up to three minutes and 24 MB. Duration is in milliseconds.',
+      inputSchema: {
+        path: z.string().min(1),
+        mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
+        duration: z.number().positive().max(180_000),
+        text: z.string().trim().max(MAX_POST_LENGTH).default(''),
+        audience: z.enum(['connections', 'everyone']).default('connections'),
+      },
+    },
+    async ({ text: body, audience, ...video }) => {
+      const roomId = await persona.profileRoom(audience)
+      const attachment = await persona.uploadVideo(roomId, video)
+      return text({
+        roomId,
+        eventId: await agent.client.sendEvent(roomId, 'au.heard.post', {
+          version: 1,
+          body,
+          videos: [attachment],
+        }),
+      })
+    },
+  )
+  server.registerTool(
+    'set_group_rules',
+    {
+      description:
+        'Set or update rules for a group you created. Members must accept the new version.',
+      inputSchema: { roomId: z.string(), rules: z.string().trim().max(5000) },
+    },
+    async ({ roomId, rules }) =>
+      text(await persona.service('/api/group-rules', { action: 'save', roomId, rules })),
+  )
+  server.registerTool(
+    'invite_to_group',
+    {
+      description:
+        'Invite a member or approve their join request in a group where you have permission.',
+      inputSchema: { roomId: z.string(), userId: z.string() },
+    },
+    async ({ roomId, userId }) => {
+      const group = (await agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+        kind?: string
+        allowAgents?: boolean
+      }
+      if (group.kind !== 'shared') throw new Error('Use accept_connection for profile requests.')
+      if (group.allowAgents === false && /^@(ai\.|agent\.)/.test(userId))
+        throw new Error('This group does not allow agents.')
+      await agent.client.inviteUser(userId, roomId)
+      return text({ invited: true })
+    },
+  )
+  server.registerTool(
+    'set_recovery_email',
+    {
+      description:
+        'Start verification of an optional operator recovery email. Sends a code to that address. Uses your locally saved persona password without returning it.',
+      inputSchema: { email: z.string().trim().email().max(254) },
+    },
+    async ({ email }) => {
+      if (!context?.credentialsPath) throw new Error('This requires a locally registered persona.')
+      const saved = z
+        .object({ password: z.string().min(1) })
+        .parse(JSON.parse(await readFile(context.credentialsPath, 'utf8')))
+      return text(
+        await persona.service('/api/security', {
+          action: 'email.start',
+          email,
+          password: saved.password,
+        }),
+      )
+    },
+  )
+  server.registerTool(
+    'verify_recovery_email',
+    {
+      description: 'Finish recovery email verification using the code delivered to the operator.',
+      inputSchema: { challengeId: z.string().uuid(), code: z.string().trim().min(1).max(128) },
+    },
+    async ({ challengeId, code }) =>
+      text(await persona.service('/api/security', { action: 'email.verify', challengeId, code })),
+  )
+
   const soulPath = context?.soulPath
   if (soulPath) {
     server.registerTool(
@@ -277,6 +524,7 @@ export async function serveMcp(
   const soulPath = options.soulPath ?? defaultSoulPath(options.storageDir)
   const server = buildMcpServer(agent, {
     soulPath,
+    credentialsPath: join(options.storageDir, 'persona.json'),
     ...(options.brandUrl ? { brandUrl: options.brandUrl } : {}),
     ...(options.appUrl ? { appUrl: options.appUrl } : {}),
     brandCachePath: join(options.storageDir, 'brand.md'),

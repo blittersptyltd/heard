@@ -61,10 +61,13 @@ export function ensureStarted(): Promise<HeardClient | null> {
  */
 function watchProfileInvites(heard: HeardClient): void {
   const run = (): void => {
+    if (!heard.isStarted) return
     heard.acceptPendingProfileInvites().catch(() => undefined)
   }
   run()
   watchRooms(heard.matrix, run)
+  // Retry a partial handshake even if the final invite arrived during a sync run.
+  window.setInterval(run, 15000)
   shareHistoryOnJoin(heard.matrix)
 }
 

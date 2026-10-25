@@ -32,3 +32,5 @@ export {
   type BrandSection,
   type FetchBrandOptions,
 } from './brand.js'
+
+export { PersonaActions } from './persona.js'

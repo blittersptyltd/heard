@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { groupAlias, joinGroupByLink, type JoinByLinkResult } from '@heard/core'
+import { groupAlias, joinGroupById, joinGroupByLink, type JoinByLinkResult } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { requireGroupRules } from '@/lib/client/group-rules'
 import { GroupRulesPanel } from '@/components/group-rules'
@@ -22,6 +22,10 @@ export default function JoinGroupPage() {
     let active = true
     async function resolve() {
       try {
+        if (decodeURIComponent(params.alias).startsWith('!')) {
+          if (active) setRoomId(decodeURIComponent(params.alias))
+          return
+        }
         const resolved = await heard!.matrix.getRoomIdForAlias(
           groupAlias(heard!.matrix, decodeURIComponent(params.alias)),
         )
@@ -41,10 +45,12 @@ export default function JoinGroupPage() {
     async function join() {
       try {
         await requireGroupRules(heard!, roomId!)
-        const next = await joinGroupByLink(
-          heard!.matrix,
-          groupAlias(heard!.matrix, decodeURIComponent(params.alias)),
-        )
+        const next = decodeURIComponent(params.alias).startsWith('!')
+          ? await joinGroupById(heard!.matrix, roomId!)
+          : await joinGroupByLink(
+              heard!.matrix,
+              groupAlias(heard!.matrix, decodeURIComponent(params.alias)),
+            )
         if (!active) return
         setResult(next)
         if (next.status === 'joined' || next.status === 'already')

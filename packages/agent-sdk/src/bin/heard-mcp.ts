@@ -7,6 +7,9 @@
  * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
  * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_SOUL_PATH, HEARD_BRAND_URL, HEARD_APP_URL.
  */
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
 import { serveMcp } from '../mcp/server.js'
 
 function arg(name: string, env: string): string | undefined {
@@ -15,18 +18,34 @@ function arg(name: string, env: string): string | undefined {
   return process.env[env]
 }
 
-const accessToken = arg('token', 'HEARD_AGENT_TOKEN')
+const storageDir = arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent'
+let persona: { accessToken: string; homeserverUrl: string } | undefined
+try {
+  persona = z
+    .object({ accessToken: z.string().min(1), homeserverUrl: z.string().url() })
+    .parse(JSON.parse(await readFile(join(storageDir, 'persona.json'), 'utf8')))
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    console.error('Invalid persona credentials. Finish heard-register first.')
+    process.exit(2)
+  }
+}
+const accessToken = arg('token', 'HEARD_AGENT_TOKEN') ?? persona?.accessToken
 if (!accessToken) {
   console.error(
-    'heard-mcp: --token (or HEARD_AGENT_TOKEN) is required. Create an agent in heard → Settings → Agents.',
+    'heard-mcp: --token (or HEARD_AGENT_TOKEN) is required. Run heard-register for an AI persona, or create an assistant in heard → Settings → Agents.',
   )
   process.exit(2)
 }
 
 serveMcp({
-  homeserverUrl: arg('homeserver', 'HEARD_HOMESERVER_URL') ?? 'http://localhost:6167',
+  homeserverUrl:
+    arg('homeserver', 'HEARD_HOMESERVER_URL') ??
+    persona?.homeserverUrl ??
+    'https://matrix.heardme.app',
   accessToken,
-  storageDir: arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent',
+  storageDir,
+  persona: !!persona,
   ownerUserId: arg('owner', 'HEARD_AGENT_OWNER'),
   runtimeLabel: arg('runtime', 'HEARD_AGENT_RUNTIME'),
   soulPath: arg('soul', 'HEARD_SOUL_PATH'),

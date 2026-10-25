@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { roomPosts, watchRoom, loadOlder, type HeardPost } from '@heard/core'
+import { acceptGroupHistory, roomPosts, watchRoom, loadOlder, type HeardPost } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { requireGroupRules } from '@/lib/client/group-rules'
@@ -40,10 +40,30 @@ export default function GroupPage() {
     const refresh = () => setPosts(roomPosts(room))
     refresh()
     const stop = watchRoom(heard.matrix, roomId, refresh)
+    let importing = false
+    let attempts = 0
+    const importHistory = async () => {
+      if (importing || attempts >= 15) return
+      importing = true
+      attempts += 1
+      try {
+        if (await acceptGroupHistory(heard.matrix, roomId)) {
+          attempts = 15
+          refresh()
+        }
+      } finally {
+        importing = false
+      }
+    }
+    void importHistory()
+    const retry = window.setInterval(() => void importHistory(), 2000)
     void loadOlder(heard.matrix, room, 50)
       .then(refresh)
       .catch(() => setFailure('Could not load older posts.'))
-    return stop
+    return () => {
+      stop()
+      window.clearInterval(retry)
+    }
   }, [heard, room, roomId, membership])
   void version
   async function acceptInvite() {

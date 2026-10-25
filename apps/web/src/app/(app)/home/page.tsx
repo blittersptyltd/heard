@@ -146,6 +146,9 @@ export default function HomePage() {
                         New group
                       </Link>
                     </div>
+                    <Link href="/groups" className="mt-3 block text-sm underline">
+                      Discover groups
+                    </Link>
                     {heard && groups(heard.matrix).length > 0 ? (
                       <ul
                         data-testid="groups"

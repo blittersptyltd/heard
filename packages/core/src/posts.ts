@@ -12,8 +12,13 @@ import {
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
-import { loadOlder, timelineWithPending, roomMessages } from './timeline.js'
-import { videoInfoSchema, type Attachment } from './attachments.js'
+import { loadOlder, timelineWithPending } from './timeline.js'
+import {
+  videoInfoSchema,
+  imageAttachmentOf,
+  videoAttachmentOf,
+  type Attachment,
+} from './attachments.js'
 
 const LINK_URL = z
   .string()
@@ -173,7 +178,7 @@ export async function editPost(
     !room ||
     !original ||
     original.getSender() !== client.getUserId() ||
-    !isValidPost(room, original) ||
+    !(isValidPost(room, original) || isLegacyGroupPost(room, original)) ||
     original.isRedacted() ||
     original.getOriginalContent()['m.relates_to']?.rel_type === 'm.replace'
   )
@@ -195,10 +200,13 @@ export async function editPost(
     throw new Error('Private previews must be encrypted.')
   const { event_id } = await client.sendEvent(
     post.roomId,
-    HEARD_POST_EVENT_TYPE as never,
+    original.getType() as never,
     {
       ...content,
-      'm.new_content': content,
+      'm.new_content': {
+        ...content,
+        ...(isLegacyGroupPost(room, original) ? { msgtype: 'm.text' } : {}),
+      },
       'm.relates_to': { rel_type: 'm.replace', event_id: post.eventId },
     } as never,
   )
@@ -220,14 +228,53 @@ const EDIT_CONTENT = z
   })
   .refine((value) => !!value.body || !!value.images?.length || !!value.videos?.length)
 
+function isLegacyGroupPost(room: Room, event: MatrixEvent): boolean {
+  const content = event.getOriginalContent()
+  return (
+    heardGroupState(room)?.kind === 'shared' &&
+    event.getType() === 'm.room.message' &&
+    ['m.text', 'm.image', 'm.video'].includes(content.msgtype ?? '') &&
+    !['m.thread', 'm.replace'].includes(content['m.relates_to']?.rel_type ?? '')
+  )
+}
+
+export function canDeletePost(client: MatrixClient, post: HeardPost): boolean {
+  const room = client.getRoom(post.roomId)
+  const event = room?.findEventById(post.eventId)
+  return (
+    !!room &&
+    !!event &&
+    !event.isRedacted() &&
+    room.getMyMembership() === 'join' &&
+    (isValidPost(room, event) || isLegacyGroupPost(room, event)) &&
+    room.currentState.maySendRedactionForEvent(event, client.getUserId() ?? '')
+  )
+}
+
+export async function deletePost(client: MatrixClient, post: HeardPost): Promise<void> {
+  if (!canDeletePost(client, post)) throw new Error('You cannot delete this post.')
+  await client.redactEvent(post.roomId, post.eventId)
+}
+
 function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPost | null {
   if (event.isDecryptionFailure() || event.isBeingDecrypted() || event.isRedacted()) return null
   if (
-    !isValidPost(room, event) ||
+    !(isValidPost(room, event) || isLegacyGroupPost(room, event)) ||
     event.getOriginalContent()['m.relates_to']?.rel_type === 'm.replace'
   )
     return null
-  const original = event.getOriginalContent<Partial<PostContent>>()
+  const raw = event.getOriginalContent<Partial<PostContent>>()
+  const legacy = isLegacyGroupPost(room, event)
+  const image = legacy ? imageAttachmentOf(event.getOriginalContent()) : null
+  const video = legacy ? videoAttachmentOf(event.getOriginalContent()) : null
+  const original = legacy
+    ? {
+        ...raw,
+        body: image || video ? '' : raw.body,
+        images: image ? [image] : [],
+        videos: video ? [video] : [],
+      }
+    : raw
   if (typeof original.body !== 'string') return null
   let content = original
   let editedAt: number | undefined
@@ -240,7 +287,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
       edit.isRedacted() ||
       edit.status === EventStatus.NOT_SENT ||
       edit.status === EventStatus.CANCELLED ||
-      edit.getType() !== HEARD_POST_EVENT_TYPE ||
+      edit.getType() !== event.getType() ||
       edit.getSender() !== event.getSender() ||
       replacementTarget(edit) !== event.getId() ||
       (event.isEncrypted() && !edit.isEncrypted()) ||
@@ -269,6 +316,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     body: content.body!,
     ts: event.getTs(),
     wasEncrypted: event.isEncrypted(),
+    ...(legacy ? { legacyMessage: true } : {}),
     images: Array.isArray(content.images)
       ? content.images.filter((i) => i && (i.file?.url || i.url))
       : [],
@@ -302,30 +350,6 @@ export function roomPosts(room: Room): HeardPost[] {
   const posts = events
     .map((event) => readPost(room, event, edits.get(event.getId() ?? '') ?? []))
     .filter((p): p is HeardPost => p !== null)
-  if (heardGroupState(room)?.kind === 'shared') {
-    const roots = new Set(
-      events
-        .filter(
-          (event) =>
-            !['m.thread', 'm.replace'].includes(event.getContent()['m.relates_to']?.rel_type ?? ''),
-        )
-        .map((event) => event.getId()),
-    )
-    for (const message of roomMessages(room)) {
-      if (!roots.has(message.eventId)) continue
-      posts.push({
-        roomId: room.roomId,
-        eventId: message.eventId,
-        author: message.sender,
-        body: message.image || message.video ? '' : message.body,
-        ts: message.ts,
-        wasEncrypted: message.wasEncrypted,
-        images: message.image ? [message.image] : [],
-        videos: message.video ? [message.video] : [],
-        legacyMessage: true,
-      })
-    }
-  }
   return posts.sort((a, b) => b.ts - a.ts)
 }
 
@@ -379,12 +403,14 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
   }
   client.on(RoomEvent.Timeline, onTimeline)
   client.on(RoomEvent.LocalEchoUpdated, onTimeline)
+  client.on(RoomEvent.Redaction, onChange)
   // Rooms can arrive after start (restored store catching up, a new connection).
   client.on(ClientEvent.Room, onChange)
   client.on(RoomEvent.MyMembership, onChange)
   return () => {
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
+    client.off(RoomEvent.Redaction, onChange)
     client.off(ClientEvent.Room, onChange)
     client.off(RoomEvent.MyMembership, onChange)
     for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)

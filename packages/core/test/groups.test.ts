@@ -8,6 +8,10 @@ import {
   acceptGroupRequest,
   createGroup,
   createPost,
+  editPost,
+  deletePost,
+  canDeletePost,
+  comments,
   roomPosts,
   comment,
   groupJoinMode,
@@ -116,6 +120,36 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
         .some((e) => e.getContent().body === 'A reply, not another card'),
     )
     expect(roomPosts(room).some((p) => p.body === 'A reply, not another card')).toBe(false)
+
+    const bobRoom = bob.matrix.getRoom(roomId)!
+    const legacy = roomPosts(bobRoom).find((p) => p.body === 'hello family')!
+    await editPost(bob.matrix, legacy, 'Edited older group post', [])
+    await waitFor(
+      async () =>
+        roomPosts(room).find((p) => p.eventId === legacy.eventId)?.body ===
+        'Edited older group post',
+    )
+    expect(roomPosts(room).filter((p) => p.eventId === legacy.eventId)).toHaveLength(1)
+    const original = roomPosts(bobRoom).find((p) => p.eventId === posted)!
+    await editPost(bob.matrix, original, 'Edited group post', [])
+    await waitFor(
+      async () => roomPosts(room).find((p) => p.eventId === posted)?.body === 'Edited group post',
+    )
+    expect(comments(room, posted)).toHaveLength(1)
+    await expect(editPost(alice.matrix, original, 'Forged edit', [])).rejects.toThrow('own posts')
+    const ownerPostId = await createPost(alice.matrix, roomId, 'Admin post')
+    await waitFor(async () => roomPosts(bobRoom).find((p) => p.eventId === ownerPostId))
+    const ownerPost = roomPosts(bobRoom).find((p) => p.eventId === ownerPostId)!
+    expect(canDeletePost(bob.matrix, ownerPost)).toBe(false)
+    await expect(deletePost(bob.matrix, ownerPost)).rejects.toThrow('cannot delete')
+    await deletePost(bob.matrix, legacy)
+    await waitFor(async () => !roomPosts(room).some((p) => p.eventId === legacy.eventId))
+    // The group creator can remove a member's post, but cannot rewrite it.
+    await deletePost(
+      alice.matrix,
+      roomPosts(room).find((p) => p.eventId === posted)!,
+    )
+    await waitFor(async () => !roomPosts(bobRoom).some((p) => p.eventId === posted))
 
     // Roles and rename. A member cannot rename; an admin can.
     await expect(renameGroup(bob.matrix, roomId, 'Nope')).rejects.toMatchObject({ httpStatus: 403 })

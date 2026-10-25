@@ -125,6 +125,11 @@ export default function ProfilePage() {
         {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
         {relation !== 'self' && following ? ' You follow their public posts.' : ''}
       </p>
+      {!blocked && relation === 'none' && (
+        <p className="mt-2 text-sm text-gray-500">
+          Once accepted, you will share profile posts with each other.
+        </p>
+      )}
       <FormError message={startError ?? error} />
       <div className="mt-4 w-full space-y-3">
         {blocked ? (

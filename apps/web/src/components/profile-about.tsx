@@ -1,5 +1,7 @@
 'use client'
 
+import { isPersonaUserId } from '@heard/core'
+
 import { useEffect, useState } from 'react'
 import {
   EMPTY_PROFILE_DETAILS,
@@ -141,6 +143,7 @@ export function ProfileAbout({
         <div className="min-w-0">
           <h1 data-testid="profile-name" className="truncate text-2xl font-semibold tracking-tight">
             {name}
+            {isPersonaUserId(userId) ? ' · AI' : ''}
           </h1>
           <p className="truncate text-sm text-gray-500">{handleOf(userId)}</p>
         </div>

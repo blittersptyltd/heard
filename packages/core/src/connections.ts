@@ -138,6 +138,17 @@ export function relationTo(client: MatrixClient, userId: string): ProfileRelatio
   return 'none'
 }
 
+const REQUESTS = 'au.heard.connection_requests' as const
+const syncingConnections = new WeakSet<MatrixClient>()
+
+async function rememberRequest(client: MatrixClient, userId: string, pending: boolean) {
+  const saved = await client.getAccountDataFromServer(REQUESTS)
+  const users = new Set(saved?.users ?? [])
+  if (pending) users.add(userId)
+  else users.delete(userId)
+  await client.setAccountData(REQUESTS, { users: [...users] })
+}
+
 /**
  * Ask to connect: knock on their profile room via its alias. Resolves with the
  * room id. Idempotent: an existing knock, invite or membership is left as is.
@@ -147,6 +158,8 @@ export async function requestConnection(
   userId: string,
   reason?: string,
 ): Promise<string> {
+  if (client.isUserIgnored(userId)) throw new Error('heard: unblock this person before connecting')
+  await rememberRequest(client, userId, true)
   const alias = profileAliasFor(userId)
   const { room_id } = await client.getRoomIdForAlias(alias)
   const membership = client.getRoom(room_id)?.getMyMembership()
@@ -166,6 +179,13 @@ export async function acceptConnection(client: MatrixClient, userId: string): Pr
   await client.invite(own.roomId, userId)
   // A connection can read the profile's earlier posts.
   await shareHistoryWith(client, own.roomId, userId)
+  // Request their feed too; their explicit connection request authorises the return invite.
+  try {
+    await requestConnection(client, userId)
+  } catch {
+    // The original acceptance succeeded. Legacy clients may not have a profile yet;
+    // the People page can retry the return request without undoing that acceptance.
+  }
 }
 
 /** Decline a request: their knock becomes a leave. They can knock again. */
@@ -177,16 +197,53 @@ export async function declineConnection(client: MatrixClient, userId: string): P
 
 /** Join every profile room we were invited to after knocking. Call on start and on invites. */
 export async function acceptPendingProfileInvites(client: MatrixClient): Promise<string[]> {
+  if (syncingConnections.has(client)) return []
+  syncingConnections.add(client)
   const joined: string[] = []
-  for (const room of client.getRooms()) {
-    if (room.getMyMembership() !== KnownMembership.Invite) continue
-    const me = client.getUserId() ?? ''
-    // Only someone's profile room (recognised by its alias in stripped state) and only
-    // when we asked to connect. A stranger's group invite waits for a human.
-    const inviter = room.getMember(me)?.events.member?.getSender()
-    if (!inviter || inviter === me || !looksLikeProfileRoomOf(room, inviter)) continue
-    await client.joinRoom(room.roomId)
-    joined.push(room.roomId)
+  try {
+    const own = getProfileRoom(client)
+    const pending = (await client.getAccountDataFromServer(REQUESTS))?.users ?? []
+    for (const room of client.getRooms()) {
+      const me = client.getUserId() ?? ''
+      const inviter = room.getMember(me)?.events.member?.getSender()
+      if (room.getMyMembership() === KnownMembership.Invite) {
+        if (
+          !inviter ||
+          inviter === me ||
+          client.isUserIgnored(inviter) ||
+          !looksLikeProfileRoomOf(room, inviter)
+        )
+          continue
+        await client.joinRoom(room.roomId)
+        joined.push(room.roomId)
+      }
+      // Only reciprocate an explicitly requested connection, never an unsolicited invite.
+      const owner = profileOwner(room) ?? inviter
+      if (
+        !own ||
+        !owner ||
+        client.isUserIgnored(owner) ||
+        !pending.includes(owner) ||
+        !looksLikeProfileRoomOf(room, owner)
+      )
+        continue
+      if (
+        room.getMyMembership() === KnownMembership.Leave ||
+        room.getMyMembership() === KnownMembership.Ban
+      ) {
+        await rememberRequest(client, owner, false)
+        continue
+      }
+      if (room.getMyMembership() !== KnownMembership.Join && !joined.includes(room.roomId)) continue
+      const membership = own.getMember(owner)?.membership
+      if (membership !== KnownMembership.Join && membership !== KnownMembership.Invite) {
+        await client.invite(own.roomId, owner)
+        await shareHistoryWith(client, own.roomId, owner)
+      }
+      await rememberRequest(client, owner, false)
+    }
+    return joined
+  } finally {
+    syncingConnections.delete(client)
   }
-  return joined
 }

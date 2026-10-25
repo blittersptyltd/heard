@@ -56,3 +56,26 @@ export function shareHistoryOnJoin(client: MatrixClient): () => void {
   client.on(RoomStateEvent.Members, onMembers)
   return () => client.off(RoomStateEvent.Members, onMembers)
 }
+
+/**
+ * Open-group joins have no inviter, so the SDK does not automatically import a
+ * history bundle. Accept only the creator's cross-signed bundle, after joining
+ * an encrypted shared room. The SDK verifies and decrypts it locally.
+ */
+export async function acceptGroupHistory(client: MatrixClient, roomId: string): Promise<boolean> {
+  const room = client.getRoom(roomId)
+  if (!room || room.getMyMembership() !== KnownMembership.Join) return false
+  const group = room.currentState.getStateEvents('au.heard.group', '')?.getContent()
+  if (group?.kind !== 'shared' || !room.currentState.getStateEvents(EventType.RoomEncryption, ''))
+    return false
+  const creator = room.currentState.getStateEvents(EventType.RoomCreate, '')?.getSender()
+  if (!creator || creator === client.getUserId()) return false
+  const crypto = client.getCrypto() as
+    { maybeAcceptKeyBundle?: (roomId: string, sender: string) => Promise<boolean> } | undefined
+  if (!crypto?.maybeAcceptKeyBundle) return false
+  try {
+    return await crypto.maybeAcceptKeyBundle(roomId, creator)
+  } catch {
+    return false
+  }
+}

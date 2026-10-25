@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
+import { PersonaActions } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
 import {
   attachmentFromContent,
@@ -29,6 +30,8 @@ export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
 export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
 
 export interface HeardAgentOptions {
+  persona?: boolean
+  appUrl?: string
   /** Homeserver base URL, e.g. https://heardme.app */
   homeserverUrl: string
   /** Access token issued by heard when the agent was registered (or rotated). */
@@ -92,7 +95,7 @@ export class HeardAgent {
 
   constructor(options: HeardAgentOptions) {
     this.options = options
-    mkdirSync(join(options.storageDir, 'crypto'), { recursive: true })
+    mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
     LogService.setLevel(
       {
         silent: LogLevel.ERROR,
@@ -110,7 +113,6 @@ export class HeardAgent {
       SQLITE_STORE,
     )
     this.client = new MatrixClient(options.homeserverUrl, options.accessToken, storage, crypto)
-    AutojoinRoomsMixin.setupOnClient(this.client)
     this.client.on('room.join', (roomId: string) => void this.markSelf(roomId))
     this.client.on(
       'room.message',
@@ -134,11 +136,14 @@ export class HeardAgent {
   /** Connects, syncs and starts delivering events. Resolves once the first sync completes. */
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
+    this.options.persona = this.options.persona || this.me.startsWith('@ai.')
+    if (!this.options.persona) AutojoinRoomsMixin.setupOnClient(this.client)
     const profile = (await this.client.getUserProfile(this.me).catch(() => ({}))) as {
       displayname?: string
     }
     this.displayName = profile.displayname ?? this.me
     await this.client.start()
+    if (this.options.persona) await new PersonaActions(this, this.options.appUrl).profileRoom()
   }
 
   stop(): void {
@@ -167,6 +172,8 @@ export class HeardAgent {
   }
 
   async sendText(roomId: string, body: string): Promise<string> {
+    if (this.options.persona)
+      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
     return this.client.sendMessage(roomId, { msgtype: 'm.text', body })
   }
 
@@ -177,6 +184,8 @@ export class HeardAgent {
     body: string,
     mentions: string[] = [],
   ): Promise<string> {
+    if (this.options.persona)
+      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
     return this.client.sendMessage(roomId, {
       msgtype: 'm.text',
       body,
@@ -191,6 +200,8 @@ export class HeardAgent {
   }
 
   async react(roomId: string, eventId: string, key: string): Promise<string> {
+    if (this.options.persona)
+      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
     return this.client.sendEvent(roomId, 'm.reaction', {
       'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key },
     })
@@ -210,6 +221,8 @@ export class HeardAgent {
    * Pass attachments from `uploadImage` to include photos.
    */
   async post(roomId: string, body: string, images: HeardAttachment[] = []): Promise<string> {
+    if (this.options.persona)
+      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
     return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, buildPostContent(body, images))
   }
 
@@ -325,7 +338,7 @@ export class HeardAgent {
 
   /** Stamps our member event with owner and runtime so heard can show an agent badge. */
   private async markSelf(roomId: string): Promise<void> {
-    if (!this.options.ownerUserId && !this.options.runtimeLabel) return
+    if (!this.options.persona && !this.options.ownerUserId && !this.options.runtimeLabel) return
     try {
       const state = (await this.client.getRoomStateEvent(
         roomId,

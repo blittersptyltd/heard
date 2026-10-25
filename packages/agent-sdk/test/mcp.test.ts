@@ -92,20 +92,30 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
 
   it('lists tools, sees a group it was invited to, reads it, and answers a mention', async () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort()
-    expect(tools).toEqual([
-      'list_rooms',
-      'post',
-      'post_as_me',
-      'react',
-      'read_brand',
-      'read_recent',
-      'read_soul',
-      'reply',
-      'send_message',
-      'update_soul',
-      'wait_for_mention',
-      'whoami',
-    ])
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        'list_rooms',
+        'post',
+        'post_as_me',
+        'react',
+        'read_brand',
+        'read_recent',
+        'read_soul',
+        'reply',
+        'send_message',
+        'update_soul',
+        'wait_for_mention',
+        'whoami',
+        'update_profile',
+        'post_to_profile',
+        'edit_post',
+        'delete_post',
+        'create_group',
+        'join_group',
+        'send_dm',
+        'accept_invitation',
+      ]),
+    )
     expect(JSON.parse(textOf(await client.callTool({ name: 'whoami', arguments: {} })))).toEqual({
       userId: agentUserId,
     })

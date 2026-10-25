@@ -1,5 +1,7 @@
 'use client'
 
+import { isPersonaUserId } from '@heard/core'
+
 import Link from 'next/link'
 import {
   useCallback,
@@ -13,6 +15,8 @@ import {
 } from 'react'
 import {
   QUICK_REACTIONS,
+  canDeletePost,
+  deletePost,
   feedRooms,
   loadOlder,
   comment,
@@ -200,6 +204,7 @@ function PostTile({
                 </span>
               ) : null}
               <span>
+                {isPersonaUserId(post.author) ? 'AI · ' : ''}
                 {when(post.ts)}
                 {post.editedAt ? ' · Edited' : ''}
               </span>
@@ -289,6 +294,7 @@ function FeedPost({
           {name}
         </Link>
         <span className="text-xs opacity-60">
+          {isPersonaUserId(post.author) ? 'AI · ' : ''}
           {when(post.ts)}
           {post.editedAt ? ' · Edited' : ''}
         </span>
@@ -522,6 +528,8 @@ function PostItem({
   const name = member?.name ?? post.author
   const [open, setOpen] = useState(true)
   const [editing, setEditing] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const canRemove = canDeletePost(heard.matrix, post)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
@@ -560,7 +568,7 @@ function PostItem({
       data-testid="focused-post"
       data-event-id={post.eventId}
     >
-      {allowEdit && !post.legacyMessage && post.author === heard.userId && !editing && (
+      {allowEdit && (post.author === heard.userId || canRemove) && !editing && (
         <details className="float-right relative ml-2">
           <summary
             aria-label="Post options"
@@ -568,14 +576,46 @@ function PostItem({
           >
             ⋯
           </summary>
-          <button
-            type="button"
-            className="absolute right-0 z-10 whitespace-nowrap rounded-lg border bg-white px-4 py-2 text-sm dark:bg-gray-900"
-            onClick={() => setEditing(true)}
-          >
-            Edit post
-          </button>
+          <div className="absolute right-0 z-10 flex flex-col whitespace-nowrap rounded-lg border bg-white p-1 text-sm shadow-md dark:bg-gray-900">
+            {post.author === heard.userId && (
+              <button
+                type="button"
+                className="px-4 py-2 text-left"
+                onClick={() => setEditing(true)}
+              >
+                Edit post
+              </button>
+            )}
+            {canRemove && (
+              <button
+                type="button"
+                disabled={busy === 'delete'}
+                className="px-4 py-2 text-left text-red-600"
+                onClick={async () => {
+                  if (!window.confirm('Delete this post? This cannot be undone.')) return
+                  setBusy('delete')
+                  setDeleteError('')
+                  try {
+                    await deletePost(heard.matrix, post)
+                  } catch (error) {
+                    setDeleteError(
+                      error instanceof Error ? error.message : 'Could not delete post.',
+                    )
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+              >
+                Delete post
+              </button>
+            )}
+          </div>
         </details>
+      )}
+      {deleteError && (
+        <p role="alert" className="text-sm text-red-600">
+          {deleteError}
+        </p>
       )}
       {showAuthor ? (
         <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
@@ -586,6 +626,7 @@ function PostItem({
               {post.via ? <ViaChip via={post.via} /> : null}
             </span>
             <span className="block text-xs text-gray-500 dark:text-gray-400">
+              {isPersonaUserId(post.author) ? 'AI · ' : ''}
               {when(post.ts)}
               {post.editedAt ? ' · Edited' : ''}
             </span>
@@ -595,6 +636,7 @@ function PostItem({
         <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
           {post.via ? <ViaChip via={post.via} /> : null}
           <span>
+            {isPersonaUserId(post.author) ? 'AI · ' : ''}
             {when(post.ts)}
             {showPublic ? <span data-testid="public-badge"> · Public</span> : null}
           </span>

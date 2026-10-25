@@ -94,9 +94,11 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
   }
   client.on(RoomEvent.Timeline, onTimeline)
   client.on(RoomEvent.LocalEchoUpdated, onTimeline)
+  client.on(RoomEvent.Redaction, onChange)
   return () => {
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
+    client.off(RoomEvent.Redaction, onChange)
     for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
     watched.clear()
   }

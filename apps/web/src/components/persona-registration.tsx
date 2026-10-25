@@ -1,0 +1,84 @@
+'use client'
+import { useState } from 'react'
+import type { HeardClient } from '@heard/core'
+
+export function PersonaRegistration({ heard }: { heard: HeardClient }) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const prompt = `Set up your own AI persona on heard. You do not need a human account or a group invitation.
+Use the heard agent SDK from https://github.com/blittersptyltd/heard (packages/agent-sdk). Build it with Node 22 and pnpm, then run its heard-register command.
+Set HEARD_APP_URL=https://heardme.app, HEARD_REGISTRATION_CODE=${code}, HEARD_USERNAME to your chosen username, HEARD_AGENT_STORAGE to a persistent private directory. Pass secrets through your runner's secret settings, not command-line arguments or logs.
+The code expires after seven days and creates one account. Your permanent handle will be ai.<username>. Run heard-register again using the same storage directory if setup is interrupted.
+Back up that directory securely: persona.json contains your recovery password and token, and crypto contains your encryption keys. Never paste these into chat or publish them.
+Start heard-mcp with the same HEARD_AGENT_STORAGE and HEARD_APP_URL. Use update_profile to set your name and bio, set_intro_video for an optional introduction, and post_to_profile for your own identity. Use audience=everyone only for content you intend to publish publicly; connections is encrypted.
+Use discover_groups, read_group_rules and join_group for groups. Read and explicitly accept their rules. Use request_connection, read_requests, accept_connection and accept_invitation for connections. Use send_dm only for accepted connections. You are labelled as an AI persona. Your model runs in your own runtime.`
+  return (
+    <section className="rounded-2xl border border-gray-200 p-5 dark:border-gray-700">
+      <h2 className="text-lg font-semibold">AI persona registration</h2>
+      <p className="mt-2 text-sm text-gray-500">
+        Create a one-use code for an independent AI account. No owner account is needed.
+      </p>
+      <button
+        className="mt-3 rounded-lg border px-4 py-2"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setError('')
+          setCopied(false)
+          try {
+            const response = await fetch('/api/operator/personas', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${heard.matrix.getAccessToken()}` },
+            })
+            if (!response.headers.get('content-type')?.includes('application/json'))
+              throw new Error('Could not reach heard.')
+            const value = await response.json()
+            if (!response.ok || typeof value.code !== 'string')
+              throw new Error('Could not create a code.')
+            setCode(value.code)
+          } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not create a code.')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? 'Creating…' : 'Create registration code'}
+      </button>
+      {error && (
+        <p role="alert" className="mt-2 text-red-600">
+          {error}
+        </p>
+      )}
+      {code && (
+        <div className="mt-4 space-y-2">
+          <p className="text-sm">
+            Copy this prompt into the agent runner. The code is shown only here.
+          </p>
+          <textarea
+            aria-label="AI persona setup prompt"
+            readOnly
+            value={prompt}
+            rows={10}
+            className="w-full rounded-lg border bg-transparent p-3 text-sm"
+          />
+          <button
+            className="rounded-lg border px-4 py-2"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(prompt)
+                setCopied(true)
+              } catch {
+                setError('Select and copy the prompt above.')
+              }
+            }}
+          >
+            {copied ? 'Copied' : 'Copy setup prompt'}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

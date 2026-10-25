@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import sharp from 'sharp'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -73,6 +74,21 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.setViewportSize({ width: 1440, height: 1000 })
   await cara.screenshot({ path: '/tmp/heard-group-desktop.png', fullPage: true })
   await dan.screenshot({ path: '/tmp/heard-group-mobile.png', fullPage: true })
+
+  // Authors edit in place; a group creator can delete another member's post.
+  await dan.setViewportSize({ width: 1440, height: 1000 })
+  await dan.getByRole('button', { name: `Open post: ${hello}`, exact: true }).press('Enter')
+  await dan.getByLabel('Post options').click()
+  await dan.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await dan.getByTestId('focused-post').getByLabel('Edit post text').fill(`${hello} edited`)
+  await dan.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(cara.getByTestId('posts')).toContainText(`${hello} edited`)
+  await cara.getByRole('button', { name: `Open post: ${hello} edited`, exact: true }).press('Enter')
+  await cara.getByLabel('Post options').click()
+  await expect(cara.getByRole('button', { name: 'Edit post', exact: true })).toHaveCount(0)
+  cara.once('dialog', (dialog) => dialog.accept())
+  await cara.getByRole('button', { name: 'Delete post', exact: true }).click()
+  await expect(dan.getByTestId('posts')).not.toContainText(hello)
 
   // Creator updates rules; a member must accept the new version before posting.
   await cara.getByText('Edit group rules', { exact: true }).click()
@@ -164,4 +180,90 @@ test('direct group invitation requires rules acceptance and can be declined', as
   await guest.getByRole('button', { name: 'Decline', exact: true }).click()
   await expect(guest).toHaveURL(/\/home$/)
   for (const page of [owner, guest]) await page.context().close()
+})
+
+test('directory lists only opted-in groups and preserves rules and encrypted membership', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const owner = await person(browser, `dir_owner_${stamp}`, 'Directory owner')
+  const guest = await person(browser, `dir_guest_${stamp}`, 'Directory guest')
+  await owner.goto('/groups/new')
+  await owner.getByLabel('Group name', { exact: true }).fill(`Hidden ${stamp}`)
+  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await expect(owner.getByTestId('group-title')).toHaveText(`Hidden ${stamp}`)
+  await guest.goto('/groups')
+  await guest.getByLabel('Search groups').fill(stamp)
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+
+  await owner.goto('/groups/new')
+  await owner.getByLabel('Group name', { exact: true }).fill(`Listed ${stamp}`)
+  await owner.getByLabel('Group description').fill('A place to share photos and ideas.')
+  await owner.getByLabel('Group image').setInputFiles({
+    name: 'group.png',
+    mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 640, height: 360, channels: 3, background: '#607d78' } })
+      .png()
+      .toBuffer(),
+  })
+  await expect(owner.getByRole('button', { name: 'Remove group image' })).toBeVisible()
+  await owner.getByLabel('Group visibility').selectOption('listed')
+  await owner.getByLabel('Group joining').selectOption('open')
+  await owner.getByLabel('Rules (optional)').fill('Respect each other.')
+  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await expect(owner.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
+  const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
+  const privatePost = `Only members ${stamp}`
+  await owner.getByLabel('Share something').fill(privatePost)
+  await owner.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(owner.getByTestId('posts')).toContainText(privatePost)
+
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  const card = guest.getByTestId('directory-group')
+  await expect(card).toHaveCount(1)
+  await expect(card.locator('img')).toBeVisible()
+  await expect(card).toContainText('A place to share photos and ideas.')
+  await expect(guest.getByText(privatePost)).toHaveCount(0)
+  await guest.setViewportSize({ width: 1440, height: 900 })
+  await guest.screenshot({ path: '/tmp/heard-directory-desktop.png', fullPage: true })
+  await guest.setViewportSize({ width: 390, height: 844 })
+  await guest.screenshot({ path: '/tmp/heard-directory-mobile.png', fullPage: true })
+  await card.getByRole('link', { name: 'Join group' }).click()
+  await expect(guest.getByText('Respect each other.', { exact: true })).toBeVisible()
+  await expect(guest.getByText(privatePost)).toHaveCount(0)
+  await guest.getByLabel('I accept these group rules').check()
+  await guest.getByRole('button', { name: 'Accept rules', exact: true }).click()
+  await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
+  await expect(guest.getByTestId('posts')).toContainText(privatePost, { timeout: 30_000 })
+  const denied = await guest.evaluate(async (id) => {
+    const h = (window as unknown as { __heard: { matrix: { getAccessToken(): string } } }).__heard
+    const result = await fetch('/api/group-directory', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${h.matrix.getAccessToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        roomId: id,
+        name: 'Hijacked',
+        description: '',
+        imageMxc: null,
+        listed: true,
+        joinMode: 'open',
+      }),
+    })
+    return result.status
+  }, roomId)
+  expect(denied).toBe(403)
+  await owner.getByTestId('members-link').click()
+  await owner.getByLabel('Group visibility').selectOption('private')
+  await owner.getByRole('button', { name: 'Save group details' }).click()
+  await expect(owner.getByText('Group details saved.')).toBeVisible()
+  await guest.goto('/groups')
+  await guest.getByLabel('Search groups').fill(stamp)
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+  await owner.context().close()
+  await guest.context().close()
 })

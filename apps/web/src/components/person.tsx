@@ -1,6 +1,6 @@
 'use client'
 
-import type { HeardClient } from '@heard/core'
+import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
 
@@ -50,7 +50,10 @@ export function PersonRow({
     <li className="flex items-center gap-3 py-3">
       <Avatar heard={heard} mxc={avatarUrl} name={name} />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{name}</p>
+        <p className="truncate font-medium">
+          {name}
+          {isPersonaUserId(userId) ? ' · AI' : ''}
+        </p>
         <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
       </div>
       {children}

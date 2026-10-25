@@ -11,9 +11,13 @@ export interface AgentMark {
   runtime: string | null
 }
 
+export function isPersonaUserId(userId: string): boolean {
+  return localpart(userId).startsWith('ai.')
+}
+
 /** Agent accounts are named agent.<owner>.<slug>; the member event may carry owner and runtime. */
 export function isAgentUserId(userId: string): boolean {
-  return localpart(userId).startsWith('agent.')
+  return localpart(userId).startsWith('agent.') || isPersonaUserId(userId)
 }
 
 export function isAgentMember(member: RoomMember): boolean {
