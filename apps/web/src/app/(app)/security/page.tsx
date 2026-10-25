@@ -1,5 +1,6 @@
 'use client'
-import Link from 'next/link'
+import { SettingsShell } from '@/components/settings-shell'
+import { SettingsSection } from '@/components/workspace-layout'
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
@@ -88,238 +89,240 @@ export default function SecurityPage() {
     }
   }
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <Link href="/home" className="text-sm underline">
-        ← Home
-      </Link>
-      <h1 className="text-3xl font-semibold">Account security</h1>
-      <p className="text-sm text-gray-500">
-        Verify a recovery email and choose how to protect new logins. Your message recovery key
-        stays separate.
-      </p>
-      <FormError message={error ?? connectionError} />
-      {message && (
-        <p
-          role="status"
-          className="rounded-lg bg-emerald-50 p-4 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
-        >
-          {message}
-        </p>
-      )}
-      {!summary && !error && <p>Loading…</p>}
-      {summary && (
-        <>
-          <section className="space-y-4 rounded-xl border p-5">
-            <h2 className="text-lg font-medium">Confirm it’s you</h2>
-            <Field
-              label="Current password"
-              id="security-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={setPassword}
-            />
-            {enabled && (
-              <SecurityFactor
-                value={factor}
-                onChange={setFactor}
-                busy={busy}
-                methods={[
-                  ...(summary.totpEnabled ? ['totp'] : []),
-                  ...(summary.smsEnabled ? ['sms'] : []),
-                  'backup',
-                ]}
-                onSendSms={async () => {
-                  const result = await act({ action: 'step.sms', password })
-                  if (result) setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
-                }}
+    <SettingsShell
+      heard={heard}
+      active="/security"
+      title="Account security"
+      intro="Verify a recovery email and choose how to protect new logins. Your message recovery key stays separate."
+    >
+      <div className="workspace-form space-y-6">
+        <FormError message={error ?? connectionError} />
+        {message && (
+          <p
+            role="status"
+            className="rounded-lg bg-emerald-50 p-4 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+          >
+            {message}
+          </p>
+        )}
+        {!summary && !error && <p role="status">Loading…</p>}
+        {summary && (
+          <>
+            <SettingsSection title="Confirm it’s you">
+              <Field
+                label="Current password"
+                id="security-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={setPassword}
               />
-            )}
-            <p className="text-xs text-gray-500">
-              Changing security settings requires your password and, when enabled, a fresh
-              verification code.
-            </p>
-          </section>
-          {pending ? (
-            <section className="space-y-4 rounded-xl border p-5">
-              <h2 className="text-lg font-medium">
-                {pending.purpose === 'totp' ? 'Connect your authenticator' : 'Verify your code'}
-              </h2>
-              {pending.qr && (
-                <>
-                  <Image
-                    unoptimized
-                    src={pending.qr}
-                    alt="Authenticator setup QR code"
-                    width={220}
-                    height={220}
-                  />
-                </>
+              {enabled && (
+                <SecurityFactor
+                  value={factor}
+                  onChange={setFactor}
+                  busy={busy}
+                  methods={[
+                    ...(summary.totpEnabled ? ['totp'] : []),
+                    ...(summary.smsEnabled ? ['sms'] : []),
+                    'backup',
+                  ]}
+                  onSendSms={async () => {
+                    const result = await act({ action: 'step.sms', password })
+                    if (result)
+                      setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                  }}
+                />
               )}
-              {pending.secret && <p className="break-all font-mono text-sm">{pending.secret}</p>}
-              <form
-                className="space-y-4"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  await act({ action: `${pending.purpose}.verify`, challengeId: pending.id, code })
-                }}
+              <p className="text-xs text-gray-500">
+                Changing security settings requires your password and, when enabled, a fresh
+                verification code.
+              </p>
+            </SettingsSection>
+            {pending ? (
+              <SettingsSection
+                title={
+                  pending.purpose === 'totp' ? 'Connect your authenticator' : 'Verify your code'
+                }
               >
-                <Field
-                  label={
-                    pending.purpose === 'totp'
-                      ? 'Authenticator code'
-                      : pending.purpose === 'email'
-                        ? 'Email code'
-                        : 'SMS code'
-                  }
-                  id="enrollment-code"
-                  value={code}
-                  onChange={setCode}
-                  autoComplete="one-time-code"
-                />
-                <PrimaryButton disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</PrimaryButton>
-              </form>
-              <button
-                disabled={busy}
-                className="underline text-sm"
-                onClick={() => {
-                  setPending(null)
-                  setCode('')
-                }}
-              >
-                Cancel setup
-              </button>
-            </section>
-          ) : (
-            <>
-              <section className="space-y-4 rounded-xl border p-5">
-                <h2 className="text-lg font-medium">Recovery email</h2>
-                <p className="text-sm">
-                  {summary.email ? `Verified: ${summary.email}` : 'No recovery email verified yet.'}
-                </p>
-                <Field
-                  label="Recovery email"
-                  id="recovery-email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={setEmail}
-                />
-                <PrimaryButton
-                  type="button"
-                  disabled={busy || !password || !email}
-                  onClick={async () => {
-                    const result = await act({ action: 'email.start', email, ...step })
-                    if (result) setPending({ purpose: 'email', id: result.challengeId! })
+                {pending.qr && (
+                  <>
+                    <Image
+                      unoptimized
+                      src={pending.qr}
+                      alt="Authenticator setup QR code"
+                      width={220}
+                      height={220}
+                    />
+                  </>
+                )}
+                {pending.secret && <p className="break-all font-mono text-sm">{pending.secret}</p>}
+                <form
+                  className="space-y-4"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    await act({
+                      action: `${pending.purpose}.verify`,
+                      challengeId: pending.id,
+                      code,
+                    })
                   }}
                 >
-                  Verify email
-                </PrimaryButton>
-              </section>
-              <section className="space-y-4 rounded-xl border p-5">
-                <h2 className="text-lg font-medium">Authenticator app</h2>
-                <p className="text-sm">
-                  {summary.totpEnabled
-                    ? 'Enabled.'
-                    : 'Use an app such as Apple Passwords, Google Authenticator or 1Password.'}
-                </p>
-                <PrimaryButton
-                  type="button"
-                  disabled={busy || !password}
-                  onClick={async () => {
-                    const result = await act({ action: 'totp.start', ...step })
-                    if (result?.uri) {
-                      try {
-                        setPending({
-                          purpose: 'totp',
-                          id: result.challengeId!,
-                          secret: result.secret,
-                          qr: await QRCode.toDataURL(result.uri),
-                        })
-                      } catch {
-                        setPending({
-                          purpose: 'totp',
-                          id: result.challengeId!,
-                          secret: result.secret,
-                        })
-                      }
+                  <Field
+                    label={
+                      pending.purpose === 'totp'
+                        ? 'Authenticator code'
+                        : pending.purpose === 'email'
+                          ? 'Email code'
+                          : 'SMS code'
                     }
+                    id="enrollment-code"
+                    value={code}
+                    onChange={setCode}
+                    autoComplete="one-time-code"
+                  />
+                  <PrimaryButton disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</PrimaryButton>
+                </form>
+                <button
+                  disabled={busy}
+                  className="underline text-sm"
+                  onClick={() => {
+                    setPending(null)
+                    setCode('')
                   }}
                 >
-                  {summary.totpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
-                </PrimaryButton>
-              </section>
-              <section className="space-y-4 rounded-xl border p-5">
-                <h2 className="text-lg font-medium">SMS verification</h2>
+                  Cancel setup
+                </button>
+              </SettingsSection>
+            ) : (
+              <>
+                <SettingsSection title="Recovery email">
+                  <p className="text-sm">
+                    {summary.email
+                      ? `Verified: ${summary.email}`
+                      : 'No recovery email verified yet.'}
+                  </p>
+                  <Field
+                    label="Recovery email"
+                    id="recovery-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={setEmail}
+                  />
+                  <PrimaryButton
+                    type="button"
+                    disabled={busy || !password || !email}
+                    onClick={async () => {
+                      const result = await act({ action: 'email.start', email, ...step })
+                      if (result) setPending({ purpose: 'email', id: result.challengeId! })
+                    }}
+                  >
+                    Verify email
+                  </PrimaryButton>
+                </SettingsSection>
+                <SettingsSection title="Authenticator app">
+                  <p className="text-sm">
+                    {summary.totpEnabled
+                      ? 'Enabled.'
+                      : 'Use an app such as Apple Passwords, Google Authenticator or 1Password.'}
+                  </p>
+                  <PrimaryButton
+                    type="button"
+                    disabled={busy || !password}
+                    onClick={async () => {
+                      const result = await act({ action: 'totp.start', ...step })
+                      if (result?.uri) {
+                        try {
+                          setPending({
+                            purpose: 'totp',
+                            id: result.challengeId!,
+                            secret: result.secret,
+                            qr: await QRCode.toDataURL(result.uri),
+                          })
+                        } catch {
+                          setPending({
+                            purpose: 'totp',
+                            id: result.challengeId!,
+                            secret: result.secret,
+                          })
+                        }
+                      }
+                    }}
+                  >
+                    {summary.totpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
+                  </PrimaryButton>
+                </SettingsSection>
+                <SettingsSection title="SMS verification">
+                  <p className="text-sm">
+                    {summary.smsEnabled
+                      ? `Enabled: ${summary.phone}`
+                      : 'Receive a code by text message when logging in.'}
+                  </p>
+                  <Field
+                    label="Mobile number"
+                    id="security-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={setPhone}
+                    hint="Include the country code, for example +61412345678."
+                  />
+                  <PrimaryButton
+                    type="button"
+                    disabled={busy || !password || !phone}
+                    onClick={async () => {
+                      const result = await act({ action: 'phone.start', phone, ...step })
+                      if (result) setPending({ purpose: 'phone', id: result.challengeId! })
+                    }}
+                  >
+                    {summary.smsEnabled ? 'Change mobile number' : 'Verify and enable SMS'}
+                  </PrimaryButton>
+                </SettingsSection>
+              </>
+            )}
+            {enabled && (
+              <SettingsSection title="Backup codes">
                 <p className="text-sm">
-                  {summary.smsEnabled
-                    ? `Enabled: ${summary.phone}`
-                    : 'Receive a code by text message when logging in.'}
+                  {summary.backupCodesRemaining} unused codes. Each code works once, in place of
+                  your authenticator or SMS.
                 </p>
-                <Field
-                  label="Mobile number"
-                  id="security-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={setPhone}
-                  hint="Include the country code, for example +61412345678."
-                />
-                <PrimaryButton
-                  type="button"
-                  disabled={busy || !password || !phone}
-                  onClick={async () => {
-                    const result = await act({ action: 'phone.start', phone, ...step })
-                    if (result) setPending({ purpose: 'phone', id: result.challengeId! })
-                  }}
+                <button
+                  className="underline"
+                  disabled={busy || !password}
+                  onClick={() => void act({ action: 'backup.regenerate', ...step })}
                 >
-                  {summary.smsEnabled ? 'Change mobile number' : 'Verify and enable SMS'}
-                </PrimaryButton>
+                  Generate replacement codes
+                </button>
+                <button
+                  className="block text-sm text-red-600 underline"
+                  disabled={busy || !password}
+                  onClick={() => void act({ action: 'mfa.disable', ...step })}
+                >
+                  Disable two-step verification
+                </button>
+              </SettingsSection>
+            )}
+            {codes.length > 0 && (
+              <section className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-5 text-gray-900">
+                <h2 className="text-lg font-medium">Save your backup codes</h2>
+                <p className="text-sm">
+                  These are shown once. Save them in your password manager. They are different from
+                  your message recovery key.
+                </p>
+                <ul className="space-y-1 font-mono text-sm">
+                  {codes.map((value) => (
+                    <li key={value}>{value}</li>
+                  ))}
+                </ul>
+                <button className="underline" onClick={() => setCodes([])}>
+                  I’ve saved these codes
+                </button>
               </section>
-            </>
-          )}
-          {enabled && (
-            <section className="space-y-4 rounded-xl border p-5">
-              <h2 className="text-lg font-medium">Backup codes</h2>
-              <p className="text-sm">
-                {summary.backupCodesRemaining} unused codes. Each code works once, in place of your
-                authenticator or SMS.
-              </p>
-              <button
-                className="underline"
-                disabled={busy || !password}
-                onClick={() => void act({ action: 'backup.regenerate', ...step })}
-              >
-                Generate replacement codes
-              </button>
-              <button
-                className="block text-sm text-red-600 underline"
-                disabled={busy || !password}
-                onClick={() => void act({ action: 'mfa.disable', ...step })}
-              >
-                Disable two-step verification
-              </button>
-            </section>
-          )}
-          {codes.length > 0 && (
-            <section className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-5 text-gray-900">
-              <h2 className="text-lg font-medium">Save your backup codes</h2>
-              <p className="text-sm">
-                These are shown once. Save them in your password manager. They are different from
-                your message recovery key.
-              </p>
-              <ul className="space-y-1 font-mono text-sm">
-                {codes.map((value) => (
-                  <li key={value}>{value}</li>
-                ))}
-              </ul>
-              <button className="underline" onClick={() => setCodes([])}>
-                I’ve saved these codes
-              </button>
-            </section>
-          )}
-        </>
-      )}
-    </main>
+            )}
+          </>
+        )}
+      </div>
+    </SettingsShell>
   )
 }

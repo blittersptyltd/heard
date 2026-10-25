@@ -1,6 +1,25 @@
 import { expect, test } from '@playwright/test'
 
 test('account workspace adapts across phone, tablet and desktop', async ({ page }) => {
+  // Keep provider delivery deterministic; this test still uses a real encrypted account.
+  await page.route('**/api/security', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          email: null,
+          phone: null,
+          totpEnabled: false,
+          smsEnabled: false,
+          backupCodesRemaining: 0,
+        },
+      })
+    expect(route.request().postDataJSON()).toMatchObject({
+      action: 'email.start',
+      email: 'alex@example.com',
+      password: 'a long enough password',
+    })
+    return route.fulfill({ json: { challengeId: 'layout-email', message: 'Check your email.' } })
+  })
   await page.goto('/signup')
   await page.getByLabel('Invite code').fill('heard-dev-invite')
   await page.getByLabel('Username').fill(`layout_${Date.now().toString(36)}`)
@@ -16,6 +35,7 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
 
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
+    await page.emulateMedia({ colorScheme: width === 820 || width === 1440 ? 'dark' : 'light' })
     await page.goto('/settings')
     const sections = page.getByRole('navigation', { name: 'Settings sections' })
     await expect(sections.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
@@ -37,12 +57,28 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
       '/welcome',
       '/agents',
       '/settings/agents',
+      '/security',
+      '/settings/data',
       '/notifications',
     ]) {
       await page.goto(route)
       await expect(page.locator('.workspace-content h1')).toBeVisible()
       if (route === '/agents')
         await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible()
+      if (route === '/settings/data')
+        await expect(page.getByRole('button', { name: 'Export everything' })).toBeEnabled()
+      if (route === '/security') await expect(page.getByLabel('Current password')).toBeVisible()
+      if (route === '/security' || route === '/settings/data') {
+        await expect(
+          page
+            .getByRole('navigation', { name: 'Settings sections' })
+            .locator('[aria-current="page"]'),
+        ).toHaveAttribute('href', route)
+        await page.screenshot({
+          path: `/tmp/heard-${route.replaceAll('/', '-')}-${width}.png`,
+          fullPage: true,
+        })
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         `${route} at ${width}px`,
@@ -52,7 +88,18 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
     await page.goto('/settings')
     await page.screenshot({ path: `/tmp/heard-settings-${width}.png`, fullPage: true })
   }
-  await page.getByTestId('profile-link').click()
+  await page.goto('/security')
+  await page.getByLabel('Current password').fill('a long enough password')
+  await page.getByLabel('Recovery email', { exact: true }).fill('alex@example.com')
+  await page.getByRole('button', { name: 'Verify email', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Verify your code', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Email code', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel setup' }).click()
+  await expect(page.getByLabel('Recovery email', { exact: true })).toBeVisible()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Profile', exact: true })
+    .click()
   await page.getByLabel('Your name').fill('Alex Updated')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page).toHaveURL(/\/home$/)

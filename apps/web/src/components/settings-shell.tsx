@@ -17,7 +17,7 @@ export function SettingsShell({
   leading,
 }: {
   heard: HeardClient | null
-  title: string
+  title: ReactNode
   intro?: string
   active?: string
   children: ReactNode

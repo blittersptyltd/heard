@@ -20,7 +20,7 @@ export function WorkspaceLayout({
   children,
   leading,
 }: {
-  title: string
+  title: ReactNode
   intro?: string
   header: ReactNode
   active?: string
@@ -68,7 +68,7 @@ export function SettingsSection({
   description,
   children,
 }: {
-  title: string
+  title: ReactNode
   description?: string
   children: ReactNode
 }) {

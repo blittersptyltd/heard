@@ -1,13 +1,14 @@
 'use client'
 
-import Link from 'next/link'
+import { SettingsShell } from '@/components/settings-shell'
+import { SettingsSection } from '@/components/workspace-layout'
 import { useState, type FormEvent } from 'react'
 import { collectExport, deleteAccount } from '@heard/core'
 import { useHeard } from '@/lib/client/use-heard'
 import { buildArchive, downloadBlob } from '@/lib/client/export-archive'
 import { forgetDeviceInstallation } from '@/lib/client/device-installation'
 import { clearSession } from '@/lib/client/session'
-import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
+import { Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 
 export default function DataPage() {
   const { heard } = useHeard()
@@ -63,62 +64,64 @@ export default function DataPage() {
   }
 
   return (
-    <AuthShell
+    <SettingsShell
+      heard={heard}
+      active="/settings/data"
       title="Your data"
       intro="Everything you can read, you can take with you. Everything about you, you can remove."
     >
-      <Link href="/home" className="mt-2 text-sm underline">
-        ← Home
-      </Link>
-
-      <section className="mt-8 space-y-3">
-        <h2 className="text-lg font-medium">Export</h2>
-        <p className="text-sm text-gray-600 dark:text-gray-300">
-          A zip with every group, conversation and profile you are in: messages, posts, comments and
-          photos, decrypted on this device. It never touches a server in this form.
-        </p>
-        <PrimaryButton type="button" disabled={busy || !heard} onClick={exportAll}>
-          {progress ?? (busy ? 'Working…' : 'Export everything')}
-        </PrimaryButton>
-        {done ? (
-          <p data-testid="export-done" className="text-sm text-gray-600 dark:text-gray-300">
-            {done}
+      <div className="settings-card-grid items-start">
+        <SettingsSection title="Export">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            A zip with every group, conversation and profile you are in: messages, posts, comments
+            and photos, decrypted on this device. It never touches a server in this form.
           </p>
-        ) : null}
-      </section>
+          <PrimaryButton type="button" disabled={busy || !heard} onClick={exportAll}>
+            {progress ?? (busy ? 'Working…' : 'Export everything')}
+          </PrimaryButton>
+          {done ? (
+            <p
+              role="status"
+              data-testid="export-done"
+              className="text-sm text-gray-600 dark:text-gray-300"
+            >
+              {done}
+            </p>
+          ) : null}
+        </SettingsSection>
 
-      <section className="mt-10 space-y-3">
-        <h2 className="text-lg font-medium text-red-600">Delete account</h2>
-        <p className="text-sm text-gray-600 dark:text-gray-300">
-          Your account is deactivated, you leave every room, your agents are revoked and heard
-          forgets you. Messages you sent stay with the people who received them, as they do on any
-          messenger. Export first if you want a copy.
-        </p>
-        <form onSubmit={remove} className="space-y-4" noValidate>
-          <Field
-            label="Password"
-            id="password"
-            type="password"
-            value={password}
-            onChange={setPassword}
-            autoComplete="current-password"
-          />
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              data-testid="confirm-delete"
-              checked={confirm}
-              onChange={(e) => setConfirm(e.target.checked)}
-              className="mt-0.5 h-5 w-5"
+        <SettingsSection title="Delete account">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            Your account is deactivated, you leave every room, your agents are revoked and heard
+            forgets you. Messages you sent stay with the people who received them, as they do on any
+            messenger. Export first if you want a copy.
+          </p>
+          <form onSubmit={remove} className="space-y-4" noValidate>
+            <Field
+              label="Password"
+              id="password"
+              type="password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
             />
-            <span>I understand this cannot be undone.</span>
-          </label>
-          <FormError message={error} />
-          <SecondaryButton type="submit">
-            {busy ? 'Deleting…' : 'Delete my account'}
-          </SecondaryButton>
-        </form>
-      </section>
-    </AuthShell>
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                data-testid="confirm-delete"
+                checked={confirm}
+                onChange={(e) => setConfirm(e.target.checked)}
+                className="mt-0.5 h-5 w-5"
+              />
+              <span>I understand this cannot be undone.</span>
+            </label>
+            <FormError message={error} />
+            <SecondaryButton type="submit">
+              {busy ? 'Deleting…' : 'Delete my account'}
+            </SecondaryButton>
+          </form>
+        </SettingsSection>
+      </div>
+    </SettingsShell>
   )
 }

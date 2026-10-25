@@ -132,3 +132,72 @@ export const DesktopDark: Story = {
   ...Overview,
   globals: { viewport: { value: 'desktop' }, theme: 'dark' },
 }
+
+export const Security: Story = {
+  args: {
+    title: 'Account security',
+    active: '/security',
+    intro:
+      'Verify a recovery email and choose how to protect new logins. Your message recovery key stays separate.',
+    children: (
+      <div className="workspace-form space-y-6">
+        <SettingsSection title="Confirm it’s you">
+          <Field
+            label="Current password"
+            id="security-password"
+            type="password"
+            value=""
+            onChange={() => undefined}
+          />
+          <p className="text-sm">
+            Changing security settings requires your password and, when enabled, a fresh
+            verification code.
+          </p>
+        </SettingsSection>
+        <SettingsSection title="Recovery email">
+          <Field
+            label="Recovery email"
+            id="recovery-email"
+            type="email"
+            value="alex@example.com"
+            onChange={() => undefined}
+          />
+          <PrimaryButton disabled>Verify email</PrimaryButton>
+        </SettingsSection>
+      </div>
+    ),
+  },
+}
+export const YourData: Story = {
+  args: {
+    title: 'Your data',
+    active: '/settings/data',
+    intro: 'Everything you can read, you can take with you. Everything about you, you can remove.',
+    children: (
+      <div className="settings-card-grid items-start">
+        <SettingsSection
+          title="Export"
+          description="Take your messages, posts, comments and photos with you."
+        >
+          <PrimaryButton>Export everything</PrimaryButton>
+        </SettingsSection>
+        <SettingsSection
+          title="Delete account"
+          description="Export first if you want a copy. Deleting your account cannot be undone."
+        >
+          <Field
+            label="Password"
+            id="delete-password"
+            type="password"
+            value=""
+            onChange={() => undefined}
+          />
+          <label className="flex min-h-11 items-center gap-3">
+            <input type="checkbox" />I understand this cannot be undone.
+          </label>
+          <button className="rounded-lg border p-3">Delete my account</button>
+        </SettingsSection>
+      </div>
+    ),
+  },
+}

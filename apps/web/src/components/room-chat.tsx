@@ -29,7 +29,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
-  const bottom = useRef<HTMLDivElement>(null)
+  const bottom = useRef<HTMLLIElement>(null)
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
 
@@ -102,14 +102,14 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
 
   return (
     <>
-      <ol data-testid="messages" className="flex flex-1 flex-col justify-end gap-2 py-4">
+      <ol data-testid="messages" className="chat-messages">
         {messages.map((m) => (
           <li
             key={m.eventId}
             id={`message-${m.eventId}`}
             tabIndex={-1}
             data-sender={m.sender === me ? 'me' : 'them'}
-            className={`max-w-[80%] rounded-2xl px-4 py-2 text-base ${
+            className={`chat-message rounded-2xl px-4 py-2 text-base ${
               m.sender === me
                 ? 'self-end bg-gray-900 text-white dark:bg-white dark:text-gray-900'
                 : 'self-start bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
@@ -129,7 +129,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
               <button
                 type="button"
                 aria-label={`Enlarge photo: ${m.body || 'Photo'}`}
-                className="block max-w-xs cursor-zoom-in"
+                className="block w-80 max-w-full cursor-zoom-in"
                 onClick={() => setZoomed(m.image!)}
               >
                 <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
@@ -139,7 +139,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
             )}
           </li>
         ))}
-        <div ref={bottom} />
+        <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
         createPortal(
@@ -151,10 +151,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
           {error}
         </p>
       ) : null}
-      <form
-        onSubmit={send}
-        className="sticky bottom-0 flex items-center gap-2 bg-white pt-2 pb-[env(safe-area-inset-bottom)] dark:bg-gray-950"
-      >
+      <form aria-label="Compose" onSubmit={send} className="chat-composer">
         <PhotoPicker
           id={`chat-photo-${roomId}`}
           testId="chat-photo-input"

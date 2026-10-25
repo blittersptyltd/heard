@@ -889,3 +889,103 @@ body {
     scroll-behavior: auto;
   }
 }
+
+/* Conversations use the viewport while their message history scrolls independently. */
+.dm-workspace .workspace-shell {
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+.dm-workspace .app-header {
+  width: 100%;
+  flex-shrink: 0;
+}
+.dm-workspace .workspace-grid {
+  display: flex;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  padding-top: 1rem;
+}
+.dm-workspace .workspace-content {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dm-workspace .workspace-title {
+  padding-bottom: 1rem;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--workspace-border);
+}
+.dm-workspace .workspace-title h1 {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.dm-workspace .workspace-title p {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+.dm-workspace .workspace-body {
+  flex: 1;
+  min-height: 0;
+  gap: 0.5rem;
+}
+.chat-messages {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 0.25rem;
+  overscroll-behavior: contain;
+}
+.chat-message {
+  flex-shrink: 0;
+  max-width: min(85%, 38rem);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-message img {
+  max-width: 100%;
+}
+.chat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  flex-shrink: 0;
+  border-top: 1px solid var(--workspace-border);
+  background: var(--background);
+}
+.chat-composer input[aria-label="Message"] {
+  flex-basis: 50%;
+}
+.chat-composer > :first-child {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+@media (min-width: 768px) {
+  .dm-workspace .workspace-grid {
+    max-width: 72rem;
+  }
+  .chat-composer {
+    display: flex;
+  }
+  .chat-composer input[aria-label="Message"] {
+    flex-basis: auto;
+  }
+}
+@media (min-width: 1024px) {
+  .dm-workspace .workspace-shell {
+    padding-bottom: 1rem;
+  }
+}

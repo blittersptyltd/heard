@@ -90,6 +90,22 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ann.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages')).toContainText(reply, { timeout: 30_000 })
 
+  // The composer remains inside the viewport at phone, tablet and desktop sizes.
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await ben.setViewportSize({ width, height: 900 })
+    await ben.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
+    await expect(ben.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    const composer = await ben.getByRole('form', { name: 'Compose' }).boundingBox()
+    expect(composer!.y).toBeGreaterThan(0)
+    expect(composer!.y + composer!.height).toBeLessThanOrEqual(900)
+    expect(await ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (width < 1024) {
+      const nav = await ben.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
+      expect(composer!.y + composer!.height).toBeLessThanOrEqual(nav!.y)
+    }
+    await ben.screenshot({ path: `/tmp/heard-dm-${width}.png` })
+  }
+
   // The server holds only ciphertext for this room.
   const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
   const raw = await ben.evaluate(async (id) => {
