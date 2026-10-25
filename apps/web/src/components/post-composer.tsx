@@ -93,6 +93,22 @@ export function PostComposer({
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
   const target = audiences[Math.min(audience, audiences.length - 1)]
 
+  function addFiles(picked: File[]): void {
+    if (busy) return
+
+    const next = [...files, ...picked]
+    if (existingVideos.length + next.filter((f) => isVideoFile(f)).length > 1) {
+      setError('Choose one video per post.')
+      return
+    }
+    if (existingImages.length + next.filter((f) => !isVideoFile(f)).length > 6) {
+      setError('Choose up to six photos per post.')
+      return
+    }
+    setError(null)
+    setFiles(next)
+  }
+
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
     const parsed = postTextSchema.safeParse(text)
@@ -185,6 +201,14 @@ export function PostComposer({
             setLinkPreview(null)
           }
           setText(e.target.value)
+        }}
+        onPaste={(event) => {
+          const images = Array.from(event.clipboardData.files).filter((file) =>
+            file.type.startsWith('image/'),
+          )
+          if (!images.length) return
+          event.preventDefault()
+          addFiles(images)
         }}
         placeholder="Share something"
         rows={3}
@@ -304,19 +328,7 @@ export function PostComposer({
           video
           multiple
           disabled={busy !== null}
-          onPick={(picked) => {
-            const next = [...files, ...picked]
-            if (existingVideos.length + next.filter((f) => isVideoFile(f)).length > 1) {
-              setError('Choose one video per post.')
-              return
-            }
-            if (existingImages.length + next.filter((f) => !isVideoFile(f)).length > 6) {
-              setError('Choose up to six photos per post.')
-              return
-            }
-            setError(null)
-            setFiles(next)
-          }}
+          onPick={addFiles}
         />
         {!post && audiences.length > 1 ? (
           <select

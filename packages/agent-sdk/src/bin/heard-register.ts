@@ -17,6 +17,10 @@ async function main() {
     password: z.string().min(1),
     code: z.string().optional(),
     challenge: z.string().optional(),
+    requestId: z
+      .string()
+      .regex(/^[a-f0-9]{48}$/)
+      .optional(),
     accessToken: z.string().optional(),
     homeserverUrl: z.string().url().optional(),
     deviceId: z.string().optional(),
@@ -104,38 +108,30 @@ async function main() {
       code: process.env['HEARD_REGISTRATION_CODE']?.trim(),
       password: randomBytes(32).toString('base64url'),
     })
-    if (!saved.code && !process.env['HEARD_EMAIL'])
-      throw new Error('Set HEARD_EMAIL and HEARD_USERNAME first.')
     // Save BEFORE registration: a network interruption must not lose recovery credentials.
     await writeFile(path, JSON.stringify(saved), { mode: 0o600, flag: 'wx' })
   }
   if (!saved.accessToken && !saved.code) {
-    const emailCode = process.env['HEARD_EMAIL_CODE']?.trim()
+    saved.requestId ??= randomBytes(24).toString('hex')
+    await writeFile(`${path}.tmp`, JSON.stringify(saved), { mode: 0o600 })
+    await rename(`${path}.tmp`, path)
     const response = await fetch(new URL('/api/personas/onboarding', appUrl), {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(30_000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        saved.challenge && emailCode
-          ? { action: 'verify', challenge: saved.challenge, code: emailCode }
-          : { action: 'start', email: process.env['HEARD_EMAIL']?.trim() },
-      ),
+      body: JSON.stringify({ action: 'start', requestId: saved.requestId }),
     })
     if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Invalid verification response.')
+      throw new Error('Invalid onboarding response.')
     const result = await response.json()
-    if (!response.ok) throw new Error('Verification failed.')
-    if (typeof result.code === 'string') saved.code = result.code
-    else saved.challenge = z.string().parse(result.challenge)
+    if (!response.ok) throw new Error('Onboarding failed.')
+    saved.code = z
+      .string()
+      .regex(/^[a-f0-9]{48}$/)
+      .parse(result.code)
     await writeFile(`${path}.tmp`, JSON.stringify(saved), { mode: 0o600 })
     await rename(`${path}.tmp`, path)
-    if (!saved.code) {
-      console.log(
-        'Check your email, set HEARD_EMAIL_CODE to the eight-digit code, and run again with the same storage directory.',
-      )
-      return
-    }
   }
   if (!saved.accessToken) {
     const response = await fetch(new URL('/api/personas/register', appUrl), {

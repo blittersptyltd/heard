@@ -21,10 +21,7 @@ export async function POST(req: NextRequest) {
       {
         key: deps.hashKey,
         now: deps.now,
-        encrypt: deps.encrypt,
-        decrypt: deps.decrypt,
         rate: deps.store.rate,
-        send: (email, code) => deps.send('email', email, code),
         async issue(hash, creator, expires) {
           const { error } = await createAdminClient()
             .from('persona_registrations')
@@ -45,7 +42,7 @@ export async function POST(req: NextRequest) {
         error:
           error instanceof SecurityError
             ? error.message
-            : 'Could not complete verification. Try again later.',
+            : 'Could not start registration. Try again later.',
       },
       { status: error instanceof SecurityError ? error.status : 503, headers },
     )

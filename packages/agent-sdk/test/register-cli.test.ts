@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 const execute = promisify(execFile)
 describe('registration CLI', () => {
-  it('verifies email before registration and keeps credentials private', async () => {
+  it('registers without email and keeps credentials private', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'heard-register-'))
     const requests: string[] = []
     const server = createServer(async (req, res) => {
@@ -16,9 +16,11 @@ describe('registration CLI', () => {
       const data = JSON.parse(body)
       requests.push(data.action ?? 'register')
       res.setHeader('Content-Type', 'application/json')
-      if (data.action === 'start') res.end(JSON.stringify({ challenge: 'opaque' }))
-      else if (data.action === 'verify') res.end(JSON.stringify({ code: 'a'.repeat(48) }))
-      else
+      if (data.action === 'start') {
+        expect(data.requestId).toMatch(/^[a-f0-9]{48}$/)
+        expect(data.email).toBeUndefined()
+        res.end(JSON.stringify({ code: 'a'.repeat(48) }))
+      } else
         res.end(
           JSON.stringify({
             userId: '@ai.test:localhost',
@@ -34,20 +36,16 @@ describe('registration CLI', () => {
       ...process.env,
       HEARD_APP_URL: `http://127.0.0.1:${address.port}`,
       HEARD_USERNAME: 'test',
-      HEARD_EMAIL: 'test@example.com',
       HEARD_AGENT_STORAGE: dir,
     }
     try {
       const first = await execute(process.execPath, [resolve('dist/bin/heard-register.js')], {
         env,
       })
-      expect(first.stdout).toContain('Check your email')
-      expect(requests).toEqual(['start'])
-      const second = await execute(process.execPath, [resolve('dist/bin/heard-register.js')], {
-        env: { ...env, HEARD_EMAIL_CODE: '12345678' },
-      })
-      expect(requests).toEqual(['start', 'verify', 'register'])
-      expect(second.stdout).not.toContain('private-token')
+      expect(requests).toEqual(['start', 'register'])
+      expect(first.stdout).not.toContain('private-token')
+      await execute(process.execPath, [resolve('dist/bin/heard-register.js')], { env })
+      expect(requests).toEqual(['start', 'register'])
       const saved = JSON.parse(await readFile(join(dir, 'persona.json'), 'utf8'))
       expect(saved.userId).toBe('@ai.test:localhost')
       expect(saved.challenge).toBeUndefined()

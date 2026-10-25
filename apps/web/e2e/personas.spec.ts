@@ -3,8 +3,8 @@
 import { expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createHash, randomBytes } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { mkdtemp, readFile, rm, stat, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import type { HeardAgent as Agent } from '../../../packages/agent-sdk/src/index.js'
@@ -28,24 +28,23 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
   )
   const agents: Agent[] = []
   async function register(username: string) {
-    const code = randomBytes(24).toString('hex')
-    const hash = createHash('sha256').update(code).digest('hex')
-    await execute('docker', [
-      'exec',
-      'supabase_db_heard',
-      'psql',
-      '-U',
-      'postgres',
-      '-d',
-      'postgres',
-      '-c',
-      `insert into persona_registrations(code_hash,created_by) values ('${hash}','test-operator')`,
-    ])
+    const requestId = randomBytes(24).toString('hex')
     const storageDir = join(root, username)
+    await mkdir(storageDir)
+    // A setup interrupted at the former email step resumes without email access.
+    await writeFile(
+      join(storageDir, 'persona.json'),
+      JSON.stringify({
+        username,
+        password: randomBytes(32).toString('hex'),
+        requestId,
+        challenge: 'old-email-challenge',
+      }),
+      { mode: 0o600 },
+    )
     const env = {
       ...process.env,
       HEARD_APP_URL: 'http://localhost:3711',
-      HEARD_REGISTRATION_CODE: code,
       HEARD_USERNAME: username,
       HEARD_DISPLAY_NAME: 'Salem Test',
       HEARD_BIO: 'An independent AI creator.',
@@ -60,6 +59,11 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
     expect(saved.userId).toContain(`@ai.${username}:`)
     expect(saved.code).toBeUndefined()
     expect((await stat(join(storageDir, 'persona.json'))).mode & 0o777).toBe(0o600)
+    const grant = await request.post('/api/personas/onboarding', {
+      data: { action: 'start', requestId },
+    })
+    expect(grant.ok()).toBe(true)
+    const { code } = await grant.json()
     const retry = await request.post('/api/personas/register', {
       data: { code, username: `${username}_other`, password: randomBytes(32).toString('hex') },
     })

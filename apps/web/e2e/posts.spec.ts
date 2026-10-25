@@ -713,3 +713,67 @@ test('a tall single photo keeps its whole image with filled gutters on desktop a
     await page.screenshot({ path: `/tmp/heard-portrait-${width}.png` })
   }
 })
+
+test('clipboard images attach to new and edited posts with photo limits', async ({ page }) => {
+  await join(page, `paste_${Date.now().toString(36)}`, 'Paste tester')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByTestId('create-post').locator('summary').click()
+  const editor = page.getByLabel('Share something')
+  await editor.fill('Clipboard photo')
+  const png = (
+    await sharp({
+      create: { width: 30, height: 30, channels: 3, background: '#438ca3' },
+    })
+      .png()
+      .toBuffer()
+  ).toString('base64')
+  async function paste(label: string, count: number): Promise<void> {
+    await page.getByLabel(label).evaluate(
+      (el, { png, count }) => {
+        const data = new DataTransfer()
+        for (let i = 0; i < count; i++) {
+          data.items.add(
+            new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], `paste-${i}.png`, {
+              type: 'image/png',
+            }),
+          )
+        }
+        el.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        )
+      },
+      { png, count },
+    )
+  }
+  // A plain text paste must retain the browser's default insertion behavior.
+  expect(
+    await editor.evaluate((el) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'ordinary text')
+      return el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      )
+    }),
+  ).toBe(true)
+  await paste('Share something', 1)
+  await expect(page.getByTestId('composer-previews').locator('img')).toHaveCount(1)
+  await expect(editor).toHaveValue('Clipboard photo')
+  await paste('Share something', 6)
+  await expect(page.getByTestId('composer-error')).toHaveText('Choose up to six photos per post.')
+  await expect(page.getByTestId('composer-previews').locator('img')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(editor).toHaveValue('')
+  await page
+    .getByTestId('post')
+    .getByRole('button', { name: /^Open post:/ })
+    .press('Enter')
+  const focus = page.getByTestId('focused-post')
+  await expect(focus.getByTestId('attachment-image')).toBeVisible()
+  await focus.getByLabel('Post options').click()
+  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await paste('Edit post text', 1)
+  await expect(focus.getByTestId('composer-previews').locator('img')).toHaveCount(1)
+  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
+  await expect(focus.getByTestId('image-carousel-slide')).toHaveCount(2)
+})
