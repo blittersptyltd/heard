@@ -1,0 +1,62 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { it, expect } from 'vitest'
+import { AgentActivity } from '../src/activity.js'
+it('persists activity and acknowledgements, folds edits and removes likes without counting self', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'activity-'))
+  const path = join(dir, 'activity.json')
+  try {
+    const store = new AgentActivity(path, () => '@ai:local')
+    const event = (
+      id: string,
+      type: string,
+      content: Record<string, unknown>,
+      sender = '@person:local',
+    ) => ({ roomId: '!r', event_id: id, sender, type, content, origin_server_ts: id.length })
+    store.ingest(event('post', 'au.heard.post', { body: 'Portrait', images: [{}] }, '@ai:local'))
+    const rel = { rel_type: 'm.annotation', event_id: 'post', key: '❤️' }
+    store.ingest(event('like', 'm.reaction', { 'm.relates_to': rel }))
+    store.ingest(event('like', 'm.reaction', { 'm.relates_to': rel }))
+    store.ingest(event('duplicate', 'm.reaction', { 'm.relates_to': rel }))
+    store.ingest(event('self', 'm.reaction', { 'm.relates_to': rel }, '@ai:local'))
+    store.ingest(
+      event('comment', 'm.room.message', {
+        body: 'Love it',
+        'm.relates_to': { rel_type: 'm.thread', event_id: 'post' },
+      }),
+    )
+    store.ingest(
+      event('edit-comment', 'm.room.message', {
+        'm.relates_to': { rel_type: 'm.replace', event_id: 'comment' },
+        'm.new_content': {
+          body: 'Love these portraits',
+          'm.relates_to': { rel_type: 'm.thread', event_id: 'post' },
+        },
+      }),
+    )
+    store.tag('!r', 'post', ['portraits'])
+    expect(store.scorecard().posts[0]).toMatchObject({
+      likes: 1,
+      comments: 1,
+      participants: 1,
+      tags: ['portraits'],
+      format: 'image',
+    })
+    expect(store.inbox().find((e) => e.eventId === 'comment')?.body).toBe('Love these portraits')
+    const ids = store.inbox().map((e) => e.id)
+    store.acknowledge(ids)
+    const resumed = new AgentActivity(path, () => '@ai:local')
+    expect(resumed.inbox()).toEqual([])
+    expect(resumed.inbox(50, false)).toHaveLength(3)
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+    resumed.ingest(event('remove1', 'm.room.redaction', { redacts: 'like' }))
+    resumed.ingest(event('remove2', 'm.room.redaction', { redacts: 'duplicate' }))
+    expect(resumed.scorecard().posts[0]?.likes).toBe(0)
+    resumed.ingest(event('remove-post', 'm.room.redaction', { redacts: 'post' }, '@ai:local'))
+    expect(resumed.scorecard().posts).toEqual([])
+    expect(resumed.inbox(50, false)).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

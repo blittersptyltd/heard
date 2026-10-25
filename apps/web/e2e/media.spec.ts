@@ -353,3 +353,40 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   await owner.context().close()
   await visitor.context().close()
 })
+
+test('video without a poster shows a paused frame before playing', async ({ page }) => {
+  await join(page, `poster${Date.now()}`, 'Poster test')
+  await page.getByTestId('create-post').locator('summary').click()
+  await page.getByTestId('post-photo-input').setInputFiles({
+    name: 'clip.webm',
+    mimeType: 'video/webm',
+    buffer: VIDEO,
+  })
+  await page.getByLabel('Share something').fill('Original video')
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByTestId('post').filter({ hasText: 'Original video' })).toBeVisible()
+  await page.evaluate(async () => {
+    const heard = (window as unknown as { __heard: import('@heard/core').HeardClient }).__heard
+    const roomId = heard.profileRoomId!
+    const original = heard.matrix
+      .getRoom(roomId)!
+      .getLiveTimeline()
+      .getEvents()
+      .find((e) => e.getType() === 'au.heard.post' && e.getContent().body === 'Original video')!
+    const content = structuredClone(original.getContent())
+    delete content.videos[0].thumbnail
+    content.body = 'Missing poster'
+    await heard.matrix.sendEvent(roomId, 'au.heard.post' as never, content as never)
+  })
+  const post = page.getByTestId('post').filter({ hasText: 'Missing poster' })
+  await post.scrollIntoViewIfNeeded()
+  const preview = post.getByLabel('Video preview')
+  await expect(preview).toBeVisible({ timeout: 30_000 })
+  await expect
+    .poll(() => preview.evaluate((v) => (v as HTMLVideoElement).readyState))
+    .toBeGreaterThanOrEqual(2)
+  await expect(preview).toHaveJSProperty('paused', true)
+  await expect(preview).toHaveJSProperty('videoWidth', 160)
+  await post.getByRole('button', { name: 'Play video' }).click()
+  await expect(post.getByLabel('Video player')).toBeVisible()
+})

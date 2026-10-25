@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
 import { AttachmentImage } from './attachment-image'
 
-/** Downloads and decrypts only after a deliberate play action. No shared plaintext cache. */
+/** Missing posters are previewed locally when visible. No shared plaintext cache. */
 export function AttachmentVideo({
   heard,
   attachment,
@@ -25,11 +25,26 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
   // Timeline refreshes recreate descriptors. Keep the loaded source until the media ID changes.
   const [source] = useState(attachment)
   const [requested, setRequested] = useState(false)
+  const [previewVisible, setPreviewVisible] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const player = useRef<HTMLVideoElement>(null)
   useEffect(() => {
-    if (!requested) return
+    if (source.thumbnail || !container.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        setPreviewVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [source])
+  const shouldLoad = requested || previewVisible
+  useEffect(() => {
+    if (!shouldLoad) return
     let cancelled = false
     let url: string | undefined
     async function load() {
@@ -50,7 +65,7 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [heard, source, requested])
+  }, [heard, source, shouldLoad, loadAttempt])
   useEffect(() => {
     const video = player.current
     if (!video) return
@@ -67,14 +82,15 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
       observer.disconnect()
       document.removeEventListener('visibilitychange', pauseHidden)
     }
-  }, [src])
+  }, [src, requested])
   const seconds = Math.ceil((attachment.info.duration ?? 0) / 1000)
   return (
     <div
       className="my-2 w-full overflow-hidden rounded-lg bg-black text-white"
+      ref={container}
       data-testid="attachment-video"
     >
-      {src ? (
+      {src && requested ? (
         <video
           ref={player}
           src={src}
@@ -96,10 +112,27 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
           disabled={requested}
           className="relative block w-full min-h-32 cursor-pointer"
           onClick={() => {
+            if (error && !src) setLoadAttempt((attempt) => attempt + 1)
             setError('')
             setRequested(true)
           }}
         >
+          {src && !attachment.thumbnail && (
+            <video
+              src={src}
+              muted
+              playsInline
+              preload="auto"
+              aria-label="Video preview"
+              className="max-h-[65dvh] w-full object-contain"
+              onLoadedMetadata={(event) => {
+                const video = event.currentTarget
+                if (Number.isFinite(video.duration) && video.duration > 0) {
+                  video.currentTime = Math.min(0.1, video.duration / 2)
+                }
+              }}
+            />
+          )}
           {attachment.thumbnail && (
             <AttachmentImage heard={heard} attachment={attachment.thumbnail} />
           )}

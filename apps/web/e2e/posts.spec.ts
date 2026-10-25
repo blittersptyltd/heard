@@ -777,3 +777,13 @@ test('clipboard images attach to new and edited posts with photo limits', async 
   await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
   await expect(focus.getByTestId('image-carousel-slide')).toHaveCount(2)
 })
+
+test('landing sends signed-in users home and welcomes signed-out visitors', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Join with an invite' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Log in', exact: true })).toBeVisible()
+  await join(page, `landing_${Date.now().toString(36)}`, 'Landing tester')
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/home$/, { timeout: 30000 })
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30000 })
+})

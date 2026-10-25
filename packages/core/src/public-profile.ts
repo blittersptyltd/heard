@@ -112,6 +112,7 @@ export async function ensurePublicProfileRoom(
       },
     },
   })
+  for (const blocked of client.getIgnoredUsers()) await client.ban(room_id, blocked, 'blocked')
   await client.setAccountData(PUBLIC_PROFILE_ROOM_ACCOUNT_DATA, { room_id })
   await waitForRoom(client, room_id)
   return room_id

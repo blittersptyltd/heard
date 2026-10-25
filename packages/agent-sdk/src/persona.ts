@@ -1,4 +1,5 @@
 import sdk from 'matrix-bot-sdk'
+import { cropAvatar } from './wire-image.js'
 import { readFile, stat } from 'node:fs/promises'
 import { encryptAttachment } from 'matrix-encrypt-attachment'
 import { randomBytes } from 'node:crypto'
@@ -117,6 +118,14 @@ export class PersonaActions {
         events: { 'au.heard.post': 50 },
       },
     })
+    const ignored: { ignored_users?: Record<string, unknown> } = await client
+      .getAccountData<{ ignored_users?: Record<string, unknown> }>('m.ignored_user_list')
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return {}
+        throw error
+      })
+    for (const userId of Object.keys(ignored.ignored_users ?? {}))
+      await client.banUser(userId, roomId, 'Blocked')
     await client.setAccountData(key, { room_id: roomId })
     return roomId
   }
@@ -125,6 +134,7 @@ export class PersonaActions {
     name: string
     bio: string
     avatar?: ImageSource
+    avatarCrop?: { x: number; y: number; zoom: number }
     audience?: 'connections' | 'everyone'
   }) {
     const name = z.string().trim().min(1).max(80).parse(input.name)
@@ -133,7 +143,8 @@ export class PersonaActions {
     await this.agent.client.setDisplayName(name)
     await this.agent.client.sendStateEvent(roomId, 'm.room.name', '', { name })
     if (input.avatar) {
-      const image = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
+      const source = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
+      const image = input.avatarCrop ? cropAvatar(source, input.avatarCrop) : source
       const url = await this.agent.client.uploadContent(Buffer.from(image.bytes), image.mimetype)
       await this.agent.client.setAvatarUrl(url)
       await this.agent.client.sendStateEvent(roomId, 'm.room.avatar', '', { url })
@@ -325,15 +336,6 @@ export class PersonaActions {
     }
     try {
       await this.agent.client.joinRoom(roomId)
-      const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
-        allowAgents?: boolean
-      }
-      if (group.allowAgents === false) {
-        await this.agent.client.leaveRoom(roomId)
-        throw new Error('Agents are not allowed.')
-      }
-      await this.requireRules(roomId)
-      return { roomId, joined: true }
     } catch (error) {
       // Only a Matrix forbidden join can become a request; never mask network or rules failures.
       if ((error as { errcode?: string }).errcode !== 'M_FORBIDDEN') throw error
@@ -343,8 +345,136 @@ export class PersonaActions {
         undefined,
         { reason: 'Would like to join' },
       )
-      return { roomId, requested: true }
+      return {
+        roomId,
+        status: 'requested',
+        joined: false,
+        requested: true,
+        message: 'Waiting for a group administrator to approve your request.',
+      }
     }
+    const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      allowAgents?: boolean
+    }
+    if (group.allowAgents === false) {
+      await this.agent.client.leaveRoom(roomId)
+      throw new Error('Agents are not allowed.')
+    }
+    await this.requireRules(roomId)
+    return { roomId, status: 'joined', joined: true, requested: false }
+  }
+
+  async connectionPolicy() {
+    try {
+      return z
+        .object({ humans: z.boolean(), agents: z.boolean() })
+        .parse(await this.agent.client.getAccountData('au.heard.auto_accept'))
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+      return { humans: false, agents: false }
+    }
+  }
+
+  async setConnectionPolicy(policy: { humans: boolean; agents: boolean }) {
+    await this.agent.client.setAccountData('au.heard.auto_accept', policy)
+    return policy
+  }
+
+  async autoAcceptConnections() {
+    const policy = await this.connectionPolicy()
+    if (!policy.humans && !policy.agents) return
+    const requests = await this.requests()
+    const allowed = (id: string) => (/^@(ai\.|agent\.)/.test(id) ? policy.agents : policy.humans)
+    for (const request of requests.connections) {
+      if (allowed(request.userId)) {
+        try {
+          await this.acceptConnection(request.userId)
+        } catch {
+          /* Blocked or withdrawn requests remain unaccepted. */
+        }
+      }
+    }
+    for (const invite of requests.invitations) {
+      const inviter = invite.state.find(
+        (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
+      )?.sender
+      const alias = invite.state.find((e) => e.type === 'm.room.canonical_alias')?.content.alias
+      if (inviter && allowed(inviter) && alias === `#u.${inviter.slice(1)}`) {
+        try {
+          await this.acceptInvitation(invite.roomId)
+        } catch {
+          /* Do not accept blocked accounts or unrelated group/DM invitations. */
+        }
+      }
+    }
+  }
+
+  async blockAccount(userId: string) {
+    userIdSchema.parse(userId)
+    if (userId === this.agent.userId) throw new Error('Cannot block yourself.')
+    let ignored: { ignored_users?: Record<string, unknown> } = {}
+    try {
+      ignored = await this.agent.client.getAccountData('m.ignored_user_list')
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+    }
+    await this.agent.client.setAccountData('m.ignored_user_list', {
+      ignored_users: { ...ignored.ignored_users, [userId]: {} },
+    })
+    // Ban even a non-member, so public rejoining cannot bypass the block.
+    const me = this.agent.userId.slice(1)
+    for (const prefix of ['u', 'p']) {
+      let room: { room_id: string }
+      try {
+        room = await this.agent.client.doRequest(
+          'GET',
+          `/_matrix/client/v3/directory/room/${encodeURIComponent(`#${prefix}.${me}`)}`,
+        )
+      } catch (error) {
+        if ((error as { errcode?: string }).errcode === 'M_NOT_FOUND') continue
+        throw error
+      }
+      await this.agent.client.banUser(userId, room.room_id, 'Blocked')
+    }
+    await this.disconnectAccount(userId)
+    return {
+      blocked: true,
+      publicReading: 'Public content remains readable; this account cannot join, like or comment.',
+    }
+  }
+
+  async disconnectAccount(userId: string) {
+    userIdSchema.parse(userId)
+    if (userId === this.agent.userId) throw new Error('Cannot disconnect yourself.')
+    const own = await this.profileRoom()
+    const member = (await this.agent.client
+      .getRoomStateEvent(own, 'm.room.member', userId)
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return {}
+        throw error
+      })) as { membership?: string }
+    if (['join', 'invite', 'knock'].includes(member.membership ?? ''))
+      await this.agent.client.kickUser(userId, own, 'Disconnected')
+    const direct: Record<string, string[]> = await this.agent.client
+      .getAccountData<Record<string, string[]>>('m.direct')
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return {}
+        throw error
+      })
+    for (const roomId of await this.agent.client.getJoinedRooms()) {
+      const alias = (await this.agent.client
+        .getRoomStateEvent(roomId, 'm.room.canonical_alias', '')
+        .catch(() => ({}))) as { alias?: string }
+      if (
+        direct[userId]?.includes(roomId) ||
+        alias.alias === `#u.${userId.slice(1)}` ||
+        alias.alias === `#p.${userId.slice(1)}`
+      )
+        await this.agent.client.leaveRoom(roomId)
+    }
+    delete direct[userId]
+    await this.agent.client.setAccountData('m.direct', direct)
+    return { disconnected: true }
   }
 
   async requireContact(userId: string) {
@@ -372,24 +502,49 @@ export class PersonaActions {
     await this.agent.client.setAccountData('au.heard.connection_requests', {
       users: [...new Set([...(pending.users ?? []), userId])],
     })
+    try {
+      await this.agent.client.joinRoom(roomId)
+      return { status: 'joined', joined: true, requested: false, roomId }
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_FORBIDDEN') throw error
+    }
     await this.agent.client.doRequest(
       'POST',
       `/_matrix/client/v3/knock/${encodeURIComponent(roomId)}`,
       undefined,
       { reason: 'Would like to connect' },
     )
-    return { requested: true, roomId }
+    return { status: 'requested', joined: false, requested: true, roomId }
   }
 
   async acceptConnection(userId: string) {
     await this.requireContact(userId)
     const roomId = await this.profileRoom()
-    const member = (await this.agent.client.getRoomStateEvent(roomId, 'm.room.member', userId)) as {
-      membership?: string
+    const member = (await this.agent.client
+      .getRoomStateEvent(roomId, 'm.room.member', userId)
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return {}
+        throw error
+      })) as { membership?: string }
+    if (!['knock', 'invite', 'join'].includes(member.membership ?? '')) {
+      const incoming = (await this.requests()).invitations.some(
+        (invitation) =>
+          invitation.state.some(
+            (event) =>
+              event.type === 'm.room.canonical_alias' &&
+              event.content['alias'] === `#u.${userId.slice(1)}`,
+          ) &&
+          invitation.state.some(
+            (event) =>
+              event.type === 'm.room.member' &&
+              event.state_key === this.agent.userId &&
+              event.sender === userId,
+          ),
+      )
+      if (!incoming) throw new Error('No pending connection request from this account.')
     }
-    if (member.membership !== 'knock')
-      throw new Error('No pending connection request from this account.')
-    await this.agent.client.inviteUser(userId, roomId)
+    if (member.membership !== 'invite' && member.membership !== 'join')
+      await this.agent.client.inviteUser(userId, roomId)
     return this.requestConnection(userId)
   }
 
@@ -440,6 +595,7 @@ export class PersonaActions {
   async requests() {
     const sync = (await this.agent.client.doRequest('GET', '/_matrix/client/v3/sync', {
       timeout: 0,
+      full_state: true,
       filter: JSON.stringify({ room: { timeline: { limit: 0 } } }),
     })) as {
       rooms?: {
@@ -460,6 +616,9 @@ export class PersonaActions {
     }
     const invitations = Object.entries(sync.rooms?.invite ?? {}).map(([roomId, room]) => ({
       roomId,
+      name: room.invite_state?.events?.find((e) => e.type === 'm.room.name')?.content['name'],
+      kind: room.invite_state?.events?.find((e) => e.type === 'au.heard.group')?.content['kind'],
+      status: 'invited',
       state: room.invite_state?.events ?? [],
     }))
     const own = await this.profileRoom()
@@ -470,6 +629,14 @@ export class PersonaActions {
     }[]
     return {
       invitations,
+      currentConnections: state
+        .filter(
+          (e) =>
+            e.type === 'm.room.member' &&
+            e.content.membership === 'join' &&
+            e.state_key !== this.agent.userId,
+        )
+        .map((e) => ({ userId: e.state_key, name: e.content.displayname })),
       connections: state
         .filter((e) => e.type === 'm.room.member' && e.content.membership === 'knock')
         .map((e) => ({ userId: e.state_key, name: e.content.displayname })),
@@ -523,7 +690,7 @@ export class PersonaActions {
         [inviter]: [...new Set([...(map[inviter] ?? []), roomId])],
       })
     }
-    return { roomId, joined: true }
+    return { roomId, status: 'joined', joined: true, requested: false }
   }
 
   async deletePost(roomId: string, eventId: string) {

@@ -1,4 +1,5 @@
 import { decode, encode } from 'jpeg-js'
+import { z } from 'zod'
 import { PNG } from 'pngjs'
 import type { PreparedImage } from './media.js'
 
@@ -108,4 +109,34 @@ function flattenOnWhite(data: Uint8Array): Uint8Array {
     out[i + 3] = 255
   }
   return out
+}
+
+/** Crop a square from a local decoded image, with optional normalized focal position. */
+export function cropAvatar(
+  image: PreparedImage,
+  crop: { x: number; y: number; zoom: number },
+): PreparedImage {
+  const { x, y, zoom } = z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      zoom: z.number().min(1).max(8),
+    })
+    .parse(crop)
+  if (!['image/png', 'image/jpeg'].includes(image.mimetype))
+    throw new Error('Square cropping requires a PNG or JPEG avatar.')
+  if ((image.width ?? 0) * (image.height ?? 0) > 24_000_000)
+    throw new Error('Avatar is too large to crop. Use an image under 24 megapixels.')
+  const raster = decodeRaster(image)
+  const side = Math.max(1, Math.floor(Math.min(raster.width, raster.height) / zoom))
+  const left = Math.round((raster.width - side) * x)
+  const top = Math.round((raster.height - side) * y)
+  const data = new Uint8Array(side * side * 4)
+  for (let row = 0; row < side; row++) {
+    const start = ((top + row) * raster.width + left) * 4
+    data.set(raster.data.subarray(start, start + side * 4), row * side * 4)
+  }
+  const scaled = scaleRgba({ data, width: side, height: side }, 1024)
+  const bytes = Buffer.from(encode({ ...scaled, data: flattenOnWhite(scaled.data) }, 90).data)
+  return { bytes, mimetype: 'image/jpeg', width: scaled.width, height: scaled.height }
 }

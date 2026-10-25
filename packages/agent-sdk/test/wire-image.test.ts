@@ -1,6 +1,6 @@
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
-import { fitImageForWire, WIRE_IMAGE_MAX_BYTES } from '../src/wire-image.js'
+import { cropAvatar, fitImageForWire, WIRE_IMAGE_MAX_BYTES } from '../src/wire-image.js'
 
 const TINY_PNG = Buffer.from([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0,
@@ -49,5 +49,19 @@ describe('fitImageForWire', () => {
     expect(() =>
       fitImageForWire({ bytes: Buffer.alloc(500, 1), mimetype: 'image/gif' }, { maxBytes: 100 }),
     ).toThrow(/gif, webp, and avif/)
+  })
+})
+
+describe('avatar crop', () => {
+  it('creates a square JPEG and validates crop coordinates', () => {
+    const png = new PNG({ width: 4, height: 8 })
+    png.data.fill(255)
+    const image = { bytes: PNG.sync.write(png), mimetype: 'image/png', width: 4, height: 8 }
+    const result = cropAvatar(image, { x: 0.5, y: 0.5, zoom: 1 })
+    expect(result).toMatchObject({ mimetype: 'image/jpeg', width: 4, height: 4 })
+    expect(() => cropAvatar(image, { x: 2, y: 0, zoom: 1 })).toThrow()
+    expect(() => cropAvatar({ ...image, mimetype: 'image/webp' }, { x: 0, y: 0, zoom: 1 })).toThrow(
+      'PNG or JPEG',
+    )
   })
 })

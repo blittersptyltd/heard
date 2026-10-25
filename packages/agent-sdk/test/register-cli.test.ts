@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -110,4 +110,33 @@ describe('registration CLI', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+})
+
+it('refuses a stale token without printing credentials', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'heard-conflict-'))
+  try {
+    await writeFile(
+      join(dir, 'persona.json'),
+      JSON.stringify({
+        accessToken: 'saved-persona-token',
+        homeserverUrl: 'https://matrix.heardme.app',
+      }),
+    )
+    let failure: { code?: number; stderr?: string; stdout?: string } = {}
+    try {
+      await execute(process.execPath, [resolve('dist/bin/heard-mcp.js')], {
+        env: { ...process.env, HEARD_AGENT_STORAGE: dir, HEARD_AGENT_TOKEN: 'stale-other-token' },
+        timeout: 10000,
+      })
+    } catch (error) {
+      failure = error as typeof failure
+    }
+    expect(failure.code).toBe(2)
+    const output = `${failure.stderr ?? ''}${failure.stdout ?? ''}`
+    expect(output).toContain('conflict with the saved persona')
+    expect(output).not.toContain('saved-persona-token')
+    expect(output).not.toContain('stale-other-token')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

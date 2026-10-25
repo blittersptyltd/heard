@@ -1,5 +1,6 @@
 import { KnownMembership, type MatrixClient } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf } from './heard-rooms.js'
+import { getPublicProfileRoom } from './public-profile.js'
 import { findDm } from './dm.js'
 
 /** People this user has blocked (the Matrix ignore list). */
@@ -25,15 +26,8 @@ export async function blockUser(client: MatrixClient, userId: string): Promise<v
     await client.leave(dm.roomId).catch(() => undefined)
     await client.forget(dm.roomId).catch(() => undefined)
   }
-  const own = getProfileRoom(client)
-  const membership = own?.getMember(userId)?.membership
-  if (
-    own &&
-    (membership === KnownMembership.Join ||
-      membership === KnownMembership.Invite ||
-      membership === KnownMembership.Knock)
-  ) {
-    await client.ban(own.roomId, userId, 'blocked').catch(() => undefined)
+  for (const room of [getProfileRoom(client), getPublicProfileRoom(client)]) {
+    if (room) await client.ban(room.roomId, userId, 'blocked')
   }
   // Leave their profile room too: a blocked person should not keep us as a follower.
   for (const room of client.getRooms()) {
@@ -46,9 +40,10 @@ export async function blockUser(client: MatrixClient, userId: string): Promise<v
 
 export async function unblockUser(client: MatrixClient, userId: string): Promise<void> {
   await client.setIgnoredUsers(client.getIgnoredUsers().filter((id) => id !== userId))
-  const own = getProfileRoom(client)
-  if (own && own.getMember(userId)?.membership === KnownMembership.Ban)
-    await client.unban(own.roomId, userId).catch(() => undefined)
+  for (const room of [getProfileRoom(client), getPublicProfileRoom(client)]) {
+    if (room?.getMember(userId)?.membership === KnownMembership.Ban)
+      await client.unban(room.roomId, userId)
+  }
 }
 
 /** Ban from a group: they are removed and the server refuses any rejoin, by link or invite. */

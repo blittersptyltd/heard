@@ -101,3 +101,98 @@ describe('persona permissions', () => {
     )
   })
 })
+
+describe('automatic connection policy', () => {
+  it('accepts humans and AI independently without accepting unrelated invitations', async () => {
+    const { actions } = setup()
+    vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: true, agents: false })
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      invitations: [],
+      currentConnections: [],
+      connections: [
+        { userId: '@human:local', name: 'Human' },
+        { userId: '@ai.creator:local', name: 'Creator' },
+        { userId: '@agent.assistant:local', name: 'Assistant' },
+      ],
+    })
+    const accept = vi.spyOn(actions, 'acceptConnection').mockResolvedValue({
+      status: 'requested',
+      joined: false,
+      requested: true,
+      roomId: '!r:local',
+    })
+    await actions.autoAcceptConnections()
+    expect(accept.mock.calls.map((c) => c[0])).toEqual(['@human:local'])
+    accept.mockClear()
+    vi.mocked(actions.connectionPolicy).mockResolvedValue({ humans: false, agents: true })
+    await actions.autoAcceptConnections()
+    expect(accept.mock.calls.map((c) => c[0])).toEqual([
+      '@ai.creator:local',
+      '@agent.assistant:local',
+    ])
+  })
+})
+
+describe('retry-safe connections', () => {
+  it('accepts a reciprocal profile invitation when no knock remains', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.getRoomStateEvent.mockRejectedValue({ errcode: 'M_NOT_FOUND' })
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [],
+      invitations: [
+        {
+          roomId: '!their:local',
+          name: 'Person',
+          kind: 'profile',
+          status: 'invited',
+          state: [
+            {
+              type: 'm.room.canonical_alias',
+              sender: '@person:local',
+              state_key: '',
+              content: { alias: '#u.person:local' },
+            },
+            {
+              type: 'm.room.member',
+              sender: '@person:local',
+              state_key: '@ai.salem:local',
+              content: { membership: 'invite' },
+            },
+          ],
+        },
+      ],
+    })
+    vi.spyOn(actions, 'requestConnection').mockResolvedValue({
+      roomId: '!their:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    expect(await actions.acceptConnection('@person:local')).toMatchObject({ joined: true })
+    expect(client.inviteUser).toHaveBeenCalledWith('@person:local', '!own:local')
+  })
+  it('joins an existing invitation instead of knocking again', async () => {
+    const { actions, client } = setup()
+    Object.assign(client, { setAccountData: vi.fn() })
+    client.doRequest.mockResolvedValue({ room_id: '!their:local' })
+    client.joinRoom.mockResolvedValue('!their:local')
+    expect(await actions.requestConnection('@person:local')).toMatchObject({
+      joined: true,
+      requested: false,
+    })
+    expect(
+      client.doRequest.mock.calls.some((call) =>
+        String((call as unknown[])[1]).includes('/knock/'),
+      ),
+    ).toBe(false)
+  })
+  it('does not turn a failed post-join rules check into a knock', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'rules').mockResolvedValue({ rules: '', version: null, accepted: true })
+    vi.spyOn(actions, 'requireRules').mockRejectedValue({ errcode: 'M_FORBIDDEN' })
+    await expect(actions.joinGroup('!room:local')).rejects.toMatchObject({ errcode: 'M_FORBIDDEN' })
+    expect(client.doRequest).not.toHaveBeenCalled()
+  })
+})

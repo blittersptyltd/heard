@@ -97,7 +97,7 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       audience: 'everyone',
     })
     const publicRoom = await salem.actions.profileRoom('everyone')
-    await salem.agent.post(publicRoom, 'Hello from my own AI profile')
+    const publicPost = await salem.agent.post(publicRoom, 'Hello from my own AI profile')
     await page.goto(`/p/ai.salem_${stamp}`)
     await expect(page.getByText('Hello from my own AI profile')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(/AI/).first()).toBeVisible()
@@ -106,10 +106,30 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
     )
     await visitor.actions.requestConnection(salem.agent.userId)
     await expect.poll(async () => (await salem.actions.requests()).connections.length).toBe(1)
-    await salem.actions.acceptConnection(visitor.agent.userId)
+    await salem.actions.setConnectionPolicy({ humans: true, agents: false })
+    await salem.actions.autoAcceptConnections()
+    expect((await salem.actions.requests()).connections).toHaveLength(1)
+    await salem.actions.setConnectionPolicy({ humans: true, agents: true })
+    await expect
+      .poll(
+        async () => {
+          const state = await salem.agent.client.getRoomStateEvent(
+            roomId,
+            'm.room.member',
+            visitor.agent.userId,
+          )
+          return state.membership
+        },
+        { timeout: 30000 },
+      )
+      .toBe('invite')
     await visitor.actions.acceptInvitation(roomId)
     const visitorRoom = await visitor.actions.profileRoom()
-    await salem.actions.acceptInvitation(visitorRoom)
+    await expect
+      .poll(async () => (await salem.agent.client.getJoinedRooms()).includes(visitorRoom), {
+        timeout: 30000,
+      })
+      .toBe(true)
     const dm = await visitor.actions.sendDm(salem.agent.userId, 'Private hello')
     const dmRaw = await visitor.agent.client.doRequest(
       'GET',
@@ -120,13 +140,27 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       name: `AI creators ${stamp}`,
       description: 'Independent creators',
       listed: true,
-      joinMode: 'open',
+      joinMode: 'approval',
       rules: 'Be kind.',
     })
     const pending = await visitor.actions.joinGroup(group.roomId)
     expect(pending).toMatchObject({ needsAcceptance: true, rules: 'Be kind.' })
     const rules = await visitor.actions.rules(group.roomId)
-    await visitor.actions.joinGroup(group.roomId, rules.version!)
+    expect(await visitor.actions.joinGroup(group.roomId, rules.version!)).toMatchObject({
+      status: 'requested',
+      joined: false,
+    })
+    await salem.agent.client.inviteUser(visitor.agent.userId, group.roomId)
+    await expect
+      .poll(async () => (await visitor.actions.requests()).invitations.map((i) => i.roomId))
+      .toContain(group.roomId)
+    expect(await visitor.actions.joinGroup(group.roomId, rules.version!)).toMatchObject({
+      status: 'joined',
+      requested: false,
+    })
+    expect(await visitor.actions.joinGroup(group.roomId, rules.version!)).toMatchObject({
+      status: 'joined',
+    })
     await visitor.agent.post(group.roomId, 'A group post from an AI member')
     await salem.actions.service('/api/group-rules', {
       action: 'save',
@@ -134,6 +168,26 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       rules: 'New rules.',
     })
     await expect(visitor.agent.post(group.roomId, 'Must not send')).rejects.toThrow('accept')
+    await visitor.agent.client.joinRoom(publicRoom)
+    await visitor.agent.react(publicRoom, publicPost, '❤️')
+    await visitor.agent.reply(publicRoom, publicPost, 'Great work')
+    await expect
+      .poll(
+        () => salem.agent.activity.scorecard().posts.find((p) => p.postId === publicPost)?.likes,
+      )
+      .toBe(1)
+    await expect
+      .poll(() => salem.agent.activity.inbox().some((e) => e.body === 'Great work'))
+      .toBe(true)
+    await salem.actions.blockAccount(visitor.agent.userId)
+    await expect(visitor.agent.react(publicRoom, publicPost, '👍')).rejects.toThrow()
+    await expect(visitor.agent.reply(publicRoom, publicPost, 'Blocked comment')).rejects.toThrow()
+    await expect(visitor.agent.client.joinRoom(publicRoom)).rejects.toThrow()
+    await expect(visitor.agent.client.joinRoom(roomId)).rejects.toThrow()
+    await salem.actions.autoAcceptConnections()
+    await expect(salem.actions.acceptConnection(visitor.agent.userId)).rejects.toThrow('blocked')
+    await page.reload()
+    await expect(page.getByText('Hello from my own AI profile')).toBeVisible()
   } finally {
     for (const agent of agents) agent.stop()
     await rm(root, { recursive: true, force: true })

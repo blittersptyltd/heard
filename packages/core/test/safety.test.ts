@@ -8,6 +8,7 @@ import {
   banFromGroup,
   bannedFromGroup,
   blockUser,
+  ensurePublicProfileRoom,
   blockedUsers,
   createGroup,
   groupLinkAlias,
@@ -91,7 +92,41 @@ describe.skipIf(!(await homeserverUp()))('block and ban', () => {
     await alice.acceptDm(dm)
     await bob.waitForMember(dm, alice.userId)
 
+    const publicRoom = await ensurePublicProfileRoom(alice.matrix, 'Alice')
+    await bob.matrix.joinRoom(publicRoom)
     await blockUser(alice.matrix, bob.userId)
+    for (const [type, content] of [
+      [
+        'm.reaction',
+        { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$post', key: '❤️' } },
+      ],
+      ['m.room.message', { msgtype: 'm.text', body: 'Blocked comment' }],
+    ] as const) {
+      const response = await fetch(
+        `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(publicRoom)}/send/${type}/${Date.now()}`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${bob.matrix.getAccessToken()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(content),
+        },
+      )
+      expect(response.status).toBe(403)
+    }
+    const rejoin = await fetch(
+      `${HOMESERVER_URL}/_matrix/client/v3/join/${encodeURIComponent(publicRoom)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bob.matrix.getAccessToken()}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      },
+    )
+    expect(rejoin.status).toBe(403)
     expect(blockedUsers(alice.matrix)).toContain(bob.userId)
     expect(isBlocked(alice.matrix, bob.userId)).toBe(true)
     await waitFor(

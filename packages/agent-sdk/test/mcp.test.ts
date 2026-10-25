@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
@@ -162,6 +163,55 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
     await client.callTool({ name: 'send_message', arguments: { roomId, text: 'pasta' } })
     await waitFor(async () => replies.some((r) => r.body === 'pasta' && r.wasEncrypted))
     stop()
+
+    let notifications = 0
+    client.setNotificationHandler(ResourceUpdatedNotificationSchema, () => {
+      notifications++
+    })
+    await client.subscribeResource({ uri: 'heard://activity' })
+    const posted = JSON.parse(
+      textOf(
+        await client.callTool({ name: 'post', arguments: { roomId, text: 'Score my portrait' } }),
+      ),
+    )
+    const postId = posted.eventId
+    const liked = await alice.matrix.sendEvent(
+      roomId,
+      'm.reaction' as never,
+      {
+        'm.relates_to': { rel_type: 'm.annotation', event_id: postId, key: '❤️' },
+      } as never,
+    )
+    await alice.matrix.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body: 'More portraits please',
+      'm.relates_to': { rel_type: 'm.thread', event_id: postId },
+    } as never)
+    await waitFor(async () => {
+      const items = JSON.parse(
+        textOf(await client.callTool({ name: 'read_activity', arguments: {} })),
+      ) as { postId?: string; type: string }[]
+      return (
+        items.some((e) => e.postId === postId && e.type === 'reaction') &&
+        items.some((e) => e.postId === postId && e.type === 'comment')
+      )
+    })
+    await waitFor(async () => notifications > 0)
+    const score = JSON.parse(
+      textOf(await client.callTool({ name: 'content_scorecard', arguments: {} })),
+    )
+    expect(score.posts.find((p: { postId: string }) => p.postId === postId)).toMatchObject({
+      likes: 1,
+      comments: 1,
+      participants: 1,
+    })
+    await alice.matrix.redactEvent(roomId, liked.event_id)
+    await waitFor(async () => {
+      const current = JSON.parse(
+        textOf(await client.callTool({ name: 'content_scorecard', arguments: {} })),
+      )
+      return current.posts.find((p: { postId: string }) => p.postId === postId)?.likes === 0
+    })
   }, 90_000)
 })
 

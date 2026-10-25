@@ -1,8 +1,16 @@
+'use client'
+
+import { useEffect } from 'react'
+import { loadSession } from '@/lib/client/session'
 import Link from 'next/link'
 import { HeardMark } from '@/components/heard-mark'
 import { APP_NAME, APP_TAGLINE } from '@/lib/app'
 
 export default function Landing() {
+  useEffect(() => {
+    if (loadSession()?.accessToken) window.location.replace('/home')
+  }, [])
+
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-6 p-6 lg:p-8">
       <HeardMark size={72} />

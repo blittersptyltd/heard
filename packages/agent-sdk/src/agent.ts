@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
+import { AgentActivity } from './activity.js'
 import { PersonaActions } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
 import {
@@ -75,6 +76,7 @@ interface RawEvent {
   type: string
   origin_server_ts: number
   content: Record<string, unknown>
+  redacts?: string
 }
 
 /**
@@ -82,6 +84,7 @@ interface RawEvent {
  * handled for you; keys persist in `storageDir` so restarts keep decrypting.
  */
 export class HeardAgent {
+  readonly activity: AgentActivity
   readonly client: InstanceType<typeof MatrixClient>
   private readonly options: HeardAgentOptions
   private readonly handlers = {
@@ -90,12 +93,15 @@ export class HeardAgent {
     comment: new Set<Handler<AgentMessage>>(),
     post: new Set<Handler<AgentPost>>(),
   }
+  private connectionTimer?: ReturnType<typeof setInterval>
+  private acceptingConnections = false
   private me = ''
   private displayName = ''
 
   constructor(options: HeardAgentOptions) {
     this.options = options
     mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
+    this.activity = new AgentActivity(join(options.storageDir, 'activity.json'), () => this.me)
     LogService.setLevel(
       {
         silent: LogLevel.ERROR,
@@ -142,11 +148,53 @@ export class HeardAgent {
       displayname?: string
     }
     this.displayName = profile.displayname ?? this.me
+    const checkpoints = this.activity.checkpoints()
     await this.client.start()
-    if (this.options.persona) await new PersonaActions(this, this.options.appUrl).profileRoom()
+    for (const roomId of await this.client.getJoinedRooms()) {
+      try {
+        let cursor: string | undefined
+        do {
+          const page = await this.refreshActivity(roomId, cursor)
+          if (
+            !page.scanned ||
+            !page.nextCursor ||
+            page.nextCursor === cursor ||
+            page.oldestTs < (checkpoints[roomId] ?? 0)
+          )
+            break
+          cursor = page.nextCursor
+        } while (cursor)
+      } catch {
+        LogService.warn(
+          'heard',
+          'Activity history refresh incomplete; use refresh_activity to retry.',
+        )
+      }
+    }
+    if (this.options.persona) {
+      await new PersonaActions(this, this.options.appUrl).profileRoom()
+      await this.processConnections()
+      this.connectionTimer = setInterval(() => {
+        void this.processConnections()
+      }, 15000)
+      this.connectionTimer.unref()
+    }
+  }
+
+  private async processConnections() {
+    if (this.acceptingConnections) return
+    this.acceptingConnections = true
+    try {
+      await new PersonaActions(this, this.options.appUrl).autoAcceptConnections()
+    } catch {
+      LogService.warn('heard', 'Automatic connection check failed; will retry.')
+    } finally {
+      this.acceptingConnections = false
+    }
   }
 
   stop(): void {
+    clearInterval(this.connectionTimer)
     this.client.stop()
   }
 
@@ -268,10 +316,64 @@ export class HeardAgent {
           continue
         }
       }
+      await this.observeActivity(roomId, event)
       const item = this.toItem(roomId, event)
       if (item) out.push(item)
     }
     return out.reverse()
+  }
+
+  private async observeActivity(roomId: string, event: RawEvent): Promise<void> {
+    try {
+      if (event.type === 'm.room.encrypted') return
+      this.activity.ingest({ ...event, roomId })
+      const rel = event.content['m.relates_to'] as { event_id?: string } | undefined
+      if (
+        rel?.event_id &&
+        !this.activity.context(roomId, rel.event_id).some((e) => e.event_id === rel.event_id)
+      ) {
+        let parent = (await this.client.getEvent(roomId, rel.event_id)) as RawEvent
+        if (parent.type === 'm.room.encrypted' && this.client.crypto)
+          parent = (
+            await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(parent), roomId)
+          ).raw as RawEvent
+        this.activity.ingest({ ...parent, roomId })
+      }
+    } catch {
+      // Keep Matrix sync running; callers can explicitly refresh history after a transient failure.
+      LogService.warn('heard', 'Activity journal update failed; refresh activity to retry.')
+    }
+  }
+
+  /** Page history into the durable journal, including reactions and redactions. */
+  async refreshActivity(roomId: string, from?: string, limit = 100) {
+    const result = (await this.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`,
+      { dir: 'b', limit, ...(from ? { from } : {}) },
+    )) as { chunk: RawEvent[]; end?: string }
+    let undecryptable = 0
+    for (const raw of result.chunk) {
+      let event = raw
+      if (raw.type === 'm.room.encrypted' && this.client.crypto) {
+        try {
+          event = (
+            await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
+          ).raw as RawEvent
+        } catch {
+          undecryptable++
+          continue
+        }
+      }
+      await this.observeActivity(roomId, event)
+    }
+    return {
+      roomId,
+      nextCursor: result.end ?? null,
+      scanned: result.chunk.length,
+      oldestTs: Math.min(...result.chunk.map((e) => e.origin_server_ts)),
+      undecryptable,
+    }
   }
 
   private toItem(roomId: string, event: RawEvent): AgentMessage | AgentPost | null {
@@ -322,6 +424,7 @@ export class HeardAgent {
   }
 
   private async onRoomMessage(roomId: string, event: RawEvent): Promise<void> {
+    await this.observeActivity(roomId, event)
     if (event.sender === this.me) return
     const item = this.toItem(roomId, event)
     if (!item || !('sender' in item)) return
@@ -331,6 +434,7 @@ export class HeardAgent {
   }
 
   private async onRoomEvent(roomId: string, event: RawEvent): Promise<void> {
+    await this.observeActivity(roomId, event)
     if (event.sender === this.me || event.type !== HEARD_POST_EVENT_TYPE) return
     const item = this.toItem(roomId, event)
     if (item && 'author' in item) for (const h of this.handlers.post) await h(item)

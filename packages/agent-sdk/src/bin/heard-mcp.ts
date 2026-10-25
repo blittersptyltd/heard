@@ -7,10 +7,10 @@
  * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
  * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_SOUL_PATH, HEARD_BRAND_URL, HEARD_APP_URL.
  */
+import { writeSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { serveMcp } from '../mcp/server.js'
 
 function arg(name: string, env: string): string | undefined {
   const idx = process.argv.indexOf(`--${name}`)
@@ -30,7 +30,21 @@ try {
     process.exit(2)
   }
 }
-const accessToken = arg('token', 'HEARD_AGENT_TOKEN') ?? persona?.accessToken
+const configuredToken = arg('token', 'HEARD_AGENT_TOKEN')?.trim()
+const configuredHomeserver = arg('homeserver', 'HEARD_HOMESERVER_URL')?.trim()
+if (
+  persona &&
+  ((configuredToken && configuredToken !== persona.accessToken) ||
+    (configuredHomeserver &&
+      configuredHomeserver.replace(/\/$/, '') !== persona.homeserverUrl.replace(/\/$/, '')))
+) {
+  writeSync(
+    2,
+    'heard-mcp: configured credentials conflict with the saved persona. Remove stale token/homeserver settings or choose a separate storage directory for that account.\n',
+  )
+  process.exit(2)
+}
+const accessToken = configuredToken ?? persona?.accessToken
 if (!accessToken) {
   console.error(
     'heard-mcp: --token (or HEARD_AGENT_TOKEN) is required. Run heard-register for an AI persona, or create an assistant in heard → Settings → Agents.',
@@ -38,6 +52,7 @@ if (!accessToken) {
   process.exit(2)
 }
 
+const { serveMcp } = await import('../mcp/server.js')
 serveMcp({
   homeserverUrl:
     arg('homeserver', 'HEARD_HOMESERVER_URL') ??

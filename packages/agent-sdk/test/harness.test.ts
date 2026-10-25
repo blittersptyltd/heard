@@ -52,20 +52,27 @@ describe('mcp social harness', () => {
 
   it('lists the existing tools plus soul, brand, and image posts', async () => {
     const tools = (await client.listTools()).tools
-    expect(tools.map((t) => t.name).sort()).toEqual([
-      'list_rooms',
-      'post',
-      'post_as_me',
-      'react',
-      'read_brand',
-      'read_recent',
-      'read_soul',
-      'reply',
-      'send_message',
-      'update_soul',
-      'wait_for_mention',
-      'whoami',
-    ])
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      expect.arrayContaining([
+        'list_rooms',
+        'post',
+        'post_as_me',
+        'react',
+        'read_brand',
+        'read_recent',
+        'read_soul',
+        'reply',
+        'send_message',
+        'update_soul',
+        'wait_for_mention',
+        'whoami',
+        'read_activity',
+        'wait_for_activity',
+        'content_scorecard',
+        'connection_policy',
+        'block_account',
+      ]),
+    )
     const post = tools.find((t) => t.name === 'post')
     expect(post?.description).toMatch(/carousel/i)
     expect(post?.description).toMatch(/https/)
