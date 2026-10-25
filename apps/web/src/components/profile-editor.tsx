@@ -113,21 +113,24 @@ export function ProfileEditor({ heard }: { heard: HeardClient }) {
         intro: await forRoom(intro, id),
         animation: await forRoom(animation, id),
       })
-      await saveProfileDetails(heard.matrix, id, details)
+      const previous = await loadProfileDetails(heard.matrix, id)
       const publicRoom = getPublicProfileRoom(heard.matrix)
+      const publiclyShared = !!publicRoom && share && isProfilePublic(heard.matrix)
       if (publicRoom) {
         await saveProfileDetails(
           heard.matrix,
           publicRoom.roomId,
-          share && isProfilePublic(heard.matrix)
+          publiclyShared
             ? profileDetailsSchema.parse({
                 ...details,
                 intro: await forRoom(intro, publicRoom.roomId),
                 animation: await forRoom(animation, publicRoom.roomId),
               })
             : EMPTY_PROFILE_DETAILS,
+          publiclyShared && details.bio !== previous.bio,
         )
       }
+      await saveProfileDetails(heard.matrix, id, details, !publiclyShared)
       setIntro(details.intro)
       setAnimation(details.animation)
       setMessage('Introduction saved.')
@@ -140,7 +143,9 @@ export function ProfileEditor({ heard }: { heard: HeardClient }) {
   return (
     <section className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-800">
       <h2 className="text-lg font-semibold">Your introduction</h2>
-      <p className="mt-1 text-sm text-gray-500">Tell your people a little about yourself.</p>
+      <p className="mt-1 text-sm text-gray-500">
+        Tell your people a little about yourself. Saving a changed bio also shares it as a post.
+      </p>
       {!loaded ? (
         <>
           <p role="alert">{error || 'Loading introduction…'}</p>
@@ -203,7 +208,8 @@ export function ProfileEditor({ heard }: { heard: HeardClient }) {
                   checked={share}
                   onChange={(e) => setShare(e.target.checked)}
                 />
-                Also show this introduction on my public profile. Anyone can view or save this copy.
+                Also show this introduction and bio update posts on my public profile. Anyone can
+                view or save them. Existing posts remain if you turn this off.
               </label>
             ) : (
               <p className="text-xs text-gray-500">

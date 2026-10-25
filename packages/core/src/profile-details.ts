@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { profileOwner } from './connections.js'
 import { heardGroupState } from './heard-rooms.js'
+import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { profileVideoSchema } from './posts.js'
 
 export const PROFILE_DETAILS_EVENT = 'au.heard.profile_details'
@@ -42,6 +43,7 @@ export async function saveProfileDetails(
   client: MatrixClient,
   roomId: string,
   input: ProfileDetails,
+  publishBioUpdate = true,
 ): Promise<void> {
   const room = client.getRoom(roomId)
   if (
@@ -52,11 +54,44 @@ export async function saveProfileDetails(
     throw new Error('heard: only the profile owner can edit this introduction')
   const details = profileDetailsSchema.parse(input)
   validateAudience(details, room.hasEncryptionStateEvent())
+  const previous = await loadProfileDetails(client, roomId)
+  const previousId =
+    room.currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')?.getContent()?.event_id ?? ''
   const { event_id } = await client.sendEvent(
     roomId,
     PROFILE_DETAILS_EVENT as never,
     details as never,
   )
+  if (publishBioUpdate && details.bio && details.bio !== previous.bio) {
+    // A stable transaction id makes retries safe if posting succeeds but updating the pointer fails.
+    const digest = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(JSON.stringify([roomId, previousId, details.bio])),
+    )
+    const transactionId =
+      'bio-' +
+      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const alreadyPosted = room
+      .getLiveTimeline()
+      .getEvents()
+      .some(
+        (event) =>
+          event.getSender() === client.getUserId() &&
+          event.getType() === HEARD_POST_EVENT_TYPE &&
+          event.getContent()['au.heard.bio_update_id'] === transactionId,
+      )
+    if (!alreadyPosted)
+      await client.sendEvent(
+        roomId,
+        HEARD_POST_EVENT_TYPE as never,
+        {
+          version: 1,
+          'au.heard.bio_update_id': transactionId,
+          body: `Updated my bio\n\n${details.bio}`,
+        } as never,
+        transactionId,
+      )
+  }
   await client.sendStateEvent(roomId, PROFILE_DETAILS_POINTER as never, { event_id } as never, '')
 }
 

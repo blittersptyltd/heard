@@ -12,7 +12,7 @@ import {
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { getPublicProfileRoom } from './public-profile.js'
-import { loadOlder, timelineWithPending } from './timeline.js'
+import { loadOlder, timelineWithPending, roomMessages } from './timeline.js'
 import { videoInfoSchema, type Attachment } from './attachments.js'
 
 const LINK_URL = z
@@ -98,6 +98,8 @@ export interface HeardPost {
   via?: PostVia
   preview?: LinkPreview
   editedAt?: number
+  /** Original chat event displayed as a card, not editable as a post. */
+  legacyMessage?: boolean
 }
 
 export interface PostContent {
@@ -297,10 +299,34 @@ export function roomPosts(room: Room): HeardPost[] {
     const target = replacementTarget(event)
     if (target) edits.set(target, [...(edits.get(target) ?? []), event])
   }
-  return events
+  const posts = events
     .map((event) => readPost(room, event, edits.get(event.getId() ?? '') ?? []))
     .filter((p): p is HeardPost => p !== null)
-    .sort((a, b) => b.ts - a.ts)
+  if (heardGroupState(room)?.kind === 'shared') {
+    const roots = new Set(
+      events
+        .filter(
+          (event) =>
+            !['m.thread', 'm.replace'].includes(event.getContent()['m.relates_to']?.rel_type ?? ''),
+        )
+        .map((event) => event.getId()),
+    )
+    for (const message of roomMessages(room)) {
+      if (!roots.has(message.eventId)) continue
+      posts.push({
+        roomId: room.roomId,
+        eventId: message.eventId,
+        author: message.sender,
+        body: message.image || message.video ? '' : message.body,
+        ts: message.ts,
+        wasEncrypted: message.wasEncrypted,
+        images: message.image ? [message.image] : [],
+        videos: message.video ? [message.video] : [],
+        legacyMessage: true,
+      })
+    }
+  }
+  return posts.sort((a, b) => b.ts - a.ts)
 }
 
 /** Every profile room we can read: ours (both audiences) plus the ones we joined or follow. */

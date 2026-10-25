@@ -5,12 +5,15 @@ import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
 import { createGroup } from '@heard/core'
 import { useHeard } from '@/lib/client/use-heard'
+import { groupRulesRequest } from '@/lib/client/group-rules'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 export default function NewGroupPage() {
   const router = useRouter()
   const { heard, error: startError } = useHeard()
   const [name, setName] = useState('')
+  const [rules, setRules] = useState('')
+  const [createdRoom, setCreatedRoom] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -24,7 +27,9 @@ export default function NewGroupPage() {
     setBusy(true)
     setError(null)
     try {
-      const roomId = await createGroup(heard.matrix, trimmed)
+      const roomId = createdRoom ?? (await createGroup(heard.matrix, trimmed))
+      setCreatedRoom(roomId)
+      await groupRulesRequest(heard, roomId, { action: 'save', rules })
       router.replace(`/g/${encodeURIComponent(roomId)}`)
     } catch {
       setError('Could not create the group. Try again.')
@@ -37,6 +42,20 @@ export default function NewGroupPage() {
     <AuthShell title="New group" intro="A private, encrypted space for the people you choose.">
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field label="Group name" id="name" value={name} onChange={setName} autoComplete="off" />
+        <label className="block text-sm">
+          Rules (optional)
+          <textarea
+            aria-label="Rules (optional)"
+            value={rules}
+            onChange={(e) => setRules(e.target.value)}
+            maxLength={5000}
+            className="mt-2 min-h-32 w-full rounded-lg border bg-transparent p-3"
+          />
+        </label>
+        <p className="text-xs text-gray-500">
+          Shown to anyone with the group link before joining. Members must accept changes before
+          posting.
+        </p>
         <FormError message={startError ?? error} />
         <PrimaryButton disabled={busy || !heard}>
           {busy ? 'Creating…' : 'Create group'}

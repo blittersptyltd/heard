@@ -1,37 +1,141 @@
 'use client'
 
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { roomPosts, watchRoom, loadOlder, type HeardPost } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
-import { RoomChat } from '@/components/room-chat'
+import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { requireGroupRules } from '@/lib/client/group-rules'
+import { AppHeader } from '@/components/app-header'
+import { PostList } from '@/components/post-list'
+import { PostComposer } from '@/components/post-composer'
+import { GroupRulesPanel } from '@/components/group-rules'
 
 export default function GroupPage() {
   const params = useParams<{ roomId: string }>()
   const roomId = decodeURIComponent(params.roomId)
+  const router = useRouter()
   const { heard, error } = useHeard()
   const version = useRoomsVersion(heard)
-  void version
+  const [profile, setProfile] = useState<OwnProfile | null>(null)
+  const [posts, setPosts] = useState<HeardPost[]>([])
+  const [ready, setReady] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
   const room = heard?.matrix.getRoom(roomId) ?? null
-
+  const membership = room?.getMyMembership()
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    void loadOwnProfile(heard).then((p) => {
+      if (active) setProfile(p)
+    })
+    return () => {
+      active = false
+    }
+  }, [heard])
+  useEffect(() => {
+    if (!heard || !room || membership !== 'join') return
+    const refresh = () => setPosts(roomPosts(room))
+    refresh()
+    const stop = watchRoom(heard.matrix, roomId, refresh)
+    void loadOlder(heard.matrix, room, 50)
+      .then(refresh)
+      .catch(() => setFailure('Could not load older posts.'))
+    return stop
+  }, [heard, room, roomId, membership])
+  void version
+  async function acceptInvite() {
+    if (!heard) return
+    setBusy(true)
+    try {
+      await requireGroupRules(heard, roomId)
+      await heard.matrix.joinRoom(roomId)
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'Could not join group.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col p-6 lg:p-8">
-      <header className="flex items-center gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
-        <Link href="/home" className="-ml-2 text-sm text-gray-500">
-          ← Home
-        </Link>
-        <h1 data-testid="group-title" className="min-w-0 flex-1 truncate text-lg font-semibold">
-          {room?.name ?? 'Group'}
-        </h1>
-        <Link
-          href={`/g/${encodeURIComponent(roomId)}/members`}
-          data-testid="members-link"
-          className="text-sm underline"
-        >
-          {room ? `${room.getJoinedMemberCount()} members` : 'Members'}
-        </Link>
-      </header>
-      {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
-      {heard && room ? <RoomChat heard={heard} roomId={roomId} /> : null}
+    <main className="home-shell">
+      <AppHeader heard={heard} profile={profile} />
+      {(error || failure) && (
+        <p role="alert" className="p-4 text-red-600">
+          {error || failure}
+        </p>
+      )}
+      {heard && (
+        <div className="home-feed">
+          <PostList
+            heard={heard}
+            posts={membership === 'join' ? posts : []}
+            roomIds={[roomId]}
+            presentation="home"
+            leading={
+              <section className="home-controls" aria-label="Group information">
+                <p className="text-xs uppercase tracking-widest text-gray-500">Shared group</p>
+                <h1 data-testid="group-title" className="mt-2 text-2xl font-semibold">
+                  {room?.name ?? 'Group'}
+                </h1>
+                <p className="mt-2 text-sm text-gray-500">
+                  A private feed for everyone in this group.
+                </p>
+                {membership === 'join' && (
+                  <Link
+                    href={`/g/${encodeURIComponent(roomId)}/members`}
+                    data-testid="members-link"
+                    className="mt-4 block underline"
+                  >
+                    {room?.getJoinedMemberCount()} members
+                  </Link>
+                )}
+                <GroupRulesPanel key={roomId} heard={heard} roomId={roomId} onReady={setReady} />
+                {membership === 'invite' ? (
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      disabled={!ready || busy}
+                      onClick={() => void acceptInvite()}
+                      className="rounded-lg border px-4 py-2 disabled:opacity-50"
+                    >
+                      Join group
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true)
+                        try {
+                          await heard.matrix.leave(roomId)
+                          router.push('/home')
+                        } catch {
+                          setFailure('Could not decline invitation.')
+                          setBusy(false)
+                        }
+                      }}
+                      className="underline"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                ) : (
+                  membership === 'join' &&
+                  (ready ? (
+                    <div className="mt-4">
+                      <PostComposer
+                        heard={heard}
+                        audiences={[{ roomId, label: 'Group members' }]}
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm">Accept the current rules before posting.</p>
+                  ))
+                )}
+              </section>
+            }
+          />
+        </div>
+      )}
     </main>
   )
 }

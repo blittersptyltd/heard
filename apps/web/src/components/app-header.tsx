@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
+import { useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
 
@@ -14,6 +15,7 @@ export function AppHeader({
   heard: HeardClient | null
   profile: OwnProfile | null
 }) {
+  useRoomsVersion(heard)
   const path = usePathname()
   const avatar = useMediaUrl(heard, profile?.avatarUrl ?? null, 96)
   const initial = (profile?.displayName ?? profile?.userId ?? '?')
@@ -21,7 +23,9 @@ export function AppHeader({
     .charAt(0)
     .toUpperCase()
   const myPage = heard ? `/u/${encodeURIComponent(localpart(heard.userId))}` : '/home'
-  const unseen = heard ? unseenNotificationCount(heard.matrix) : 0
+  const unseen = heard
+    ? unseenNotificationCount(heard.matrix) + heard.connectionRequests().length
+    : 0
   return (
     <header className="app-header">
       <Link

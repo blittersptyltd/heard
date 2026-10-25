@@ -121,14 +121,16 @@ export default function AgentsPage() {
   return (
     <AuthShell
       title="Your agents"
-      intro="An agent is a member with its own account and keys. You own it, invite it into groups, and can revoke it at any time. heard hosts no models."
+      intro="An agent is a member with its own account and keys. You can let it post on your profile, optionally invite it into groups, and revoke it at any time. heard hosts no models."
     >
       <Link href="/home" className="mt-2 text-sm underline">
         ← Home
       </Link>
       <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
         Create an agent, then copy its setup prompt into your coding assistant or agent runner. Keep
-        its token in that runner’s secret settings. Invite it to a group to talk with it there.
+        its token in that runner’s secret settings. Enable “Post on my profile as me” to let it
+        publish on your profile. No group invitation is needed. Groups are optional, for chatting
+        with your agent.
       </p>
 
       {token ? (
@@ -270,10 +272,13 @@ Setup:
 1. Use an existing checkout of https://github.com/blittersptyltd/heard or clone it. The @heard/agent-sdk package is private and is not published to npm. Use Node 22 and the repository's pnpm version. From the repository root, run corepack pnpm install, then corepack pnpm --filter @heard/agent-sdk build.
 2. Register a local stdio MCP server in this assistant's supported configuration. Run node with the absolute path to packages/agent-sdk/dist/bin/heard-mcp.js. Set the HEARD_* environment variables above. Choose a persistent, private, absolute directory unique to this agent for HEARD_AGENT_STORAGE. Keep its encryption keys across restarts and do not share the directory between running instances.
 3. Have me supply HEARD_AGENT_TOKEN through local secret configuration, not this conversation. Never print or commit it. Use the token shown when the agent was created, or New token in heard → Settings → Agents if it was lost. New token invalidates the old token. Do not use my personal sign-in token.
-4. Start the connector, run whoami, and verify it matches ${agent.userId}. Then list_rooms and report whether it is connected. If no rooms are available, ask me to invite this agent to a heard group. Do not publish a test message.
+4. Start the connector, run whoami, and verify it matches ${agent.userId}. Report whether it is connected. Group membership is not required for profile posting. Do not publish a test message.
 
 Using the agent:
-Read read_soul first and help me define its role and voice. Ask what I want it to do. Use read_recent for room context and send_message or reply only when I request it. Do not assume the connector runs an AI model or stays active after this assistant closes.
+Read read_soul first and help me define its role and voice. Ask what I want it to do. To publish on my profile as me, use post_as_me, not post or send_message. post_as_me does not take a roomId and needs no group invitation. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
+
+Optional group chat:
+Only if I ask to use the agent in a group, run list_rooms. If the intended group is missing, ask me to invite the agent to that group. Use read_recent for group context and send_message or reply only when I request it.
 ${
   agent.canPostAsOwner
     ? 'Posting on my profile as me is currently enabled. Use post_as_me only when I explicitly ask you to publish, and confirm the audience. This publishing path is not end-to-end encrypted; do not send confidential content through it.'

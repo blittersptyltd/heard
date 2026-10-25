@@ -190,13 +190,19 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
   const longPost = 'A longer note.\n\n'.repeat(2000).slice(0, 24992) + 'THE END.'
   for (const body of ['A short thought', 'A small text-only update', longPost]) {
     if (body === 'A short thought') {
-      const buffer = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/wMAAgQB/Zj9m+YAAAAASUVORK5CYII=',
-        'base64',
-      )
+      const portrait = await sharp({
+        create: { width: 600, height: 1200, channels: 3, background: '#b32d45' },
+      })
+        .png()
+        .toBuffer()
+      const landscape = await sharp({
+        create: { width: 1200, height: 600, channels: 3, background: '#438ca3' },
+      })
+        .png()
+        .toBuffer()
       await page.getByTestId('post-photo-input').setInputFiles([
-        { name: 'one.png', mimeType: 'image/png', buffer },
-        { name: 'two.png', mimeType: 'image/png', buffer },
+        { name: 'one.png', mimeType: 'image/png', buffer: portrait },
+        { name: 'two.png', mimeType: 'image/png', buffer: landscape },
       ])
     }
     await page.getByLabel('Share something').fill(body)
@@ -235,6 +241,11 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
     'object-fit',
     'contain',
   )
+  const backdrop = cards.last().locator('.attachment-backdrop').first()
+  await expect(backdrop).toHaveCSS('filter', 'blur(20px)')
+  await expect(backdrop).toHaveCSS('background-size', 'cover')
+  const source = await cards.last().getByTestId('attachment-image').first().getAttribute('src')
+  await expect(backdrop).toHaveCSS('background-image', `url("${source}")`)
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await cards.first().locator('.mobile-post-copy').click()
   await expect(page.getByTestId('focused-post')).toContainText('THE END.')
@@ -273,6 +284,21 @@ test('home puts actions first, moves settings out of the feed, and snaps mobile 
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await cards.last().getByRole('button', { name: 'Next photo', exact: true }).click()
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('2 / 2')
+  const frame = cards.last().locator('.attachment-frame').last()
+  const frameBox = (await frame.boundingBox())!
+  const fillBox = (await frame.locator('.attachment-backdrop').boundingBox())!
+  expect(fillBox.width).toBeGreaterThan(frameBox.width)
+  expect(fillBox.height).toBeGreaterThan(frameBox.height)
+  await expect(frame.getByTestId('attachment-image')).toHaveCSS('object-fit', 'contain')
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await frame.boundingBox())!.x -
+          (await cards.last().getByTestId('image-carousel').boundingBox())!.x,
+      ),
+    )
+    .toBeLessThan(2)
+  await page.screenshot({ path: '/tmp/heard-blurred-mobile.png' })
   await expect(page.getByTestId('focused-post')).toHaveCount(0)
   await expect(page.getByText('View post', { exact: true })).toHaveCount(0)
   await cards.last().getByTestId('attachment-image').last().click()
@@ -640,4 +666,50 @@ test('profile viewing uses shared navigation and keeps management in settings an
     .press('Enter')
   await page.getByLabel('Post options').click()
   await expect(page.getByRole('button', { name: 'Edit post', exact: true })).toBeVisible()
+})
+
+test('a tall single photo keeps its whole image with filled gutters on desktop and mobile', async ({
+  page,
+}) => {
+  await join(page, `fill_${Date.now().toString(36)}`, 'Image tester')
+  await page.getByTestId('create-post').locator('summary').click()
+  const buffer = await sharp({
+    create: { width: 600, height: 1400, channels: 3, background: '#b32d45' },
+  })
+    .composite([
+      {
+        input: await sharp({
+          create: { width: 600, height: 700, channels: 3, background: '#438ca3' },
+        })
+          .png()
+          .toBuffer(),
+        top: 700,
+        left: 0,
+      },
+    ])
+    .png()
+    .toBuffer()
+  await page
+    .getByTestId('post-photo-input')
+    .setInputFiles({ name: 'portrait.png', mimeType: 'image/png', buffer })
+  await page.getByLabel('Share something').fill('Portrait without cropping')
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByLabel('Share something')).toHaveValue('')
+  const card = page.getByTestId('post')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await card.scrollIntoViewIfNeeded()
+    const photo = card.getByTestId('attachment-image')
+    await expect
+      .poll(() => photo.evaluate((el) => (el as HTMLImageElement).naturalHeight))
+      .toBeGreaterThan(0)
+    await expect(photo).toHaveCSS('object-fit', 'contain')
+    const frame = card.locator('.attachment-frame')
+    const frameBox = (await frame.boundingBox())!
+    const fillBox = (await frame.locator('.attachment-backdrop').boundingBox())!
+    expect(fillBox.width).toBeGreaterThan(frameBox.width)
+    expect(fillBox.height).toBeGreaterThan(frameBox.height)
+    await expect(frame.locator('.attachment-backdrop')).toHaveCSS('filter', 'blur(20px)')
+    await page.screenshot({ path: `/tmp/heard-portrait-${width}.png` })
+  }
 })

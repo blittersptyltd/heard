@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   MAX_POST_LENGTH,
+  heardGroupState,
   mediaUploadLimit,
   firstPostLink,
   type LinkPreview,
@@ -14,6 +15,7 @@ import {
   uploadAttachment,
   type HeardClient,
 } from '@heard/core'
+import { requireGroupRules, GroupRulesRequiredError } from '@/lib/client/group-rules'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
@@ -107,8 +109,11 @@ export function PostComposer({
     )
       return
     setError(null)
+    setBusy('Preparing…')
     try {
       const room = heard.matrix.getRoom(target.roomId)
+      if (room && heardGroupState(room)?.kind === 'shared')
+        await requireGroupRules(heard, room.roomId)
       if (!room) throw new Error('no room')
       const images = [...existingImages]
       const videos = [...existingVideos]
@@ -141,6 +146,7 @@ export function PostComposer({
       if (activePreview?.image && typeof activePreview.image !== 'string' && preview)
         preview.image = activePreview.image
       setBusy(post ? 'Saving…' : 'Posting…')
+      if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)
       if (post) await editPost(heard.matrix, post, body, images, preview, videos)
       else await createPost(heard.matrix, target.roomId, body, images, preview, videos)
       setLinkPreview(null)
@@ -151,7 +157,7 @@ export function PostComposer({
       setError(
         err instanceof UploadTooLargeError
           ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : err instanceof VideoInputError
+          : err instanceof VideoInputError || err instanceof GroupRulesRequiredError
             ? err.message
             : post
               ? 'Could not save changes. Try again.'

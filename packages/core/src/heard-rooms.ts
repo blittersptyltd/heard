@@ -212,5 +212,5 @@ export function isValidPost(
     users_default?: number
   }>()
   const level = levels?.users?.[sender] ?? levels?.users_default ?? 0
-  return level >= POST_POWER_LEVEL
+  return level >= (heardGroupState(room)?.kind === 'shared' ? 0 : POST_POWER_LEVEL)
 }

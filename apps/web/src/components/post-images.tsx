@@ -28,6 +28,7 @@ export function PostImages({
             <AttachmentImage
               heard={heard}
               attachment={image}
+              backdrop
               alt={several ? `Photo ${i + 1} of ${images.length}` : ''}
               fit={several ? 'contain' : 'cover'}
             />

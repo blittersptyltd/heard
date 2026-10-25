@@ -26,6 +26,7 @@ import {
   type HeardPost,
   type PostVia,
 } from '@heard/core'
+import { requireGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PostLinkPreview } from '@/components/link-preview'
@@ -333,6 +334,7 @@ function FeedPost({
             setBusy(true)
             setError('')
             try {
+              await checkGroupRules(heard, post.roomId)
               await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
             } catch {
               setError('Could not react. Try again.')
@@ -531,6 +533,7 @@ function PostItem({
   async function onReact(key: string): Promise<void> {
     setBusy(key)
     try {
+      await checkGroupRules(heard, post.roomId)
       await toggleReaction(heard.matrix, post.roomId, post.eventId, key)
     } finally {
       setBusy(null)
@@ -543,6 +546,7 @@ function PostItem({
     if (!body) return
     setBusy('comment')
     try {
+      await checkGroupRules(heard, post.roomId)
       await comment(heard.matrix, post.roomId, post.eventId, body)
       setText('')
     } finally {
@@ -556,7 +560,7 @@ function PostItem({
       data-testid="focused-post"
       data-event-id={post.eventId}
     >
-      {allowEdit && post.author === heard.userId && !editing && (
+      {allowEdit && !post.legacyMessage && post.author === heard.userId && !editing && (
         <details className="float-right relative ml-2">
           <summary
             aria-label="Post options"
@@ -710,4 +714,9 @@ function PostItem({
       ) : null}
     </article>
   )
+}
+
+async function checkGroupRules(heard: HeardClient, roomId: string): Promise<void> {
+  const room = heard.matrix.getRoom(roomId)
+  if (room && heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, roomId)
 }

@@ -168,6 +168,24 @@ body {
   max-height: 65dvh;
   object-fit: contain;
 }
+.attachment-frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  isolation: isolate;
+}
+.attachment-backdrop {
+  position: absolute;
+  inset: -24px;
+  background-position: center;
+  background-size: cover;
+  filter: blur(20px);
+  pointer-events: none;
+}
+.attachment-frame > img {
+  position: relative;
+  display: block;
+}
 @media (min-width: 1024px) {
   .has-focus {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -435,6 +453,9 @@ body {
     width: 100%;
     object-fit: contain;
     border-radius: 0;
+  }
+  .mobile-post-media .attachment-frame {
+    height: 100%;
   }
   .mobile-photo-post .mobile-post-copy {
     flex: 0 1 auto;

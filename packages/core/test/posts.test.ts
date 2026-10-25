@@ -2,7 +2,7 @@
  * Posts: the owner posts to their profile room, a connection sees it in the feed,
  * and a connection's own "post" never appears. Requires the local homeserver.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EventType } from 'matrix-js-sdk'
 import {
   HeardClient,
@@ -132,27 +132,6 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
     ).toEqual([second, first])
   }, 60_000)
 
-  it('profile introductions are encrypted, owner-only and separate from posts', async () => {
-    const details = { ...EMPTY_PROFILE_DETAILS, bio: 'Private introduction' }
-    await expect(saveProfileDetails(bob.matrix, roomId, details)).rejects.toThrow(
-      'only the profile owner',
-    )
-    await saveProfileDetails(alice.matrix, roomId, details)
-    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === details.bio)
-    const pointer = alice.matrix
-      .getRoom(roomId)!
-      .currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')!
-      .getContent()
-    expect(Object.keys(pointer)).toEqual(['event_id'])
-    const raw = await alice.matrix.fetchRoomEvent(roomId, pointer.event_id)
-    expect(raw.type).toBe('m.room.encrypted')
-    expect(JSON.stringify(raw)).not.toContain(details.bio)
-    await waitFor(async () => (await loadProfileDetails(bob.matrix, roomId)).bio === details.bio)
-    expect(roomPosts(alice.matrix.getRoom(roomId)!).some((p) => p.body === details.bio)).toBe(false)
-    await saveProfileDetails(alice.matrix, roomId, EMPTY_PROFILE_DETAILS)
-    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === '')
-  }, 30_000)
-
   it('only the author can edit; encrypted edits retain identity, order and replies', async () => {
     const original = roomPosts(alice.matrix.getRoom(roomId)!)[0]!
     await comment(bob.matrix, roomId, original.eventId, 'Keep this comment')
@@ -210,6 +189,52 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
     expect(feed(bob.matrix).find((p) => p.eventId === original.eventId)?.preview).toBeUndefined()
     await expect(editPost(alice.matrix, updated, ' ', [])).rejects.toThrow('needs text')
   }, 60_000)
+  it('changed bios create encrypted posts once and keep owner-only introductions', async () => {
+    const details = { ...EMPTY_PROFILE_DETAILS, bio: 'Private introduction' }
+    await expect(saveProfileDetails(bob.matrix, roomId, details)).rejects.toThrow(
+      'only the profile owner',
+    )
+    await saveProfileDetails(alice.matrix, roomId, details)
+    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === details.bio)
+    const pointer = alice.matrix
+      .getRoom(roomId)!
+      .currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')!
+      .getContent()
+    expect(Object.keys(pointer)).toEqual(['event_id'])
+    const raw = await alice.matrix.fetchRoomEvent(roomId, pointer.event_id)
+    expect(raw.type).toBe('m.room.encrypted')
+    expect(JSON.stringify(raw)).not.toContain(details.bio)
+    await waitFor(async () => (await loadProfileDetails(bob.matrix, roomId)).bio === details.bio)
+    const body = `Updated my bio\n\n${details.bio}`
+    await waitFor(async () => feed(bob.matrix).some((p) => p.body === body))
+    const posts = () => roomPosts(alice.matrix.getRoom(roomId)!).filter((p) => p.body === body)
+    expect(posts()).toHaveLength(1)
+    expect(posts()[0]!.wasEncrypted).toBe(true)
+    await saveProfileDetails(alice.matrix, roomId, { ...details, bio: '  Private introduction  ' })
+    expect(posts()).toHaveLength(1)
+    const count = roomPosts(alice.matrix.getRoom(roomId)!).length
+    await saveProfileDetails(alice.matrix, roomId, EMPTY_PROFILE_DETAILS)
+    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === '')
+    expect(roomPosts(alice.matrix.getRoom(roomId)!).length).toBe(count)
+    const failingPointer = vi
+      .spyOn(alice.matrix, 'sendStateEvent')
+      .mockRejectedValueOnce(new Error('temporary failure'))
+    const updated = { ...details, bio: 'Retry-safe bio' }
+    await expect(saveProfileDetails(alice.matrix, roomId, updated)).rejects.toThrow(
+      'temporary failure',
+    )
+    failingPointer.mockRestore()
+    await saveProfileDetails(alice.matrix, roomId, updated)
+    await waitFor(async () => (await loadProfileDetails(alice.matrix, roomId)).bio === updated.bio)
+    await waitFor(async () =>
+      feed(bob.matrix).some((p) => p.body === 'Updated my bio\n\nRetry-safe bio'),
+    )
+    expect(
+      roomPosts(alice.matrix.getRoom(roomId)!).filter(
+        (p) => p.body === 'Updated my bio\n\nRetry-safe bio',
+      ),
+    ).toHaveLength(1)
+  }, 30_000)
 })
 
 async function waitFor<T>(

@@ -201,13 +201,17 @@ export default function HomePage() {
                             >
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  if (!room.getDMInviter()) {
+                                    router.push(`/g/${encodeURIComponent(room.roomId)}`)
+                                    return
+                                  }
                                   heard
                                     ?.acceptDm(room.roomId)
                                     .then(() =>
                                       router.push(`/dm/${encodeURIComponent(room.roomId)}`),
                                     )
-                                }
+                                }}
                                 className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
                               >
                                 Accept

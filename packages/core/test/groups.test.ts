@@ -7,6 +7,9 @@ import {
   HeardClient,
   acceptGroupRequest,
   createGroup,
+  createPost,
+  roomPosts,
+  comment,
   groupJoinMode,
   groupJoinRequests,
   groupLinkAlias,
@@ -94,6 +97,25 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     })
     await bob.sendText(roomId, 'hello family')
     expect((await got).wasEncrypted).toBe(true)
+
+    // Existing chat survives as cards; ordinary members can publish encrypted posts.
+    expect(roomPosts(room)).toContainEqual(
+      expect.objectContaining({ body: 'hello family', legacyMessage: true }),
+    )
+    const posted = await createPost(bob.matrix, roomId, 'A shared group post')
+    await waitFor(async () => roomPosts(room).find((p) => p.eventId === posted))
+    expect(roomPosts(room).find((p) => p.eventId === posted)).toMatchObject({
+      author: bob.userId,
+      wasEncrypted: true,
+    })
+    await comment(bob.matrix, roomId, posted, 'A reply, not another card')
+    await waitFor(async () =>
+      room
+        .getLiveTimeline()
+        .getEvents()
+        .some((e) => e.getContent().body === 'A reply, not another card'),
+    )
+    expect(roomPosts(room).some((p) => p.body === 'A reply, not another card')).toBe(false)
 
     // Roles and rename. A member cannot rename; an admin can.
     await expect(renameGroup(bob.matrix, roomId, 'Nope')).rejects.toMatchObject({ httpStatus: 403 })

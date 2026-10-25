@@ -41,11 +41,17 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.getByRole('button', { name: 'Connect' }).click()
   await expect(ben.getByTestId('relation')).toHaveText(/Request sent/)
 
+  // The shared header alerts Ann without requiring a visit to Activity.
+  await expect(ann.getByTestId('activity-badge')).toHaveText('1', { timeout: 30_000 })
+
   // Ann sees the request and accepts.
   await ann.goto('/connections')
   await expect(ann.getByTestId('requests')).toContainText('Ben', { timeout: 30_000 })
   await ann.getByRole('button', { name: 'Accept' }).click()
   await expect(ann.getByTestId('connections')).toContainText('Ben', { timeout: 30_000 })
+
+  await ann.goto('/settings')
+  await expect(ann.getByTestId('activity-badge')).toHaveCount(0)
 
   // Ben is joined automatically and can now message.
   await expect(ben.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })

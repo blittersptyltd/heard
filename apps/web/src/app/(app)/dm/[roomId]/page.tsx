@@ -1,15 +1,23 @@
 'use client'
 
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
-import { useHeard } from '@/lib/client/use-heard'
+import { useParams, useRouter } from 'next/navigation'
+import { useEffect } from 'react'
+import { heardGroupState } from '@heard/core'
+import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { RoomChat } from '@/components/room-chat'
 
 export default function DmPage() {
   const params = useParams<{ roomId: string }>()
   const roomId = decodeURIComponent(params.roomId)
   const { heard, error } = useHeard()
+  const router = useRouter()
+  useRoomsVersion(heard)
   const room = heard?.matrix.getRoom(roomId) ?? null
+  const shared = room ? heardGroupState(room)?.kind === 'shared' : false
+  useEffect(() => {
+    if (shared) router.replace(`/g/${encodeURIComponent(roomId)}`)
+  }, [shared, roomId, router])
   const partner = room && heard ? heard.dmPartner(room) : null
   const title = partner ? (room?.getMember(partner)?.name ?? partner) : 'Conversation'
 
@@ -24,7 +32,7 @@ export default function DmPage() {
         </h1>
       </header>
       {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
-      {heard ? <RoomChat heard={heard} roomId={roomId} /> : null}
+      {heard && room && !shared ? <RoomChat heard={heard} roomId={roomId} /> : null}
     </main>
   )
 }

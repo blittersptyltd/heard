@@ -324,6 +324,14 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   await visitor.reload()
   await expect(visitor.getByTestId('public-bio')).toHaveText('A little about me. I love the ocean.')
   await expect(visitor.getByLabel('Profile introduction')).toBeVisible()
+  await owner.getByTestId('profile-bio-input').fill('My publicly shared bio')
+  await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(owner.getByRole('status')).toHaveText('Introduction saved.')
+  await visitor.reload()
+  await expect(
+    visitor.getByText('Updated my bio\n\nMy publicly shared bio', { exact: true }),
+  ).toBeVisible()
+
   await owner.getByRole('checkbox', { name: /Also show this introduction/ }).uncheck()
   await owner.getByRole('button', { name: 'Remove intro video' }).click()
   await owner.getByRole('button', { name: 'Remove animated avatar' }).click()
@@ -334,6 +342,13 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   await expect(visitor.getByTestId('public-bio')).toHaveCount(0)
   await owner.goto(`/u/${username}`)
   await expect(owner.getByTestId('profile-bio')).toHaveText('Updated introduction')
+  await expect(owner.getByTestId('post').filter({ hasText: 'Updated my bio' })).toHaveCount(3)
+  await expect(visitor.getByText('Updated introduction', { exact: true })).toHaveCount(0)
+  await owner.goto('/welcome')
+  await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(owner.getByRole('status')).toHaveText('Introduction saved.')
+  await owner.goto(`/u/${username}`)
+  await expect(owner.getByTestId('post').filter({ hasText: 'Updated my bio' })).toHaveCount(3)
   await expect(owner.getByRole('button', { name: 'Play video' })).toHaveCount(0)
   await owner.context().close()
   await visitor.context().close()

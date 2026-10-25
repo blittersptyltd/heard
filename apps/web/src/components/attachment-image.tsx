@@ -13,6 +13,7 @@ export function AttachmentImage({
   className = '',
   fit = 'cover',
   fullResolution = false,
+  backdrop = false,
 }: {
   heard: HeardClient
   attachment: Attachment
@@ -21,6 +22,7 @@ export function AttachmentImage({
   /** `contain` fills a carousel frame without cropping. `cover` is a single photo. */
   fit?: 'cover' | 'contain'
   fullResolution?: boolean
+  backdrop?: boolean
 }) {
   const [loaded, setLoaded] = useState<Record<string, string>>({})
   const [full, setFull] = useState(false)
@@ -58,7 +60,7 @@ export function AttachmentImage({
       />
     )
   }
-  return (
+  const image = (
     // eslint-disable-next-line @next/next/no-img-element -- object URL from decrypted bytes
     <img
       src={src}
@@ -69,5 +71,16 @@ export function AttachmentImage({
         fit === 'contain' ? 'h-full w-full object-contain' : 'w-full rounded-lg object-cover'
       } ${className}`}
     />
+  )
+  if (!backdrop) return image
+  return (
+    <div className={`attachment-frame ${fit === 'contain' ? 'h-full' : ''}`}>
+      <div
+        aria-hidden="true"
+        className="attachment-backdrop"
+        style={{ backgroundImage: `url("${src}")` }}
+      />
+      {image}
+    </div>
   )
 }
