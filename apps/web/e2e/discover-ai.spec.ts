@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 // Load the built ESM SDK natively; Playwright's CJS transform changes its SDK interop.
 const importSdk = new Function('url', 'return import(url)') as (
   url: string,
-) => Promise<typeof import('../../../packages/agent-sdk/dist/index.js')>
+) => Promise<typeof import('../../../packages/agent-sdk/src/index.js')>
 
 test('discover an opted-in AI, connect and receive one encrypted reply with preview units', async ({
   page,
