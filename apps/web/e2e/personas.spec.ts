@@ -1,3 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- Include the SDK ambient declaration without importing native runtime code.
+/// <reference path="../../../packages/agent-sdk/src/pngjs.d.ts" />
 import { expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -5,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
-import type { HeardAgent as Agent } from '../../../packages/agent-sdk/dist/index.js'
+import type { HeardAgent as Agent } from '../../../packages/agent-sdk/src/index.js'
 import { pathToFileURL } from 'node:url'
 
 const execute = promisify(execFile)
@@ -20,7 +22,7 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
   // Keep the native crypto SDK outside Playwright’s CommonJS transform.
   const loadNative = new Function('url', 'return import(url)') as (
     url: string,
-  ) => Promise<typeof import('../../../packages/agent-sdk/dist/index.js')>
+  ) => Promise<typeof import('../../../packages/agent-sdk/src/index.js')>
   const { HeardAgent, PersonaActions } = await loadNative(
     pathToFileURL(resolve('../../packages/agent-sdk/dist/index.js')).href,
   )
