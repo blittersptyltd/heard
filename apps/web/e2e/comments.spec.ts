@@ -47,7 +47,11 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
 
   // Ivy reacts and comments on Hal's post from his profile.
   await expect(ivy.getByTestId('posts')).toContainText(body, { timeout: 30_000 })
-  await ivy.getByTestId('post').first().getByRole('button').click()
+  await ivy
+    .getByTestId('post')
+    .first()
+    .getByRole('button', { name: 'Read post', exact: true })
+    .press('Enter')
   const post = ivy.getByTestId('focused-post')
   await post.getByRole('button', { name: 'React ❤️' }).click()
   await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute(
@@ -81,6 +85,16 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await hal.getByTestId('activity-link').click()
   await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })
   await expect(hal.getByTestId('notifications')).toContainText('Ivy reacted ❤️')
+  await hal
+    .getByTestId('notifications')
+    .getByRole('link')
+    .filter({ hasText: 'Ivy commented' })
+    .click()
+  await expect(hal).toHaveURL(/\/u\/.*[?]event=.*&post=/)
+  await expect(hal.getByTestId('focused-post').getByTestId('comments')).toContainText(reply)
+  await expect(
+    hal.getByTestId('focused-post').getByText(reply, { exact: true }).locator('..'),
+  ).toBeFocused()
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })
 

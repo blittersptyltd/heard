@@ -47,7 +47,12 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
   }, [heard, roomId])
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' })
+    const event = new URLSearchParams(window.location.search).get('event')
+    const target = event ? document.getElementById(`message-${event}`) : null
+    if (target) {
+      target.scrollIntoView({ block: 'center' })
+      target.focus({ preventScroll: true })
+    } else bottom.current?.scrollIntoView({ block: 'end' })
   }, [messages.length])
 
   async function send(event: FormEvent): Promise<void> {
@@ -101,6 +106,8 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
         {messages.map((m) => (
           <li
             key={m.eventId}
+            id={`message-${m.eventId}`}
+            tabIndex={-1}
             data-sender={m.sender === me ? 'me' : 'them'}
             className={`max-w-[80%] rounded-2xl px-4 py-2 text-base ${
               m.sender === me

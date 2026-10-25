@@ -28,3 +28,6 @@ apps/web/playwright-report
 # supabase cli local state
 supabase/.temp
 supabase/.branches
+
+# component library build
+apps/web/storybook-static

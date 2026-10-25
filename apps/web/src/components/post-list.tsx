@@ -79,7 +79,9 @@ export function PostList({
   const scope = JSON.stringify(
     (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
   )
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('post'),
+  )
   const selected = posts.find((post) => post.eventId === selectedId)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const close = useCallback(() => {
@@ -545,6 +547,19 @@ function PostItem({
   const count = room ? commentCount(room, post.eventId) : 0
   const list = room && open ? comments(room, post.eventId) : []
   const group = room ? heardGroupState(room) : null
+  const focusedComment = useRef<string | null>(null)
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get('event')
+    if (!target || focusedComment.current === target || !list.some((c) => c.eventId === target))
+      return
+    const frame = requestAnimationFrame(() => {
+      const element = document.getElementById(`comment-${target}`)
+      element?.scrollIntoView({ block: 'center' })
+      element?.focus({ preventScroll: true })
+      if (element) focusedComment.current = target
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [list])
   const showPublic = group ? group.audience === 'everyone' : !post.wasEncrypted
 
   async function onReact(key: string): Promise<void> {
@@ -739,7 +754,12 @@ function PostItem({
       {open ? (
         <div className="mt-3 space-y-3" data-testid="comments">
           {list.map((c) => (
-            <div key={c.eventId} className="flex items-start gap-2 text-sm">
+            <div
+              key={c.eventId}
+              id={`comment-${c.eventId}`}
+              tabIndex={-1}
+              className="flex items-start gap-2 rounded p-1 text-sm focus:bg-blue-500/15 focus:outline-none"
+            >
               <span className="font-medium">{room?.getMember(c.sender)?.name ?? c.sender}</span>
               <span className="min-w-0 flex-1 whitespace-pre-wrap">{c.body}</span>
             </div>

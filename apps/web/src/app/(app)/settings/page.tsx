@@ -7,7 +7,7 @@ import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { clearSession } from '@/lib/client/session'
 import { operatorRequest } from '@/lib/client/operator-api'
-import { AppHeader } from '@/components/app-header'
+import { SettingsShell } from '@/components/settings-shell'
 import { ShareLink } from '@/components/share-link'
 import { NotificationsToggle } from '@/components/notifications-toggle'
 import { AppearanceSelector } from '@/components/appearance'
@@ -51,19 +51,22 @@ export default function SettingsPage() {
     ...(operator ? [['/operator', 'heard admin', 'Settings and reports', 'admin-link']] : []),
   ]
   return (
-    <main className="settings-shell">
-      <AppHeader heard={heard} profile={profile} />
-      <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
-        <h1 className="text-3xl font-semibold">Settings</h1>
+    <SettingsShell
+      heard={heard}
+      title="Settings"
+      intro="Your profile, preferences and account."
+      active="/settings"
+    >
+      <div className="space-y-6">
         {(error || failure) && <p role="alert">{error ?? failure}</p>}
         <AppearanceSelector />
-        <div className="divide-y divide-gray-200 rounded-2xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+        <div className="settings-card-grid">
           {links.map(([href, label, description, id]) => (
             <Link
               key={href}
               href={href!}
               data-testid={id}
-              className="flex flex-wrap items-center justify-between gap-2 p-5"
+              className="flex flex-col gap-2 rounded-2xl border border-gray-200 p-5 hover:bg-gray-500/5 dark:border-gray-800"
             >
               <span className="font-medium">{label}</span>
               <span className="text-sm text-gray-500 dark:text-gray-400">{description}</span>
@@ -137,6 +140,6 @@ export default function SettingsPage() {
           {busy ? 'Signing out…' : 'Sign out'}
         </button>
       </div>
-    </main>
+    </SettingsShell>
   )
 }

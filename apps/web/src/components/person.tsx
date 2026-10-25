@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
@@ -38,16 +39,18 @@ export function PersonRow({
   displayName,
   avatarUrl,
   children,
+  href,
 }: {
   heard: HeardClient | null
   userId: string
   displayName: string | null
   avatarUrl: string | null
+  href?: string
   children?: React.ReactNode
 }) {
   const name = displayName ?? userId
-  return (
-    <li className="flex items-center gap-3 py-3">
+  const content = (
+    <>
       <Avatar heard={heard} mxc={avatarUrl} name={name} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">
@@ -57,6 +60,18 @@ export function PersonRow({
         <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
       </div>
       {children}
+    </>
+  )
+  return href ? (
+    <li>
+      <Link
+        href={href}
+        className="flex items-center gap-3 rounded-lg py-3 hover:bg-gray-500/10 focus-visible:outline-2"
+      >
+        {content}
+      </Link>
     </li>
+  ) : (
+    <li className="flex items-center gap-3 py-3">{content}</li>
   )
 }

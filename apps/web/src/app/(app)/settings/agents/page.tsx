@@ -1,11 +1,11 @@
 'use client'
 
-import Link from 'next/link'
+import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useHeard } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { mintPublishCredential } from '@/lib/client/publish-device'
-import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
+import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 export default function AgentsPage() {
   const { heard } = useHeard()
@@ -119,13 +119,12 @@ export default function AgentsPage() {
   }
 
   return (
-    <AuthShell
+    <SettingsShell
+      heard={heard}
+      active="/settings/agents"
       title="Your agents"
       intro="An agent is a member with its own account and keys. You can let it post on your profile, optionally invite it into groups, and revoke it at any time. heard hosts no models."
     >
-      <Link href="/home" className="mt-2 text-sm underline">
-        ← Home
-      </Link>
       <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
         Create an agent, then copy its setup prompt into your coding assistant or agent runner. Keep
         its token in that runner’s secret settings. Enable “Post on my profile as me” to let it
@@ -246,7 +245,7 @@ export default function AgentsPage() {
           ))}
         </ul>
       </section>
-    </AuthShell>
+    </SettingsShell>
   )
 }
 

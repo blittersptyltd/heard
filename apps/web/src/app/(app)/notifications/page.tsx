@@ -1,8 +1,15 @@
 'use client'
 
-import Link from 'next/link'
+import { SettingsShell } from '@/components/settings-shell'
 import { useEffect } from 'react'
-import { localpart, markNotificationsSeen, notifications, notificationsSeenAt } from '@heard/core'
+import {
+  heardGroupState,
+  roomPosts,
+  localpart,
+  markNotificationsSeen,
+  notifications,
+  notificationsSeenAt,
+} from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
 import { ConnectionRequests } from '@/components/connection-requests'
@@ -23,11 +30,11 @@ export default function NotificationsPage() {
   }, [heard])
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
-      <Link href="/home" className="mb-4 -ml-2 self-start text-sm text-gray-500">
-        ← Home
-      </Link>
-      <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
+    <SettingsShell
+      heard={heard}
+      title="Activity"
+      intro="Comments, reactions, mentions and connection requests."
+    >
       {requests > 0 ? (
         <section className="mt-6">
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
@@ -48,6 +55,22 @@ export default function NotificationsPage() {
           {list.map((n) => {
             const room = heard?.matrix.getRoom(n.roomId)
             const member = room?.getMember(n.from)
+            const kind = room ? heardGroupState(room)?.kind : null
+            const postId = n.postId ?? (kind === 'shared' ? n.eventId : null)
+            const author =
+              room && postId ? roomPosts(room).find((p) => p.eventId === postId)?.author : null
+            const alias = room?.getCanonicalAlias()
+            const owner = author ?? alias?.match(/^#[up]\.([^:]+):/)?.[1]
+            const base =
+              kind === 'shared'
+                ? `/g/${encodeURIComponent(n.roomId)}`
+                : kind === 'dm' || !owner
+                  ? `/dm/${encodeURIComponent(n.roomId)}`
+                  : `/u/${encodeURIComponent(localpart(owner))}`
+            const query = new URLSearchParams({
+              event: n.eventId,
+              ...(postId ? { post: postId } : {}),
+            })
             const label =
               n.kind === 'comment'
                 ? 'commented'
@@ -57,6 +80,7 @@ export default function NotificationsPage() {
             return (
               <PersonRow
                 key={n.eventId}
+                href={`${base}?${query}`}
                 heard={heard}
                 userId={n.from}
                 displayName={`${member?.name ?? localpart(n.from)} ${label}`}
@@ -71,6 +95,6 @@ export default function NotificationsPage() {
           })}
         </ul>
       )}
-    </main>
+    </SettingsShell>
   )
 }

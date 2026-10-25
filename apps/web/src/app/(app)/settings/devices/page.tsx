@@ -1,10 +1,10 @@
 'use client'
 
-import Link from 'next/link'
+import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import { listDevices, signOutDevice, type DeviceSummary } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
-import { AuthShell, FormError } from '@/components/auth-form'
+import { FormError } from '@/components/auth-form'
 
 export default function DevicesPage() {
   const { heard } = useHeard()
@@ -39,17 +39,17 @@ export default function DevicesPage() {
   }
 
   return (
-    <AuthShell
+    <SettingsShell
+      heard={heard}
+      active="/settings/devices"
       title="Your devices"
       intro="Every device signed in as you. Verified devices hold your keys; unverified ones cannot read your history until you approve them."
     >
-      <Link href="/home" className="mt-2 text-sm underline">
-        ← Home
-      </Link>
       <FormError message={error} />
+      {devices === null && !error && <p role="status">Loading your devices…</p>}
       <ul data-testid="devices" className="mt-6 divide-y divide-gray-200 dark:divide-gray-800">
         {(devices ?? []).map((d) => (
-          <li key={d.deviceId} data-testid="device-row" className="flex items-center gap-3 py-3">
+          <li key={d.deviceId} data-testid="device-row" className="workspace-device-row">
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">
                 {d.displayName ?? d.deviceId}
@@ -79,6 +79,6 @@ export default function DevicesPage() {
           </li>
         ))}
       </ul>
-    </AuthShell>
+    </SettingsShell>
   )
 }

@@ -1,0 +1,82 @@
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+
+export const SETTINGS_SECTIONS = [
+  { href: '/settings', label: 'Overview' },
+  { href: '/welcome', label: 'Profile' },
+  { href: '/settings/devices', label: 'Devices' },
+  { href: '/agents', label: 'Connect an agent' },
+  { href: '/settings/agents', label: 'Your assistants' },
+  { href: '/security', label: 'Security' },
+  { href: '/settings/data', label: 'Your data' },
+]
+
+/** Presentational page frame: stories and real pages share the same layout. */
+export function WorkspaceLayout({
+  title,
+  intro,
+  header,
+  active,
+  children,
+  leading,
+}: {
+  title: string
+  intro?: string
+  header: ReactNode
+  active?: string
+  children: ReactNode
+  leading?: ReactNode
+}) {
+  return (
+    <div className="workspace-shell">
+      <a href="#workspace-content" className="workspace-skip">
+        Skip to content
+      </a>
+      {header}
+      <div className={`workspace-grid ${active ? '' : 'workspace-grid-single'}`}>
+        {active && (
+          <nav aria-label="Settings sections" className="workspace-sections">
+            <p className="workspace-nav-label">Settings</p>
+            <div>
+              {SETTINGS_SECTIONS.map((section) => (
+                <Link
+                  key={section.href}
+                  href={section.href}
+                  aria-current={active === section.href ? 'page' : undefined}
+                >
+                  {section.label}
+                </Link>
+              ))}
+            </div>
+          </nav>
+        )}
+        <main id="workspace-content" tabIndex={-1} className="workspace-content">
+          {leading}
+          <header className="workspace-title">
+            <h1>{title}</h1>
+            {intro && <p>{intro}</p>}
+          </header>
+          <div className="workspace-body">{children}</div>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+export function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string
+  description?: string
+  children: ReactNode
+}) {
+  return (
+    <section className="settings-section">
+      <h2>{title}</h2>
+      {description && <p className="settings-description">{description}</p>}
+      <div className="settings-section-body">{children}</div>
+    </section>
+  )
+}

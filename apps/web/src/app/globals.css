@@ -676,3 +676,216 @@ body {
   border-radius: 9999px;
   background: #222;
 }
+
+/* Account pages share a responsive content frame, separate from authentication. */
+:root {
+  --workspace-width: 80rem;
+  --workspace-border: #8883;
+  --workspace-surface: #88888808;
+}
+.workspace-shell {
+  min-height: 100dvh;
+  padding: 0 1rem calc(6rem + env(safe-area-inset-bottom));
+}
+.workspace-shell > .app-header {
+  max-width: var(--workspace-width);
+  margin-inline: auto;
+}
+.workspace-grid {
+  max-width: var(--workspace-width);
+  margin: 0 auto;
+  padding-top: 1rem;
+}
+.workspace-content {
+  min-width: 0;
+  outline: none;
+}
+.workspace-title {
+  margin-bottom: 1.5rem;
+}
+.workspace-title h1 {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.workspace-title p {
+  max-width: 65ch;
+  margin-top: 0.5rem;
+  opacity: 0.72;
+  line-height: 1.6;
+}
+.workspace-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.workspace-body > * {
+  min-width: 0;
+}
+.workspace-body input,
+.workspace-body textarea,
+.workspace-body select {
+  max-width: 100%;
+}
+.workspace-body button,
+.workspace-sections a {
+  min-height: 44px;
+}
+.workspace-body p,
+.workspace-body code {
+  overflow-wrap: anywhere;
+}
+.workspace-nav-label {
+  display: none;
+}
+.workspace-sections {
+  margin: 0 -1rem 1.5rem;
+  padding: 0 1rem;
+  overflow-x: auto;
+}
+.workspace-sections > div {
+  display: flex;
+  gap: 0.375rem;
+  width: max-content;
+}
+.workspace-sections a {
+  display: flex;
+  align-items: center;
+  padding: 0.65rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.workspace-sections a[aria-current='page'] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.workspace-sections a:hover:not([aria-current]) {
+  background: var(--workspace-surface);
+}
+.workspace-sections a:focus-visible,
+.workspace-body button:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 3px;
+}
+.settings-section {
+  border: 1px solid var(--workspace-border);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  min-width: 0;
+}
+.settings-section h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.settings-description {
+  margin-top: 0.5rem;
+  opacity: 0.72;
+  line-height: 1.6;
+}
+.settings-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  min-width: 0;
+}
+.settings-card-grid {
+  display: grid;
+  gap: 1rem;
+}
+.workspace-form {
+  max-width: 44rem;
+  width: 100%;
+}
+.workspace-skip {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  transform: translateY(-200%);
+  z-index: 100;
+  background: var(--background);
+  padding: 0.75rem;
+}
+.workspace-skip:focus {
+  transform: none;
+}
+.workspace-device-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 1rem 0;
+}
+.workspace-device-row > div {
+  grid-column: 1 / -1;
+}
+.workspace-device-row button {
+  padding: 0.5rem 0.75rem;
+}
+@media (min-width: 768px) {
+  .workspace-shell {
+    padding-inline: 2rem;
+  }
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr);
+    gap: 2rem;
+    padding-top: 2rem;
+  }
+  .workspace-sections {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    align-self: start;
+    position: sticky;
+    top: 1.5rem;
+  }
+  .workspace-sections > div {
+    width: auto;
+    flex-direction: column;
+  }
+  .workspace-nav-label {
+    display: block;
+    margin: 0 1rem 1rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    opacity: 0.6;
+  }
+  .workspace-grid-single {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 60rem;
+  }
+  .workspace-device-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .workspace-device-row > div {
+    grid-column: auto;
+  }
+}
+@media (min-width: 1024px) {
+  .workspace-shell {
+    padding-bottom: 3rem;
+  }
+  .workspace-grid {
+    grid-template-columns: 14rem minmax(0, 1fr);
+    gap: 3rem;
+    padding-top: 2.5rem;
+  }
+  .workspace-grid-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settings-section {
+    padding: 1.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-shell * {
+    scroll-behavior: auto;
+  }
+}

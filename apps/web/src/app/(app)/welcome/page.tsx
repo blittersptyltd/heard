@@ -1,5 +1,6 @@
 'use client'
 
+import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor } from '@/components/profile-editor'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -98,8 +99,11 @@ export default function WelcomePage() {
 
   const initial = (displayName.trim() || '?').charAt(0).toUpperCase()
 
+  const Shell = canLeave ? SettingsShell : AuthShell
   return (
-    <AuthShell
+    <Shell
+      heard={heard}
+      active="/welcome"
       title={canLeave ? 'Edit profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
       leading={
@@ -116,7 +120,7 @@ export default function WelcomePage() {
         ) : null
       }
     >
-      <form onSubmit={onSubmit} className="mt-8 space-y-6" noValidate>
+      <form onSubmit={onSubmit} className="workspace-form mt-8 space-y-6" noValidate>
         <div className="flex items-center gap-4">
           <label
             htmlFor="photo"
@@ -170,7 +174,11 @@ export default function WelcomePage() {
           </SecondaryButton>
         ) : null}
       </form>
-      {heard && canLeave && <ProfileEditor heard={heard} />}
-    </AuthShell>
+      {heard && canLeave && (
+        <div className="workspace-form">
+          <ProfileEditor heard={heard} />
+        </div>
+      )}
+    </Shell>
   )
 }
