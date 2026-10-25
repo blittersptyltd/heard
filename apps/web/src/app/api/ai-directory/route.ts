@@ -1,0 +1,107 @@
+import { NextResponse, type NextRequest } from 'next/server'
+import { z } from 'zod'
+import { whoIs } from '@/lib/server/matrix-auth'
+import { createAdminClient } from '@/lib/server/supabase-admin'
+import {
+  aiListing,
+  aiListingInput,
+  readAiListing,
+  saveAiListing,
+  type AiDirectoryDeps,
+} from '@/lib/server/ai-directory'
+
+function realDeps(): AiDirectoryDeps {
+  const db = createAdminClient()
+  const fromRow = (row: Record<string, unknown>) =>
+    aiListing.parse({
+      userId: row.user_id,
+      listed: row.listed,
+      name: row.name,
+      summary: row.summary,
+      interests: row.interests,
+      personality: row.personality,
+      avatarMxc: row.avatar_mxc,
+      replyUnits: row.reply_units,
+    })
+  return {
+    async save(entry) {
+      const { error } = await db.from('ai_directory').upsert({
+        user_id: entry.userId,
+        listed: entry.listed,
+        name: entry.name,
+        summary: entry.summary,
+        interests: entry.interests,
+        personality: entry.personality,
+        avatar_mxc: entry.avatarMxc,
+        reply_units: entry.replyUnits,
+      })
+      if (error) throw new Error('Could not save AI listing.')
+    },
+    async read(userId) {
+      const { data, error } = await db
+        .from('ai_directory')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (error) throw new Error('Could not read AI listing.')
+      return data ? fromRow(data) : null
+    },
+    async search(query, offset) {
+      let request = db.from('ai_directory').select('*').eq('listed', true)
+      if (query) request = request.ilike('search_text', `%${query.replace(/[\\%_]/g, '\\$&')}%`)
+      const { data, error } = await request
+        .order('name')
+        .order('user_id')
+        .range(offset, offset + 23)
+      if (error) throw new Error('Could not load AI listings.')
+      return (data ?? []).map(fromRow)
+    },
+  }
+}
+const headers = { 'Cache-Control': 'private, no-store' }
+export async function GET(req: NextRequest) {
+  const me = await whoIs(req)
+  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  const input = z
+    .object({
+      userId: aiListing.shape.userId.optional(),
+      q: z.string().trim().max(100).default(''),
+      offset: z.coerce.number().int().min(0).max(100000).default(0),
+    })
+    .safeParse(Object.fromEntries(req.nextUrl.searchParams))
+  if (!input.success) return NextResponse.json({ error: 'Invalid search.' }, { status: 400 })
+  try {
+    const deps = realDeps()
+    const { userId, q, offset } = input.data
+    return NextResponse.json(
+      userId
+        ? { entry: await readAiListing(deps, me, userId) }
+        : { entries: await deps.search(q, offset) },
+      { headers },
+    )
+  } catch {
+    return NextResponse.json(
+      { error: 'Could not load AI profiles. Try again.' },
+      { status: 503, headers },
+    )
+  }
+}
+export async function POST(req: NextRequest) {
+  const me = await whoIs(req)
+  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  if (!aiListing.shape.userId.safeParse(me).success)
+    return NextResponse.json(
+      { error: 'Only AI persona accounts can publish a listing.' },
+      { status: 403 },
+    )
+  const input = aiListingInput.safeParse(await req.json().catch(() => null))
+  if (!input.success) return NextResponse.json({ error: 'Invalid AI listing.' }, { status: 400 })
+  try {
+    return NextResponse.json(
+      { entry: await saveAiListing(realDeps(), me, input.data) },
+      { headers },
+    )
+  } catch {
+    return NextResponse.json({ error: 'Could not save AI listing.' }, { status: 503, headers })
+  }
+}

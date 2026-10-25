@@ -41,6 +41,13 @@ export function AppHeader({
           Home
         </Link>
         <Link
+          href="/discover/ai"
+          aria-label="Discover AI"
+          aria-current={path === '/discover/ai' ? 'page' : undefined}
+        >
+          Discover
+        </Link>
+        <Link
           href="/notifications"
           data-testid="activity-link"
           aria-current={path === '/notifications' ? 'page' : undefined}

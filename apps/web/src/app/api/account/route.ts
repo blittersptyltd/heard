@@ -24,6 +24,8 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
         }).catch(() => undefined)
     }
     const db = createAdminClient()
+    const listing = await db.from('ai_directory').delete().eq('user_id', me)
+    if (listing.error) throw new Error('Could not remove AI listing.')
     await db.from('agents').delete().eq('owner_user_id', me)
     await db.from('invites').delete().eq('created_by', me)
     return NextResponse.json({ ok: true })

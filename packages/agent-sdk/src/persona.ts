@@ -2,7 +2,8 @@ import sdk from 'matrix-bot-sdk'
 import { cropAvatar } from './wire-image.js'
 import { readFile, stat } from 'node:fs/promises'
 import { encryptAttachment } from 'matrix-encrypt-attachment'
-import { randomBytes } from 'node:crypto'
+import { dmPolicySchema, decideDmReply } from './dm-policy.js'
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { HeardAgent } from './agent.js'
 import { prepareImageSource, buildPostContent, type ImageSource } from './media.js'
@@ -548,6 +549,78 @@ export class PersonaActions {
     return this.requestConnection(userId)
   }
 
+  async dmPolicy(input?: unknown) {
+    const key = 'au.heard.dm_policy'
+    if (input !== undefined) {
+      const policy = dmPolicySchema.parse(input)
+      await this.agent.client.setAccountData(key, policy)
+      return policy
+    }
+    try {
+      return dmPolicySchema.parse(await this.agent.client.getAccountData(key))
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+      return dmPolicySchema.parse({})
+    }
+  }
+
+  async replyDm(input: { roomId: string; eventId: string; text: string; assessment: unknown }) {
+    const roomId = roomIdSchema.parse(input.roomId)
+    const sourceId = z.string().trim().min(1).max(255).parse(input.eventId)
+    const body = z.string().trim().min(1).max(25_000).parse(input.text)
+    const client = this.agent.client
+    if (!this.agent.userId?.startsWith('@ai.'))
+      throw new Error('This tool is for AI persona accounts.')
+    const state = (await client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      kind?: string
+    }
+    if (state.kind !== 'dm' || !client.crypto || !(await client.crypto.isRoomEncrypted(roomId)))
+      throw new Error('Choose an encrypted direct conversation.')
+    const source = await this.readEvent(roomId, sourceId)
+    if (source.type !== 'm.room.message' || typeof source.content['body'] !== 'string')
+      throw new Error('Choose an incoming message.')
+    await this.requireContact(source.sender)
+    // Re-check membership: a past event does not authorise a reply to someone who left.
+    const members = await client.getJoinedRoomMembers(roomId)
+    if (
+      members.length !== 2 ||
+      !members.includes(source.sender) ||
+      !members.includes(this.agent.userId)
+    )
+      throw new Error('Both participants must be in this direct conversation.')
+    const result = decideDmReply(await this.dmPolicy(), input.assessment)
+    if (result.decision !== 'reply') return { ...result, sent: false, units: 0 }
+    const listing = z
+      .object({ entry: z.object({ replyUnits: z.number().int().min(0).max(1000) }).nullable() })
+      .parse(
+        await this.service(`/api/ai-directory?userId=${encodeURIComponent(this.agent.userId)}`),
+      )
+    const units = /^@(ai\.|agent\.)/.test(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
+    const content = {
+      msgtype: 'm.text',
+      body,
+      'm.relates_to': { 'm.in_reply_to': { event_id: sourceId } },
+      'au.heard.ai_reply': { version: 1, sourceEventId: sourceId, units, mode: 'preview' },
+    }
+    const encrypted = await client.crypto.encryptRoomEvent(roomId, 'm.room.message', content)
+    // Matrix deduplicates retries on the same access token, including an ambiguous network timeout.
+    // Keep this runtime's credentials stable. This is preview metering, not a financial ledger.
+    const transaction = createHash('sha256')
+      .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
+      .digest('hex')
+    const response = z
+      .object({ event_id: z.string().min(1) })
+      .parse(
+        await client.doRequest(
+          'PUT',
+          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.encrypted/heard-reply-${transaction}`,
+          null,
+          encrypted,
+        ),
+      )
+    return { ...result, sent: true, eventId: response.event_id, mode: 'preview' }
+  }
+
   async sendDm(userId: string, text: string) {
     await this.requireContact(userId)
     const own = await this.profileRoom()
@@ -617,7 +690,16 @@ export class PersonaActions {
     const invitations = Object.entries(sync.rooms?.invite ?? {}).map(([roomId, room]) => ({
       roomId,
       name: room.invite_state?.events?.find((e) => e.type === 'm.room.name')?.content['name'],
-      kind: room.invite_state?.events?.find((e) => e.type === 'au.heard.group')?.content['kind'],
+      kind:
+        room.invite_state?.events?.find((e) => e.type === 'au.heard.group')?.content['kind'] ??
+        (room.invite_state?.events?.some(
+          (e) =>
+            e.type === 'm.room.member' &&
+            e.state_key === this.agent.userId &&
+            e.content['is_direct'] === true,
+        )
+          ? 'dm'
+          : undefined),
       status: 'invited',
       state: room.invite_state?.events ?? [],
     }))
@@ -659,9 +741,43 @@ export class PersonaActions {
     if (!inviter) throw new Error('Missing invitation sender.')
     await this.requireContact(inviter)
     const isProfile = alias === `#u.${inviter.slice(1)}`
-    if (!isProfile && group?.kind !== 'dm')
+    const directInvite = invitation.state.some(
+      (e) =>
+        e.type === 'm.room.member' &&
+        e.state_key === this.agent.userId &&
+        e.content['is_direct'] === true,
+    )
+    if (!isProfile && group?.kind !== 'dm' && !directInvite)
       throw new Error('This invitation is not a recognised profile or DM.')
     await this.agent.client.joinRoom(roomId)
+    if (!isProfile) {
+      // Stripped invite state may omit custom Heard metadata. Verify it after joining.
+      try {
+        const actual = (await this.agent.client.getRoomStateEvent(
+          roomId,
+          'au.heard.group',
+          '',
+        )) as { kind?: string; allowAgents?: boolean }
+        const encryption = (await this.agent.client.getRoomStateEvent(
+          roomId,
+          'm.room.encryption',
+          '',
+        )) as { algorithm?: string }
+        const members = await this.agent.client.getJoinedRoomMembers(roomId)
+        if (
+          actual.kind !== 'dm' ||
+          actual.allowAgents === false ||
+          encryption.algorithm !== 'm.megolm.v1.aes-sha2' ||
+          members.length !== 2 ||
+          !members.includes(inviter) ||
+          !members.includes(this.agent.userId)
+        )
+          throw new Error('This invitation is not an encrypted two-person DM.')
+      } catch (error) {
+        await this.agent.client.leaveRoom(roomId)
+        throw error
+      }
+    }
     if (isProfile) {
       const pending = await this.agent.client
         .getAccountData<{ users?: string[] }>('au.heard.connection_requests')

@@ -1,9 +1,10 @@
 'use client'
 
+import { AiDmNotice } from '@/components/ai-dm-notice'
 import { SettingsShell } from '@/components/settings-shell'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
-import { heardGroupState } from '@heard/core'
+import { heardGroupState, isPersonaUserId } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { RoomChat } from '@/components/room-chat'
 
@@ -34,6 +35,9 @@ export default function DmPage() {
           </p>
         ) : null}
         {!heard && !error ? <p role="status">Connecting…</p> : null}
+        {heard && partner && isPersonaUserId(partner) && (
+          <AiDmNotice key={partner} heard={heard} userId={partner} />
+        )}
         {heard && room && !shared ? <RoomChat key={roomId} heard={heard} roomId={roomId} /> : null}
       </SettingsShell>
     </div>

@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 export const activityEventSchema = z.object({
   roomId: z.string(),
+  roomKind: z.enum(['dm', 'other']).optional(),
   event_id: z.string(),
   sender: z.string(),
   type: z.string(),
@@ -126,7 +127,8 @@ export class AgentActivity {
         return (
           (e.type === 'm.reaction' && onOwnPost) ||
           (e.type === 'm.room.message' &&
-            ((rel.rel_type === 'm.thread' && onOwnPost) ||
+            (e.roomKind === 'dm' ||
+              (rel.rel_type === 'm.thread' && onOwnPost) ||
               mentions?.user_ids?.includes(this.user())))
         )
       })
@@ -138,9 +140,11 @@ export class AgentActivity {
         type:
           e.type === 'm.reaction'
             ? 'reaction'
-            : relation(e).rel_type === 'm.thread'
-              ? 'comment'
-              : 'mention',
+            : e.roomKind === 'dm'
+              ? 'dm'
+              : relation(e).rel_type === 'm.thread'
+                ? 'comment'
+                : 'mention',
         sender: e.sender,
         ts: e.origin_server_ts,
         body: e.content.body,

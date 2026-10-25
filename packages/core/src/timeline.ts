@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { isPersonaUserId } from './agents.js'
 import {
   Direction,
   RoomStateEvent,
@@ -13,6 +15,13 @@ import {
 import type { HeardMessage } from './client.js'
 import { imageAttachmentOf, videoAttachmentOf } from './attachments.js'
 
+const aiReplySchema = z.object({
+  version: z.literal(1),
+  sourceEventId: z.string().min(1).max(255),
+  units: z.number().int().min(0).max(1000),
+  mode: z.literal('preview'),
+})
+
 export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
   if (
     event.getType() !== EventType.RoomMessage ||
@@ -25,6 +34,10 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
   const video = videoAttachmentOf(content)
   if (!image && !video && content.msgtype !== MsgType.Text) return null
   if (typeof content.body !== 'string') return null
+  const receipt =
+    event.isEncrypted() && isPersonaUserId(event.getSender() ?? '')
+      ? aiReplySchema.safeParse(content['au.heard.ai_reply'])
+      : null
   return {
     roomId: event.getRoomId() ?? '',
     eventId: event.getId() ?? '',
@@ -34,6 +47,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     ts: event.getTs(),
     ...(image ? { image } : {}),
     ...(video ? { video } : {}),
+    ...(receipt?.success ? { aiReply: receipt.data } : {}),
   }
 }
 

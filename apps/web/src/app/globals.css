@@ -334,6 +334,8 @@ body {
     padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
   }
   .app-nav a {
+    padding-inline: 0.4rem;
+    font-size: 0.8rem;
     min-height: 44px;
     display: flex;
     align-items: center;
@@ -963,7 +965,7 @@ body {
   border-top: 1px solid var(--workspace-border);
   background: var(--background);
 }
-.chat-composer input[aria-label="Message"] {
+.chat-composer input[aria-label='Message'] {
   flex-basis: 50%;
 }
 .chat-composer > :first-child {
@@ -980,7 +982,7 @@ body {
   .chat-composer {
     display: flex;
   }
-  .chat-composer input[aria-label="Message"] {
+  .chat-composer input[aria-label='Message'] {
     flex-basis: auto;
   }
 }

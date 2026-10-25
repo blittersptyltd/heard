@@ -196,3 +196,45 @@ describe('retry-safe connections', () => {
     expect(client.doRequest).not.toHaveBeenCalled()
   })
 })
+
+it('accepts a stripped direct invite only after verifying encrypted two-person DM state', async () => {
+  const { actions, client } = setup()
+  vi.spyOn(actions, 'requests').mockResolvedValue({
+    connections: [],
+    currentConnections: [],
+    invitations: [
+      {
+        roomId: '!dm:local',
+        name: undefined,
+        kind: 'dm',
+        status: 'invited',
+        state: [
+          {
+            type: 'm.room.member',
+            sender: '@person:local',
+            state_key: '@ai.salem:local',
+            content: { membership: 'invite', is_direct: true },
+          },
+        ],
+      },
+    ],
+  })
+  const extended = Object.assign(client, {
+    getJoinedRoomMembers: vi.fn(async () => ['@person:local', '@ai.salem:local']),
+    leaveRoom: vi.fn(),
+    setAccountData: vi.fn(),
+  })
+  client.getRoomStateEvent.mockImplementation(
+    async (...args: unknown[]) =>
+      (args[1] === 'au.heard.group'
+        ? { kind: 'dm', allowAgents: true }
+        : { algorithm: 'm.megolm.v1.aes-sha2' }) as never,
+  )
+  await actions.acceptInvitation('!dm:local')
+  expect(extended.setAccountData).toHaveBeenCalledWith('m.direct', {
+    '@person:local': ['!dm:local'],
+  })
+  client.getRoomStateEvent.mockResolvedValue({ kind: 'shared', allowAgents: true })
+  await expect(actions.acceptInvitation('!dm:local')).rejects.toThrow('two-person DM')
+  expect(extended.leaveRoom).toHaveBeenCalledWith('!dm:local')
+})

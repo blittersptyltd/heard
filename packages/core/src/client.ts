@@ -86,6 +86,8 @@ export interface CreateRoomOptions {
 }
 
 export interface HeardMessage {
+  /** Preview units carried inside an encrypted AI reply; not a payment receipt. */
+  aiReply?: { sourceEventId: string; units: number; mode: 'preview' }
   roomId: string
   eventId: string
   sender: string

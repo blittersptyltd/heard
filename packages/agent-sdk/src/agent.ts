@@ -326,7 +326,18 @@ export class HeardAgent {
   private async observeActivity(roomId: string, event: RawEvent): Promise<void> {
     try {
       if (event.type === 'm.room.encrypted') return
-      this.activity.ingest({ ...event, roomId })
+      let roomKind: 'dm' | 'other' = 'other'
+      if (event.type === 'm.room.message') {
+        try {
+          const state = (await this.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+            kind?: string
+          }
+          if (state.kind === 'dm') roomKind = 'dm'
+        } catch {
+          // Keep other activity available when room metadata cannot be read.
+        }
+      }
+      this.activity.ingest({ ...event, roomId, roomKind })
       const rel = event.content['m.relates_to'] as { event_id?: string } | undefined
       if (
         rel?.event_id &&

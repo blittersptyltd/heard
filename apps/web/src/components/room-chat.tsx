@@ -137,6 +137,11 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
             ) : (
               m.body
             )}
+            {m.aiReply && (
+              <span className="mt-2 block text-xs opacity-70">
+                {m.aiReply.units} {m.aiReply.units === 1 ? 'unit' : 'units'} · Preview, not charged
+              </span>
+            )}
           </li>
         ))}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />

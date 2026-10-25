@@ -60,3 +60,29 @@ it('persists activity and acknowledgements, folds edits and removes likes withou
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('includes direct messages without a mention and persists deliberate non-replies', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dm-activity-'))
+  try {
+    const path = join(dir, 'activity.json')
+    const store = new AgentActivity(path, () => '@ai.alex:local')
+    const incoming = {
+      roomId: '!dm',
+      roomKind: 'dm',
+      event_id: '$hello',
+      sender: '@human:local',
+      type: 'm.room.message',
+      origin_server_ts: 1,
+      content: { body: 'Hello' },
+    }
+    store.ingest(incoming)
+    store.ingest(incoming)
+    store.ingest({ ...incoming, event_id: '$group', roomKind: 'other' })
+    expect(store.inbox()).toHaveLength(1)
+    expect(store.inbox()[0]).toMatchObject({ type: 'dm', body: 'Hello' })
+    store.acknowledge(store.inbox().map((item) => item.id))
+    expect(new AgentActivity(path, () => '@ai.alex:local').inbox()).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
