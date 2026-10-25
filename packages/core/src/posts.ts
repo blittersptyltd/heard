@@ -353,7 +353,7 @@ export function roomPosts(room: Room): HeardPost[] {
   return posts.sort((a, b) => b.ts - a.ts)
 }
 
-/** Every profile room we can read: ours (both audiences) plus the ones we joined or follow. */
+/** Readable profile rooms and joined groups. DMs never enter Home. */
 export function feedRooms(client: MatrixClient): Room[] {
   const own = getProfileRoom(client)
   const ownPublic = getPublicProfileRoom(client)
@@ -363,16 +363,20 @@ export function feedRooms(client: MatrixClient): Room[] {
     .filter(
       (room) =>
         room.getMyMembership() === KnownMembership.Join &&
-        heardGroupState(room)?.kind === 'profile',
+        ['profile', 'shared'].includes(heardGroupState(room)?.kind ?? ''),
     )
     .filter((room) => !mine.has(room.roomId))
   return [...[own, ownPublic].filter((r): r is Room => r !== null), ...others]
 }
 
-/** Merged feed across every profile room, newest first. */
+/** Profile feed plus our own group posts, newest first. */
 export function feed(client: MatrixClient): HeardPost[] {
   return feedRooms(client)
-    .flatMap(roomPosts)
+    .flatMap((room) =>
+      roomPosts(room).filter(
+        (post) => heardGroupState(room)?.kind !== 'shared' || post.author === client.getUserId(),
+      ),
+    )
     .sort((a, b) => b.ts - a.ts)
 }
 
@@ -397,7 +401,7 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
   }
   for (const room of feedRooms(client)) room.getLiveTimeline().getEvents().forEach(watchDecryption)
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
-    if (!room || heardGroupState(room)?.kind !== 'profile') return
+    if (!room || !['profile', 'shared'].includes(heardGroupState(room)?.kind ?? '')) return
     watchDecryption(event)
     onChange()
   }

@@ -305,6 +305,15 @@ function FeedPost({
         )}
         {post.via && <ViaChip via={post.via} />}
       </div>
+      {room && heardGroupState(room)?.kind === 'shared' && (
+        <Link
+          href={`/g/${encodeURIComponent(post.roomId)}`}
+          data-testid="post-group-link"
+          className="block px-4 pb-3 text-xs text-gray-500 underline dark:text-gray-400"
+        >
+          In {room.name || 'Group'}
+        </Link>
+      )}
       {post.images.length > 0 && (
         <div className="mobile-post-media">
           <PostImages heard={heard} images={post.images} />

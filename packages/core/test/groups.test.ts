@@ -13,6 +13,7 @@ import {
   canDeletePost,
   comments,
   roomPosts,
+  feed,
   comment,
   groupJoinMode,
   groupJoinRequests,
@@ -112,6 +113,8 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
       author: bob.userId,
       wasEncrypted: true,
     })
+    expect(feed(bob.matrix)).toContainEqual(expect.objectContaining({ eventId: posted }))
+    expect(feed(alice.matrix).some((p) => p.eventId === posted)).toBe(false)
     await comment(bob.matrix, roomId, posted, 'A reply, not another card')
     await waitFor(async () =>
       room

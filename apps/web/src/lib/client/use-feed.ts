@@ -10,7 +10,7 @@ import {
   type HeardPost,
 } from '@heard/core'
 
-/** Merged feed across every profile room, live. PostList loads history as its sentinel enters view. */
+/** Profile feed and your own group posts, live. PostList loads history as its sentinel enters view. */
 export function useFeed(heard: HeardClient | null): {
   posts: HeardPost[]
 } {

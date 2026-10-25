@@ -75,6 +75,17 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.screenshot({ path: '/tmp/heard-group-desktop.png', fullPage: true })
   await dan.screenshot({ path: '/tmp/heard-group-mobile.png', fullPage: true })
 
+  // Home includes our group posts, but My page is profile-only.
+  const danGroupUrl = dan.url()
+  await dan.goto('/home')
+  await expect(dan.getByTestId('posts')).toContainText(hello)
+  await expect(dan.getByTestId('posts')).not.toContainText(reply)
+  await expect(dan.getByTestId('post-group-link').first()).toHaveText('In Family')
+  await dan.getByRole('link', { name: 'My page', exact: true }).click()
+  await expect(dan).toHaveURL(/\/u\//)
+  await expect(dan.getByTestId('posts')).not.toContainText(hello)
+  await dan.goto(danGroupUrl)
+
   // Authors edit in place; a group creator can delete another member's post.
   await dan.setViewportSize({ width: 1440, height: 1000 })
   await dan.getByRole('button', { name: `Open post: ${hello}`, exact: true }).press('Enter')
