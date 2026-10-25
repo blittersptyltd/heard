@@ -42,6 +42,7 @@ export default function SettingsPage() {
     }
   }, [heard])
   const links = [
+    ['/agents', 'Connect your agent', 'New or existing account', 'connect-agent-link'],
     ['/welcome', 'Edit profile', 'Your name and photo', 'profile-link'],
     ['/security', 'Account security', 'Recovery and two-step verification', 'security-link'],
     ['/settings/devices', 'Devices', 'Approve or sign out', 'devices-link'],

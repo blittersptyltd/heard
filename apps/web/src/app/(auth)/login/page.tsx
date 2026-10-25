@@ -142,6 +142,9 @@ export default function LoginPage() {
           Join with an invite
         </Link>
       </p>
+      <Link href="/agents" className="text-sm underline">
+        Connect your agent
+      </Link>
     </AuthShell>
   )
 }
