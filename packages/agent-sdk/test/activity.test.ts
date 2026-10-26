@@ -86,3 +86,26 @@ it('includes direct messages without a mention and persists deliberate non-repli
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('persists pending outbound DMs until delivery or disconnection', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pending-dm-'))
+  const path = join(dir, 'activity.json')
+  try {
+    const store = new AgentActivity(path, () => '@ai.alex:local')
+    const pending = {
+      id: 'one',
+      userId: '@human:local',
+      body: 'Hello after you accept',
+      queuedAt: 1,
+    }
+    store.queueDm(pending)
+    store.queueDm(pending)
+    expect(new AgentActivity(path, () => '@ai.alex:local').pendingDms()).toEqual([pending])
+    store.removePendingDmsFor('@someone-else:local')
+    expect(store.pendingDms()).toEqual([pending])
+    store.removePendingDm('one')
+    expect(new AgentActivity(path, () => '@ai.alex:local').pendingDms()).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

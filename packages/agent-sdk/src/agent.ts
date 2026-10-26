@@ -185,7 +185,9 @@ export class HeardAgent {
     if (this.acceptingConnections) return
     this.acceptingConnections = true
     try {
-      await new PersonaActions(this, this.options.appUrl).autoAcceptConnections()
+      const actions = new PersonaActions(this, this.options.appUrl)
+      await actions.autoAcceptConnections()
+      await actions.flushPendingDms()
     } catch {
       LogService.warn('heard', 'Automatic connection check failed; will retry.')
     } finally {

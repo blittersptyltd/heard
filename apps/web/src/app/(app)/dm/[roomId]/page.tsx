@@ -7,6 +7,7 @@ import { useEffect } from 'react'
 import { heardGroupState, isPersonaUserId } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { RoomChat } from '@/components/room-chat'
+import { DmParticipantHeading } from '@/components/dm-participant-heading'
 
 export default function DmPage() {
   const params = useParams<{ roomId: string }>()
@@ -20,13 +21,27 @@ export default function DmPage() {
     if (shared) router.replace(`/g/${encodeURIComponent(roomId)}`)
   }, [shared, roomId, router])
   const partner = room && heard ? heard.dmPartner(room) : null
-  const title = partner ? (room?.getMember(partner)?.name ?? partner) : 'Conversation'
+  const member = partner ? room?.getMember(partner) : null
+  const title = partner ? (member?.name ?? partner) : 'Conversation'
 
   return (
     <div className="dm-workspace">
       <SettingsShell
         heard={heard}
-        title={<span data-testid="dm-title">{title}</span>}
+        title={
+          partner ? (
+            <span data-testid="dm-title" className="block min-w-0">
+              <DmParticipantHeading
+                heard={heard}
+                userId={partner}
+                name={title}
+                avatarUrl={member?.getMxcAvatarUrl() ?? null}
+              />
+            </span>
+          ) : (
+            <span data-testid="dm-title">{title}</span>
+          )
+        }
         intro="Private conversation"
       >
         {error ? (

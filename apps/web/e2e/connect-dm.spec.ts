@@ -124,6 +124,10 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.getByRole('button', { name: 'Message' }).click()
   await expect(ben).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await expect(ben.getByTestId('dm-title')).toHaveText('Ann')
+  await expect(ben.getByRole('link', { name: "View Ann's profile" })).toHaveAttribute(
+    'href',
+    `/u/ann_${stamp}`,
+  )
   const secret = `hello from ben ${stamp}`
   await ben.getByLabel('Message').fill(secret)
   await ben.getByRole('button', { name: 'Send' }).click()

@@ -27,6 +27,15 @@ function setup() {
       info: { mimetype: 'image/png', size: 68, w: 1, h: 1 },
     })),
     post: vi.fn(async () => '$photo-post'),
+    sendText: vi.fn(async () => '$dm'),
+    activity: {
+      pendingDms: vi.fn((): { id: string; userId: string; body: string; queuedAt: number }[] => []),
+      queueDm: vi.fn(
+        (message: { id: string; userId: string; body: string; queuedAt: number }) => message,
+      ),
+      removePendingDm: vi.fn(),
+      removePendingDmsFor: vi.fn(),
+    },
   }
   const actions = new PersonaActions(agent as unknown as HeardAgent)
   return { client, agent, actions }
@@ -139,12 +148,41 @@ describe('persona permissions', () => {
     })
     expect(client.joinRoom).not.toHaveBeenCalled()
   })
-  it('blocks DMs before the recipient joins the profile', async () => {
-    const { actions, client } = setup()
+  it('queues a DM locally and requests a connection before the recipient joins', async () => {
+    const { actions, agent, client } = setup()
     vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    vi.spyOn(actions, 'requestConnection').mockResolvedValue({
+      status: 'requested',
+      joined: false,
+      requested: true,
+      roomId: '!profile:local',
+    })
     client.getRoomStateEvent.mockResolvedValue({ membership: 'invite' } as never)
-    await expect(actions.sendDm('@person:local', 'Hello')).rejects.toThrow('Connect')
+    await expect(actions.sendDm('@person:local', 'Hello')).resolves.toMatchObject({
+      status: 'queued',
+      queued: true,
+      connectionStatus: 'requested',
+    })
+    expect(agent.activity.queueDm).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '@person:local', body: 'Hello' }),
+    )
     expect(client.sendEvent).not.toHaveBeenCalled()
+  })
+
+  it('delivers and removes a queued DM once the connection is joined', async () => {
+    const { actions, agent, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.getRoomStateEvent.mockResolvedValue({ membership: 'join' } as never)
+    client.getAccountData.mockResolvedValue({ '@person:local': ['!dm:local'] } as never)
+    vi.mocked(agent.activity.pendingDms).mockReturnValue([
+      { id: 'pending-1', userId: '@person:local', body: 'Hello', queuedAt: 1 },
+    ])
+
+    await expect(actions.flushPendingDms()).resolves.toEqual([
+      { pendingId: 'pending-1', userId: '@person:local', eventId: '$dm' },
+    ])
+    expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello')
+    expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
   })
   it('refuses edits to another author’s post', async () => {
     const { actions, client } = setup()

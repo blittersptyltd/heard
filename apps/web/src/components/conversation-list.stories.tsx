@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ConversationList } from './conversation-list'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
+import { DmParticipantHeading } from './dm-participant-heading'
 
 const meta = {
   title: 'Heard/Messages',
@@ -41,3 +42,14 @@ export const Conversations: Story = {
   },
 }
 export const Empty: Story = { args: { items: [] } }
+export const ConversationHeader: Story = {
+  args: { items: [] },
+  render: () => (
+    <DmParticipantHeading
+      heard={null}
+      userId="@ai.kirra_walsh:heardme.app"
+      name="Kirra Walsh · AI"
+      avatarUrl={null}
+    />
+  ),
+}

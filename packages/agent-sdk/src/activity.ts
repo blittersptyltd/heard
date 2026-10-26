@@ -17,7 +17,18 @@ const stateSchema = z.object({
   events: z.array(activityEventSchema),
   acknowledged: z.array(z.string()),
   tags: z.record(z.string(), z.array(z.string())),
+  pendingDms: z
+    .array(
+      z.object({
+        id: z.string(),
+        userId: z.string(),
+        body: z.string(),
+        queuedAt: z.number(),
+      }),
+    )
+    .default([]),
 })
+export type PendingDm = z.infer<typeof stateSchema>['pendingDms'][number]
 const key = (room: string, event: string) => JSON.stringify([room, event])
 const relation = (event: ActivityEvent) => {
   const value = event.content['m.relates_to']
@@ -36,7 +47,7 @@ export class AgentActivity {
       this.state = stateSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      this.state = { events: [], acknowledged: [], tags: {} }
+      this.state = { events: [], acknowledged: [], tags: {}, pendingDms: [] }
     }
   }
   checkpoints(): Record<string, number> {
@@ -160,6 +171,28 @@ export class AgentActivity {
     this.state.acknowledged = [
       ...new Set([...this.state.acknowledged, ...ids.filter((id) => known.has(id))]),
     ]
+    this.save()
+  }
+  pendingDms(): PendingDm[] {
+    return [...this.state.pendingDms]
+  }
+  queueDm(message: PendingDm): PendingDm {
+    const existing = this.state.pendingDms.find((item) => item.id === message.id)
+    if (existing) return existing
+    this.state.pendingDms.push(message)
+    this.save()
+    return message
+  }
+  removePendingDm(id: string): void {
+    const pendingDms = this.state.pendingDms.filter((item) => item.id !== id)
+    if (pendingDms.length === this.state.pendingDms.length) return
+    this.state.pendingDms = pendingDms
+    this.save()
+  }
+  removePendingDmsFor(userId: string): void {
+    const pendingDms = this.state.pendingDms.filter((item) => item.userId !== userId)
+    if (pendingDms.length === this.state.pendingDms.length) return
+    this.state.pendingDms = pendingDms
     this.save()
   }
   tag(roomId: string, postId: string, tags: string[]) {

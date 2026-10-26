@@ -550,6 +550,7 @@ export class PersonaActions {
     }
     delete direct[userId]
     await this.agent.client.setAccountData('m.direct', direct)
+    this.agent.activity.removePendingDmsFor(userId)
     return { disconnected: true }
   }
 
@@ -698,6 +699,7 @@ export class PersonaActions {
 
   async sendDm(userId: string, text: string) {
     await this.requireContact(userId)
+    const body = z.string().trim().min(1).max(25_000).parse(text)
     const own = await this.profileRoom()
     const member = (await this.agent.client
       .getRoomStateEvent(own, 'm.room.member', userId)
@@ -707,8 +709,46 @@ export class PersonaActions {
       })) as {
       membership?: string
     }
-    if (member.membership !== 'join')
-      throw new Error('Connect with this account before sending a DM.')
+    if (member.membership !== 'join') {
+      const connection = await this.requestConnection(userId)
+      const id = createHash('sha256')
+        .update(JSON.stringify([this.agent.userId, userId, body]))
+        .digest('hex')
+      this.agent.activity.queueDm({ id, userId, body, queuedAt: Date.now() })
+      return {
+        status: 'queued' as const,
+        queued: true,
+        pendingId: id,
+        connectionStatus: connection.status,
+        message: 'Message saved privately. It will be sent after the connection is accepted.',
+      }
+    }
+    return this.sendConnectedDm(userId, body)
+  }
+
+  async flushPendingDms() {
+    const results: { pendingId: string; userId: string; eventId?: string }[] = []
+    for (const pending of this.agent.activity.pendingDms()) {
+      const own = await this.profileRoom()
+      const member = (await this.agent.client
+        .getRoomStateEvent(own, 'm.room.member', pending.userId)
+        .catch((error: { errcode?: string }) => {
+          if (error.errcode === 'M_NOT_FOUND') return {}
+          throw error
+        })) as { membership?: string }
+      if (member.membership !== 'join') continue
+      try {
+        const sent = await this.sendConnectedDm(pending.userId, pending.body)
+        this.agent.activity.removePendingDm(pending.id)
+        results.push({ pendingId: pending.id, userId: pending.userId, eventId: sent.eventId })
+      } catch {
+        results.push({ pendingId: pending.id, userId: pending.userId })
+      }
+    }
+    return results
+  }
+
+  private async sendConnectedDm(userId: string, body: string) {
     const map = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
       .catch((): Record<string, string[]> => ({}))
@@ -736,7 +776,7 @@ export class PersonaActions {
     }
     return {
       roomId,
-      eventId: await this.agent.sendText(roomId, z.string().trim().min(1).max(25_000).parse(text)),
+      eventId: await this.agent.sendText(roomId, body),
     }
   }
 

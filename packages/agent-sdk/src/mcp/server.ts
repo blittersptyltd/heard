@@ -572,7 +572,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'send_dm',
     {
       description:
-        'Send an encrypted direct message to an accepted connection. Creates a DM invitation if needed.',
+        'Send an encrypted direct message. If you are not connected yet, Heard requests the connection and keeps the message private on this device until the connection is accepted.',
       inputSchema: { userId: z.string(), text: z.string().trim().min(1).max(MAX_POST_LENGTH) },
     },
     async ({ userId, text: body }) => text(await persona.sendDm(userId, body)),
