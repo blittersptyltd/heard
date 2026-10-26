@@ -28,38 +28,111 @@ export function isVideoFile(file: Pick<File, 'type' | 'name'>): boolean {
   return videoMimeType(file).startsWith('video/')
 }
 
-/** Validate and create a poster locally, before any private bytes leave the device. */
-export async function prepareVideo(file: File, serverLimit: number): Promise<UploadInput> {
-  const limit = Math.min(serverLimit, MAX_VIDEO_BYTES)
-  if (file.size > limit) throw new UploadTooLargeError(file.size, limit)
-  const mimetype = videoMimeType(file)
-  if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mimetype))
-    throw new VideoInputError('Choose an MP4, MOV or WebM video.')
+/** Wait for a media event and, when seeking, the decoded frame handed to the compositor.
+ * `seeked` alone can precede a drawable frame in WebKit. Event APIs need a Promise bridge.
+ */
+function waitForVideo(
+  video: HTMLVideoElement,
+  event: 'loadedmetadata' | 'seeked',
+  action: () => void,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let frame: number | undefined
+    let animation: number | undefined
+    let eventReady = false
+    let frameReady = event !== 'seeked'
+    function cleanup() {
+      video.removeEventListener(event, ready)
+      video.removeEventListener('error', failed)
+      signal.removeEventListener('abort', aborted)
+      if (frame !== undefined) video.cancelVideoFrameCallback(frame)
+      if (animation !== undefined) cancelAnimationFrame(animation)
+    }
+    function finish(error?: unknown) {
+      cleanup()
+      if (error) reject(error)
+      else resolve()
+    }
+    function check() {
+      if (eventReady && frameReady) finish()
+    }
+    function ready() {
+      eventReady = true
+      if (event === 'seeked' && !video.requestVideoFrameCallback) {
+        // Older engines have no frame callback. Give their compositor two paints.
+        animation = requestAnimationFrame(() => {
+          animation = requestAnimationFrame(() => {
+            frameReady = true
+            check()
+          })
+        })
+      }
+      check()
+    }
+    function failed() {
+      finish(new VideoInputError('This browser cannot play that video. Try an MP4 export.'))
+    }
+    function aborted() {
+      finish(signal.reason)
+    }
+    if (signal.aborted) {
+      reject(signal.reason)
+      return
+    }
+    video.addEventListener(event, ready)
+    video.addEventListener('error', failed)
+    signal.addEventListener('abort', aborted, { once: true })
+    if (event === 'seeked' && video.requestVideoFrameCallback) {
+      frame = video.requestVideoFrameCallback(() => {
+        frameReady = true
+        check()
+      })
+    }
+    try {
+      action()
+    } catch (error) {
+      finish(error)
+    }
+  })
+}
+
+/** Generate a small still from local bytes only; never upload or persist decrypted previews. */
+export async function createVideoPoster(
+  blob: Blob,
+  options: { signal?: AbortSignal; maxDuration?: number } = {},
+) {
   const video = document.createElement('video')
-  const url = URL.createObjectURL(file)
+  const url = URL.createObjectURL(blob)
+  const controller = new AbortController()
+  const abort = () => controller.abort(options.signal?.reason)
+  options.signal?.addEventListener('abort', abort, { once: true })
+  if (options.signal?.aborted) abort()
+  const timer = setTimeout(
+    () => controller.abort(new VideoInputError('Could not read this video. Try an MP4 export.')),
+    15_000,
+  )
   video.muted = true
   video.playsInline = true
   video.preload = 'auto'
+  video.setAttribute('aria-hidden', 'true')
+  video.tabIndex = -1
+  // WebKit can report decoded frames for a detached video yet paint black to canvas.
+  // Keep a non-interactive decoder in the document until the still has been captured.
+  video.style.cssText =
+    'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none'
   try {
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
-        () => finish(new VideoInputError('Could not read this video. Try an MP4 export.')),
-        15_000,
-      )
-      function finish(error?: Error) {
-        clearTimeout(timer)
-        video.onloadeddata = null
-        video.onerror = null
-        if (error) reject(error)
-        else resolve()
-      }
-      video.onloadeddata = () => finish()
-      video.onerror = () =>
-        finish(new VideoInputError('This browser cannot play that video. Try an MP4 export.'))
-      video.src = url
-    })
+    document.body.append(video)
+    await waitForVideo(
+      video,
+      'loadedmetadata',
+      () => {
+        video.src = url
+      },
+      controller.signal,
+    )
     const duration = Math.round(video.duration * 1000)
-    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_VIDEO_DURATION_MS)
+    if (!Number.isFinite(duration) || duration <= 0 || duration > (options.maxDuration ?? Infinity))
       throw new VideoInputError('Choose a video up to 3 minutes long.')
     if (!video.videoWidth || !video.videoHeight)
       throw new VideoInputError('This file has no video picture.')
@@ -67,16 +140,44 @@ export async function prepareVideo(file: File, serverLimit: number): Promise<Upl
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(video.videoWidth * ratio))
     canvas.height = Math.max(1, Math.round(video.videoHeight * ratio))
-    const context = canvas.getContext('2d')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
     if (!context) throw new VideoInputError('Could not create a video preview.')
-    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    // Avoid black lead-ins. Bounded sampling also keeps genuinely dark videos inexpensive.
+    let best: ImageData | undefined
+    let brightness = -1
+    for (const time of new Set([
+      Math.min(1, video.duration / 4),
+      video.duration / 2,
+      video.duration * 0.75,
+    ])) {
+      await waitForVideo(
+        video,
+        'seeked',
+        () => {
+          video.currentTime = time
+        },
+        controller.signal,
+      )
+      context.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+      let sum = 0
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        sum += Math.max(pixels.data[i]!, pixels.data[i + 1]!, pixels.data[i + 2]!)
+      }
+      const value = sum / (canvas.width * canvas.height)
+      if (value > brightness) {
+        brightness = value
+        best = pixels
+      }
+      if (value > 12) break
+    }
+    if (best) context.putImageData(best, 0, 0)
     const poster = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', 0.8),
     )
+    controller.signal.throwIfAborted()
     if (!poster) throw new VideoInputError('Could not create a video preview.')
     return {
-      blob: file,
-      mimetype,
       width: video.videoWidth,
       height: video.videoHeight,
       duration,
@@ -88,9 +189,25 @@ export async function prepareVideo(file: File, serverLimit: number): Promise<Upl
       },
     }
   } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', abort)
     video.pause()
     video.removeAttribute('src')
     video.load()
+    video.remove()
     URL.revokeObjectURL(url)
   }
+}
+
+/** Validate and create a poster locally, before any private bytes leave the device. */
+export async function prepareVideo(file: File, serverLimit: number): Promise<UploadInput> {
+  const limit = Math.min(serverLimit, MAX_VIDEO_BYTES)
+  if (file.size > limit) throw new UploadTooLargeError(file.size, limit)
+  const mimetype = videoMimeType(file)
+  if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mimetype))
+    throw new VideoInputError('Choose an MP4, MOV or WebM video.')
+  // Camera pickers sometimes omit type. Give the decoder the same MIME used for upload.
+  const blob = file.type === mimetype ? file : file.slice(0, file.size, mimetype)
+  const preview = await createVideoPoster(blob, { maxDuration: MAX_VIDEO_DURATION_MS })
+  return { blob, mimetype, ...preview }
 }

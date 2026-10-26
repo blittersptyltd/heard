@@ -1,8 +1,15 @@
 import 'server-only'
+import {
+  DEFAULT_PUSH_PREFERENCES,
+  pushContextSchema,
+  type PushPreferences,
+  type PushContext,
+} from '../push-preferences'
 
-/** What the homeserver sends a push gateway (event_id_only format). */
+/** Allowed notification metadata; the route discards event content, including ciphertext. */
 export interface MatrixNotification {
   notification: {
+    sender_display_name?: string
     room_id?: string
     event_id?: string
     counts?: { unread?: number; missed_calls?: number }
@@ -11,15 +18,19 @@ export interface MatrixNotification {
       pushkey: string
       pushkey_ts?: number
       data?: Record<string, unknown>
+      tweaks?: Record<string, unknown>
     }[]
     prio?: string
   }
 }
 
-/** What the browser receives. Ids and a count, nothing else. */
+/** Event metadata only. Never message, post or comment text. */
 export interface PushPayload {
-  roomId: string | null
-  eventId: string | null
+  roomId: string
+  eventId: string
+  kind: PushContext['kind']
+  title: string
+  href: string
   unread: number
 }
 
@@ -33,6 +44,10 @@ export interface PushSubscriptionRow {
 
 export interface PushDeps {
   find(pushkeys: string[]): Promise<PushSubscriptionRow[]>
+  preferences(userId: string): Promise<PushPreferences>
+  claim(pushkey: string, eventId: string): Promise<'claimed' | 'delivered' | 'busy'>
+  complete(pushkey: string, eventId: string): Promise<void>
+  release(pushkey: string, eventId: string): Promise<void>
   /** Sends a payload; resolves to 'ok', or 'gone' when the browser subscription no longer exists. */
   send(sub: PushSubscriptionRow, payload: PushPayload): Promise<'ok' | 'gone' | 'error'>
   touch(pushkey: string): Promise<void>
@@ -50,11 +65,9 @@ export async function handleNotify(
   const devices = body.notification.devices.filter((d) => d.app_id === 'au.heard.web')
   if (devices.length === 0) return { rejected: [] }
   const subs = await deps.find(devices.map((d) => d.pushkey))
-  const payload: PushPayload = {
-    roomId: body.notification.room_id ?? null,
-    eventId: body.notification.event_id ?? null,
-    unread: body.notification.counts?.unread ?? 0,
-  }
+  const roomId = body.notification.room_id
+  const eventId = body.notification.event_id
+  const preferences = new Map<string, PushPreferences>()
   const rejected: string[] = []
   for (const device of devices) {
     const sub = subs.find((s) => s.pushkey === device.pushkey)
@@ -62,12 +75,55 @@ export async function handleNotify(
       rejected.push(device.pushkey)
       continue
     }
-    const outcome = await deps.send(sub, payload)
-    if (outcome === 'gone') {
-      await deps.remove(sub.pushkey)
-      rejected.push(device.pushkey)
-    } else if (outcome === 'ok') {
-      await deps.touch(sub.pushkey)
+    // Count-only updates, membership/state changes and unclassified events must
+    // never turn into a generic "new message" alert.
+    if (!roomId || !eventId) continue
+    const context = pushContextSchema.safeParse(device.tweaks?.['au.heard.context'])
+    if (!context.success) continue
+    if (!preferences.has(sub.user_id))
+      preferences.set(sub.user_id, await deps.preferences(sub.user_id))
+    const prefs = preferences.get(sub.user_id) ?? DEFAULT_PUSH_PREFERENCES
+    const { kind, title, href } = context.data
+    if (!(kind === 'dm' ? prefs.dms : kind === 'comment' ? prefs.comments : prefs.likes)) continue
+    const url = new URL(href, 'https://heard.invalid')
+    if (
+      (kind === 'dm' && url.pathname !== `/dm/${encodeURIComponent(roomId)}`) ||
+      (kind !== 'dm' && (!url.searchParams.get('post') || !/^\/(g|u)\//.test(url.pathname)))
+    )
+      continue
+    url.searchParams.set(
+      'event',
+      kind === 'like' ? (context.data.focusEventId ?? eventId) : eventId,
+    )
+    const payload: PushPayload = {
+      roomId,
+      eventId,
+      kind,
+      title: body.notification.sender_display_name?.trim()
+        ? `${body.notification.sender_display_name.trim().slice(0, 100)}${kind === 'comment' ? ' commented' : kind === 'like' ? ' liked your post or comment' : ''}`
+        : title,
+      href: url.pathname + url.search,
+      unread: body.notification.counts?.unread ?? 0,
+    }
+    const claimed = await deps.claim(sub.pushkey, eventId)
+    if (claimed === 'delivered') continue
+    if (claimed === 'busy') throw new Error('Push delivery in progress; retry later.')
+    let sent = false
+    try {
+      const outcome = await deps.send(sub, payload)
+      if (outcome === 'gone') {
+        await deps.remove(sub.pushkey)
+        rejected.push(sub.pushkey)
+      } else if (outcome === 'ok') {
+        sent = true
+        await deps.complete(sub.pushkey, eventId)
+        await deps.touch(sub.pushkey)
+      } else {
+        throw new Error('Push delivery unavailable; retry later.')
+      }
+    } catch (error) {
+      if (!sent) await deps.release(sub.pushkey, eventId)
+      throw error
     }
   }
   return { rejected }

@@ -364,7 +364,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   await visitor.context().close()
 })
 
-test('video without a poster shows a paused frame before playing', async ({ page }) => {
+test('video without a poster shows a locally generated image before playing', async ({ page }) => {
   await join(page, `poster${Date.now()}`, 'Poster test')
   await openProfileComposer(page)
   await page.getByTestId('post-photo-input').setInputFiles({
@@ -390,13 +390,11 @@ test('video without a poster shows a paused frame before playing', async ({ page
   })
   const post = page.getByTestId('post').filter({ hasText: 'Missing poster' })
   await post.scrollIntoViewIfNeeded()
-  const preview = post.getByLabel('Video preview')
+  const preview = post.getByRole('img', { name: 'Video preview' })
   await expect(preview).toBeVisible({ timeout: 30_000 })
-  await expect
-    .poll(() => preview.evaluate((v) => (v as HTMLVideoElement).readyState))
-    .toBeGreaterThanOrEqual(2)
-  await expect(preview).toHaveJSProperty('paused', true)
-  await expect(preview).toHaveJSProperty('videoWidth', 160)
+  await expect.poll(() => preview.evaluate((v) => (v as HTMLImageElement).naturalWidth)).toBe(160)
+  await expect(preview).toHaveJSProperty('complete', true)
+  await expect(post.locator('video')).toHaveCount(0)
   await post.getByRole('button', { name: 'Play video' }).click()
   await expect(post.getByLabel('Video player')).toBeVisible()
 })

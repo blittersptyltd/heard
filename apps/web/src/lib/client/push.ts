@@ -1,4 +1,5 @@
-import { disablePush, enablePush, type HeardClient } from '@heard/core'
+import { disablePush, enablePush, syncPushRules, watchRooms, type HeardClient } from '@heard/core'
+import { pushPreferencesSchema, type PushPreferences } from '../push-preferences'
 
 const KEY = 'heard.pushkey'
 
@@ -44,6 +45,7 @@ export async function enableNotifications(heard: HeardClient): Promise<PushState
   })
   if (!res.ok) throw new Error(`subscribe_${res.status}`)
   const { pushkey, gatewayUrl } = (await res.json()) as { pushkey: string; gatewayUrl: string }
+  await syncPushRules(heard.matrix)
   await enablePush(heard.matrix, { pushkey, gatewayUrl, deviceName: 'heard web' })
   localStorage.setItem(KEY, pushkey)
   return 'on'
@@ -69,4 +71,56 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(raw.length))
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
   return out
+}
+
+/** Preferences apply to all of this account's subscribed devices. */
+export async function notificationPreferences(heard: HeardClient, next?: PushPreferences) {
+  const response = await fetch('/api/push/preferences', {
+    method: next ? 'PUT' : 'GET',
+    headers: {
+      Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+      ...(next ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(next ? { body: JSON.stringify(next) } : {}),
+  })
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Could not save or load notification preferences.')
+  return pushPreferencesSchema.parse(await response.json())
+}
+
+const watched = new WeakSet<HeardClient>()
+/** Keep classification rules current for newly joined DMs and newly created posts. */
+export function watchNotificationRooms(heard: HeardClient): void {
+  if (watched.has(heard)) return
+  watched.add(heard)
+  let pending = false
+  let running = false
+  let workerUpdated = false
+  const run = async () => {
+    if (running || !heard.isStarted) return
+    running = true
+    try {
+      // Refresh previously installed workers so existing devices stop generic alerts.
+      await syncPushRules(heard.matrix)
+      if (!workerUpdated && localStorage.getItem(KEY) && 'serviceWorker' in navigator) {
+        await navigator.serviceWorker.register('/sw.js')
+        workerUpdated = true
+      }
+    } catch {
+      // Transient sync failures retry; the gateway drops unclassified events.
+    } finally {
+      running = false
+    }
+  }
+  const schedule = () => {
+    if (pending) return
+    pending = true
+    window.setTimeout(() => {
+      pending = false
+      void run()
+    }, 500)
+  }
+  watchRooms(heard.matrix, schedule)
+  window.setInterval(schedule, 30_000)
+  schedule()
 }

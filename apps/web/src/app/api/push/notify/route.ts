@@ -1,15 +1,34 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { z } from 'zod'
 import { handleNotify, type MatrixNotification } from '@/lib/server/push'
 import { realPushDeps } from '@/lib/server/push-deps'
 import { handleAgentNotify } from '@/lib/server/agent-events'
 import { realAgentEventDeps } from '@/lib/server/agent-events-deps'
 
-/** The homeserver calls this for every push. It carries room and event ids only (event_id_only). */
+/** Strip all event content at ingress. Only routing metadata reaches delivery logic. */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const body = (await req.json().catch(() => null)) as MatrixNotification | null
-  if (!body?.notification || !Array.isArray(body.notification.devices)) {
-    return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
-  }
+  const parsed = z
+    .object({
+      notification: z.object({
+        room_id: z.string().max(255).optional(),
+        sender_display_name: z.string().max(1024).optional(),
+        event_id: z.string().max(255).optional(),
+        counts: z.object({ unread: z.number().int().nonnegative().optional() }).optional(),
+        devices: z
+          .array(
+            z.object({
+              app_id: z.string().max(255),
+              pushkey: z.string().max(1024),
+              data: z.record(z.string(), z.unknown()).optional(),
+              tweaks: z.record(z.string(), z.unknown()).optional(),
+            }),
+          )
+          .max(1000),
+      }),
+    })
+    .safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
+  const body: MatrixNotification = parsed.data
   try {
     const [web, agents] = await Promise.allSettled([
       handleNotify(realPushDeps(), body),
@@ -25,6 +44,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         'agent event notify failed',
         agents.reason instanceof Error ? agents.reason.message : agents.reason,
       )
+    if (web.status === 'rejected' || agents.status === 'rejected')
+      return NextResponse.json({ error: 'delivery_unavailable' }, { status: 503 })
     return NextResponse.json({
       rejected: [
         ...new Set([
@@ -35,6 +56,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     })
   } catch (error) {
     console.error('push notify failed', error instanceof Error ? error.message : error)
-    return NextResponse.json({ rejected: [] }, { status: 200 })
+    return NextResponse.json({ error: 'delivery_unavailable' }, { status: 503 })
   }
 }

@@ -1,5 +1,7 @@
 import 'server-only'
 import webpush from 'web-push'
+import { createHash } from 'node:crypto'
+import { DEFAULT_PUSH_PREFERENCES, pushPreferencesSchema } from '../push-preferences'
 import { serverEnv } from './env'
 import { createAdminClient } from './supabase-admin'
 import type { PushDeps, PushSubscriptionRow } from './push'
@@ -18,12 +20,51 @@ export function realPushDeps(): PushDeps {
       if (error) throw new Error(error.message)
       return (data ?? []) as PushSubscriptionRow[]
     },
+    async preferences(userId) {
+      const { data, error } = await db
+        .from('push_preferences')
+        .select('dms,comments,likes')
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (error) throw new Error('Could not load push preferences.')
+      return data ? pushPreferencesSchema.parse(data) : DEFAULT_PUSH_PREFERENCES
+    },
+    async claim(pushkey, eventId) {
+      const { data, error } = await db.rpc('claim_push_delivery', {
+        p_pushkey: pushkey,
+        p_event_id: eventId,
+      })
+      if (error || !['claimed', 'delivered', 'busy'].includes(data))
+        throw new Error('Could not reserve push delivery.')
+      return data as 'claimed' | 'delivered' | 'busy'
+    },
+    async complete(pushkey, eventId) {
+      const { error } = await db
+        .from('push_deliveries')
+        .update({ delivered_at: new Date().toISOString() })
+        .eq('pushkey', pushkey)
+        .eq('event_id', eventId)
+      if (error) throw new Error('Could not record push delivery.')
+    },
+    async release(pushkey, eventId) {
+      const { error } = await db
+        .from('push_deliveries')
+        .delete()
+        .eq('pushkey', pushkey)
+        .eq('event_id', eventId)
+        .is('delivered_at', null)
+      if (error) throw new Error('Could not release push delivery.')
+    },
     async send(sub, payload) {
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
-          { TTL: 60 * 60 },
+          {
+            TTL: 60 * 60,
+            timeout: 10_000,
+            topic: createHash('sha256').update(payload.eventId).digest('base64url').slice(0, 32),
+          },
         )
         return 'ok'
       } catch (err) {

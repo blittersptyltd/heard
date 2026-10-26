@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
 import { ensureStarted } from './heard'
+import { watchNotificationRooms } from './push'
 
 /** Resumes the session and hands back the client, or sends the person to /login. */
 export function useHeard(): { heard: HeardClient | null; error: string | null } {
@@ -16,7 +17,10 @@ export function useHeard(): { heard: HeardClient | null; error: string | null } 
       .then((client) => {
         if (cancelled) return
         if (!client) router.replace('/login')
-        else setHeard(client)
+        else {
+          watchNotificationRooms(client)
+          setHeard(client)
+        }
       })
       .catch(() => {
         if (!cancelled) setError('Could not connect. Try again shortly.')

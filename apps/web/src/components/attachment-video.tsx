@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
+import { createVideoPoster } from '@/lib/client/videos'
 import { AttachmentImage } from './attachment-image'
 
 /** Missing posters are previewed locally when visible. No shared plaintext cache. */
@@ -29,6 +30,8 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
   const container = useRef<HTMLDivElement>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [poster, setPoster] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const player = useRef<HTMLVideoElement>(null)
   useEffect(() => {
@@ -47,12 +50,25 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
     if (!shouldLoad) return
     let cancelled = false
     let url: string | undefined
+    let posterUrl: string | undefined
+    const controller = new AbortController()
     async function load() {
       try {
         const blob = await downloadAttachment(heard.matrix, source)
         if (cancelled) return
         url = URL.createObjectURL(blob)
         setSrc(url)
+        if (!source.thumbnail) {
+          try {
+            const preview = await createVideoPoster(blob, { signal: controller.signal })
+            if (cancelled) return
+            posterUrl = URL.createObjectURL(preview.thumbnail.blob)
+            setPoster(posterUrl)
+          } catch {
+            // A preview failure must never prevent explicit playback.
+            if (!cancelled) setPreviewFailed(true)
+          }
+        }
       } catch {
         if (!cancelled) {
           setError('Could not load the video. Try again.')
@@ -63,6 +79,8 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
     void load()
     return () => {
       cancelled = true
+      controller.abort()
+      if (posterUrl) URL.revokeObjectURL(posterUrl)
       if (url) URL.revokeObjectURL(url)
     }
   }, [heard, source, shouldLoad, loadAttempt])
@@ -94,6 +112,7 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
         <video
           ref={player}
           src={src}
+          poster={poster ?? undefined}
           controls
           playsInline
           autoPlay
@@ -117,21 +136,21 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
             setRequested(true)
           }}
         >
-          {src && !attachment.thumbnail && (
-            <video
-              src={src}
-              muted
-              playsInline
-              preload="auto"
-              aria-label="Video preview"
-              className="max-h-[65dvh] w-full object-contain"
-              onLoadedMetadata={(event) => {
-                const video = event.currentTarget
-                if (Number.isFinite(video.duration) && video.duration > 0) {
-                  video.currentTime = Math.min(0.1, video.duration / 2)
-                }
+          {poster && (
+            // eslint-disable-next-line @next/next/no-img-element -- local, ephemeral decrypted poster
+            <img src={poster} alt="Video preview" className="max-h-[65dvh] w-full object-contain" />
+          )}
+          {!poster && !source.thumbnail && (
+            <span
+              className="flex min-h-40 items-end justify-center bg-neutral-800 p-3 pb-12 text-sm text-white/80"
+              style={{
+                aspectRatio:
+                  source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : '16 / 9',
+                maxHeight: '65dvh',
               }}
-            />
+            >
+              {previewFailed ? 'Preview unavailable' : 'Preparing preview…'}
+            </span>
           )}
           {attachment.thumbnail && (
             <AttachmentImage heard={heard} attachment={attachment.thumbnail} />

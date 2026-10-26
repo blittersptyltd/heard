@@ -5,66 +5,177 @@ import type { HeardClient } from '@heard/core'
 import {
   disableNotifications,
   enableNotifications,
+  notificationPreferences,
   pushState,
   type PushState,
 } from '@/lib/client/push'
+import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from '@/lib/push-preferences'
+
+export function NotificationSettings({
+  state,
+  preferences,
+  busy = false,
+  loading = false,
+  unavailable = false,
+  error,
+  onToggle,
+  onChange,
+}: {
+  state: PushState
+  preferences: PushPreferences
+  busy?: boolean
+  loading?: boolean
+  unavailable?: boolean
+  error?: string | null
+  onToggle: () => void
+  onChange: (preferences: PushPreferences) => void
+}) {
+  return (
+    <section
+      aria-label="Push notifications"
+      className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <h2 className="font-medium">Push notifications</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {state === 'unsupported'
+              ? 'On iPhone, add heard to your home screen, then open it from there to turn on notifications.'
+              : state === 'denied'
+                ? 'Blocked. Allow notifications in your browser or phone settings.'
+                : state === 'on'
+                  ? 'On for this device.'
+                  : 'Off for this device.'}
+          </p>
+        </div>
+        {state !== 'unsupported' && state !== 'denied' && (
+          <button
+            type="button"
+            data-testid="notifications-toggle"
+            disabled={busy || loading || unavailable}
+            onClick={onToggle}
+            className="min-h-11 shrink-0 rounded-full border border-gray-300 px-4 text-sm disabled:opacity-50 dark:border-gray-700"
+          >
+            {busy ? 'Saving…' : state === 'on' ? 'Turn off' : 'Turn on'}
+          </button>
+        )}
+      </div>
+      <fieldset disabled={busy || loading || unavailable} className="mt-5 space-y-1">
+        <legend className="mb-2 text-sm text-gray-500 dark:text-gray-400">Notify me about</legend>
+        {(
+          [
+            ['dms', 'Direct messages', 'Messages sent directly to you.'],
+            ['comments', 'Comments', 'Comments on your posts.'],
+            ['likes', 'Likes', 'Hearts on your posts and comments.'],
+          ] as const
+        ).map(([key, label, help]) => (
+          <label key={key} className="flex min-h-14 cursor-pointer items-center gap-3 py-2">
+            <input
+              type="checkbox"
+              checked={preferences[key]}
+              data-testid={`push-${key}`}
+              onChange={(event) => onChange({ ...preferences, [key]: event.target.checked })}
+              className="h-5 w-5 shrink-0 accent-current"
+            />
+            <span className="min-w-0">
+              <span className="block font-medium">{label}</span>
+              <span className="block text-sm text-gray-500 dark:text-gray-400">{help}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+        These choices apply across your devices. Alerts show the conversation or activity type,
+        never private message text.
+      </p>
+      {loading && (
+        <p role="status" className="mt-2 text-sm">
+          Loading preferences…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
 
 export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
   const [state, setState] = useState<PushState>('off')
-  useEffect(() => {
-    // Browser permissions are unavailable during SSR. Read them after hydration
-    // so a denied permission cannot cause React to replace the settings page.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setState(pushState())
-  }, [])
+  const [preferences, setPreferences] = useState(DEFAULT_PUSH_PREFERENCES)
+  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (state === 'unsupported') {
-    return (
-      <div className="rounded-lg border border-gray-200 p-4 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        Notifications need heard on your home screen. On iPhone: Share → Add to Home Screen, then
-        open it from there.
-      </div>
-    )
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setState(pushState())
+      if (!heard) return
+      setLoading(true)
+      setLoaded(false)
+      setError(null)
+      try {
+        const prefs = await notificationPreferences(heard)
+        if (active) {
+          setPreferences(prefs)
+          setLoaded(true)
+        }
+      } catch {
+        if (active) setError('Could not load notification preferences. Try again.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [heard, attempt])
+
+  async function change(next?: PushPreferences) {
+    if (!heard || busy || loading || !loaded) return
+    setBusy(true)
+    setError(null)
+    const previous = preferences
+    if (next) setPreferences(next)
+    try {
+      if (next) setPreferences(await notificationPreferences(heard, next))
+      else if (state === 'on') {
+        await disableNotifications(heard)
+        setState('off')
+      } else setState(await enableNotifications(heard))
+    } catch {
+      if (next) setPreferences(previous)
+      setError('Could not update notifications. Your choices have not been changed. Try again.')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
-    <div className="flex items-center justify-between rounded-lg border border-gray-200 p-4 dark:border-gray-800">
-      <div>
-        <p className="font-medium">Notifications</p>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          {state === 'on'
-            ? 'On for this device. Only "new message" and a count leave the server.'
-            : state === 'denied'
-              ? 'Blocked in your browser settings.'
-              : 'Off for this device.'}
-        </p>
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      </div>
-      {state !== 'denied' ? (
+    <>
+      <NotificationSettings
+        state={state}
+        preferences={preferences}
+        busy={busy}
+        loading={loading || !heard}
+        error={error}
+        unavailable={!loaded}
+        onToggle={() => void change()}
+        onChange={(next) => void change(next)}
+      />
+      {error && (
         <button
           type="button"
-          data-testid="notifications-toggle"
-          disabled={busy || !heard}
-          onClick={async () => {
-            if (!heard) return
-            setBusy(true)
-            setError(null)
-            try {
-              if (state === 'on') {
-                await disableNotifications(heard)
-                setState('off')
-              } else setState(await enableNotifications(heard))
-            } catch {
-              setError('Could not change notifications. Try again.')
-            } finally {
-              setBusy(false)
-            }
-          }}
-          className="h-10 rounded-lg border border-gray-300 px-4 text-sm dark:border-gray-700"
+          onClick={() => setAttempt((value) => value + 1)}
+          className="min-h-11 px-3 text-sm underline"
         >
-          {busy ? '…' : state === 'on' ? 'Turn off' : 'Turn on'}
+          Retry loading preferences
         </button>
-      ) : null}
-    </div>
+      )}
+    </>
   )
 }
