@@ -1,8 +1,16 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
-import { groupJoinMode, isFavouriteGroup, setGroupFavourite, type HeardClient } from '@heard/core'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  downloadAttachment,
+  groupCoverImage,
+  groupJoinMode,
+  isFavouriteGroup,
+  setGroupFavourite,
+  type Attachment,
+  type HeardClient,
+} from '@heard/core'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { useMediaUrl } from '@/lib/client/media'
 
@@ -10,6 +18,7 @@ export function GroupCardView({
   name,
   description,
   image,
+  cover,
   members,
   access,
   href,
@@ -23,6 +32,7 @@ export function GroupCardView({
   name: string
   description: string
   image?: string | null
+  cover?: ReactNode
   members?: number
   access: string
   href: string
@@ -39,14 +49,15 @@ export function GroupCardView({
       className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-stone-50 dark:border-gray-800 dark:bg-stone-900"
     >
       <Link href={href} tabIndex={-1} aria-hidden="true">
-        {image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- authenticated media URL
-          <img src={image} alt="" className="h-40 w-full object-cover" />
-        ) : (
-          <div className="flex h-40 items-center justify-center bg-stone-200 text-5xl text-stone-500 dark:bg-gray-800">
-            {name.charAt(0).toUpperCase()}
-          </div>
-        )}
+        {cover ??
+          (image ? (
+            // eslint-disable-next-line @next/next/no-img-element -- authenticated media URL
+            <img src={image} alt="" className="h-40 w-full object-cover" />
+          ) : (
+            <div className="flex h-40 items-center justify-center bg-stone-200 text-5xl text-stone-500 dark:bg-gray-800">
+              {name.charAt(0).toUpperCase()}
+            </div>
+          ))}
       </Link>
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div className="flex items-start justify-between gap-2">
@@ -89,6 +100,52 @@ export function GroupCardView({
   )
 }
 
+/** Private cover bytes stay on this device and are released when the source or membership changes. */
+function GroupCardCover({
+  heard,
+  mxc,
+  photo,
+  name,
+}: {
+  heard: HeardClient
+  mxc: string | null
+  photo: Attachment | null
+  name: string
+}) {
+  const assigned = useMediaUrl(heard, mxc, 512)
+  const descriptor = !mxc && photo ? JSON.stringify(photo.thumbnail ?? photo) : ''
+  const [loaded, setLoaded] = useState<{ descriptor: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!descriptor) return
+    let active = true
+    let url: string | null = null
+    async function load() {
+      try {
+        const blob = await downloadAttachment(heard.matrix, JSON.parse(descriptor) as Attachment)
+        if (!active) return
+        url = URL.createObjectURL(blob)
+        setLoaded({ descriptor, url })
+      } catch {
+        // Keep the initial when a deleted or unavailable attachment cannot be opened.
+      }
+    }
+    void load()
+    return () => {
+      active = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [heard, descriptor])
+  const src = mxc ? assigned : loaded?.descriptor === descriptor ? loaded.url : null
+  return src ? (
+    // eslint-disable-next-line @next/next/no-img-element -- authenticated or locally decrypted bytes
+    <img src={src} alt="" data-testid="group-cover" className="h-40 w-full object-cover" />
+  ) : (
+    <div className="flex h-40 items-center justify-center bg-stone-200 text-5xl text-stone-500 dark:bg-gray-800">
+      {name.charAt(0).toUpperCase()}
+    </div>
+  )
+}
+
 export function GroupCard({
   heard,
   roomId,
@@ -122,13 +179,12 @@ export function GroupCard({
     }
   }, [heard, roomId, joined, entry])
   const metadata = entry ?? details
-  const image = useMediaUrl(
-    heard,
+  const assignedMxc =
     metadata?.imageMxc ??
-      room?.currentState.getStateEvents('m.room.avatar', '')?.getContent().url ??
-      null,
-    512,
-  )
+    room?.currentState.getStateEvents('m.room.avatar', '')?.getContent().url ??
+    null
+  const photo = !assignedMxc && room ? groupCoverImage(heard.matrix, roomId) : null
+  const name = room?.name || metadata?.name || 'Group'
   const mode = metadata?.joinMode ?? (room ? groupJoinMode(room) : 'approval')
   async function favourite() {
     if (!room) return
@@ -144,13 +200,21 @@ export function GroupCard({
   }
   return (
     <GroupCardView
-      name={room?.name || metadata?.name || 'Group'}
+      name={name}
       description={
         metadata?.description ??
         room?.currentState.getStateEvents('m.room.topic', '')?.getContent().topic ??
         ''
       }
-      image={image}
+      cover={
+        <GroupCardCover
+          key={`${heard.userId}:${roomId}:${assignedMxc ?? ''}:${joined}`}
+          heard={heard}
+          mxc={assignedMxc}
+          photo={photo}
+          name={name}
+        />
+      }
       members={joined ? room?.getJoinedMemberCount() : undefined}
       access={
         metadata

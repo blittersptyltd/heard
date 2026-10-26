@@ -93,7 +93,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(dan.getByTestId('posts')).toContainText(hello)
   await expect(dan.getByTestId('posts')).not.toContainText(reply)
   await expect(dan.getByTestId('post-group-link').first()).toHaveText('In Family')
-  await dan.getByRole('link', { name: 'My page', exact: true }).click()
+  await dan.getByRole('link', { name: 'Your profile', exact: true }).click()
   await expect(dan).toHaveURL(/\/u\//)
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
   await dan.goto(danGroupUrl)
@@ -360,4 +360,96 @@ test('favourite groups combine posts, persist and support ranking and removal', 
   await expect(page.getByTestId('posts')).not.toContainText(`Rides post ${stamp}`)
   await expect(page.getByTestId('posts')).toContainText(`Photos post ${stamp}`)
   await page.context().close()
+})
+
+test('group cards use private post photos only for members and prefer admin covers', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const name = `Cover photos ${stamp}`
+  const owner = await person(browser, `cover_owner_${stamp}`, 'Photo owner')
+  const guest = await person(browser, `cover_guest_${stamp}`, 'Photo guest')
+  await owner.goto('/groups/new')
+  await owner.getByLabel('Group name', { exact: true }).fill(name)
+  await owner.getByLabel('Group visibility').selectOption('listed')
+  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await expect(owner.getByTestId('group-title')).toHaveText(name)
+  const groupUrl = owner.url()
+  const photo = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#d8e6e3"/><path d="M0 360L180 65L360 360Z" fill="#64877b"/><path d="M220 360L450 100L640 360Z" fill="#355c50"/></svg>',
+    ),
+  )
+    .png()
+    .toBuffer()
+  await owner.getByLabel('Share something').fill('A private mountain photo')
+  await owner
+    .getByTestId('post-photo-input')
+    .setInputFiles({ name: 'mountain.png', mimeType: 'image/png', buffer: photo })
+  await owner.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(owner.getByLabel('Share something')).toHaveValue('')
+  await owner.goto('/groups')
+  const card = owner.getByTestId('groups').getByTestId('group-card').filter({ hasText: name })
+  const cover = card.getByTestId('group-cover')
+  await expect(cover).toBeVisible()
+  await expect
+    .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0)
+  const source = await cover.getAttribute('src')
+  await owner.getByLabel('Sort your groups').selectOption('hot')
+  await expect(cover).toHaveAttribute('src', source!)
+  for (const width of [390, 820, 1180, 1440]) {
+    await owner.setViewportSize({ width, height: 900 })
+    await owner.emulateMedia({ colorScheme: width > 820 ? 'dark' : 'light' })
+    expect(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    )
+    await owner.screenshot({ path: `/tmp/heard-group-photo-cover-${width}.png`, fullPage: true })
+  }
+  await guest.goto('/groups')
+  await guest.getByLabel('Search groups').fill(stamp)
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  const discovery = guest.getByTestId('directory-group').filter({ hasText: name })
+  await expect(discovery).toBeVisible()
+  await expect(discovery.locator('img')).toHaveCount(0)
+
+  // A deliberately different admin cover must override the private landscape for everyone.
+  await owner.goto(groupUrl)
+  await owner.getByTestId('members-link').click()
+  await owner.getByLabel('Group image').setInputFiles({
+    name: 'cover.png',
+    mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 640, height: 360, channels: 3, background: '#ff0000' } })
+      .png()
+      .toBuffer(),
+  })
+  await expect(owner.getByRole('button', { name: 'Remove group image' })).toBeVisible()
+  await owner.getByRole('button', { name: 'Save group details' }).click()
+  await expect(owner.getByText('Group details saved.')).toBeVisible()
+  await owner.goto('/groups')
+  await expect(cover).toBeVisible()
+  await expect
+    .poll(() =>
+      cover.evaluate((img: HTMLImageElement) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 1
+        const context = canvas.getContext('2d')!
+        context.drawImage(img, 0, 0, 1, 1)
+        return context.getImageData(0, 0, 1, 1).data[0]
+      }),
+    )
+    .toBeGreaterThan(240)
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(discovery.getByTestId('group-cover')).toBeVisible()
+  await owner.goto(groupUrl)
+  await owner.getByTestId('members-link').click()
+  await owner.getByRole('button', { name: 'Remove group image' }).click()
+  await owner.getByRole('button', { name: 'Save group details' }).click()
+  await expect(owner.getByText('Group details saved.')).toBeVisible()
+  await owner.goto('/groups')
+  await expect(cover).toBeVisible()
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(discovery.locator('img')).toHaveCount(0)
+  await owner.context().close()
+  await guest.context().close()
 })

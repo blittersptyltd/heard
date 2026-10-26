@@ -34,6 +34,12 @@ export const Joined: Story = {
   },
 }
 export const Favourite: Story = { args: { ...Joined.args, favourite: true } }
+export const PhotoCover: Story = {
+  args: {
+    ...Joined.args,
+    image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#d8e6e3"/><path d="M0 360L180 65L360 360Z" fill="#64877b"/><path d="M220 360L450 100L640 360Z" fill="#355c50"/><circle cx="520" cy="65" r="30" fill="#edce93"/></svg>')}`,
+  },
+}
 export const Private: Story = {
   args: {
     ...Joined.args,

@@ -17,6 +17,9 @@ import {
   comment,
   groupJoinMode,
   groupFeed,
+  groupCoverImage,
+  uploadAttachment,
+  downloadAttachment,
   isFavouriteGroup,
   setGroupFavourite,
   groupJoinRequests,
@@ -76,6 +79,7 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     roomId = await createGroup(alice.matrix, 'Family')
     const room = alice.matrix.getRoom(roomId)!
     expect(room.hasEncryptionStateEvent()).toBe(true)
+    expect(groupCoverImage(alice.matrix, roomId)).toBeNull()
     expect(groupJoinMode(room)).toBe('approval')
     const link = groupLinkAlias(room)!
     expect(link).toMatch(/^#g\.[a-z0-9]{16}:localhost$/)
@@ -144,6 +148,26 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     expect(roomPosts(room).some((p) => p.body === 'A reply, not another card')).toBe(false)
 
     const bobRoom = bob.matrix.getRoom(roomId)!
+    // Covers use readable encrypted photos and disappear when the source post is removed.
+    const bytes = new Blob(['private group photo'], { type: 'image/png' })
+    const photo = await uploadAttachment(bob.matrix, bobRoom, {
+      blob: bytes,
+      mimetype: 'image/png',
+    })
+    const photoId = await createPost(bob.matrix, roomId, 'Cover photo', [photo])
+    await waitFor(async () => groupCoverImage(alice.matrix, roomId))
+    expect(groupCoverImage(alice.matrix, roomId)?.file).toBeDefined()
+    expect(
+      await (await downloadAttachment(alice.matrix, groupCoverImage(alice.matrix, roomId)!)).text(),
+    ).toBe('private group photo')
+    const stableCover = groupCoverImage(alice.matrix, roomId)
+    await comment(bob.matrix, roomId, photoId, 'Nice photo')
+    expect(groupCoverImage(alice.matrix, roomId)).toEqual(stableCover)
+    await deletePost(
+      bob.matrix,
+      roomPosts(bobRoom).find((p) => p.eventId === photoId)!,
+    )
+    await waitFor(async () => groupCoverImage(alice.matrix, roomId) === null)
     const legacy = roomPosts(bobRoom).find((p) => p.body === 'hello family')!
     await editPost(bob.matrix, legacy, 'Edited older group post', [])
     await waitFor(
@@ -193,11 +217,14 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     await alice.waitForMember(roomId, agent.userId)
 
     await setGroupFavourite(bob.matrix, roomId, true)
+    await createPost(bob.matrix, roomId, 'Another photo', [photo])
+    await waitFor(async () => groupCoverImage(bob.matrix, roomId))
     await waitFor(async () => isFavouriteGroup(bob.matrix.getRoom(roomId)!))
     // bob leaves: the server refuses him the room's later history.
     await leaveGroup(bob.matrix, roomId)
     await waitFor(async () => room.getMember(bob.userId)?.membership === 'leave')
     expect(groupFeed(bob.matrix, true, 'new').some((p) => p.roomId === roomId)).toBe(false)
+    expect(groupCoverImage(bob.matrix, roomId)).toBeNull()
     await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this group')
     await alice.sendText(roomId, 'after bob left')
     const res = await fetch(

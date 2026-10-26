@@ -41,7 +41,7 @@ test('a second device is approved with one tap on the first, then signed out fro
   await join(page, username, 'Wes')
   const body = `history for the new device ${stamp}`
   if (!(await page.getByLabel('Share something').isVisible()))
-    await page.getByTestId('create-post').locator('summary').click()
+    await page.getByTestId('create-post').click()
   await page.getByLabel('Share something').fill(body)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(body)

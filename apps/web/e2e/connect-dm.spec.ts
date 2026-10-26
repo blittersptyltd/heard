@@ -39,7 +39,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     [ben, benPost],
   ] as const) {
     if (!(await page.getByLabel('Share something').isVisible()))
-      await page.getByTestId('create-post').locator('summary').click()
+      await page.getByTestId('create-post').click()
     await page.getByLabel('Share something').fill(body)
     await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(page.getByTestId('posts')).toContainText(body)
@@ -187,12 +187,9 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.getByTestId('dms').getByRole('link').click()
   await expect(ben.getByTestId('messages')).toContainText(reply)
   await ben.goto('/home')
-  await expect(ben.getByTestId('home-controls').getByTestId('profile-name')).toHaveText('Ben')
-  await expect(
-    ben.getByTestId('home-controls').getByRole('link', { name: 'View profile' }),
-  ).toBeVisible()
-  await expect(ben.getByTestId('home-controls').locator('summary')).toHaveCount(1)
-  await expect(ben.getByTestId('home-controls').getByTestId('invites-link')).toHaveCount(0)
+  await expect(ben.getByTestId('home-controls')).toHaveCount(0)
+  await expect(ben.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
+  await expect(ben.getByTestId('people-link')).toBeVisible()
   await ben.screenshot({ path: '/tmp/heard-home-nav-1440.png' })
 
   await ann.context().close()

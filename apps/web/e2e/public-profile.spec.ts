@@ -41,13 +41,15 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await lou.getByTestId('public-toggle').click()
   await expect(lou.getByTestId('public-toggle')).toBeChecked({ timeout: 30_000 })
   await lou.goto('/home')
-  await lou.getByTestId('create-post').locator('summary').click()
+  await lou.getByTestId('create-post').click()
   await expect(lou.getByTestId('audience')).toBeVisible({ timeout: 30_000 })
   const open = `open to all ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Everyone' })
   await lou.getByLabel('Share something').fill(open)
   await lou.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(lou.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
+  await expect(lou.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
+  await lou.getByTestId('create-post').click()
   const secret = `just us ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Connections' })
   await lou.getByLabel('Share something').fill(secret)

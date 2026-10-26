@@ -31,11 +31,11 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   // Hal posts; Ivy connects and Hal accepts.
   const body = `movie night ${stamp}`
   if (!(await hal.getByLabel('Share something').isVisible()))
-    await hal.getByTestId('create-post').locator('summary').click()
+    await hal.getByTestId('create-post').click()
   await hal.getByLabel('Share something').fill(body)
   await hal.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(hal.getByTestId('posts')).toContainText(body)
-  await expect(hal.getByLabel('Share something')).toHaveValue('')
+  await expect(hal.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await hal.goto('/settings')
   const link = (await hal.getByTestId('share-link').textContent())?.trim() ?? ''
   await ivy.goto(link)

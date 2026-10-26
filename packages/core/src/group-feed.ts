@@ -2,6 +2,31 @@ import { EventType, RelationType, type MatrixClient, type Room } from 'matrix-js
 import { comments } from './comments.js'
 import { groups, isFavouriteGroup } from './groups.js'
 import { roomPosts, type HeardPost } from './posts.js'
+import { heardGroupState } from './heard-rooms.js'
+import type { Attachment } from './attachments.js'
+
+/** A varied, stable photo from recent readable posts. Never disclose a former member's cache. */
+export function groupCoverImage(client: MatrixClient, roomId: string): Attachment | null {
+  const room = client.getRoom(roomId)
+  if (!room) return null
+  if (room.getMyMembership() !== 'join' || heardGroupState(room)?.kind !== 'shared') return null
+  const candidates = roomPosts(room)
+    .filter((post) => post.images.length > 0)
+    .slice(0, 20)
+    .flatMap((post) =>
+      post.images
+        .filter((image) => image.info.mimetype.startsWith('image/'))
+        .map((image) => {
+          const key = `${room.roomId}:${post.eventId}:${image.file?.url ?? image.url}`
+          // Stable pseudo-random ordering keeps sync events and sort changes from flickering covers.
+          let score = 2166136261
+          for (const char of key) score = Math.imul(score ^ char.charCodeAt(0), 16777619) >>> 0
+          return { image, key, score }
+        }),
+    )
+  candidates.sort((a, b) => a.score - b.score || a.key.localeCompare(b.key))
+  return candidates[0]?.image ?? null
+}
 
 export type GroupFeedSort = 'new' | 'active' | 'hot' | 'top'
 export interface GroupPostRank {
