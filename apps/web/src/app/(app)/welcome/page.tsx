@@ -1,7 +1,7 @@
 'use client'
 
 import { SettingsShell } from '@/components/settings-shell'
-import { ProfileEditor } from '@/components/profile-editor'
+import { ProfileEditor, type ProfileEditorHandle } from '@/components/profile-editor'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
@@ -21,11 +21,15 @@ export default function WelcomePage() {
   const [canLeave, setCanLeave] = useState(false)
   const [profileLoaded, setProfileLoaded] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
+  const [identityDirty, setIdentityDirty] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const previewUrl = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [profileEditorBusy, setProfileEditorBusy] = useState(false)
+  const [profileEditorReady, setProfileEditorReady] = useState(false)
+  const profileEditor = useRef<ProfileEditorHandle>(null)
   const existingPreview = useMediaUrl(heard, existingAvatarUrl, 256)
   const shown = preview ?? existingPreview
 
@@ -64,6 +68,7 @@ export default function WelcomePage() {
     previewUrl.current = url
     setPreview(url)
     setPhoto(file)
+    setIdentityDirty(true)
   }
 
   async function onSubmit(event: FormEvent): Promise<void> {
@@ -73,17 +78,24 @@ export default function WelcomePage() {
     if (!heard) return
     setBusy('Saving…')
     try {
-      const saved = await saveWelcomeProfile(heard, {
-        displayName,
-        photo,
-        existingAvatarUrl,
-      })
+      if (showEditWorkspace && !(await profileEditor.current?.save())) return
+      const saved =
+        identityDirty || !editing
+          ? await saveWelcomeProfile(heard, {
+              displayName,
+              photo,
+              existingAvatarUrl,
+            })
+          : null
       if (editing) {
-        setExistingAvatarUrl(saved.avatarUrl)
-        setPhoto(null)
-        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
-        previewUrl.current = null
-        setPreview(null)
+        if (saved) {
+          setExistingAvatarUrl(saved.avatarUrl)
+          setPhoto(null)
+          setIdentityDirty(false)
+          if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+          previewUrl.current = null
+          setPreview(null)
+        }
         setMessage('Profile saved.')
       } else {
         router.replace('/home')
@@ -149,13 +161,31 @@ export default function WelcomePage() {
               label="Your name"
               id="displayName"
               value={displayName}
-              onChange={setDisplayName}
+              onChange={(value) => {
+                setDisplayName(value)
+                setIdentityDirty(true)
+              }}
               autoComplete="name"
             />
           </div>
         </div>
+        {heard && showEditWorkspace && (
+          <ProfileEditor
+            ref={profileEditor}
+            heard={heard}
+            onBusyChange={setProfileEditorBusy}
+            onReadyChange={setProfileEditorReady}
+          />
+        )}
         <FormError message={error} />
-        <PrimaryButton disabled={busy !== null || !heard}>
+        <PrimaryButton
+          disabled={
+            busy !== null ||
+            !heard ||
+            profileEditorBusy ||
+            (showEditWorkspace && !profileEditorReady)
+          }
+        >
           {busy ?? (heard ? (editing ? 'Save profile' : 'Continue') : 'Connecting…')}
         </PrimaryButton>
         {message && (
@@ -164,11 +194,6 @@ export default function WelcomePage() {
           </p>
         )}
       </form>
-      {heard && showEditWorkspace && (
-        <div className="workspace-form">
-          <ProfileEditor heard={heard} />
-        </div>
-      )}
     </Shell>
   )
 }

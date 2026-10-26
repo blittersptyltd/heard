@@ -13,8 +13,8 @@ import {
   feed,
   followPublic,
   isProfilePublic,
-  loadOlderFeed,
   publicAliasFor,
+  relationTo,
   roomPosts,
   setProfilePublic,
 } from '../src/index.js'
@@ -41,6 +41,19 @@ async function rawMessages(token: string, roomId: string): Promise<number> {
     `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=20`,
     {
       headers: { Authorization: `Bearer ${token}` },
+    },
+  )
+  return res.status
+}
+
+async function rawPost(token: string, roomId: string): Promise<number> {
+  const txnId = `forbidden-${Date.now()}`
+  const res = await fetch(
+    `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${HEARD_POST_EVENT_TYPE}/${txnId}`,
+    {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'sneaky', version: 1 }),
     },
   )
   return res.status
@@ -88,16 +101,11 @@ describe.skipIf(!(await homeserverUp()))('public profile', () => {
     // A follower joins; the server, not the client, refuses their post.
     expect(await followPublic(bob.matrix, alice.userId)).toBe(roomId)
     await alice.waitForMember(roomId, bob.userId)
-    await expect(
-      bob.matrix.sendEvent(
-        roomId,
-        HEARD_POST_EVENT_TYPE as never,
-        { body: 'sneaky', version: 1 } as never,
-      ),
-    ).rejects.toMatchObject({ httpStatus: 403 })
+    expect(relationTo(bob.matrix, alice.userId)).toBe('none')
+    expect(bob.connections()).not.toContainEqual(expect.objectContaining({ userId: alice.userId }))
+    expect(await rawPost(bob.matrix.getAccessToken()!, roomId)).toBe(403)
     await comment(bob.matrix, roomId, postId, 'nice')
-    // Joining does not backfill history; the app loads older posts on open, so do the same here.
-    await loadOlderFeed(bob.matrix, 20)
+    // Following loads the existing public posts immediately.
     await waitFor(async () => feed(bob.matrix).some((p) => p.eventId === postId && !p.wasEncrypted))
 
     // Off: existing followers keep access, strangers are shut out.

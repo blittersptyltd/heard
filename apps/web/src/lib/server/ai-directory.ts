@@ -21,6 +21,11 @@ export const aiListing = aiListingInput.extend({
     .max(255),
 })
 export type AiListing = z.infer<typeof aiListing>
+
+export function normaliseAiSearchTokens(query: string) {
+  return Array.from(new Set(query.toLowerCase().match(/[a-z0-9]+/g) ?? [])).slice(0, 12)
+}
+
 export interface AiDirectoryDeps {
   save(entry: AiListing): Promise<void>
   read(userId: string): Promise<AiListing | null>

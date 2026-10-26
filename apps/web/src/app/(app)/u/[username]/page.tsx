@@ -8,6 +8,7 @@ import {
   unblockUser,
   findPublicProfileRoom,
   followPublic,
+  heardGroupState,
   looksLikeProfileRoomOf,
   publicAliasFor,
   unfollowPublic,
@@ -47,6 +48,7 @@ export default function ProfilePage() {
     { displayName: string | null; avatarUrl: string | null } | null | undefined
   >(undefined)
   const [publicExists, setPublicExists] = useState<boolean | null>(null)
+  const [publicRoomId, setPublicRoomId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
@@ -73,12 +75,28 @@ export default function ProfilePage() {
       .catch(() => {
         if (!cancelled) setProfile(null)
       })
+    let peeking = false
     heard.matrix
       .getRoomIdForAlias(publicAliasFor(userId))
-      .then(() => !cancelled && setPublicExists(true))
-      .catch(() => !cancelled && setPublicExists(false))
+      .then(async ({ room_id: roomId }) => {
+        if (cancelled) return
+        setPublicExists(true)
+        const room = heard.matrix.getRoom(roomId)
+        if (room?.getMyMembership() !== 'join') {
+          await heard.matrix.peekInRoom(roomId, 50)
+          peeking = true
+        }
+        if (!cancelled) setPublicRoomId(roomId)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPublicExists(false)
+          setPublicRoomId(null)
+        }
+      })
     return () => {
       cancelled = true
+      if (peeking) heard.matrix.stopPeeking()
     }
   }, [heard, userId])
 
@@ -87,16 +105,22 @@ export default function ProfilePage() {
   const privateRoomId =
     relation === 'self'
       ? (heard?.profileRoomId ?? null)
-      : (heard?.matrix
-          .getRooms()
-          .find((r) => r.getMyMembership() === 'join' && looksLikeProfileRoomOf(r, userId))
-          ?.roomId ?? null)
+      : relation === 'connected'
+        ? (heard?.matrix
+            .getRooms()
+            .find(
+              (room) =>
+                room.getMyMembership() === 'join' &&
+                heardGroupState(room)?.audience !== 'everyone' &&
+                looksLikeProfileRoomOf(room, userId),
+            )?.roomId ?? null)
+        : null
   const publicRoom = heard ? findPublicProfileRoom(heard.matrix, userId) : null
   const following = publicRoom?.getMyMembership() === 'join'
-  const privatePosts = useRoomPosts(heard, privateRoomId)
-  const publicPosts = useRoomPosts(heard, following ? publicRoom!.roomId : null)
-  const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
   const blocked = heard && relation !== 'self' ? isBlocked(heard.matrix, userId) : false
+  const privatePosts = useRoomPosts(heard, privateRoomId)
+  const publicPosts = useRoomPosts(heard, blocked ? null : publicRoomId)
+  const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
@@ -116,9 +140,9 @@ export default function ProfilePage() {
     <div data-testid="profile-tile" className="profile-tile !aspect-auto">
       {heard && (
         <ProfileAbout
-          key={`${userId}:${blocked ? 'blocked' : (privateRoomId ?? (following ? publicRoom!.roomId : 'none'))}`}
+          key={`${userId}:${blocked ? 'blocked' : (privateRoomId ?? publicRoomId ?? 'none')}`}
           heard={heard}
-          roomId={blocked ? null : (privateRoomId ?? (following ? publicRoom!.roomId : null))}
+          roomId={blocked ? null : (privateRoomId ?? publicRoomId)}
           name={name}
           avatarUrl={profile?.avatarUrl ?? null}
           userId={userId}
@@ -182,10 +206,10 @@ export default function ProfilePage() {
         {relation !== 'self' && publicExists && !following ? (
           <SecondaryButton
             onClick={() =>
-              run(
-                () => followPublic(heard!.matrix, userId),
-                'Could not follow. Their profile may not be public.',
-              )
+              run(async () => {
+                heard!.matrix.stopPeeking()
+                setPublicRoomId(await followPublic(heard!.matrix, userId))
+              }, 'Could not follow. Their profile may not be public.')
             }
           >
             Follow public posts
@@ -193,7 +217,16 @@ export default function ProfilePage() {
         ) : null}
         {relation !== 'self' && following ? (
           <SecondaryButton
-            onClick={() => run(() => unfollowPublic(heard!.matrix, userId), 'Could not unfollow.')}
+            onClick={() =>
+              run(async () => {
+                await unfollowPublic(heard!.matrix, userId)
+                const { room_id: roomId } = await heard!.matrix.getRoomIdForAlias(
+                  publicAliasFor(userId),
+                )
+                await heard!.matrix.peekInRoom(roomId, 50)
+                setPublicRoomId(roomId)
+              }, 'Could not unfollow.')
+            }
           >
             Unfollow
           </SecondaryButton>
@@ -254,10 +287,9 @@ export default function ProfilePage() {
                 showAuthor={false}
                 presentation="home"
                 allowEdit={false}
+                allowEngagement={following}
                 leading={profileCard}
-                roomIds={[privateRoomId, following ? publicRoom!.roomId : null].filter(
-                  (id): id is string => id !== null,
-                )}
+                roomIds={[privateRoomId, publicRoomId].filter((id): id is string => id !== null)}
               />
             ) : (
               <div className="post-grid">{profileCard}</div>

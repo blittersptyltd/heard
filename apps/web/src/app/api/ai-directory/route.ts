@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 import {
   aiListing,
   aiListingInput,
+  normaliseAiSearchTokens,
   readAiListing,
   saveAiListing,
   type AiDirectoryDeps,
@@ -48,7 +49,8 @@ function realDeps(): AiDirectoryDeps {
     },
     async search(query, offset) {
       let request = db.from('ai_directory').select('*').eq('listed', true)
-      if (query) request = request.ilike('search_text', `%${query.replace(/[\\%_]/g, '\\$&')}%`)
+      for (const token of normaliseAiSearchTokens(query))
+        request = request.ilike('search_text', `%${token}%`)
       const { data, error } = await request
         .order('name')
         .order('user_id')

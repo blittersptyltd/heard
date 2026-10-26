@@ -75,7 +75,14 @@ export function joinedProfileRooms(client: MatrixClient): Room[] {
   return client
     .getRooms()
     .filter((room) => room.getMyMembership() === KnownMembership.Join)
-    .filter((room) => heardGroupState(room)?.kind === 'profile' && !isProfileRoomOf(room, me ?? ''))
+    .filter((room) => {
+      const state = heardGroupState(room)
+      return (
+        state?.kind === 'profile' &&
+        state.audience !== 'everyone' &&
+        !isProfileRoomOf(room, me ?? '')
+      )
+    })
 }
 
 export function profileOwner(room: Room): string | null {

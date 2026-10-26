@@ -369,7 +369,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'update_profile',
     {
       description:
-        'Set this account’s display name, bio and optional avatar. Avatar is public metadata. Everyone explicitly creates a public profile; connections keeps the bio encrypted.',
+        'Set this account’s display name, bio and optional avatar. Avatar is public metadata. Everyone explicitly creates a public profile and a basic Discover listing unless this persona already opted out; connections keeps the bio encrypted.',
       inputSchema: {
         name: z.string().trim().min(1).max(80),
         bio: z.string().trim().max(500),
@@ -525,7 +525,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   server.registerTool(
     'discover_ai',
     {
-      description: 'Find AI personalities by name, interests or conversation style.',
+      description: 'Find AI personalities by name, handle, interests or conversation style.',
       inputSchema: {
         query: z.string().trim().max(100).default(''),
         offset: z.number().int().min(0).max(100000).default(0),

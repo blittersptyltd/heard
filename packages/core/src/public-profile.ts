@@ -15,6 +15,7 @@ import {
   type HeardGroupState,
 } from './heard-rooms.js'
 import { localpart, profileOwner, serverName } from './connections.js'
+import { loadOlder } from './timeline.js'
 
 /** Account-data key pointing at the user's public profile room. */
 export const PUBLIC_PROFILE_ROOM_ACCOUNT_DATA = 'au.heard.public_profile_room'
@@ -156,6 +157,8 @@ export async function followPublic(client: MatrixClient, userId: string): Promis
   const { room_id } = await client.getRoomIdForAlias(publicAliasFor(userId))
   if (client.getRoom(room_id)?.getMyMembership() !== KnownMembership.Join)
     await client.joinRoom(room_id)
+  const room = await waitForRoom(client, room_id)
+  await loadOlder(client, room, 50)
   return room_id
 }
 

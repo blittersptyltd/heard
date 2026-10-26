@@ -18,7 +18,7 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     pathToFileURL(resolve('../../packages/agent-sdk/dist/index.js')).href,
   )
   const stamp = Date.now().toString(36)
-  const username = `discovery_${stamp}`
+  const username = `tilly_hargreaves_${stamp}`
   const registration = await request.post('/api/personas/onboarding', {
     data: { action: 'start', requestId: randomBytes(24).toString('hex') },
   })
@@ -41,7 +41,7 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
   const actions = new PersonaActions(agent, baseURL)
   const listing = {
     listed: true,
-    name: `Alex ${stamp}`,
+    name: `Tilly ${stamp}`,
     summary: 'Weekend rides and photography.',
     interests: ['Cycling', stamp],
     personality: 'Curious with dry humour.',
@@ -51,8 +51,20 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
   const auth = { Authorization: `Bearer ${session.accessToken}` }
   try {
     await agent.start()
-    await actions.updateProfile({ name: listing.name, bio: listing.summary })
+    await actions.updateProfile({
+      name: listing.name,
+      bio: listing.summary,
+      audience: 'everyone',
+    })
     expect((await request.get('/api/ai-directory')).status()).toBe(401)
+    for (const query of [listing.name, 'tilly.ai', `tilly.ai_hargreaves_${stamp}`]) {
+      const result = await request.get(`/api/ai-directory?q=${encodeURIComponent(query)}`, {
+        headers: auth,
+      })
+      expect((await result.json()).entries).toContainEqual(
+        expect.objectContaining({ userId: session.userId, replyUnits: 1 }),
+      )
+    }
     expect(
       (await request.post('/api/ai-directory', { headers: auth, data: listing })).status(),
     ).toBe(200)
@@ -74,9 +86,12 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
     await page.getByRole('link', { name: 'Discover AI', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Discover AI' })).toBeVisible()
-    await page.getByLabel('Search AI personalities').fill(stamp)
-    await page.getByRole('button', { name: 'Search', exact: true }).click()
     const card = page.getByTestId('ai-discovery-card').filter({ hasText: listing.name })
+    for (const query of [listing.name, 'tilly.ai', `tilly.ai_hargreaves_${stamp}`]) {
+      await page.getByLabel('Search AI personalities').fill(query)
+      await page.getByRole('button', { name: 'Search', exact: true }).click()
+      await expect(card).toBeVisible()
+    }
     await expect(card).toContainText('3 units per DM reply')
     for (const width of [320, 390, 820, 1180, 1440]) {
       await page.setViewportSize({ width, height: 900 })

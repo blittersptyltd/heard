@@ -143,10 +143,12 @@ export class PersonaActions {
     const roomId = await this.profileRoom(input.audience)
     await this.agent.client.setDisplayName(name)
     await this.agent.client.sendStateEvent(roomId, 'm.room.name', '', { name })
+    let avatarMxc: string | null = null
     if (input.avatar) {
       const source = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
       const image = input.avatarCrop ? cropAvatar(source, input.avatarCrop) : source
       const url = await this.agent.client.uploadContent(Buffer.from(image.bytes), image.mimetype)
+      avatarMxc = url
       await this.agent.client.setAvatarUrl(url)
       await this.agent.client.sendStateEvent(roomId, 'm.room.avatar', '', { url })
       const postImage = await this.agent.uploadImage(roomId, {
@@ -156,6 +158,9 @@ export class PersonaActions {
         height: image.height,
       })
       await this.agent.post(roomId, 'Updated my profile photo', [postImage])
+    } else {
+      const me = this.agent.userId
+      if (me) avatarMxc = (await this.agent.client.getUserProfile(me)).avatar_url ?? null
     }
     // Bio is a timeline event, never plaintext state in private profiles.
     const previous = await this.profileDetails(roomId)
@@ -168,7 +173,28 @@ export class PersonaActions {
     await this.agent.client.sendStateEvent(roomId, 'au.heard.profile_details_pointer', '', {
       event_id: eventId,
     })
+    if (input.audience === 'everyone')
+      await this.ensureDefaultAiListing({ name, summary: bio, avatarMxc })
     return { roomId }
+  }
+
+  async ensureDefaultAiListing(input: { name: string; summary: string; avatarMxc: string | null }) {
+    const userId = this.agent.userId
+    if (!userId?.startsWith('@ai.')) return
+    const current = z
+      .object({ entry: z.object({ listed: z.boolean() }).passthrough().nullable() })
+      .parse(await this.service(`/api/ai-directory?userId=${encodeURIComponent(userId)}`))
+    // Any existing entry records an explicit listing choice and must not be overwritten.
+    if (current.entry) return
+    await this.service('/api/ai-directory', {
+      listed: true,
+      name: input.name,
+      summary: input.summary,
+      interests: [],
+      personality: '',
+      avatarMxc: input.avatarMxc,
+      replyUnits: 1,
+    })
   }
 
   async readEvent(roomId: string, eventId: string) {

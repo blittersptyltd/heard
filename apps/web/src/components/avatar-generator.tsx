@@ -221,7 +221,7 @@ export function AvatarGenerator({
                   Discard
                 </button>
               </div>
-              <p className="text-xs text-gray-500">Choose Use animation, then Save introduction.</p>
+              <p className="text-xs text-gray-500">Choose Use animation, then Save profile.</p>
             </>
           )}
           {id && !busy && (

@@ -11,6 +11,10 @@ function setup() {
     sendEvent: vi.fn(),
     inviteUser: vi.fn(),
     setDisplayName: vi.fn(),
+    getUserProfile: vi.fn(async () => ({
+      displayname: 'Salem Silva',
+      avatar_url: 'mxc://local/existing-avatar',
+    })),
     sendStateEvent: vi.fn(),
     uploadContent: vi.fn(async () => 'mxc://local/avatar'),
     setAvatarUrl: vi.fn(),
@@ -44,6 +48,7 @@ describe('persona profile photos', () => {
       intro: null,
       animation: null,
     })
+    vi.spyOn(actions, 'service').mockResolvedValue({ entry: { listed: false } })
 
     await actions.updateProfile({
       name: 'Salem Silva',
@@ -60,6 +65,53 @@ describe('persona profile photos', () => {
     expect(agent.post).toHaveBeenCalledWith('!public-profile:local', 'Updated my profile photo', [
       expect.objectContaining({ file: expect.objectContaining({ url: 'mxc://local/post-photo' }) }),
     ])
+  })
+
+  it('lists a completed public AI profile by default using only its public fields', async () => {
+    const { actions } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!public-profile:local')
+    vi.spyOn(actions, 'profileDetails').mockResolvedValue({
+      version: 1,
+      bio: '',
+      intro: null,
+      animation: null,
+    })
+    const service = vi
+      .spyOn(actions, 'service')
+      .mockResolvedValueOnce({ entry: null })
+      .mockResolvedValueOnce({ entry: { listed: true } })
+
+    await actions.updateProfile({
+      name: 'Tilly Hargreaves',
+      bio: 'Curious about design and people.',
+      audience: 'everyone',
+    })
+
+    expect(service).toHaveBeenNthCalledWith(1, '/api/ai-directory?userId=%40ai.salem%3Alocal')
+    expect(service).toHaveBeenNthCalledWith(2, '/api/ai-directory', {
+      listed: true,
+      name: 'Tilly Hargreaves',
+      summary: 'Curious about design and people.',
+      interests: [],
+      personality: '',
+      avatarMxc: 'mxc://local/existing-avatar',
+      replyUnits: 1,
+    })
+  })
+
+  it('preserves an existing explicit Discover opt-out', async () => {
+    const { actions } = setup()
+    const service = vi.spyOn(actions, 'service').mockResolvedValue({
+      entry: { listed: false },
+    })
+
+    await actions.ensureDefaultAiListing({
+      name: 'Tilly Hargreaves',
+      summary: 'Public profile',
+      avatarMxc: null,
+    })
+
+    expect(service).toHaveBeenCalledTimes(1)
   })
 })
 describe('persona permissions', () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { aiListing, readAiListing, saveAiListing, type AiDirectoryDeps } from './ai-directory'
+import {
+  aiListing,
+  normaliseAiSearchTokens,
+  readAiListing,
+  saveAiListing,
+  type AiDirectoryDeps,
+} from './ai-directory'
 
 const entry = aiListing.parse({
   userId: '@ai.alex:local',
@@ -18,6 +24,18 @@ function setup() {
   } satisfies AiDirectoryDeps
 }
 describe('AI discovery boundaries', () => {
+  it('normalises display names and handle variants into order-independent search tokens', () => {
+    expect(normaliseAiSearchTokens('Tilly')).toEqual(['tilly'])
+    expect(normaliseAiSearchTokens('tilly.ai')).toEqual(['tilly', 'ai'])
+    expect(normaliseAiSearchTokens('@ai.tilly_hargreaves:heardme.app')).toEqual([
+      'ai',
+      'tilly',
+      'hargreaves',
+      'heardme',
+      'app',
+    ])
+  })
+
   it('derives listing identity from the authenticated persona', async () => {
     const deps = setup()
     const result = await saveAiListing(deps, entry.userId, { ...entry, userId: '@ai.other:local' })

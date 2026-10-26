@@ -64,6 +64,7 @@ export function PostList({
   leading,
   presentation = 'profile',
   allowEdit = true,
+  allowEngagement = true,
 }: {
   heard: HeardClient
   posts: HeardPost[]
@@ -72,6 +73,7 @@ export function PostList({
   leading?: ReactNode
   presentation?: 'home' | 'profile' | 'stream'
   allowEdit?: boolean
+  allowEngagement?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
@@ -140,6 +142,7 @@ export function PostList({
               home={presentation !== 'profile'}
               mobile={mobile}
               selected={post.eventId === selectedId}
+              allowEngagement={allowEngagement}
               onOpen={(button) => {
                 trigger.current = button
                 setSelectedId(post.eventId)
@@ -153,7 +156,13 @@ export function PostList({
         <PostHistory key={scope} heard={heard} scope={scope} />
       </div>
       {selected ? (
-        <PostFocus heard={heard} post={selected} onClose={close} allowEdit={allowEdit} />
+        <PostFocus
+          heard={heard}
+          post={selected}
+          onClose={close}
+          allowEdit={allowEdit}
+          allowEngagement={allowEngagement}
+        />
       ) : null}
     </div>
   )
@@ -166,6 +175,7 @@ function PostTile({
   selected,
   home,
   mobile,
+  allowEngagement,
   onOpen,
 }: {
   heard: HeardClient
@@ -174,6 +184,7 @@ function PostTile({
   selected: boolean
   home: boolean
   mobile: boolean
+  allowEngagement: boolean
   onOpen: (button: HTMLButtonElement) => void
 }) {
   const room = heard.matrix.getRoom(post.roomId)
@@ -184,7 +195,14 @@ function PostTile({
     <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
       <div className="masonry-content">
         {home ? (
-          <FeedPost heard={heard} post={post} mobile={mobile} selected={selected} onOpen={onOpen} />
+          <FeedPost
+            heard={heard}
+            post={post}
+            mobile={mobile}
+            selected={selected}
+            allowEngagement={allowEngagement}
+            onOpen={onOpen}
+          />
         ) : (
           <button
             type="button"
@@ -236,10 +254,12 @@ function FeedPost({
   post,
   mobile,
   selected,
+  allowEngagement,
   onOpen,
 }: {
   mobile: boolean
   selected: boolean
+  allowEngagement: boolean
   heard: HeardClient
   post: HeardPost
   onOpen: (button: HTMLButtonElement) => void
@@ -343,25 +363,29 @@ function FeedPost({
         }
       </PostLinkPreview>
       <div className="mobile-post-actions">
-        <button
-          aria-label="React ❤️"
-          aria-pressed={heart?.mine ?? false}
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true)
-            setError('')
-            try {
-              await checkGroupRules(heard, post.roomId)
-              await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
-            } catch {
-              setError('Could not react. Try again.')
-            } finally {
-              setBusy(false)
-            }
-          }}
-        >
-          ❤️ {heart?.count || ''}
-        </button>
+        {allowEngagement ? (
+          <button
+            aria-label="React ❤️"
+            aria-pressed={heart?.mine ?? false}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setError('')
+              try {
+                await checkGroupRules(heard, post.roomId)
+                await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
+              } catch {
+                setError('Could not react. Try again.')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            ❤️ {heart?.count || ''}
+          </button>
+        ) : (
+          <span>❤️ {heart?.count || ''}</span>
+        )}
         <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
           {count === 1 ? '1 comment' : `${count} comments`}
         </button>
@@ -380,11 +404,13 @@ function PostFocus({
   post,
   onClose,
   allowEdit,
+  allowEngagement,
 }: {
   heard: HeardClient
   post: HeardPost
   onClose: () => void
   allowEdit: boolean
+  allowEngagement: boolean
 }) {
   const panel = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -435,7 +461,14 @@ function PostFocus({
           Close
         </button>
       </div>
-      <PostItem key={post.eventId} heard={heard} post={post} showAuthor allowEdit={allowEdit} />
+      <PostItem
+        key={post.eventId}
+        heard={heard}
+        post={post}
+        showAuthor
+        allowEdit={allowEdit}
+        allowEngagement={allowEngagement}
+      />
     </dialog>
   )
 }
@@ -528,11 +561,13 @@ function PostItem({
   post,
   showAuthor,
   allowEdit,
+  allowEngagement,
 }: {
   heard: HeardClient
   post: HeardPost
   showAuthor: boolean
   allowEdit: boolean
+  allowEngagement: boolean
 }) {
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
@@ -704,27 +739,28 @@ function PostItem({
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
-        {QUICK_REACTIONS.map((key) => {
-          const tally = tallies.find((t) => t.key === key)
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-label={`React ${key}`}
-              aria-pressed={tally?.mine ?? false}
-              disabled={busy === key}
-              onClick={() => onReact(key)}
-              className={`h-9 rounded-full border px-3 text-sm ${
-                tally?.mine
-                  ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                  : 'border-gray-300 dark:border-gray-700'
-              }`}
-            >
-              {key}
-              {tally ? <span className="ml-1">{tally.count}</span> : null}
-            </button>
-          )
-        })}
+        {allowEngagement &&
+          QUICK_REACTIONS.map((key) => {
+            const tally = tallies.find((t) => t.key === key)
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={`React ${key}`}
+                aria-pressed={tally?.mine ?? false}
+                disabled={busy === key}
+                onClick={() => onReact(key)}
+                className={`h-9 rounded-full border px-3 text-sm ${
+                  tally?.mine
+                    ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                    : 'border-gray-300 dark:border-gray-700'
+                }`}
+              >
+                {key}
+                {tally ? <span className="ml-1">{tally.count}</span> : null}
+              </button>
+            )
+          })}
         {post.author !== heard.userId ? (
           <button
             type="button"
@@ -764,23 +800,29 @@ function PostItem({
               <span className="min-w-0 flex-1 whitespace-pre-wrap">{c.body}</span>
             </div>
           ))}
-          <form onSubmit={onComment} className="flex gap-2">
-            <input
-              aria-label="Add a comment"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Add a comment"
-              autoComplete="off"
-              className="h-10 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
-            />
-            <button
-              type="submit"
-              disabled={busy === 'comment' || !text.trim()}
-              className="h-10 rounded-full bg-gray-900 px-4 text-sm text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
-            >
-              Reply
-            </button>
-          </form>
+          {allowEngagement ? (
+            <form onSubmit={onComment} className="flex gap-2">
+              <input
+                aria-label="Add a comment"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Add a comment"
+                autoComplete="off"
+                className="h-10 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
+              />
+              <button
+                type="submit"
+                disabled={busy === 'comment' || !text.trim()}
+                className="h-10 rounded-full bg-gray-900 px-4 text-sm text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+              >
+                Reply
+              </button>
+            </form>
+          ) : (
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Follow public posts to react or comment.
+            </p>
+          )}
         </div>
       ) : null}
     </article>
