@@ -4,6 +4,7 @@ import { SettingsShell } from '@/components/settings-shell'
 import { useEffect } from 'react'
 import {
   heardGroupState,
+  connectionActivity,
   roomPosts,
   localpart,
   markNotificationsSeen,
@@ -12,7 +13,6 @@ import {
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
-import { ConnectionRequests } from '@/components/connection-requests'
 import { when } from '@/components/post-list'
 
 export default function NotificationsPage() {
@@ -21,7 +21,7 @@ export default function NotificationsPage() {
   void version
   const list = heard ? notifications(heard.matrix) : []
   const seenAt = heard ? notificationsSeenAt(heard.matrix) : 0
-  const requests = heard?.connectionRequests().length ?? 0
+  const connections = heard ? connectionActivity(heard.matrix) : []
 
   useEffect(() => {
     if (!heard) return
@@ -35,15 +35,47 @@ export default function NotificationsPage() {
       title="Activity"
       intro="Comments, reactions, mentions and connection requests."
     >
-      {requests > 0 ? (
-        <section className="mt-6">
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-            Wants to connect ({requests})
-          </h2>
-          <ConnectionRequests heard={heard} />
+      {connections.length > 0 && (
+        <section>
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Connections</h2>
+          <ul
+            data-testid="connection-activity"
+            className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
+          >
+            {connections.map((entry) => {
+              const label =
+                entry.kind === 'request'
+                  ? 'wants to connect'
+                  : entry.kind === 'connecting'
+                    ? 'is connecting'
+                    : 'connected with you'
+              const href =
+                entry.kind === 'request'
+                  ? '/connections#requests'
+                  : entry.kind === 'connecting'
+                    ? '/connections#connecting'
+                    : `/u/${encodeURIComponent(localpart(entry.userId))}`
+              return (
+                <PersonRow
+                  key={`${entry.kind}:${entry.userId}`}
+                  href={href}
+                  heard={heard}
+                  userId={entry.userId}
+                  displayName={`${entry.displayName ?? localpart(entry.userId)} ${label}`}
+                  avatarUrl={entry.avatarUrl}
+                >
+                  {entry.ts > 0 && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      {when(entry.ts)}
+                    </span>
+                  )}
+                </PersonRow>
+              )
+            })}
+          </ul>
         </section>
-      ) : null}
-      {list.length === 0 && requests === 0 ? (
+      )}
+      {list.length === 0 && connections.length === 0 ? (
         <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Nothing yet. Connection requests, comments, reactions and mentions land here.
         </p>

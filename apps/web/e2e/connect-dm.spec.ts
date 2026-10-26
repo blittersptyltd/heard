@@ -70,8 +70,17 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   // The shared header alerts Ann without requiring a visit to Activity.
   await expect(ann.getByTestId('activity-badge')).toHaveText('1', { timeout: 30_000 })
 
+  await ann.getByTestId('activity-link').click()
+  const requestActivity = ann
+    .getByTestId('connection-activity')
+    .getByRole('link')
+    .filter({ hasText: 'Ben wants to connect' })
+  await expect(requestActivity).toBeVisible({ timeout: 30_000 })
+  await expect(requestActivity).toHaveAttribute('href', '/connections#requests')
+  await requestActivity.click()
+  await expect(ann).toHaveURL(/\/connections#requests$/)
+
   // Ann sees the request and accepts.
-  await ann.goto('/connections')
   await expect(ann.getByTestId('requests')).toContainText('Ben', { timeout: 30_000 })
   await expect(ann.getByTestId('requests').getByTestId('profile-bio')).toHaveCount(0)
   await ann.getByRole('button', { name: 'Accept' }).click()
@@ -86,6 +95,11 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     'href',
     `/u/ben_${stamp}`,
   )
+  await ann.goto('/notifications')
+  await expect(ann.getByTestId('connection-activity')).toContainText('Ben connected with you', {
+    timeout: 30_000,
+  })
+  await ann.goto('/connections')
   for (const width of [320, 390, 820, 1180, 1440]) {
     await ann.setViewportSize({ width, height: 900 })
     await ann.emulateMedia({

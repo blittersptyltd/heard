@@ -46,6 +46,20 @@ export interface ConnectionRequest {
   reason: string | null
 }
 
+export interface PendingConnection extends ConnectionRequest {
+  /** The request was accepted locally; the other account still needs to join. */
+  status: 'connecting'
+  ts: number
+}
+
+export interface ConnectionActivity {
+  kind: 'request' | 'connecting' | 'connected'
+  userId: string
+  displayName: string | null
+  avatarUrl: string | null
+  ts: number
+}
+
 export type ProfileRelation = 'self' | 'connected' | 'requested' | 'invited' | 'none'
 
 function memberToPerson(member: RoomMember): {
@@ -125,6 +139,65 @@ export function connectionRequests(client: MatrixClient): ConnectionRequest[] {
     ...memberToPerson(member),
     reason: (member.events.member?.getContent()['reason'] as string | undefined) ?? null,
   }))
+}
+
+/** Accepted requests waiting for the other account to join our profile room. */
+export function pendingConnections(client: MatrixClient): PendingConnection[] {
+  const own = getProfileRoom(client)
+  if (!own) return []
+  return own
+    .getMembersWithMembership(KnownMembership.Invite)
+    .filter((member) => member.userId !== client.getUserId())
+    .map((member) => ({
+      userId: member.userId,
+      ...memberToPerson(member),
+      reason: null,
+      status: 'connecting' as const,
+      ts: member.events.member?.getTs() ?? 0,
+    }))
+    .sort((a, b) => b.ts - a.ts)
+}
+
+/** Current connection events that can be shown in the Activity view. */
+export function connectionActivity(client: MatrixClient): ConnectionActivity[] {
+  const own = getProfileRoom(client)
+  const requests: ConnectionActivity[] = connectionRequests(client).map((request) => {
+    const member = own?.getMember(request.userId)
+    return {
+      kind: 'request',
+      userId: request.userId,
+      displayName: request.displayName,
+      avatarUrl: request.avatarUrl,
+      ts: member?.events.member?.getTs() ?? 0,
+    }
+  })
+  const connecting: ConnectionActivity[] = pendingConnections(client).map((pending) => ({
+    kind: 'connecting',
+    userId: pending.userId,
+    displayName: pending.displayName,
+    avatarUrl: pending.avatarUrl,
+    ts: pending.ts,
+  }))
+  const unsettled = new Set([...requests, ...connecting].map((entry) => entry.userId))
+  const connected: ConnectionActivity[] = connections(client)
+    .filter((connection) => !unsettled.has(connection.userId))
+    .map((connection) => {
+      const ownMembership = own?.getMember(connection.userId)?.events.member?.getTs() ?? 0
+      const theirMembership = connection.theirProfileRoomId
+        ? (client
+            .getRoom(connection.theirProfileRoomId)
+            ?.getMember(client.getUserId() ?? '')
+            ?.events.member?.getTs() ?? 0)
+        : 0
+      return {
+        kind: 'connected',
+        userId: connection.userId,
+        displayName: connection.displayName,
+        avatarUrl: connection.avatarUrl,
+        ts: Math.max(ownMembership, theirMembership),
+      }
+    })
+  return [...requests, ...connecting, ...connected].sort((a, b) => b.ts - a.ts)
 }
 
 /** Where we stand with someone, from our point of view. */

@@ -5,7 +5,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EventType } from 'matrix-js-sdk'
-import { HeardClient, isProfileRoomOf, profileAliasFor, type HeardMessage } from '../src/index.js'
+import {
+  HeardClient,
+  connectionActivity,
+  isProfileRoomOf,
+  profileAliasFor,
+  type HeardMessage,
+} from '../src/index.js'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
 const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
@@ -76,6 +82,13 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     await waitFor(async () => bob.relationTo(alice.userId) === 'requested')
 
     await alice.acceptConnection(bob.userId)
+    await waitFor(async () => alice.pendingConnections().some((c) => c.userId === bob.userId))
+    expect(alice.pendingConnections().find((c) => c.userId === bob.userId)?.status).toBe(
+      'connecting',
+    )
+    expect(connectionActivity(alice.matrix).filter((entry) => entry.userId === bob.userId)).toEqual(
+      [expect.objectContaining({ kind: 'connecting' })],
+    )
     await waitFor(
       async () =>
         (await bob.acceptPendingProfileInvites()).length > 0 ||
@@ -96,6 +109,9 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
       )
     })
     expect(alice.connections().find((c) => c.userId === bob.userId)?.inOurProfile).toBe(true)
+    expect(connectionActivity(alice.matrix).filter((entry) => entry.userId === bob.userId)).toEqual(
+      [expect.objectContaining({ kind: 'connected' })],
+    )
 
     // DM
     const invited = alice.waitForInvite()

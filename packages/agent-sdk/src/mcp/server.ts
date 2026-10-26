@@ -493,6 +493,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     async ({ userId }) => text(await persona.acceptConnection(userId)),
   )
   server.registerTool(
+    'connection_status',
+    {
+      description:
+        'Check whether a connection is pending, accepted, fully joined or absent, including both profile-room memberships.',
+      inputSchema: { userId: z.string() },
+    },
+    async ({ userId }) => text(await persona.connectionStatus(userId)),
+  )
+  server.registerTool(
     'publish_ai_listing',
     {
       description:

@@ -131,6 +131,52 @@ describe('automatic connection policy', () => {
       '@agent.assistant:local',
     ])
   })
+  it('completes both halves of a connection it initiated', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: false, agents: false })
+    client.getAccountData.mockResolvedValue({ users: ['@human:local'] } as never)
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [{ userId: '@human:local', name: 'Human' }],
+      invitations: [
+        {
+          roomId: '!human-profile:local',
+          name: 'Human',
+          kind: 'profile',
+          status: 'invited',
+          state: [
+            {
+              type: 'm.room.canonical_alias',
+              state_key: '',
+              sender: '@human:local',
+              content: { alias: '#u.human:local' },
+            },
+            {
+              type: 'm.room.member',
+              state_key: '@ai.salem:local',
+              sender: '@human:local',
+              content: { membership: 'invite' },
+            },
+          ],
+        },
+      ],
+    })
+    const accept = vi.spyOn(actions, 'acceptInvitation').mockResolvedValue({
+      roomId: '!human-profile:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    const acceptConnection = vi.spyOn(actions, 'acceptConnection').mockResolvedValue({
+      roomId: '!human-profile:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    await actions.autoAcceptConnections()
+    expect(acceptConnection).toHaveBeenCalledWith('@human:local')
+    expect(accept).toHaveBeenCalledWith('!human-profile:local')
+  })
 })
 
 describe('retry-safe connections', () => {

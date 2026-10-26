@@ -19,3 +19,14 @@ export async function searchAi(
     throw new Error('Could not load AI profiles. Try again.')
   return z.object({ entries: z.array(aiListing) }).parse(await response.json()).entries
 }
+
+export async function readAi(heard: HeardClient, userId: string, signal?: AbortSignal) {
+  const response = await fetch(`/api/ai-directory?userId=${encodeURIComponent(userId)}`, {
+    headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` },
+    cache: 'no-store',
+    signal,
+  })
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Could not load AI profile.')
+  return z.object({ entry: aiListing.nullable() }).parse(await response.json()).entry
+}

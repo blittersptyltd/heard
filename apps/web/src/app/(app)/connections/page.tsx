@@ -15,7 +15,9 @@ export default function ConnectionsPage() {
   const version = useRoomsVersion(heard)
   void version
   const requests = heard?.connectionRequests() ?? []
-  const people = heard?.connections() ?? []
+  const pending = heard?.pendingConnections() ?? []
+  const pendingIds = new Set(pending.map((person) => person.userId))
+  const people = (heard?.connections() ?? []).filter((person) => !pendingIds.has(person.userId))
 
   return (
     <SettingsShell
@@ -43,7 +45,7 @@ export default function ConnectionsPage() {
       {!heard && <p role="status">Loading people…</p>}
       {heard && (
         <>
-          <section>
+          <section id="requests">
             <h2 className="text-lg font-semibold">Requests ({requests.length})</h2>
             {requests.length === 0 ? (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No one is waiting.</p>
@@ -51,6 +53,49 @@ export default function ConnectionsPage() {
               <ConnectionRequests heard={heard} cards />
             )}
           </section>
+
+          {pending.length > 0 && (
+            <section id="connecting">
+              <h2 className="text-lg font-semibold">Connecting ({pending.length})</h2>
+              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                You accepted. Their profile will appear under Connected when they join.
+              </p>
+              <ul data-testid="pending-connections" className="people-grid mt-4">
+                {pending.map((person) => (
+                  <PersonProfileCard
+                    key={person.userId}
+                    heard={heard}
+                    userId={person.userId}
+                    displayName={person.displayName}
+                    avatarUrl={person.avatarUrl}
+                  >
+                    <span className="inline-flex min-h-11 items-center text-sm text-gray-500 dark:text-gray-400">
+                      Waiting for {person.displayName?.split(' ')[0] || localpart(person.userId)}
+                    </span>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 items-center justify-center rounded-full border border-gray-300 px-4 py-2 text-sm dark:border-gray-700"
+                      disabled={busy === person.userId}
+                      onClick={async () => {
+                        setBusy(person.userId)
+                        try {
+                          await heard.requestConnection(person.userId)
+                          await heard.acceptPendingProfileInvites()
+                          setNotice('Connection status refreshed.')
+                        } catch {
+                          setNotice('Still waiting for the other account to join.')
+                        } finally {
+                          setBusy(null)
+                        }
+                      }}
+                    >
+                      Check again
+                    </button>
+                  </PersonProfileCard>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section>
             <h2 className="text-lg font-semibold">Connected ({people.length})</h2>

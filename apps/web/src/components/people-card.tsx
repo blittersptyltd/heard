@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { localpart, type HeardClient } from '@heard/core'
+import { isPersonaUserId, localpart, type HeardClient } from '@heard/core'
 import { ProfileAbout } from './profile-about'
+import { readAi } from '@/lib/client/ai-directory'
 
 export function PeopleCard({ profile, children }: { profile: ReactNode; children: ReactNode }) {
   return (
@@ -34,22 +35,28 @@ export function PersonProfileCard({
   children: ReactNode
 }) {
   const [profile, setProfile] = useState<{ displayname?: string; avatar_url?: string } | null>(null)
+  const [fallbackBio, setFallbackBio] = useState('')
   useEffect(() => {
     let active = true
+    const abort = new AbortController()
     async function load() {
       if (!heard) return
-      try {
-        const value = await heard.matrix.getProfileInfo(userId)
-        if (active) setProfile(value)
-      } catch {
-        // The room member's identity remains available if the profile request fails.
-      }
+      setFallbackBio('')
+      const [profileResult, listingResult] = await Promise.allSettled([
+        heard.matrix.getProfileInfo(userId),
+        isPersonaUserId(userId) ? readAi(heard, userId, abort.signal) : Promise.resolve(null),
+      ])
+      if (!active) return
+      if (profileResult.status === 'fulfilled') setProfile(profileResult.value)
+      // The room member's identity and private profile details remain authoritative.
+      if (listingResult.status === 'fulfilled') setFallbackBio(listingResult.value?.summary ?? '')
     }
     void load()
     return () => {
       active = false
+      abort.abort()
     }
-  }, [heard, userId, displayName, avatarUrl])
+  }, [heard, userId])
   if (!heard) return null
   return (
     <PeopleCard
@@ -62,6 +69,8 @@ export function PersonProfileCard({
           avatarUrl={profile?.avatar_url ?? avatarUrl}
           userId={userId}
           heading="h3"
+          fallbackBio={fallbackBio}
+          compactBio
         />
       }
     >

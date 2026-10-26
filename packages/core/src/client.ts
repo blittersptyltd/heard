@@ -26,10 +26,12 @@ import {
   connectionRequests,
   connections,
   declineConnection,
+  pendingConnections,
   relationTo,
   requestConnection,
   type Connection,
   type ConnectionRequest,
+  type PendingConnection,
   type ProfileRelation,
 } from './connections.js'
 import { acceptDm, dmPartner, dms, ensureDm, findDm } from './dm.js'
@@ -263,6 +265,10 @@ export class HeardClient {
 
   connectionRequests(): ConnectionRequest[] {
     return connectionRequests(this.matrix)
+  }
+
+  pendingConnections(): PendingConnection[] {
+    return pendingConnections(this.matrix)
   }
 
   relationTo(userId: string): ProfileRelation {

@@ -95,6 +95,8 @@ export function ProfileAbout({
   userId,
   heading = 'h1',
   nameHref,
+  fallbackBio,
+  compactBio = false,
 }: {
   heard: HeardClient
   roomId: string | null
@@ -103,6 +105,8 @@ export function ProfileAbout({
   userId: string
   heading?: 'h1' | 'h3'
   nameHref?: string
+  fallbackBio?: string
+  compactBio?: boolean
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
   const [failed, setFailed] = useState(false)
@@ -138,7 +142,8 @@ export function ProfileAbout({
       userId={userId}
       heading={heading}
       nameHref={nameHref}
-      bio={details.bio}
+      bio={details.bio || fallbackBio}
+      bioClassName={compactBio ? 'line-clamp-3' : undefined}
       avatar={
         details.animation ? (
           <AnimatedAvatar
@@ -175,6 +180,7 @@ export function ProfileSummary({
   bio,
   heading: Heading = 'h1',
   nameHref,
+  bioClassName,
   children,
 }: {
   name: string
@@ -183,6 +189,7 @@ export function ProfileSummary({
   bio?: string
   heading?: 'h1' | 'h3'
   nameHref?: string
+  bioClassName?: string
   children?: React.ReactNode
 }) {
   return (
@@ -212,7 +219,7 @@ export function ProfileSummary({
       {bio && (
         <p
           data-testid="profile-bio"
-          className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className={`text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${bioClassName ?? ''}`}
         >
           {bio}
         </p>

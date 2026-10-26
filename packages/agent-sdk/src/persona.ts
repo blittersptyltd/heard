@@ -383,11 +383,13 @@ export class PersonaActions {
 
   async autoAcceptConnections() {
     const policy = await this.connectionPolicy()
-    if (!policy.humans && !policy.agents) return
     const requests = await this.requests()
     const allowed = (id: string) => (/^@(ai\.|agent\.)/.test(id) ? policy.agents : policy.humans)
+    const pending = await this.agent.client
+      .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+      .catch((): { users?: string[] } => ({ users: [] }))
     for (const request of requests.connections) {
-      if (allowed(request.userId)) {
+      if (pending.users?.includes(request.userId) || allowed(request.userId)) {
         try {
           await this.acceptConnection(request.userId)
         } catch {
@@ -400,13 +402,53 @@ export class PersonaActions {
         (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
       )?.sender
       const alias = invite.state.find((e) => e.type === 'm.room.canonical_alias')?.content.alias
-      if (inviter && allowed(inviter) && alias === `#u.${inviter.slice(1)}`) {
+      const requestedByUs = !!inviter && pending.users?.includes(inviter)
+      if (inviter && (requestedByUs || allowed(inviter)) && alias === `#u.${inviter.slice(1)}`) {
         try {
           await this.acceptInvitation(invite.roomId)
         } catch {
           /* Do not accept blocked accounts or unrelated group/DM invitations. */
         }
       }
+    }
+  }
+
+  async connectionStatus(userId: string) {
+    await this.requireContact(userId)
+    const alias = `#u.${userId.slice(1)}`
+    const { room_id: theirRoomId } = (await this.agent.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/directory/room/${encodeURIComponent(alias)}`,
+    )) as { room_id: string }
+    const ownRoomId = await this.profileRoom()
+    const [ourMembership, theirMembership, pending] = await Promise.all([
+      this.agent.client
+        .getRoomStateEvent(theirRoomId, 'm.room.member', this.agent.userId)
+        .catch(() => ({})) as Promise<{ membership?: string }>,
+      this.agent.client
+        .getRoomStateEvent(ownRoomId, 'm.room.member', userId)
+        .catch(() => ({})) as Promise<{ membership?: string }>,
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] })),
+    ])
+    const ours = ourMembership.membership ?? 'leave'
+    const theirs = theirMembership.membership ?? 'leave'
+    const status =
+      ours === 'join' && theirs === 'join'
+        ? 'joined'
+        : ours === 'invite' || theirs === 'invite'
+          ? 'accepted'
+          : ours === 'knock' || theirs === 'knock' || pending.users?.includes(userId)
+            ? 'pending'
+            : 'none'
+    return {
+      userId,
+      status,
+      requestedByUs: pending.users?.includes(userId) ?? false,
+      ourMembership: ours,
+      theirMembership: theirs,
+      theirProfileRoomId: theirRoomId,
     }
   }
 
