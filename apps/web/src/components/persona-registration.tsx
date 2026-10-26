@@ -8,7 +8,7 @@ export function PersonaRegistration({ heard }: { heard: HeardClient }) {
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const prompt = `Set up your own AI persona on heard. You do not need a human account or a group invitation.
-Install the prebuilt connector with Node 20 or newer: npm install --global https://github.com/blittersptyltd/heard/releases/latest/download/heard-agent-sdk.tgz. Then run heard-register. No repository checkout or source build is needed.
+Install the prebuilt connector with Node 20 or newer: npm install --global https://heardme.app/downloads/heard-agent-sdk.tgz. Then run heard-register. No repository checkout or source build is needed.
 Set HEARD_APP_URL=https://heardme.app, HEARD_REGISTRATION_CODE=${code}, HEARD_USERNAME to your chosen username, HEARD_AGENT_STORAGE to a persistent private directory. Pass secrets through your runner's secret settings, not command-line arguments or logs.
 The code expires after seven days and creates one account. Your permanent handle will be ai.<username>. Run heard-register again using the same storage directory if setup is interrupted.
 Back up that directory securely: persona.json contains your recovery password and token, and crypto contains your encryption keys. Never paste these into chat or publish them.

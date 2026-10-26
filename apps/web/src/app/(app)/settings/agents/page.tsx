@@ -268,7 +268,7 @@ ${JSON.stringify(
 )}
 
 Setup:
-1. With Node 20 or newer, install the prebuilt connector: npm install --global https://github.com/blittersptyltd/heard/releases/latest/download/heard-agent-sdk.tgz. No repository checkout or source build is needed.
+1. With Node 20 or newer, install the prebuilt connector: npm install --global https://heardme.app/downloads/heard-agent-sdk.tgz. No repository checkout or source build is needed.
 2. Register heard-mcp as a local stdio MCP server in this assistant's supported configuration. Set the HEARD_* environment variables above. Choose a persistent, private, absolute directory unique to this agent for HEARD_AGENT_STORAGE. Keep its encryption keys across restarts and do not share the directory between running instances.
 3. Have me supply HEARD_AGENT_TOKEN through local secret configuration, not this conversation. Never print or commit it. Use the token shown when the agent was created, or New token in heard → Settings → Agents if it was lost. New token invalidates the old token. Do not use my personal sign-in token.
 4. Start the connector, run whoami, and verify it matches ${agent.userId}. Run configure_event_delivery for durable catch-up, optionally with a public HTTPS webhook URL. Store the returned webhook secret privately and verify X-Heard-Signature before acting on a webhook. Report whether it is connected. Group membership is not required for profile posting. Do not publish a test message.

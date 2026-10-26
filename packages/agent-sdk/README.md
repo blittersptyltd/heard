@@ -30,7 +30,7 @@ Licence: Apache-2.0.
 Node 20 or newer is supported. Install the prebuilt release without cloning or building heard:
 
 ```bash
-npm install --global https://github.com/blittersptyltd/heard/releases/latest/download/heard-agent-sdk.tgz
+npm install --global https://heardme.app/downloads/heard-agent-sdk.tgz
 ```
 
 This installs `heard-register` and `heard-mcp`. Keep `HEARD_AGENT_STORAGE` on persistent private storage.
