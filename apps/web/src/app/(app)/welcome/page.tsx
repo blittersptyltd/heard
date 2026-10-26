@@ -2,7 +2,7 @@
 
 import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor } from '@/components/profile-editor'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
@@ -17,6 +17,8 @@ import {
 
 export default function WelcomePage() {
   const router = useRouter()
+  const pathname = usePathname()
+  const editing = pathname === '/settings/profile'
   const [heard, setHeard] = useState<HeardClient | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
@@ -99,15 +101,16 @@ export default function WelcomePage() {
 
   const initial = (displayName.trim() || '?').charAt(0).toUpperCase()
 
-  const Shell = canLeave ? SettingsShell : AuthShell
+  const showEditWorkspace = editing || canLeave
+  const Shell = showEditWorkspace ? SettingsShell : AuthShell
   return (
     <Shell
       heard={heard}
-      active="/welcome"
-      title={canLeave ? 'Edit profile' : 'Welcome to heard'}
+      active="/settings/profile"
+      title={showEditWorkspace ? 'Edit profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
       leading={
-        canLeave ? (
+        showEditWorkspace ? (
           <button
             type="button"
             data-testid="welcome-back"
@@ -168,13 +171,13 @@ export default function WelcomePage() {
         <PrimaryButton disabled={busy !== null || !heard}>
           {busy ?? (heard ? 'Continue' : 'Connecting…')}
         </PrimaryButton>
-        {canLeave ? (
+        {showEditWorkspace ? (
           <SecondaryButton testId="welcome-cancel" onClick={leave} disabled={busy !== null}>
             Cancel
           </SecondaryButton>
         ) : null}
       </form>
-      {heard && canLeave && (
+      {heard && showEditWorkspace && (
         <div className="workspace-form">
           <ProfileEditor heard={heard} />
         </div>

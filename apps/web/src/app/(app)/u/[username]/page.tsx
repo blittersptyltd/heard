@@ -122,6 +122,7 @@ export default function ProfilePage() {
           name={name}
           avatarUrl={profile?.avatarUrl ?? null}
           userId={userId}
+          nameHref={relation === 'self' ? '/settings/profile' : undefined}
         />
       )}
       <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">

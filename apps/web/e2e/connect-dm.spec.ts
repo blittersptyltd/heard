@@ -53,7 +53,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ann).toHaveURL(/\/invites$/)
 
   // A private introduction is revealed only after the connection is accepted.
-  await ben.goto('/welcome')
+  await ben.goto('/settings/profile')
   await ben.getByTestId('profile-bio-input').fill('Weekend rides and new adventures.')
   await ben.getByRole('button', { name: 'Save introduction', exact: true }).click()
   await expect(ben.getByRole('status')).toContainText('Introduction saved.')

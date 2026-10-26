@@ -640,6 +640,26 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
   await page.getByRole('link', { name: 'Your profile', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
   await expect(page.getByTestId('profile-name')).toHaveText('Profile viewer')
+  await page.evaluate(() => {
+    const state = window as Window & { __heardAuthShellSeen?: boolean }
+    state.__heardAuthShellSeen = false
+    new MutationObserver(() => {
+      if (document.querySelector('main.max-w-md')) state.__heardAuthShellSeen = true
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+  await page
+    .getByTestId('profile-name')
+    .getByRole('link', { name: 'Profile viewer', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/settings\/profile$/)
+  await expect(page.locator('.workspace-content h1')).toHaveText('Edit profile')
+  expect(
+    await page.evaluate(
+      () => (window as Window & { __heardAuthShellSeen?: boolean }).__heardAuthShellSeen,
+    ),
+  ).toBe(false)
+  await page.getByTestId('welcome-back').click()
+  await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
   await expect(page.locator('.app-header').getByTestId('create-post')).toHaveCount(0)
   await expect(page.getByTestId('profile-tile').getByTestId('create-post')).toBeVisible()
   await expect(page.getByLabel('Share something')).toHaveCount(0)

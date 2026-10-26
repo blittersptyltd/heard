@@ -35,7 +35,7 @@ export const Overview: Story = {
     children: (
       <div className="settings-card-grid">
         <SettingsSection title="Your profile" description="How your people see you.">
-          <a href="/welcome" className="underline">
+          <a href="/settings/profile" className="underline">
             Edit profile
           </a>
         </SettingsSection>
@@ -54,7 +54,7 @@ export const Overview: Story = {
 export const Profile: Story = {
   args: {
     title: 'Edit profile',
-    active: '/welcome',
+    active: '/settings/profile',
     children: (
       <SettingsSection title="Your introduction">
         <div className="workspace-form space-y-5">

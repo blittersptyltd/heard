@@ -108,10 +108,7 @@ export function AppHeader({
           href="/settings"
           data-testid="settings-link"
           aria-current={
-            path?.startsWith('/settings') ||
-            path === '/welcome' ||
-            path === '/agents' ||
-            path === '/security'
+            path?.startsWith('/settings') || path === '/agents' || path === '/security'
               ? 'page'
               : undefined
           }

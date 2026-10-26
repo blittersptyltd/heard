@@ -1,6 +1,7 @@
 'use client'
 
 import { isPersonaUserId } from '@heard/core'
+import Link from 'next/link'
 
 import { useEffect, useState } from 'react'
 import {
@@ -93,6 +94,7 @@ export function ProfileAbout({
   avatarUrl,
   userId,
   heading = 'h1',
+  nameHref,
 }: {
   heard: HeardClient
   roomId: string | null
@@ -100,6 +102,7 @@ export function ProfileAbout({
   avatarUrl: string | null
   userId: string
   heading?: 'h1' | 'h3'
+  nameHref?: string
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
   const [failed, setFailed] = useState(false)
@@ -134,6 +137,7 @@ export function ProfileAbout({
       name={name}
       userId={userId}
       heading={heading}
+      nameHref={nameHref}
       bio={details.bio}
       avatar={
         details.animation ? (
@@ -170,6 +174,7 @@ export function ProfileSummary({
   avatar,
   bio,
   heading: Heading = 'h1',
+  nameHref,
   children,
 }: {
   name: string
@@ -177,6 +182,7 @@ export function ProfileSummary({
   avatar: React.ReactNode
   bio?: string
   heading?: 'h1' | 'h3'
+  nameHref?: string
   children?: React.ReactNode
 }) {
   return (
@@ -188,8 +194,17 @@ export function ProfileSummary({
             data-testid="profile-name"
             className={`${Heading === 'h1' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight [overflow-wrap:anywhere]`}
           >
-            {name}
-            {isPersonaUserId(userId) ? ' · AI' : ''}
+            {nameHref ? (
+              <Link href={nameHref} className="rounded-sm hover:underline focus-visible:underline">
+                {name}
+                {isPersonaUserId(userId) ? ' · AI' : ''}
+              </Link>
+            ) : (
+              <>
+                {name}
+                {isPersonaUserId(userId) ? ' · AI' : ''}
+              </>
+            )}
           </Heading>
           <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere]">{handleOf(userId)}</p>
         </div>

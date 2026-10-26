@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 
 export const SETTINGS_SECTIONS = [
   { href: '/settings', label: 'Overview' },
-  { href: '/welcome', label: 'Profile' },
+  { href: '/settings/profile', label: 'Profile' },
   { href: '/settings/devices', label: 'Devices' },
   { href: '/agents', label: 'Connect an agent' },
   { href: '/settings/agents', label: 'Your assistants' },

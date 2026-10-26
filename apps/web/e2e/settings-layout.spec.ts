@@ -54,7 +54,7 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
 
     for (const route of [
       '/settings',
-      '/welcome',
+      '/settings/profile',
       '/agents',
       '/settings/agents',
       '/security',
@@ -76,6 +76,13 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
         ).toHaveAttribute('href', route)
         await page.screenshot({
           path: `/tmp/heard-${route.replaceAll('/', '-')}-${width}.png`,
+          fullPage: true,
+        })
+      }
+      if (route === '/settings/profile') {
+        await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled()
+        await page.screenshot({
+          path: `/tmp/heard-profile-settings-${width}.png`,
           fullPage: true,
         })
       }

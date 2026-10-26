@@ -266,7 +266,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
     else if (url.searchParams.has('id')) await route.fulfill({ json: { status: 'ready' } })
     else await route.fulfill({ json: { enabled: true, provider: 'google' } })
   })
-  await owner.goto('/welcome')
+  await owner.goto('/settings/profile')
   await owner.locator('#photo').setInputFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
@@ -276,7 +276,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   })
   await owner.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(owner).toHaveURL(/\/home$/)
-  await owner.goto('/welcome')
+  await owner.goto('/settings/profile')
   await expect(owner.getByTestId('profile-bio-input')).toBeEnabled()
   await owner.getByTestId('profile-bio-input').fill('A little about me. I love the ocean.')
   await owner
@@ -308,7 +308,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   owner.on('dialog', (d) => d.accept())
   await owner.getByTestId('public-toggle').click()
   await expect(owner.getByTestId('public-toggle')).toBeChecked()
-  await owner.goto('/welcome')
+  await owner.goto('/settings/profile')
   await expect(owner.getByTestId('profile-bio-input')).toHaveValue(
     'A little about me. I love the ocean.',
   )
@@ -341,7 +341,7 @@ test('profile introduction: encrypted video, explicit public sharing and animate
   await expect(owner.getByTestId('profile-bio')).toHaveText('Updated introduction')
   await expect(owner.getByTestId('post').filter({ hasText: 'Updated my bio' })).toHaveCount(3)
   await expect(visitor.getByText('Updated introduction', { exact: true })).toHaveCount(0)
-  await owner.goto('/welcome')
+  await owner.goto('/settings/profile')
   await owner.getByRole('button', { name: 'Save introduction', exact: true }).click()
   await expect(owner.getByRole('status')).toHaveText('Introduction saved.')
   await owner.goto(`/u/${username}`)
