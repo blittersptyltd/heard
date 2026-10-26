@@ -1010,7 +1010,13 @@ export class PersonaActions {
     }
   }
 
-  async replyDm(input: { roomId: string; eventId: string; text: string; assessment: unknown }) {
+  async replyDm(input: {
+    roomId: string
+    eventId: string
+    text: string
+    assessment: unknown
+    actionId?: string
+  }) {
     const roomId = roomIdSchema.parse(input.roomId)
     const sourceId = z.string().trim().min(1).max(255).parse(input.eventId)
     const body = z.string().trim().min(1).max(25_000).parse(input.text)
@@ -1023,7 +1029,11 @@ export class PersonaActions {
     if (state.kind !== 'dm' || !client.crypto || !(await client.crypto.isRoomEncrypted(roomId)))
       throw new Error('Choose an encrypted direct conversation.')
     const source = await this.readEvent(roomId, sourceId)
-    if (source.type !== 'm.room.message' || typeof source.content['body'] !== 'string')
+    if (
+      source.sender === this.agent.userId ||
+      source.type !== 'm.room.message' ||
+      typeof source.content['body'] !== 'string'
+    )
       throw new Error('Choose an incoming message.')
     await this.requireContact(source.sender)
     // Re-check membership: a past event does not authorise a reply to someone who left.
@@ -1050,8 +1060,9 @@ export class PersonaActions {
         event_id: sourceId,
       },
       units,
+      input.actionId,
     )
-    return { ...result, ...scheduled, sent: false, units, mode: 'preview' }
+    return { ...result, ...scheduled }
   }
 
   async sendDm(userId: string, text: string) {
@@ -1114,11 +1125,7 @@ export class PersonaActions {
   }
 
   async flushScheduledReplies(now = this.replyTiming.now()) {
-    const results: {
-      pendingId: string
-      status: 'waiting' | 'typing' | 'sent'
-      eventId?: string
-    }[] = []
+    const results: { pendingId: string; status: string; eventId?: string }[] = []
     for (const pending of this.agent.activity.pendingDms()) {
       if (
         pending.kind !== 'reply' ||
@@ -1128,53 +1135,82 @@ export class PersonaActions {
         pending.typingDurationMs === undefined
       )
         continue
-      if (now < pending.typingAt) {
-        results.push({ pendingId: pending.id, status: 'waiting' })
+      // Adopt queued work from before the delivery journal without losing it.
+      if (!this.agent.activity.dmDelivery(pending.id)) this.agent.activity.queueDm(pending)
+      const delivery = this.agent.activity.dmDelivery(pending.id)
+      if (
+        delivery &&
+        ['sent', 'received', 'read', 'failed', 'cancelled'].includes(delivery.status)
+      ) {
+        this.agent.activity.removePendingDm(pending.id)
         continue
       }
-      if (pending.typingStartedAt === undefined) {
-        await this.agent.client.setTyping(pending.roomId, true, pending.typingDurationMs + 5_000)
-        this.agent.activity.updatePendingDm(pending.id, {
-          typingStartedAt: now,
-          sendAt: now + pending.typingDurationMs,
-        })
-        results.push({ pendingId: pending.id, status: 'typing' })
-        continue
-      }
-      if (now < pending.sendAt) {
-        results.push({ pendingId: pending.id, status: 'typing' })
-        continue
-      }
+      if (delivery?.nextAttemptAt && now < delivery.nextAttemptAt) continue
+      const attempts = (delivery?.attempts ?? 0) + 1
       try {
-        const sent =
-          pending.aiReplyUnits !== undefined && pending.inReplyTo
-            ? await this.sendScheduledAiReply(pending)
-            : await this.sendConnectedDm(
-                pending.userId,
-                pending.body,
-                `pending:${pending.inReplyTo ?? pending.id}`,
-              )
-        if (sent.status !== 'sent') {
-          await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
-          this.agent.activity.updatePendingDm(pending.id, {
-            typingStartedAt: undefined,
-            typingAt: now + 1_000,
-            sendAt: now + 1_000 + pending.typingDurationMs,
-          })
+        if (now < pending.typingAt) {
           results.push({ pendingId: pending.id, status: 'waiting' })
           continue
         }
-        await this.agent.client.setTyping(sent.roomId, false).catch(() => undefined)
+        if (pending.typingStartedAt === undefined) {
+          await this.agent.client.setTyping(pending.roomId, true, pending.typingDurationMs + 5_000)
+          const sendAt = now + pending.typingDurationMs
+          this.agent.activity.updatePendingDm(pending.id, { typingStartedAt: now, sendAt })
+          this.agent.activity.updateDmDelivery(pending.id, {
+            status: 'typing',
+            sendAt,
+            nextAttemptAt: undefined,
+          })
+          results.push({ pendingId: pending.id, status: 'typing' })
+          continue
+        }
+        if (now < pending.sendAt) {
+          results.push({ pendingId: pending.id, status: 'typing' })
+          continue
+        }
+        const sent = await this.sendScheduledReply(pending)
+        this.agent.activity.updateDmDelivery(pending.id, {
+          status: 'sent',
+          attempts,
+          eventId: sent.eventId,
+          sentAt: now,
+          lastError: undefined,
+          nextAttemptAt: undefined,
+        })
         this.agent.activity.removePendingDm(pending.id)
         results.push({ pendingId: pending.id, status: 'sent', eventId: sent.eventId })
-      } catch {
-        await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
-        this.agent.activity.updatePendingDm(pending.id, {
-          typingStartedAt: undefined,
-          typingAt: now + 1_000,
-          sendAt: now + 1_000 + pending.typingDurationMs,
+      } catch (error) {
+        const code = (error as { errcode?: string }).errcode
+        const permanent = [
+          'M_FORBIDDEN',
+          'M_UNKNOWN_TOKEN',
+          'M_NOT_FOUND',
+          'HEARD_RECIPIENT_LEFT',
+        ].includes(code ?? '')
+        const failed = permanent || attempts >= 8
+        const nextAttemptAt = now + Math.min(300_000, 5_000 * 2 ** (attempts - 1))
+        this.agent.activity.updateDmDelivery(pending.id, {
+          status: failed ? 'failed' : 'retrying',
+          attempts,
+          lastError:
+            code && /^[A-Z_]+$/.test(code) ? code : 'Reply delivery failed; no confirmed send.',
+          nextAttemptAt: failed ? undefined : nextAttemptAt,
         })
-        results.push({ pendingId: pending.id, status: 'waiting' })
+        if (failed) this.agent.activity.removePendingDm(pending.id)
+        else
+          this.agent.activity.updatePendingDm(pending.id, {
+            typingStartedAt: undefined,
+            typingAt: nextAttemptAt,
+            sendAt: nextAttemptAt + pending.typingDurationMs,
+          })
+        results.push({ pendingId: pending.id, status: failed ? 'failed' : 'retrying' })
+      } finally {
+        if (
+          !this.agent.activity
+            .pendingDms()
+            .some((item) => item.id === pending.id && item.typingStartedAt !== undefined)
+        )
+          await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
       }
     }
     return results
@@ -1241,6 +1277,7 @@ export class PersonaActions {
     body: string,
     incoming: { roomId: string; event_id: string; origin_server_ts?: number },
     aiReplyUnits?: number,
+    actionId?: string,
   ) {
     const now = this.replyTiming.now()
     const active = this.agent.activity.hasRecentOwnDm(incoming.roomId, now - 10 * 60 * 1_000)
@@ -1252,7 +1289,17 @@ export class PersonaActions {
       random: this.replyTiming.random(),
     })
     const id = createHash('sha256')
-      .update(JSON.stringify([this.agent.userId, userId, incoming.event_id, body]))
+      .update(
+        JSON.stringify(
+          actionId === undefined
+            ? [this.agent.userId, userId, incoming.roomId, incoming.event_id, body]
+            : [
+                this.agent.userId,
+                'reply-action',
+                z.string().trim().min(1).max(255).parse(actionId),
+              ],
+        ),
+      )
       .digest('hex')
     const pending: PendingDm = {
       id,
@@ -1269,54 +1316,41 @@ export class PersonaActions {
       typingDurationMs: timing.typingDurationMs,
     }
     this.agent.activity.queueDm(pending)
+    const delivery = this.agent.activity.dmDelivery(id)!
     return {
-      status: 'scheduled' as const,
-      scheduled: true,
-      pendingId: id,
-      roomId: incoming.roomId,
+      ...delivery,
+      scheduled: ['scheduled', 'typing', 'retrying'].includes(delivery.status),
+      sent: ['sent', 'received', 'read'].includes(delivery.status),
       pace: this.replyTiming.pace,
-      typingAt: timing.typingAt,
-      sendAt: timing.sendAt,
     }
   }
 
-  private async sendScheduledAiReply(pending: PendingDm) {
+  private async sendScheduledReply(pending: PendingDm) {
     const roomId = roomIdSchema.parse(pending.roomId)
     const sourceId = z.string().min(1).parse(pending.inReplyTo)
-    const units = z.number().int().min(0).parse(pending.aiReplyUnits)
+    await this.requireContact(pending.userId)
     const members = await this.agent.client.getJoinedRoomMembers(roomId)
     if (
       members.length !== 2 ||
       !members.includes(this.agent.userId) ||
       !members.includes(pending.userId)
     )
-      return { status: 'waiting' as const, roomId }
-    const content = {
-      msgtype: 'm.text',
-      body: pending.body,
-      'm.relates_to': { 'm.in_reply_to': { event_id: sourceId } },
-      'au.heard.ai_reply': { version: 1, sourceEventId: sourceId, units, mode: 'preview' },
-    }
-    const encrypted = await this.agent.client.crypto!.encryptRoomEvent(
-      roomId,
-      'm.room.message',
-      content,
-    )
-    this.agent.limits?.consume('dm', `reply:${roomId}:${sourceId}`)
-    const transaction = createHash('sha256')
-      .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
-      .digest('hex')
-    const response = z
-      .object({ event_id: z.string().min(1) })
-      .parse(
-        await this.agent.client.doRequest(
-          'PUT',
-          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.encrypted/heard-reply-${transaction}`,
-          null,
-          encrypted,
-        ),
+      throw Object.assign(
+        new Error('The recipient left this conversation. Start a new conversation explicitly.'),
+        { errcode: 'HEARD_RECIPIENT_LEFT' },
       )
-    return { status: 'sent' as const, roomId, eventId: response.event_id }
+    const actionId = `pending:${pending.id}`
+    const eventId =
+      pending.aiReplyUnits === undefined
+        ? await this.agent.sendText(roomId, pending.body, actionId)
+        : await this.agent.sendAiReply(
+            roomId,
+            sourceId,
+            pending.body,
+            z.number().int().min(0).parse(pending.aiReplyUnits),
+            actionId,
+          )
+    return { status: 'sent' as const, roomId, eventId }
   }
 
   async requests() {

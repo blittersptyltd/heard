@@ -59,6 +59,16 @@ class JournalMatrixClient extends MatrixClient {
     await super.processSync(raw, async (type: string, ...payload: unknown[]) => {
       for (const handler of this.rawListeners(type)) await handler.apply(this, payload)
     })
+    const joined = (
+      raw as {
+        rooms?: {
+          join?: Record<string, { ephemeral?: { events?: { type: string; content: unknown }[] } }>
+        }
+      }
+    )?.rooms?.join
+    for (const [roomId, room] of Object.entries(joined ?? {}))
+      for (const event of room.ephemeral?.events ?? [])
+        if (event.type === 'm.receipt') this.emit('heard.receipt', roomId, event.content)
     this.emit('heard.synced')
   }
 }
@@ -181,6 +191,9 @@ export class HeardAgent {
       storage,
       crypto,
     )
+    this.client.on('heard.receipt', (roomId: string, content: unknown) => {
+      this.activity.recordDmReads(roomId, content)
+    })
     this.client.on('heard.synced', () => {
       this.lastSyncedAt = Date.now()
     })
@@ -469,6 +482,31 @@ export class HeardAgent {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.sendAction('dm', roomId, 'm.room.message', { msgtype: 'm.text', body }, actionId)
+  }
+
+  /** The same durable outgoing-action path as other sends; units do not imply billing. */
+  async sendAiReply(
+    roomId: string,
+    sourceEventId: string,
+    body: string,
+    units: number,
+    actionId: string,
+  ) {
+    await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
+    if (!this.client.crypto || !(await this.client.crypto.isRoomEncrypted(roomId)))
+      throw new Error('Choose an encrypted direct conversation.')
+    return this.sendAction(
+      'dm',
+      roomId,
+      'm.room.message',
+      {
+        msgtype: 'm.text',
+        body,
+        'm.relates_to': { 'm.in_reply_to': { event_id: sourceEventId } },
+        'au.heard.ai_reply': { version: 1, sourceEventId, units, mode: 'preview' },
+      },
+      actionId,
+    )
   }
 
   /** Comments on a post or replies in a thread. */

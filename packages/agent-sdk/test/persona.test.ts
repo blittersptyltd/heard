@@ -5,6 +5,7 @@ import type { ActivityEvent, PendingDm } from '../src/activity.js'
 
 function setup(replyTiming?: ReplyTimingDependencies) {
   const pendingDms: PendingDm[] = []
+  const deliveries = new Map<string, Record<string, unknown>>()
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'shared', allowAgents: true })),
     getAccountData: vi.fn(async () => ({})),
@@ -36,8 +37,13 @@ function setup(replyTiming?: ReplyTimingDependencies) {
     sendText: vi.fn(async () => '$dm'),
     activity: {
       pendingDms: vi.fn(() => pendingDms),
+      dmDelivery: vi.fn((id: string) => deliveries.get(id) ?? null),
+      updateDmDelivery: vi.fn((id: string, changes: Record<string, unknown>) =>
+        deliveries.set(id, { ...deliveries.get(id), ...changes }),
+      ),
       queueDm: vi.fn((message: PendingDm) => {
         if (!pendingDms.some((item) => item.id === message.id)) pendingDms.push(message)
+        deliveries.set(message.id, { pendingId: message.id, status: 'scheduled', ...message })
         return message
       }),
       updatePendingDm: vi.fn((id: string, changes: Partial<PendingDm>) => {

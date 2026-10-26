@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { LocalStore } from './local-store.js'
 
@@ -39,6 +40,24 @@ const stateSchema = z.object({
     .default([]),
 })
 export type PendingDm = z.infer<typeof stateSchema>['pendingDms'][number]
+export interface DmDelivery {
+  pendingId: string
+  fingerprint: string
+  roomId: string
+  userId: string
+  inReplyTo?: string
+  status:
+    'scheduled' | 'typing' | 'retrying' | 'sent' | 'received' | 'read' | 'failed' | 'cancelled'
+  queuedAt: number
+  typingAt?: number
+  sendAt?: number
+  attempts: number
+  billing?: { units: number; charged: false }
+  eventId?: string
+  sentAt?: number
+  lastError?: string
+  nextAttemptAt?: number
+}
 export interface InboxActivity {
   id: string
   roomId: string
@@ -118,7 +137,15 @@ export class AgentActivity {
       })
       return
     }
-    if (!['au.heard.post', 'm.room.message', 'm.reaction', 'm.room.redaction'].includes(event.type))
+    if (
+      ![
+        'au.heard.post',
+        'm.room.message',
+        'm.reaction',
+        'm.room.redaction',
+        'au.heard.dm.received',
+      ].includes(event.type)
+    )
       return
     const index = this.state.events.findIndex(
       (e) => e.roomId === event.roomId && e.event_id === event.event_id,
@@ -233,11 +260,80 @@ export class AgentActivity {
     return [...this.state.pendingDms]
   }
   queueDm(message: PendingDm): PendingDm {
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([message.userId, message.roomId, message.inReplyTo, message.body]))
+      .digest('hex')
+    const delivery = this.store.get<DmDelivery>(`dm_delivery:${message.id}`)
+    if (delivery && delivery.fingerprint !== fingerprint)
+      throw new Error('An actionId cannot be reused for different reply content or destinations.')
     const existing = this.state.pendingDms.find((item) => item.id === message.id)
-    if (existing) return existing
-    this.state.pendingDms.push(message)
-    this.save()
+    if (existing && (delivery || message.kind !== 'reply')) return existing
+    // Completed/failed actions remain queryable; an uncertain scheduling retry cannot resend them.
+    if (delivery) return message
+    this.store.transaction(() => {
+      if (message.kind === 'reply' && message.roomId)
+        this.store.set(`dm_delivery:${message.id}`, {
+          pendingId: message.id,
+          fingerprint,
+          roomId: message.roomId,
+          userId: message.userId,
+          inReplyTo: message.inReplyTo,
+          status: 'scheduled',
+          queuedAt: message.queuedAt,
+          typingAt: message.typingAt,
+          sendAt: message.sendAt,
+          attempts: 0,
+          ...(message.aiReplyUnits === undefined
+            ? {}
+            : { billing: { units: message.aiReplyUnits, charged: false as const } }),
+        } satisfies DmDelivery)
+      if (!existing) this.state.pendingDms.push(message)
+      this.save()
+    })
     return message
+  }
+  updateDmDelivery(id: string, changes: Partial<DmDelivery>): void {
+    const delivery = this.store.get<DmDelivery>(`dm_delivery:${id}`)
+    if (delivery) this.store.set(`dm_delivery:${id}`, { ...delivery, ...changes })
+  }
+  /** Persist explicit Matrix read receipts, including ones arriving before send confirmation. */
+  recordDmReads(roomId: string, content: unknown): void {
+    const parsed = z
+      .record(
+        z.string(),
+        z.object({
+          'm.read': z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
+      .safeParse(content)
+    if (!parsed.success) return
+    for (const [eventId, receipt] of Object.entries(parsed.data))
+      for (const userId of Object.keys(receipt['m.read'] ?? {}))
+        this.store.set(`dm_read:${JSON.stringify([roomId, userId, eventId])}`, true)
+  }
+  dmDelivery(id: string): Omit<DmDelivery, 'fingerprint'> | null {
+    const delivery = this.store.get<DmDelivery>(`dm_delivery:${id}`)
+    if (!delivery) return null
+    const { fingerprint, ...result } = delivery
+    void fingerprint // Internal content fingerprint is not part of the tool response.
+    if (result.eventId && result.status === 'sent') {
+      if (
+        this.store.get(`dm_read:${JSON.stringify([result.roomId, result.userId, result.eventId])}`)
+      )
+        result.status = 'read'
+      else if (
+        this.active().some(
+          (event) =>
+            event.roomId === result.roomId &&
+            event.sender === result.userId &&
+            event.type === 'au.heard.dm.received' &&
+            event.content['eventId'] === result.eventId &&
+            !event.unsigned?.redacted_because,
+        )
+      )
+        result.status = 'received'
+    }
+    return result
   }
   updatePendingDm(id: string, changes: Partial<PendingDm>): PendingDm | undefined {
     const index = this.state.pendingDms.findIndex((item) => item.id === id)
@@ -254,6 +350,8 @@ export class AgentActivity {
     this.save()
   }
   removePendingDmsFor(userId: string): void {
+    for (const item of this.state.pendingDms.filter((item) => item.userId === userId))
+      this.updateDmDelivery(item.id, { status: 'cancelled', lastError: 'Connection removed.' })
     const pendingDms = this.state.pendingDms.filter((item) => item.userId !== userId)
     if (pendingDms.length === this.state.pendingDms.length) return
     this.state.pendingDms = pendingDms

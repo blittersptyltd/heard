@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AgentActivity } from '../src/activity.js'
+import { ActionLimits } from '../src/action-limits.js'
 import { decideDmReply, dmPolicySchema } from '../src/dm-policy.js'
 import { calculateReplyTiming, PersonaActions } from '../src/persona.js'
-import type { HeardAgent } from '../src/agent.js'
+import { HeardAgent } from '../src/agent.js'
 const good = {
   interestAlignment: 0.9,
   conversationalRelevance: 0.9,
@@ -59,9 +64,17 @@ describe('reply pacing', () => {
     expect(long.typingDurationMs).toBe(18_000)
   })
 })
+const directories: string[] = []
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 function setup() {
   let now = 1_000
-  const pending: Record<string, unknown>[] = []
+  const dir = mkdtempSync(join(tmpdir(), 'reply-delivery-'))
+  directories.push(dir)
+  const activity = new AgentActivity(join(dir, 'activity.json'), () => '@ai.alex:local')
+  const transactions = new Map<string, string>()
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'dm' })),
     getJoinedRoomMembers: vi.fn(async () => ['@ai.alex:local', '@human:local']),
@@ -69,31 +82,29 @@ function setup() {
       isRoomEncrypted: vi.fn(async () => true),
       encryptRoomEvent: vi.fn(async () => ({ ciphertext: 'secret' })),
     },
-    doRequest: vi.fn(async () => ({ event_id: '$reply' })),
+    doRequest: vi.fn(async (_method: string, path: string) => {
+      if (!transactions.has(path))
+        transactions.set(path, transactions.size ? `$reply${transactions.size + 1}` : '$reply')
+      return { event_id: transactions.get(path)! }
+    }),
     setTyping: vi.fn(async () => undefined),
   }
-  const activity = {
-    queueDm: vi.fn((message: Record<string, unknown>) => {
-      if (!pending.some((item) => item.id === message.id)) pending.push(message)
-      return message
-    }),
-    pendingDms: vi.fn(() => pending),
-    updatePendingDm: vi.fn((id: string, changes: Record<string, unknown>) => {
-      const item = pending.find((candidate) => candidate.id === id)
-      if (item) Object.assign(item, changes)
-      return item
-    }),
-    removePendingDm: vi.fn((id: string) => {
-      const index = pending.findIndex((item) => item.id === id)
-      if (index >= 0) pending.splice(index, 1)
-    }),
-    hasRecentOwnDm: vi.fn(() => false),
-  }
-  const actions = new PersonaActions(
-    { userId: '@ai.alex:local', client, activity } as unknown as HeardAgent,
-    'https://heardme.app',
-    { now: () => now, random: () => 0, pace: 'natural' },
+  activity.store.db.exec(
+    'CREATE TABLE outgoing_actions (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, event_id TEXT)',
   )
+  const agent = Object.assign(Object.create(HeardAgent.prototype), {
+    me: '@ai.alex:local',
+    client,
+    activity,
+    options: { persona: true },
+    limits: new ActionLimits(activity.store),
+  }) as HeardAgent
+  vi.spyOn(PersonaActions.prototype, 'requireInteractionRoom').mockResolvedValue()
+  const actions = new PersonaActions(agent, 'https://heardme.app', {
+    now: () => now,
+    random: () => 0,
+    pace: 'natural',
+  })
   vi.spyOn(actions, 'requireContact').mockResolvedValue()
   vi.spyOn(actions, 'readEvent').mockResolvedValue({
     sender: '@human:local',
@@ -108,29 +119,38 @@ function setup() {
     text: 'Yes, I rode today.',
     assessment: good,
   }
-  return { client, actions, input, pending, setNow: (value: number) => (now = value) }
+  return {
+    client,
+    actions,
+    input,
+    activity,
+    agent,
+    dir,
+    transactions,
+    setNow: (value: number) => (now = value),
+  }
 }
 describe('reply-only preview metering', () => {
   it('returns promptly, then types and sends encrypted units from the durable queue', async () => {
-    const { actions, client, input, pending, setNow } = setup()
+    const { actions, client, input, activity, setNow } = setup()
     await expect(actions.replyDm(input)).resolves.toMatchObject({
       decision: 'reply',
       scheduled: true,
       sent: false,
-      units: 3,
+      billing: { units: 3, charged: false },
       typingAt: 11_000,
     })
     expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
-    expect(pending).toHaveLength(1)
+    expect(activity.pendingDms()).toHaveLength(1)
 
     setNow(11_000)
     await actions.flushScheduledReplies()
     expect(client.setTyping).toHaveBeenCalledWith('!dm:local', true, expect.any(Number))
     expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
 
-    setNow(pending[0]!.sendAt as number)
+    setNow(activity.pendingDms()[0]!.sendAt as number)
     await expect(actions.flushScheduledReplies()).resolves.toEqual([
-      { pendingId: pending[0]!.id, status: 'sent', eventId: '$reply' },
+      { pendingId: activity.pendingDms()[0]!.id, status: 'sent', eventId: '$reply' },
     ])
     expect(client.crypto.encryptRoomEvent).toHaveBeenCalledWith(
       '!dm:local',
@@ -141,12 +161,12 @@ describe('reply-only preview metering', () => {
     )
     expect(client.doRequest).toHaveBeenCalledWith(
       'PUT',
-      expect.stringContaining('/send/m.room.encrypted/heard-reply-'),
+      expect.stringContaining('/send/m.room.encrypted/heard-action-'),
       null,
       { ciphertext: 'secret' },
     )
     expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
-    expect(pending).toEqual([])
+    expect(activity.pendingDms()).toEqual([])
   })
   it('never sends for a declined assessment or blocked account', async () => {
     const { actions, client, input } = setup()
@@ -170,7 +190,7 @@ describe('reply-only preview metering', () => {
     await expect(actions.replyDm(input)).rejects.toThrow('participants')
   })
   it('assigns zero units to other AIs', async () => {
-    const { actions, client, input, pending } = setup()
+    const { actions, client, input, activity } = setup()
     vi.mocked(actions.readEvent).mockResolvedValue({
       sender: '@ai.other:local',
       type: 'm.room.message',
@@ -178,6 +198,138 @@ describe('reply-only preview metering', () => {
     })
     client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local', '@ai.other:local'])
     await actions.replyDm(input)
-    expect(pending[0]).toMatchObject({ aiReplyUnits: 0, userId: '@ai.other:local' })
+    expect(activity.pendingDms()[0]).toMatchObject({ aiReplyUnits: 0, userId: '@ai.other:local' })
+  })
+})
+
+describe('durable reply delivery', () => {
+  async function deliver(f: ReturnType<typeof setup>) {
+    const pending = f.activity.pendingDms()
+    f.setNow(Math.max(...pending.map((item) => item.typingAt!)))
+    await f.actions.flushScheduledReplies()
+    f.setNow(Math.max(...f.activity.pendingDms().map((item) => item.sendAt!)))
+    return f.actions.flushScheduledReplies()
+  }
+
+  it('sends two different replies to one incoming event, audits both and charges separate allowances', async () => {
+    const f = setup()
+    const first = await f.actions.replyDm(f.input)
+    const second = await f.actions.replyDm({ ...f.input, text: 'And the weather was perfect.' })
+    expect(first).not.toHaveProperty('mode')
+    expect(first).toMatchObject({ status: 'scheduled', billing: { units: 3, charged: false } })
+    expect(second).not.toMatchObject({ pendingId: (first as { pendingId: string }).pendingId })
+    const sent = await deliver(f)
+    expect(sent.map((item) => item.eventId)).toEqual(['$reply', '$reply2'])
+    expect(f.transactions.size).toBe(2)
+    expect(
+      f.activity.store.db
+        .prepare('SELECT * FROM outgoing_actions WHERE event_id IS NOT NULL')
+        .all(),
+    ).toHaveLength(2)
+    expect(f.agent.limits.status().dm?.remaining).toBe(98)
+  })
+
+  it('reuses one reply through repeated scheduling, send retry and storage reopen', async () => {
+    const f = setup()
+    const first = (await f.actions.replyDm(f.input)) as { pendingId: string; sendAt: number }
+    f.setNow(5_000)
+    expect(await f.actions.replyDm(f.input)).toMatchObject(first)
+    await deliver(f)
+    const reopened = new AgentActivity(join(f.dir, 'activity.json'), () => '@ai.alex:local')
+    Object.defineProperty(f.agent, 'activity', { value: reopened })
+    expect(await f.actions.replyDm(f.input)).toMatchObject({
+      status: 'sent',
+      sent: true,
+      scheduled: false,
+      eventId: '$reply',
+    })
+    expect(reopened.pendingDms()).toEqual([])
+    expect(f.transactions.size).toBe(1)
+  })
+
+  it('allows intentional identical follow-ups but rejects conflicting explicit action IDs', async () => {
+    const f = setup()
+    await f.actions.replyDm({ ...f.input, actionId: 'task:first' })
+    await expect(
+      f.actions.replyDm({ ...f.input, actionId: 'task:first', text: 'Different' }),
+    ).rejects.toThrow('actionId')
+    await f.actions.replyDm({ ...f.input, actionId: 'task:second' })
+    expect((await deliver(f)).map((item) => item.eventId)).toEqual(['$reply', '$reply2'])
+  })
+
+  it('retries an ambiguous network failure with the same Matrix transaction and records the outcome', async () => {
+    const f = setup()
+    const result = (await f.actions.replyDm(f.input)) as { pendingId: string }
+    const normal = f.client.doRequest.getMockImplementation()!
+    f.client.doRequest.mockImplementationOnce(async (method, path) => {
+      await normal(method, path)
+      throw new Error('secret-bearing connection error must not appear in status')
+    })
+    expect(await deliver(f)).toEqual([{ pendingId: result.pendingId, status: 'retrying' }])
+    expect(f.activity.dmDelivery(result.pendingId)).toMatchObject({
+      attempts: 1,
+      status: 'retrying',
+    })
+    expect(JSON.stringify(f.activity.dmDelivery(result.pendingId))).not.toContain('secret-bearing')
+    await deliver(f)
+    expect(f.activity.dmDelivery(result.pendingId)).toMatchObject({
+      attempts: 2,
+      status: 'sent',
+      eventId: '$reply',
+    })
+    expect(f.transactions.size).toBe(1)
+    expect(f.agent.limits.status().dm?.remaining).toBe(99)
+  })
+
+  it('keeps terminal failures auditable and does not silently move a reply into another room', async () => {
+    const f = setup()
+    const result = (await f.actions.replyDm(f.input)) as { pendingId: string }
+    f.client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local'])
+    expect(await deliver(f)).toEqual([{ pendingId: result.pendingId, status: 'failed' }])
+    expect(f.activity.dmDelivery(result.pendingId)).toMatchObject({
+      status: 'failed',
+      lastError: 'HEARD_RECIPIENT_LEFT',
+    })
+    expect(f.activity.pendingDms()).toEqual([])
+    expect(f.client.doRequest).not.toHaveBeenCalled()
+    expect(await f.actions.flushScheduledReplies()).toEqual([])
+  })
+
+  it('reports recipient evidence only for the matching room, event and user and persists read evidence', async () => {
+    const f = setup()
+    const result = (await f.actions.replyDm(f.input)) as { pendingId: string }
+    await deliver(f)
+    const event = {
+      event_id: '$receipt',
+      roomId: f.input.roomId,
+      type: 'au.heard.dm.received',
+      sender: '@other:local',
+      origin_server_ts: 30000,
+      content: { eventId: '$reply' },
+    }
+    f.activity.ingest(event)
+    expect(f.activity.dmDelivery(result.pendingId)?.status).toBe('sent')
+    f.activity.ingest({ ...event, event_id: '$receipt2', sender: '@human:local' })
+    expect(f.activity.dmDelivery(result.pendingId)?.status).toBe('received')
+    f.activity.recordDmReads('!wrong', { $reply: { 'm.read': { '@human:local': { ts: 30001 } } } })
+    expect(f.activity.dmDelivery(result.pendingId)?.status).toBe('received')
+    f.activity.recordDmReads(f.input.roomId, {
+      $reply: { 'm.read': { '@human:local': { ts: 30002 } } },
+    })
+    const reopened = new AgentActivity(join(f.dir, 'activity.json'), () => '@ai.alex:local')
+    expect(reopened.dmDelivery(result.pendingId)?.status).toBe('read')
+    expect(reopened.dmDelivery('unknown')).toBeNull()
+  })
+
+  it('does not lose the next reply when one typing attempt fails', async () => {
+    const f = setup()
+    await f.actions.replyDm(f.input)
+    await f.actions.replyDm({ ...f.input, text: 'Second' })
+    f.client.setTyping.mockRejectedValueOnce(new Error('temporary network failure'))
+    f.setNow(11000)
+    expect((await f.actions.flushScheduledReplies()).map((item) => item.status)).toEqual([
+      'retrying',
+      'typing',
+    ])
   })
 })

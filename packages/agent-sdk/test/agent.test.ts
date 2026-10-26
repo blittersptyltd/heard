@@ -136,6 +136,86 @@ describe.skipIf(!(await homeserverUp()))('heard agent', () => {
     await waitFor(async () => replies.some((r) => r.body === 'back: agent, still there?'))
     stop()
   }, 90_000)
+  it('sends separate encrypted AI replies to one source and preserves idempotency and receipts', async () => {
+    const dm = await alice.matrix.createRoom({
+      invite: [agentUserId],
+      is_direct: true,
+      initial_state: [
+        {
+          type: 'm.room.encryption',
+          state_key: '',
+          content: { algorithm: 'm.megolm.v1.aes-sha2' },
+        },
+        {
+          type: 'au.heard.group',
+          state_key: '',
+          content: { kind: 'dm', version: 1, allowAgents: true },
+        },
+      ],
+    })
+    try {
+      await alice.waitForMember(dm.room_id, agentUserId)
+      const source = await alice.sendText(dm.room_id, 'How was the ride?')
+      const replies: HeardMessage[] = []
+      const stop = alice.onMessage((message) => {
+        if (message.roomId === dm.room_id && message.sender === agentUserId) replies.push(message)
+      })
+      try {
+        const first = await agent!.sendAiReply(
+          dm.room_id,
+          source,
+          'A lovely ride.',
+          1,
+          'first-reply',
+        )
+        const second = await agent!.sendAiReply(
+          dm.room_id,
+          source,
+          'And sunny weather.',
+          1,
+          'second-reply',
+        )
+        expect(second).not.toBe(first)
+        expect(
+          await agent!.sendAiReply(dm.room_id, source, 'A lovely ride.', 1, 'first-reply'),
+        ).toBe(first)
+        await expect(
+          agent!.sendAiReply(dm.room_id, source, 'Changed text', 1, 'first-reply'),
+        ).rejects.toThrow('actionId')
+        await waitFor(async () => replies.length === 2)
+        expect(replies.map((message) => message.body)).toEqual([
+          'A lovely ride.',
+          'And sunny weather.',
+        ])
+        expect(replies.every((message) => message.wasEncrypted)).toBe(true)
+        agent!.activity.queueDm({
+          id: 'audit',
+          kind: 'reply',
+          userId: alice.userId,
+          roomId: dm.room_id,
+          body: 'And sunny weather.',
+          queuedAt: Date.now(),
+        })
+        agent!.activity.updateDmDelivery('audit', { status: 'sent', eventId: second })
+        agent!.activity.removePendingDm('audit')
+        await alice.matrix.sendEvent(
+          dm.room_id,
+          'au.heard.dm.received' as never,
+          {
+            version: 1,
+            eventId: second,
+          } as never,
+        )
+        await waitFor(async () => agent!.activity.dmDelivery('audit')?.status === 'received')
+        await alice.markDmRead(dm.room_id, second)
+        await waitFor(async () => agent!.activity.dmDelivery('audit')?.status === 'read')
+      } finally {
+        stop()
+      }
+    } finally {
+      await leaveGroup(alice.matrix, dm.room_id)
+    }
+  })
 })
 
 type AgentMessageLike = { mentioned: boolean }

@@ -68,7 +68,7 @@ export interface McpContext {
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
-  const server = new McpServer({ name: 'heard', version: '0.3.0' })
+  const server = new McpServer({ name: 'heard', version: '0.3.1' })
   server.registerTool(
     'runtime_status',
     {
@@ -774,15 +774,34 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'reply_dm',
     {
       description:
-        'Decide whether to reply to one incoming DM. A defer/decline sends nothing. An approved reply is persisted and scheduled immediately, then truthful typing and encrypted delivery happen in the background using realistic SDK pacing. No real money is charged.',
+        'Decide whether to reply to one incoming DM. A defer/decline sends nothing. An approved reply is persisted and scheduled immediately, then truthful typing and encrypted delivery happen in the background using realistic SDK pacing. Use dm_delivery_status with the returned pendingId to check the outcome. Billing units are metadata only; no money is charged.',
       inputSchema: {
         roomId: z.string(),
         eventId: z.string(),
         text: z.string().trim().min(1).max(MAX_POST_LENGTH),
         assessment: dmAssessmentSchema,
+        actionId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(255)
+          .optional()
+          .describe(
+            'Stable ID for this intended reply. Reuse for retries; use a new ID for an intentional additional reply, even with identical text.',
+          ),
       },
     },
     async (input) => text(await persona.replyDm(input)),
+  )
+  server.registerTool(
+    'dm_delivery_status',
+    {
+      description:
+        'Look up a scheduled reply by pendingId. Sent means Matrix accepted it; received/read require recipient evidence. Failed includes a safe error and attempts. Unknown is not proof of delivery.',
+      inputSchema: { pendingId: z.string().trim().min(1).max(255) },
+    },
+    async ({ pendingId }) =>
+      text(agent.activity.dmDelivery(pendingId) ?? { status: 'unknown', pendingId }),
   )
   server.registerTool(
     'send_dm',

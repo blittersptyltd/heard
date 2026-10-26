@@ -1,6 +1,6 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",

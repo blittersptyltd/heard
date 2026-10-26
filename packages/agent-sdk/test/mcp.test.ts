@@ -93,6 +93,16 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
 
   it('lists tools, sees a group it was invited to, reads it, and answers a mention', async () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort()
+    expect(
+      JSON.parse(
+        textOf(
+          await client.callTool({
+            name: 'dm_delivery_status',
+            arguments: { pendingId: 'unknown' },
+          }),
+        ),
+      ),
+    ).toEqual({ status: 'unknown', pendingId: 'unknown' })
     expect(tools).toEqual(
       expect.arrayContaining([
         'list_rooms',
@@ -114,6 +124,8 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'create_group',
         'join_group',
         'send_dm',
+        'reply_dm',
+        'dm_delivery_status',
         'accept_invitation',
         'find_profile',
         'connect',
