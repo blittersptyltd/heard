@@ -6,6 +6,8 @@ import { toHeardPost, viaFromContent } from '../src/posts.js'
 function room(power: Record<string, number>): Room {
   return {
     roomId: '!room:localhost',
+    getLiveTimeline: () => ({ getEvents: () => [] }),
+    getPendingEvents: () => [],
     currentState: {
       getStateEvents: (type: string) => {
         if (type !== EventType.RoomPowerLevels) return null

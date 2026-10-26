@@ -658,7 +658,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
       () => (window as Window & { __heardAuthShellSeen?: boolean }).__heardAuthShellSeen,
     ),
   ).toBe(false)
-  await page.getByTestId('welcome-back').click()
+  await page.goBack()
   await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
   await expect(page.locator('.app-header').getByTestId('create-post')).toHaveCount(0)
   await expect(page.getByTestId('profile-tile').getByTestId('create-post')).toBeVisible()

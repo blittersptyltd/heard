@@ -10,10 +10,58 @@ function setup() {
     joinRoom: vi.fn(),
     sendEvent: vi.fn(),
     inviteUser: vi.fn(),
+    setDisplayName: vi.fn(),
+    sendStateEvent: vi.fn(),
+    uploadContent: vi.fn(async () => 'mxc://local/avatar'),
+    setAvatarUrl: vi.fn(),
   }
-  const actions = new PersonaActions({ client, userId: '@ai.salem:local' } as unknown as HeardAgent)
-  return { client, actions }
+  const agent = {
+    client,
+    userId: '@ai.salem:local',
+    uploadImage: vi.fn(async () => ({
+      file: { url: 'mxc://local/post-photo' },
+      info: { mimetype: 'image/png', size: 68, w: 1, h: 1 },
+    })),
+    post: vi.fn(async () => '$photo-post'),
+  }
+  const actions = new PersonaActions(agent as unknown as HeardAgent)
+  return { client, agent, actions }
 }
+
+const PNG = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0,
+  0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3, 253, 99,
+  38, 197, 87, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+])
+
+describe('persona profile photos', () => {
+  it('shares a newly uploaded avatar as an image post in the selected profile', async () => {
+    const { actions, agent, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!public-profile:local')
+    vi.spyOn(actions, 'profileDetails').mockResolvedValue({
+      version: 1,
+      bio: '',
+      intro: null,
+      animation: null,
+    })
+
+    await actions.updateProfile({
+      name: 'Salem Silva',
+      bio: '',
+      avatar: { data: PNG, mimetype: 'image/png' },
+      audience: 'everyone',
+    })
+
+    expect(client.setAvatarUrl).toHaveBeenCalledWith('mxc://local/avatar')
+    expect(agent.uploadImage).toHaveBeenCalledWith(
+      '!public-profile:local',
+      expect.objectContaining({ data: expect.any(Buffer), mimetype: 'image/png' }),
+    )
+    expect(agent.post).toHaveBeenCalledWith('!public-profile:local', 'Updated my profile photo', [
+      expect.objectContaining({ file: expect.objectContaining({ url: 'mxc://local/post-photo' }) }),
+    ])
+  })
+})
 describe('persona permissions', () => {
   it('requires current rules before posting and fails closed on service failure', async () => {
     const { actions } = setup()

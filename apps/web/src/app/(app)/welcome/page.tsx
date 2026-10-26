@@ -7,13 +7,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { hasChosenName, loadOwnProfile } from '@/lib/client/profile'
-import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
+import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
 import { useMediaUrl } from '@/lib/client/media'
-import {
-  saveWelcomeProfile,
-  welcomeExitTarget,
-  WelcomeProfileError,
-} from '@/lib/client/welcome-profile'
+import { saveWelcomeProfile, WelcomeProfileError } from '@/lib/client/welcome-profile'
 
 export default function WelcomePage() {
   const router = useRouter()
@@ -28,6 +24,7 @@ export default function WelcomePage() {
   const [preview, setPreview] = useState<string | null>(null)
   const previewUrl = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const existingPreview = useMediaUrl(heard, existingAvatarUrl, 256)
   const shown = preview ?? existingPreview
@@ -69,25 +66,28 @@ export default function WelcomePage() {
     setPhoto(file)
   }
 
-  function leave(): void {
-    if (busy) return
-    const target = welcomeExitTarget(window.history.length)
-    if (target === 'back') router.back()
-    else router.push(target)
-  }
-
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault()
     setError(null)
+    setMessage(null)
     if (!heard) return
     setBusy('Saving…')
     try {
-      await saveWelcomeProfile(heard, {
+      const saved = await saveWelcomeProfile(heard, {
         displayName,
         photo,
         existingAvatarUrl,
       })
-      router.replace('/home')
+      if (editing) {
+        setExistingAvatarUrl(saved.avatarUrl)
+        setPhoto(null)
+        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+        previewUrl.current = null
+        setPreview(null)
+        setMessage('Profile saved.')
+      } else {
+        router.replace('/home')
+      }
     } catch (err) {
       setError(
         err instanceof WelcomeProfileError
@@ -109,19 +109,6 @@ export default function WelcomePage() {
       active="/settings/profile"
       title={showEditWorkspace ? 'Edit profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
-      leading={
-        showEditWorkspace ? (
-          <button
-            type="button"
-            data-testid="welcome-back"
-            onClick={leave}
-            disabled={busy !== null}
-            className="-ml-2 self-start text-sm text-gray-500 disabled:opacity-60 dark:text-gray-400"
-          >
-            ← Back
-          </button>
-        ) : null
-      }
     >
       <form onSubmit={onSubmit} className="workspace-form mt-8 space-y-6" noValidate>
         <div className="flex items-center gap-4">
@@ -169,13 +156,13 @@ export default function WelcomePage() {
         </div>
         <FormError message={error} />
         <PrimaryButton disabled={busy !== null || !heard}>
-          {busy ?? (heard ? 'Continue' : 'Connecting…')}
+          {busy ?? (heard ? (editing ? 'Save profile' : 'Continue') : 'Connecting…')}
         </PrimaryButton>
-        {showEditWorkspace ? (
-          <SecondaryButton testId="welcome-cancel" onClick={leave} disabled={busy !== null}>
-            Cancel
-          </SecondaryButton>
-        ) : null}
+        {message && (
+          <p role="status" className="text-sm">
+            {message}
+          </p>
+        )}
       </form>
       {heard && showEditWorkspace && (
         <div className="workspace-form">

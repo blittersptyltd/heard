@@ -115,6 +115,9 @@ export async function ensurePublicProfileRoom(
   for (const blocked of client.getIgnoredUsers()) await client.ban(room_id, blocked, 'blocked')
   await client.setAccountData(PUBLIC_PROFILE_ROOM_ACCOUNT_DATA, { room_id })
   await waitForRoom(client, room_id)
+  const profile = await client.getProfileInfo(userId).catch(() => null)
+  if (profile?.avatar_url)
+    await client.sendStateEvent(room_id, EventType.RoomAvatar, { url: profile.avatar_url }, '')
   return room_id
 }
 

@@ -18,8 +18,10 @@ import {
 } from 'matrix-js-sdk'
 import { MEGOLM_ALGORITHM } from './constants.js'
 import { createLogger, type LogLevel } from './logger.js'
-import type { Attachment } from './attachments.js'
+import { uploadAttachment, type Attachment } from './attachments.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
+import { createPost } from './posts.js'
+import { getPublicProfileRoom } from './public-profile.js'
 import {
   acceptConnection,
   acceptPendingProfileInvites,
@@ -252,9 +254,20 @@ export class HeardClient {
     return setDisplayName(this.matrix, displayName)
   }
 
-  /** Uploads and sets the profile photo. Returns the mxc:// URL. */
-  setAvatar(file: Blob, contentType: string): Promise<string> {
-    return setAvatar(this.matrix, file, contentType)
+  /** Uploads and sets the profile photo, then shares the change in the profile feed. */
+  async setAvatar(file: Blob, contentType: string): Promise<string> {
+    const url = await setAvatar(this.matrix, file, contentType)
+    const publicRoom = getPublicProfileRoom(this.matrix)
+    if (publicRoom)
+      await this.matrix.sendStateEvent(publicRoom.roomId, EventType.RoomAvatar, { url }, '')
+    const rooms = [getProfileRoom(this.matrix), publicRoom].filter(
+      (room): room is Room => room !== null,
+    )
+    for (const room of rooms) {
+      const image = await uploadAttachment(this.matrix, room, { blob: file, mimetype: contentType })
+      await createPost(this.matrix, room.roomId, 'Updated my profile photo', [image])
+    }
+    return url
   }
 
   // Connections ---------------------------------------------------------------

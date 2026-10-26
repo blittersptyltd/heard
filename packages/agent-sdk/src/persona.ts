@@ -149,6 +149,13 @@ export class PersonaActions {
       const url = await this.agent.client.uploadContent(Buffer.from(image.bytes), image.mimetype)
       await this.agent.client.setAvatarUrl(url)
       await this.agent.client.sendStateEvent(roomId, 'm.room.avatar', '', { url })
+      const postImage = await this.agent.uploadImage(roomId, {
+        data: image.bytes,
+        mimetype: image.mimetype,
+        width: image.width,
+        height: image.height,
+      })
+      await this.agent.post(roomId, 'Updated my profile photo', [postImage])
     }
     // Bio is a timeline event, never plaintext state in private profiles.
     const previous = await this.profileDetails(roomId)

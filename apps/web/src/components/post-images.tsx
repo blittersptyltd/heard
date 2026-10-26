@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, HeardClient } from '@heard/core'
 import { AttachmentImage } from '@/components/attachment-image'
@@ -65,6 +65,29 @@ export function PhotoViewer({
   image: Attachment
   onClose: () => void
 }) {
+  return (
+    <PhotoViewerDialog onClose={onClose} label="Full-size photo">
+      <AttachmentImage
+        heard={heard}
+        attachment={image}
+        fullResolution
+        alt="Full-size photo"
+        fit="contain"
+      />
+    </PhotoViewerDialog>
+  )
+}
+
+/** Shared accessible full-screen viewer for post images and profile photos. */
+export function PhotoViewerDialog({
+  children,
+  onClose,
+  label,
+}: {
+  children: ReactNode
+  onClose: () => void
+  label: string
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -82,7 +105,7 @@ export function PhotoViewer({
   return (
     <dialog
       ref={dialog}
-      aria-label="Full-size photo"
+      aria-label={label}
       className="photo-viewer"
       onKeyDown={(event) => {
         // Escape closes only the photo, leaving the underlying post panel open.
@@ -105,15 +128,7 @@ export function PhotoViewer({
       <button type="button" autoFocus onClick={onClose} className="photo-viewer-close">
         Close photo
       </button>
-      <div className="photo-viewer-image">
-        <AttachmentImage
-          heard={heard}
-          attachment={image}
-          fullResolution
-          alt="Full-size photo"
-          fit="contain"
-        />
-      </div>
+      <div className="photo-viewer-image">{children}</div>
     </dialog>
   )
 }

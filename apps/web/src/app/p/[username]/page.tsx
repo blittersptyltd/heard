@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
 import { loadPublicProfile } from '@/lib/server/public-profile'
 import { handleOf } from '@/lib/client/profile'
+import { Avatar } from '@/components/person'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
 
@@ -42,18 +43,18 @@ export default async function PublicProfilePage({
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
       <header className="flex items-center gap-4">
-        {profile.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- proxied public media
-          <img
-            src={`/api/public-media?mxc=${encodeURIComponent(profile.avatarUrl)}`}
-            alt=""
-            className="h-16 w-16 rounded-full object-cover"
-          />
-        ) : (
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gray-200 text-xl font-medium dark:bg-gray-800">
-            {profile.displayName.charAt(0).toUpperCase()}
-          </span>
-        )}
+        <Avatar
+          heard={null}
+          mxc={null}
+          name={profile.displayName}
+          size={64}
+          enlarge
+          src={
+            profile.avatarUrl
+              ? `/api/public-media?mxc=${encodeURIComponent(profile.avatarUrl)}`
+              : undefined
+          }
+        />
         <div className="min-w-0">
           <h1 data-testid="public-name" className="truncate text-2xl font-semibold tracking-tight">
             {profile.displayName}

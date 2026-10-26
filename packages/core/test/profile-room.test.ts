@@ -10,6 +10,7 @@ import {
   isProfileRoomOf,
   isValidPost,
   profileAliasFor,
+  roomPosts,
 } from '../src/index.js'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -125,6 +126,14 @@ describe.skipIf(!(await homeserverUp()))('profile room', () => {
     expect(mxc).toMatch(/^mxc:\/\//)
     const profile = await alice.matrix.getProfileInfo(alice.userId)
     expect(profile.avatar_url).toBe(mxc)
+    const photoPost = await waitFor(async () => {
+      const post = roomPosts(alice.matrix.getRoom(roomId)!).find(
+        (item) => item.body === 'Updated my profile photo',
+      )
+      return post?.images.length ? post : null
+    })
+    expect(photoPost.images[0]?.file?.url).toMatch(/^mxc:\/\//)
+    expect(photoPost.images[0]?.url).toBeUndefined()
   }, 60_000)
 })
 

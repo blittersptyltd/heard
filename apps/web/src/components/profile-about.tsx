@@ -59,13 +59,7 @@ export function AnimatedAvatar({
     }
   }, [heard, source, playing])
   return (
-    <button
-      type="button"
-      aria-label={playing ? 'Pause animated avatar' : 'Play animated avatar'}
-      aria-pressed={playing}
-      className="relative shrink-0 rounded-full"
-      onClick={() => setPlaying(!playing)}
-    >
+    <div className="relative shrink-0 rounded-full">
       {url && playing ? (
         <video
           src={url}
@@ -80,10 +74,16 @@ export function AnimatedAvatar({
       ) : (
         fallback
       )}
-      <span className="absolute right-0 bottom-0 rounded-full bg-black px-1.5 text-xs text-white">
+      <button
+        type="button"
+        aria-label={playing ? 'Pause animated avatar' : 'Play animated avatar'}
+        aria-pressed={playing}
+        className="absolute right-0 bottom-0 min-h-6 min-w-6 rounded-full bg-black px-1.5 text-xs text-white"
+        onClick={() => setPlaying(!playing)}
+      >
         {playing ? 'Ⅱ' : '▶'}
-      </span>
-    </button>
+      </button>
+    </div>
   )
 }
 
@@ -150,10 +150,10 @@ export function ProfileAbout({
             key={details.animation.file?.url ?? details.animation.url}
             heard={heard}
             attachment={details.animation}
-            fallback={<Avatar heard={heard} mxc={avatarUrl} name={name} size={72} />}
+            fallback={<Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge />}
           />
         ) : (
-          <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} />
+          <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge />
         )
       }
     >

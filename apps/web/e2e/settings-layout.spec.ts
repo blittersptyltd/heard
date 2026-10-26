@@ -80,7 +80,8 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
         })
       }
       if (route === '/settings/profile') {
-        await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Save profile', exact: true })).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0)
         await page.screenshot({
           path: `/tmp/heard-profile-settings-${width}.png`,
           fullPage: true,
@@ -108,7 +109,9 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
     .getByRole('link', { name: 'Profile', exact: true })
     .click()
   await page.getByLabel('Your name').fill('Alex Updated')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page).toHaveURL(/\/home$/)
+  await page.getByRole('button', { name: 'Save profile', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/profile$/)
+  await expect(page.getByRole('status')).toHaveText('Profile saved.')
+  await page.goto('/home')
   await expect(page.getByTestId('display-name')).toHaveText('Alex Updated')
 })

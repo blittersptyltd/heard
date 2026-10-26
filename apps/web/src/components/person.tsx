@@ -4,21 +4,31 @@ import Link from 'next/link'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { PhotoViewerDialog } from '@/components/post-images'
 
 export function Avatar({
   heard,
   mxc,
   name,
   size = 40,
+  enlarge = false,
+  src: suppliedSrc,
 }: {
   heard: HeardClient | null
   mxc: string | null
   name: string
   size?: number
+  enlarge?: boolean
+  /** A public media URL that does not need an authenticated Matrix request. */
+  src?: string
 }) {
-  const url = useMediaUrl(heard, mxc, size * 2)
+  const mediaUrl = useMediaUrl(heard, mxc, size * 2)
+  const url = suppliedSrc ?? mediaUrl
+  const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'
-  return (
+  const avatar = (
     <span
       style={{ width: size, height: size }}
       className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
@@ -30,6 +40,57 @@ export function Avatar({
         initial
       )}
     </span>
+  )
+  if (!enlarge || (!mxc && !suppliedSrc)) return avatar
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Enlarge profile photo"
+        className="shrink-0 cursor-zoom-in rounded-full focus-visible:outline-2 focus-visible:outline-offset-2"
+        onClick={() => setZoomed(true)}
+      >
+        {avatar}
+      </button>
+      {zoomed &&
+        createPortal(
+          <ProfilePhotoViewer
+            heard={heard}
+            mxc={mxc}
+            src={suppliedSrc}
+            name={name}
+            onClose={() => setZoomed(false)}
+          />,
+          document.body,
+        )}
+    </>
+  )
+}
+
+function ProfilePhotoViewer({
+  heard,
+  mxc,
+  src,
+  name,
+  onClose,
+}: {
+  heard: HeardClient | null
+  mxc: string | null
+  src?: string
+  name: string
+  onClose: () => void
+}) {
+  const fullMediaUrl = useMediaUrl(heard, mxc, null)
+  const fullSrc = src ?? fullMediaUrl
+  return (
+    <PhotoViewerDialog onClose={onClose} label="Full-size profile photo">
+      {fullSrc ? (
+        // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL or public proxy
+        <img src={fullSrc} alt={`${name}'s profile photo`} />
+      ) : (
+        <div className="h-40 w-40 animate-pulse rounded-full bg-gray-800" />
+      )}
+    </PhotoViewerDialog>
   )
 }
 

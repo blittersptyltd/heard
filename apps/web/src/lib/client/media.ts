@@ -10,14 +10,22 @@ import type { HeardClient } from '@heard/core'
 export function useMediaUrl(
   heard: HeardClient | null,
   mxc: string | null,
-  size = 128,
+  size: number | null = 128,
 ): string | null {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!heard || !mxc) return
     let objectUrl: string | null = null
     let cancelled = false
-    const http = heard.matrix.mxcUrlToHttp(mxc, size, size, 'crop', false, true, true)
+    const http = heard.matrix.mxcUrlToHttp(
+      mxc,
+      size ?? undefined,
+      size ?? undefined,
+      size === null ? undefined : 'crop',
+      false,
+      true,
+      true,
+    )
     if (!http) return
     fetch(http, { headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` } })
       .then((res) => (res.ok ? res.blob() : null))
