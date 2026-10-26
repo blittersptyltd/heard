@@ -240,8 +240,12 @@ body {
   gap: 0.5rem;
   margin-left: auto;
   align-items: center;
+  min-width: 0;
+  overflow-x: auto;
 }
 .app-nav a {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 0.65rem 1rem;
   border-radius: 2rem;
   font-size: 0.875rem;
@@ -258,6 +262,7 @@ body {
   font-size: 0.75rem;
 }
 .home-shell,
+.groups-shell,
 .settings-shell {
   padding: 0 1.5rem 1.5rem;
 }
@@ -328,12 +333,13 @@ body {
     left: 0;
     right: 0;
     margin: 0;
-    justify-content: space-around;
+    justify-content: flex-start;
     background: var(--background);
     border-top: 1px solid #8883;
     padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
   }
   .app-nav a {
+    flex: 1 0 auto;
     padding-inline: 0.4rem;
     font-size: 0.8rem;
     min-height: 44px;

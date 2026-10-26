@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
-import type { HeardClient } from '@heard/core'
-import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { groups, type HeardClient } from '@heard/core'
+import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { useMediaUrl } from '@/lib/client/media'
@@ -86,20 +86,73 @@ export default function GroupsPage() {
     changeSearch({ query: query.trim(), offset: 0 })
   }
   return (
-    <main className="home-shell">
+    <main className="groups-shell">
       <AppHeader heard={heard} profile={profile} />
       <div className="mx-auto w-full max-w-6xl px-5 pb-28 pt-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold">Discover groups</h1>
+            <h1 className="text-3xl font-semibold">Groups</h1>
             <p className="mt-2 text-gray-500">
               Find your people. Posts are shared only with group members.
             </p>
           </div>
-          <Link href="/groups/new" className="rounded-full border px-5 py-3">
+          <Link
+            href="/groups/new"
+            data-testid="new-group"
+            className="rounded-full border px-5 py-3"
+          >
             New group
           </Link>
         </div>
+        {heard && (
+          <div className="my-8 grid gap-5 md:grid-cols-2">
+            <section className="settings-section">
+              <h2>Your groups</h2>
+              <ul
+                data-testid="groups"
+                className="mt-3 divide-y divide-gray-200 dark:divide-gray-800"
+              >
+                {groups(heard.matrix).map((room) => (
+                  <li key={room.roomId}>
+                    <Link
+                      href={`/g/${encodeURIComponent(room.roomId)}`}
+                      className="flex min-h-14 items-center justify-between gap-3 py-3"
+                    >
+                      <span className="min-w-0 break-words font-medium">{room.name}</span>
+                      <span className="shrink-0 text-xs text-gray-500">
+                        {room.getJoinedMemberCount()} members
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {groups(heard.matrix).length === 0 && (
+                <p className="mt-3 text-sm text-gray-500">
+                  No groups yet. Create one or discover a group below.
+                </p>
+              )}
+            </section>
+            {conversationInvites(heard, false).length > 0 && (
+              <section className="settings-section">
+                <h2>Group invitations</h2>
+                <ul className="mt-3 divide-y divide-gray-200 dark:divide-gray-800">
+                  {conversationInvites(heard, false).map((room) => (
+                    <li key={room.roomId}>
+                      <Link
+                        href={`/g/${encodeURIComponent(room.roomId)}`}
+                        className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-3"
+                      >
+                        <span className="min-w-0 break-words font-medium">{room.name}</span>
+                        <span className="text-sm underline">Review invitation</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
+        <h2 className="mt-8 text-xl font-semibold">Discover groups</h2>
         <form onSubmit={submit} className="my-6 flex gap-3">
           <input
             aria-label="Search groups"

@@ -32,10 +32,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   const dan = await person(browser, `dan_${stamp}`, 'Dan')
 
   // Cara creates a group and gets its link.
-  await cara
-    .locator('summary')
-    .filter({ hasText: /^Groups/ })
-    .click()
+  await cara.getByTestId('groups-link').click()
   await cara.getByTestId('new-group').click()
   await cara.getByLabel('Group name').fill('Family')
   await cara.getByLabel('Rules (optional)').fill('Be kind. Keep family photos private.')
@@ -180,11 +177,8 @@ test('direct group invitation requires rules acceptance and can be declined', as
     },
     { id: roomId, user: `@guest_${stamp}:localhost` },
   )
-  await guest
-    .locator('summary')
-    .filter({ hasText: /^Messages/ })
-    .click()
-  await guest.getByRole('button', { name: 'Accept', exact: true }).click()
+  await guest.getByTestId('groups-link').click()
+  await guest.getByRole('link', { name: /Review invitation/ }).click()
   await expect(guest.getByRole('button', { name: 'Join group', exact: true })).toBeDisabled()
   await expect(guest.getByText('Ask before sharing photos.', { exact: true })).toBeVisible()
   await expect(guest.getByLabel('Share something')).toHaveCount(0)

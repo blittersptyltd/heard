@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { watchRooms, type HeardClient } from '@heard/core'
+import { looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
 import { ensureStarted } from './heard'
 
 /** Resumes the session and hands back the client, or sends the person to /login. */
@@ -36,4 +36,20 @@ export function useRoomsVersion(heard: HeardClient | null): number {
     return watchRooms(heard.matrix, () => setVersion((v) => v + 1))
   }, [heard])
   return version
+}
+
+/** Profile invites are handled by connections; only surface visible conversation invites. */
+export function conversationInvites(heard: HeardClient | null, direct: boolean) {
+  return (
+    heard?.matrix.getRooms().filter((room) => {
+      if (room.getMyMembership() !== 'invite') return false
+      const inviter =
+        room.getDMInviter() ?? room.getMember(heard.userId)?.events.member?.getSender() ?? ''
+      return (
+        !heard.matrix.isUserIgnored(inviter) &&
+        !looksLikeProfileRoomOf(room, inviter) &&
+        Boolean(room.getDMInviter()) === direct
+      )
+    }) ?? []
+  )
 }

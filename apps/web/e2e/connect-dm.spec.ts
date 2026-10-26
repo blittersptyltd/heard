@@ -78,10 +78,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
 
   // Ann accepts the conversation and reads the message, decrypted.
   await ann.goto('/home')
-  await ann
-    .locator('summary')
-    .filter({ hasText: /^Messages/ })
-    .click()
+  await ann.getByTestId('messages-link').click()
   await ann.getByRole('button', { name: 'Accept' }).click()
   await expect(ann).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
@@ -137,6 +134,26 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     new RegExp(`/dm/${encodeURIComponent(roomId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
     { timeout: 30_000 },
   )
+
+  await ben.getByTestId('messages-link').click()
+  await expect(ben).toHaveURL(/\/messages$/)
+  await expect(ben.getByTestId('dms')).toContainText('Ann')
+  await expect(ben.getByTestId('dms')).toContainText(reply)
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await ben.setViewportSize({ width, height: 900 })
+    await expect(ben.getByTestId('messages-link')).toHaveAttribute('aria-current', 'page')
+    expect(await ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await ben.screenshot({ path: `/tmp/heard-messages-${width}.png` })
+  }
+  await ben.getByTestId('dms').getByRole('link').click()
+  await expect(ben.getByTestId('messages')).toContainText(reply)
+  await ben.goto('/home')
+  await expect(ben.getByTestId('home-controls').getByTestId('profile-name')).toHaveText('Ben')
+  await expect(
+    ben.getByTestId('home-controls').getByRole('link', { name: 'View profile' }),
+  ).toBeVisible()
+  await expect(ben.getByTestId('home-controls').locator('summary')).toHaveCount(1)
+  await ben.screenshot({ path: '/tmp/heard-home-nav-1440.png' })
 
   await ann.context().close()
   await ben.context().close()

@@ -121,10 +121,7 @@ for (const clip of [
       timeout: 30_000,
     })
     await jo.goto('/home')
-    await jo
-      .locator('summary')
-      .filter({ hasText: /^Messages/ })
-      .click()
+    await jo.getByTestId('messages-link').click()
     await jo.getByRole('button', { name: 'Accept' }).click()
     await expect(jo).toHaveURL(/\/dm\//, { timeout: 30_000 })
     await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {

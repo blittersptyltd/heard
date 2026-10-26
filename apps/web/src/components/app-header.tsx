@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
-import { useRoomsVersion } from '@/lib/client/use-heard'
+import { conversationInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
 
@@ -17,6 +18,12 @@ export function AppHeader({
 }) {
   useRoomsVersion(heard)
   const path = usePathname()
+  const navigation = useRef<HTMLElement>(null)
+  useEffect(() => {
+    navigation.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [path])
   const avatar = useMediaUrl(heard, profile?.avatarUrl ?? null, 96)
   const initial = (profile?.displayName ?? profile?.userId ?? '?')
     .replace(/^@/, '')
@@ -26,6 +33,8 @@ export function AppHeader({
   const unseen = heard
     ? unseenNotificationCount(heard.matrix) + heard.connectionRequests().length
     : 0
+  const messageRequests = conversationInvites(heard, true).length
+  const groupRequests = conversationInvites(heard, false).length
   return (
     <header className="app-header">
       <Link
@@ -36,7 +45,7 @@ export function AppHeader({
         <HeardMark size={24} />
         <span>heard</span>
       </Link>
-      <nav aria-label="Main navigation" className="app-nav">
+      <nav ref={navigation} aria-label="Main navigation" className="app-nav">
         <Link href="/home" aria-current={path === '/home' ? 'page' : undefined}>
           Home
         </Link>
@@ -46,6 +55,30 @@ export function AppHeader({
           aria-current={path === '/discover/ai' ? 'page' : undefined}
         >
           Discover
+        </Link>
+        <Link
+          href="/groups"
+          data-testid="groups-link"
+          aria-current={path?.startsWith('/groups') || path?.startsWith('/g/') ? 'page' : undefined}
+        >
+          Groups{' '}
+          {groupRequests > 0 && (
+            <span className="nav-badge" aria-label={`${groupRequests} group invitations`}>
+              {groupRequests}
+            </span>
+          )}
+        </Link>
+        <Link
+          href="/messages"
+          data-testid="messages-link"
+          aria-current={path === '/messages' || path?.startsWith('/dm/') ? 'page' : undefined}
+        >
+          Messages{' '}
+          {messageRequests > 0 && (
+            <span className="nav-badge" aria-label={`${messageRequests} message requests`}>
+              {messageRequests}
+            </span>
+          )}
         </Link>
         <Link
           href="/notifications"
@@ -79,8 +112,11 @@ export function AppHeader({
           </Link>
         )}
       </nav>
-      <Link href={myPage} className="flex items-center gap-3" aria-label="Your profile">
-        <span data-testid="display-name" className="text-sm text-gray-700 dark:text-gray-200">
+      <Link href={myPage} className="flex shrink-0 items-center gap-3" aria-label="Your profile">
+        <span
+          data-testid="display-name"
+          className="max-w-32 truncate text-sm text-gray-700 dark:text-gray-200"
+        >
           {profile?.displayName ?? profile?.userId ?? ''}
         </span>
         <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
