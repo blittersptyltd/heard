@@ -10,6 +10,7 @@ import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 
 export const DIRECT_ACCOUNT_DATA = EventType.Direct
+const acceptingConnectedInvites = new WeakSet<MatrixClient>()
 
 function directMap(client: MatrixClient): Record<string, string[]> {
   return (client.getAccountData(DIRECT_ACCOUNT_DATA)?.getContent<Record<string, string[]>>() ??
@@ -87,4 +88,26 @@ export async function acceptDm(client: MatrixClient, roomId: string): Promise<vo
   const map = directMap(client)
   map[partner] = [...new Set([...(map[partner] ?? []), roomId])]
   await client.setAccountData(DIRECT_ACCOUNT_DATA, map)
+}
+
+/** Accept pending direct-message rooms only from people whose connection is already approved. */
+export async function acceptConnectedDmInvites(
+  client: MatrixClient,
+  isConnected: (userId: string) => boolean,
+): Promise<string[]> {
+  if (acceptingConnectedInvites.has(client)) return []
+  acceptingConnectedInvites.add(client)
+  const joined: string[] = []
+  try {
+    for (const room of client.getRooms()) {
+      if (room.getMyMembership() !== KnownMembership.Invite) continue
+      const inviter = room.getDMInviter()
+      if (!inviter || client.isUserIgnored(inviter) || !isConnected(inviter)) continue
+      await acceptDm(client, room.roomId)
+      joined.push(room.roomId)
+    }
+    return joined
+  } finally {
+    acceptingConnectedInvites.delete(client)
+  }
 }

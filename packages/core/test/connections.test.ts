@@ -120,7 +120,7 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     const dmRoom = await bob.ensureDm(alice.userId)
     cleanup.push(dmRoom)
     expect(await invited).toBe(dmRoom)
-    await alice.acceptDm(dmRoom)
+    expect(await alice.acceptConnectedDmInvites()).toContain(dmRoom)
     await bob.waitForMember(dmRoom, alice.userId)
     const got = new Promise<HeardMessage>((resolve) => {
       const stop = alice.onMessage((m) => {

@@ -62,7 +62,10 @@ export function ensureStarted(): Promise<HeardClient | null> {
 function watchProfileInvites(heard: HeardClient): void {
   const run = (): void => {
     if (!heard.isStarted) return
-    heard.acceptPendingProfileInvites().catch(() => undefined)
+    void Promise.all([
+      heard.acceptPendingProfileInvites(),
+      heard.acceptConnectedDmInvites(),
+    ]).catch(() => undefined)
   }
   run()
   watchRooms(heard.matrix, run)

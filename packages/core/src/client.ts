@@ -37,7 +37,14 @@ import {
   type PendingConnection,
   type ProfileRelation,
 } from './connections.js'
-import { acceptDm, dmPartner, dms, ensureDm, findDm } from './dm.js'
+import {
+  acceptConnectedDmInvites,
+  acceptDm,
+  dmPartner,
+  dms,
+  ensureDm,
+  findDm,
+} from './dm.js'
 import { passwordLoginRequest } from './login-request.js'
 import {
   SecretStorageKeyCache,
@@ -329,6 +336,13 @@ export class HeardClient {
 
   acceptDm(roomId: string): Promise<void> {
     return acceptDm(this.matrix, roomId)
+  }
+
+  acceptConnectedDmInvites(): Promise<string[]> {
+    return acceptConnectedDmInvites(
+      this.matrix,
+      (userId) => relationTo(this.matrix, userId) === 'connected',
+    )
   }
 
   /** Recovery: secret storage, key backup and cross-signing state for this account and device. */
