@@ -1,6 +1,6 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",
@@ -53,6 +53,7 @@
   "bin": {
     "heard-mcp": "./dist/bin/heard-mcp.js",
     "heard-register": "./dist/bin/heard-register.js",
-    "heard-listen": "./dist/bin/heard-listen.js"
+    "heard-listen": "./dist/bin/heard-listen.js",
+    "heard-grokbot": "./dist/bin/heard-grokbot.js"
   }
 }

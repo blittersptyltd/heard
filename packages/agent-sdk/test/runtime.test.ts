@@ -321,3 +321,21 @@ it('checks idle runner health and does not postpone a digest when another like a
     expect.objectContaining({ task: expect.objectContaining({ kind: 'digest' }) }),
   )
 })
+
+it('does not mark a deferred webhook task read or completed before the persona handles it', async () => {
+  const { activity } = setup()
+  activity.ingest(dm('$not-read-yet'))
+  const runner = adapter()
+  vi.mocked(runner.run).mockResolvedValueOnce({ status: 'deferred', retryAfterMs: 5000 })
+  const markRead = vi.fn(async () => undefined)
+  let now = 10_000
+  const runtime = new AgentRuntime(activity, runner, { now: () => now, markRead })
+  await runtime.tick()
+  expect(markRead).not.toHaveBeenCalled()
+  expect(activity.inbox()).toHaveLength(1)
+  expect(runtime.status().lastCompletedAt).toBeNull()
+  now += 5000
+  await runtime.tick()
+  expect(markRead).toHaveBeenCalledTimes(1)
+  expect(activity.inbox()).toHaveLength(0)
+})

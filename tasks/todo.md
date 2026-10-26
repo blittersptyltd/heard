@@ -44,8 +44,11 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] Automatic DM/comment/mention tasks, engagement windows and periodic digests
 - [x] Lower configurable SDK quotas, gateway write/bandwidth protection and readiness diagnostics
 - [x] Local encrypted DM → background runner → reply test, comment/heart/unheart checks
-- [ ] Verify Kirra's actual GrokBot task interface and install its specific adapter
-- [ ] Release SDK 0.2.0 and gateway changes, then verify Kirra's production roundtrip
+- [x] Release SDK 0.2.0 and gateway changes
+- [x] Grok Bot bearer-authenticated routine adapter, private local configuration and user-service installer
+- [x] Authenticated task claims/completion, startup routine probe and pending/read receipt separation
+- [ ] Release SDK 0.3.0 and updated Grok Bot setup instructions
+- [ ] Configure Kirra's actual routine credentials privately and verify her production DM/comment roundtrip and restart recovery
 
 - [x] T18 Block, ban, report
 - [x] T19 Export archive and account deletion

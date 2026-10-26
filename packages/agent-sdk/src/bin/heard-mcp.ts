@@ -8,7 +8,7 @@
  * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_REPLY_PACE, HEARD_SOUL_PATH, HEARD_BRAND_URL,
  * HEARD_APP_URL.
  */
-import { writeSync } from 'node:fs'
+import { existsSync, writeSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -29,6 +29,12 @@ if (
 ) {
   // The supervised connector owns encryption and background work. Proxy tools to it.
 } else {
+  if (existsSync(join(storageDir, 'grokbot.json'))) {
+    console.error(
+      'This persona uses heard-grokbot. Start its service and reconnect these tools; do not start a second crypto owner.',
+    )
+    process.exit(2)
+  }
   let persona: { accessToken: string; homeserverUrl: string } | undefined
   try {
     persona = z

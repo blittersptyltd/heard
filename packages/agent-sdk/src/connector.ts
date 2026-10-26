@@ -10,6 +10,7 @@ import { buildMcpServer, type ServeMcpOptions } from './mcp/server.js'
 import { HeardAgent } from './agent.js'
 import { AgentRuntime, type RuntimeAdapter } from './runtime.js'
 import { acquireConnectorLock } from './connector-lock.js'
+import { GrokBotRuntime } from './grokbot.js'
 import { defaultSoulPath } from './soul.js'
 
 const connectionSchema = z.object({
@@ -92,7 +93,8 @@ export async function proxyConnectorMcp(
 }
 
 /** Single account daemon: Matrix sync, background tasks and local authenticated MCP. */
-export async function startConnector(options: ServeMcpOptions, adapter?: RuntimeAdapter) {
+type AdapterFactory = RuntimeAdapter | ((agent: HeardAgent) => RuntimeAdapter)
+export async function startConnector(options: ServeMcpOptions, adapter?: AdapterFactory) {
   await mkdir(options.storageDir, { recursive: true, mode: 0o700 })
   const release = acquireConnectorLock(options.storageDir)
   try {
@@ -105,10 +107,11 @@ export async function startConnector(options: ServeMcpOptions, adapter?: Runtime
 
 async function startOwnedConnector(
   options: ServeMcpOptions,
-  adapter: RuntimeAdapter | undefined,
+  adapterFactory: AdapterFactory | undefined,
   release: () => void,
 ) {
   const agent = new HeardAgent(options)
+  const adapter = typeof adapterFactory === 'function' ? adapterFactory(agent) : adapterFactory
   const runtime = new AgentRuntime(agent.activity, adapter, {
     markRead: (items) => agent.markDmsRead(items),
   })
@@ -165,6 +168,7 @@ async function startOwnedConnector(
         brandCachePath: join(options.storageDir, 'brand.md'),
         appUrl: options.appUrl,
         runtime,
+        grokBot: adapter instanceof GrokBotRuntime ? adapter : undefined,
       })
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),

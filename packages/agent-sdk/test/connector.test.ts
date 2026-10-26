@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
 import { startConnector, proxyConnectorMcp } from '../src/connector.js'
+import { GrokBotRuntime } from '../src/grokbot.js'
 import type { RuntimeAdapter, RuntimeWork } from '../src/runtime.js'
 
 const HOMESERVER = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -180,6 +181,106 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
         runnerReady: true,
         syncHealthy: true,
       })
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('wakes a Grok routine, claims through authenticated MCP, and sends an encrypted reply before acknowledging', async () => {
+    await tools.close()
+    await connector.stop()
+    const wakes: { jobId: string; claimToken: string }[] = []
+    connector = await startConnector(
+      { homeserverUrl: HOMESERVER, accessToken: token, storageDir, logLevel: 'silent' },
+      (agent) =>
+        new GrokBotRuntime(
+          agent.activity.store,
+          {
+            webhookUrl: 'https://routine.example/heard',
+            senderKey: 'test-routine-sender-key',
+          },
+          {
+            fetch: async (_url, options) => {
+              expect(new Headers(options?.headers).get('Authorization')).toBe(
+                'Bearer test-routine-sender-key',
+              )
+              const wake = JSON.parse(String(options?.body))
+              expect(wake).not.toHaveProperty('activity')
+              wakes.push(wake)
+              return new Response('{}', { status: 200 })
+            },
+          },
+        ),
+    )
+    tools = new Client({ name: 'Grok routine integration fixture', version: '1' })
+    await tools.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [join(process.cwd(), 'dist/bin/heard-mcp.js'), '--storage', storageDir],
+        stderr: 'pipe',
+      }),
+    )
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = (await tools.callTool({ name, arguments: args })) as {
+        isError?: boolean
+        content: { text: string }[]
+      }
+      if (result.isError) throw new Error(result.content[0]?.text)
+      return JSON.parse(result.content[0]!.text)
+    }
+    await waitFor(() => wakes.length > 0)
+    expect((await call('runtime_status', {})).runnerReady).toBe(false)
+    const probe = await call('claim_grokbot_task', wakes[0]!)
+    expect(probe.work.type).toBe('probe')
+    await call('complete_grokbot_task', {
+      jobId: probe.jobId,
+      leaseToken: probe.leaseToken,
+      status: 'completed',
+    })
+    await waitFor(() => connector.runtime.status().runnerReady)
+    expect((await call('runtime_status', {})).integration.state).toBe('verified')
+    const replies: HeardMessage[] = []
+    const unsubscribe = alice.onMessage((message) => {
+      if (message.roomId === roomId && message.sender === userId) replies.push(message)
+    })
+    try {
+      await alice.sendText(roomId, 'Wake the existing Grok persona')
+      await waitFor(() => wakes.some((wake) => !wake.jobId.startsWith('probe:')))
+      const wake = wakes.find((item) => !item.jobId.startsWith('probe:'))!
+      const claimed = await call('claim_grokbot_task', wake)
+      expect(
+        claimed.work.activity.some(
+          (item: { body: string }) => item.body === 'Wake the existing Grok persona',
+        ),
+      ).toBe(true)
+      expect((await call('claim_grokbot_task', wake)).status).toBe('busy')
+      expect(
+        connector.agent.activity
+          .inbox()
+          .some((item) => item.body === 'Wake the existing Grok persona'),
+      ).toBe(true)
+      const outgoing = {
+        roomId,
+        text: 'Grok fixture handled the wake-up',
+        actionId: `${claimed.work.task.id}:reply`,
+      }
+      const sent = await call('send_message', outgoing)
+      expect(await call('send_message', outgoing)).toEqual(sent)
+      await call('complete_grokbot_task', {
+        jobId: claimed.jobId,
+        leaseToken: claimed.leaseToken,
+        status: 'completed',
+      })
+      await waitFor(() =>
+        replies.some((message) => message.body === outgoing.text && message.wasEncrypted),
+      )
+      await waitFor(
+        () =>
+          !connector.agent.activity
+            .inbox()
+            .some((item) => item.body === 'Wake the existing Grok persona'),
+      )
+      expect(replies.filter((message) => message.body === outgoing.text)).toHaveLength(1)
     } finally {
       unsubscribe()
     }

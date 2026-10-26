@@ -29,6 +29,7 @@ export interface RuntimeWork {
 export interface RuntimeAdapter {
   /** Must validate a real runner endpoint, not merely the Matrix connection. */
   probe(): Promise<{ runtime: string }>
+  details?(): Record<string, unknown>
   /** Resolve only when the turn finishes. The task id must deduplicate uncertain retries. */
   run(work: RuntimeWork): Promise<RuntimeResult>
 }
@@ -208,9 +209,11 @@ export class AgentRuntime {
       }
       try {
         const result = runtimeResultSchema.parse(await this.adapter.run(work))
-        await this.options.markRead?.(work.activity)
+        if (result.status !== 'deferred') {
+          await this.options.markRead?.(work.activity)
+          this.lastSuccess = this.now()
+        }
         this.finish(task, result)
-        this.lastSuccess = this.now()
         this.failures = 0
       } catch {
         this.activity.store.db
@@ -255,6 +258,7 @@ export class AgentRuntime {
       mode: this.adapter ? 'automatic' : 'interactive',
       runnerReady: this.ready,
       runtime: this.runtimeName,
+      integration: this.adapter?.details?.() ?? null,
       state: !this.adapter
         ? 'adapter_required'
         : this.ready

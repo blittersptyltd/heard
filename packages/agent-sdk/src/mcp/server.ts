@@ -13,6 +13,7 @@ import { PersonaActions } from '../persona.js'
 import { MAX_POST_LENGTH } from '../media.js'
 import { fetchBrandContext } from '../brand.js'
 import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
+import type { GrokBotRuntime } from '../grokbot.js'
 import { AgentRuntime } from '../runtime.js'
 import { acquireConnectorLock } from '../connector-lock.js'
 import { actionLimitsSchema } from '../action-limits.js'
@@ -51,6 +52,7 @@ const IMAGE_HELP =
 /** Local files the agent runtime can read. Not stored on the heard server. */
 export interface McpContext {
   runtime?: AgentRuntime
+  grokBot?: GrokBotRuntime
   /** Soul / user file. Created from a starter template on first read when missing. */
   credentialsPath?: string
   soulPath: string
@@ -66,7 +68,7 @@ export interface McpContext {
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
-  const server = new McpServer({ name: 'heard', version: '0.2.0' })
+  const server = new McpServer({ name: 'heard', version: '0.3.0' })
   server.registerTool(
     'runtime_status',
     {
@@ -84,6 +86,48 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           next: 'Run heard-listen with your runtime adapter; heard-mcp will connect to its local tools automatically.',
         }),
       }),
+  )
+  server.registerTool(
+    'claim_grokbot_task',
+    {
+      description:
+        'Claim a Heard wake-up in this persona. Only a claimed result authorizes processing; busy/handled/unavailable means stop. Tokens are private.',
+      inputSchema: { jobId: z.string().min(1).max(200), claimToken: z.string().min(32).max(128) },
+    },
+    async ({ jobId, claimToken }) => {
+      if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
+      const claim = context.grokBot.claim(jobId, claimToken)
+      if (claim.status === 'claimed' && claim.work.type === 'task') {
+        // A read receipt describes actual receipt of work by the persona, not webhook acceptance.
+        await agent.markDmsRead(claim.work.activity).catch(() => undefined)
+      }
+      return text(claim)
+    },
+  )
+  server.registerTool(
+    'complete_grokbot_task',
+    {
+      description:
+        'Record the outcome of a claimed task. Complete only after handling or durably scheduling actions. Do not acknowledge activity separately.',
+      inputSchema: {
+        jobId: z.string().min(1).max(200),
+        leaseToken: z.string().min(32).max(128),
+        status: z.enum(['completed', 'skipped', 'deferred']),
+        retryAfterMs: z.number().int().min(1000).max(86_400_000).optional(),
+      },
+    },
+    async ({ jobId, leaseToken, status, retryAfterMs }) => {
+      if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
+      if (status === 'deferred' && retryAfterMs === undefined)
+        throw new Error('Deferring requires retryAfterMs.')
+      return text(
+        context.grokBot.complete(
+          jobId,
+          leaseToken,
+          status === 'deferred' ? { status, retryAfterMs: retryAfterMs! } : { status },
+        ),
+      )
+    },
   )
   server.registerTool(
     'agent_limits',
