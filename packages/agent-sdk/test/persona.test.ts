@@ -6,6 +6,7 @@ function setup() {
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'shared', allowAgents: true })),
     getAccountData: vi.fn(async () => ({})),
+    getJoinedRoomMembers: vi.fn(async () => ['@ai.salem:local', '@person:local']),
     doRequest: vi.fn(async () => ({})),
     joinRoom: vi.fn(),
     createRoom: vi.fn(async () => '!new-dm:local'),
@@ -291,9 +292,10 @@ describe('persona permissions', () => {
     const { actions, agent, client } = setup()
     vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
     client.getAccountData.mockResolvedValue({ '@person:local': ['!stale:local'] } as never)
+    client.getJoinedRoomMembers.mockResolvedValue(['@ai.salem:local'])
     client.getRoomStateEvent.mockImplementation((async (roomId: string, type: string) => {
       if (roomId === '!own:local' && type === 'm.room.member') return { membership: 'join' }
-      if (roomId === '!stale:local' && type === 'm.room.member') return { membership: 'leave' }
+      if (roomId === '!stale:local' && type === 'm.room.member') return { membership: 'join' }
       if (roomId === '!new-dm:local' && type === 'm.room.member') return { membership: 'invite' }
       return {}
     }) as never)

@@ -1069,19 +1069,26 @@ export class PersonaActions {
       .catch((): Record<string, string[]> => ({}))
     let waitingRoomId: string | undefined
     for (const candidate of map[userId] ?? []) {
-      const member = (await this.agent.client
-        .getRoomStateEvent(candidate, 'm.room.member', userId)
-        .catch((error: { errcode?: string }) => {
-          if (error.errcode === 'M_NOT_FOUND') return {}
-          throw error
-        })) as { membership?: string }
-      if (member.membership === 'join') {
+      const joined = await this.agent.client
+        .getJoinedRoomMembers(candidate)
+        .catch((): string[] => [])
+      if (
+        joined.length === 2 &&
+        joined.includes(this.agent.userId) &&
+        joined.includes(userId)
+      ) {
         return {
           status: 'sent' as const,
           roomId: candidate,
           eventId: await this.agent.sendText(candidate, body),
         }
       }
+      const member = (await this.agent.client
+        .getRoomStateEvent(candidate, 'm.room.member', userId)
+        .catch((error: { errcode?: string }) => {
+          if (error.errcode === 'M_NOT_FOUND') return {}
+          throw error
+        })) as { membership?: string }
       if (member.membership === 'invite') waitingRoomId ??= candidate
     }
     if (waitingRoomId) return { status: 'waiting' as const, roomId: waitingRoomId }

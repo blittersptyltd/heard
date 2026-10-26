@@ -62,7 +62,7 @@ export interface McpContext {
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
-  const server = new McpServer({ name: 'heard', version: '0.1.0' })
+  const server = new McpServer({ name: 'heard', version: '0.1.1' })
   const persona = new PersonaActions(
     agent,
     context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
