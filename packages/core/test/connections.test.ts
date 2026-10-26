@@ -139,6 +139,10 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     expect(await alice.ensureDm(bob.userId)).toBe(dmRoom)
     expect(alice.dms().map((r) => r.roomId)).toContain(dmRoom)
     expect(alice.dmPartner(alice.matrix.getRoom(dmRoom)!)).toBe(bob.userId)
+
+    await alice.disconnectConnection(bob.userId)
+    await waitFor(async () => alice.relationTo(bob.userId) === 'none')
+    expect(alice.dms().map((room) => room.roomId)).not.toContain(dmRoom)
   }, 60_000)
 
   it('an unsolicited profile invite never grants access to the recipient profile', async () => {

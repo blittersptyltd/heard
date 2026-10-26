@@ -190,18 +190,35 @@ export default function ProfilePage() {
           </PrimaryButton>
         ) : null}
         {!blocked && relation === 'connected' ? (
-          <PrimaryButton
-            type="button"
-            disabled={busy || !heard}
-            onClick={() =>
-              run(async () => {
-                const roomId = await heard!.ensureDm(userId)
-                router.push(`/dm/${encodeURIComponent(roomId)}`)
-              }, 'Could not open a conversation. Try again.')
-            }
-          >
-            Message
-          </PrimaryButton>
+          <>
+            <PrimaryButton
+              type="button"
+              disabled={busy || !heard}
+              onClick={() =>
+                run(async () => {
+                  const roomId = await heard!.ensureDm(userId)
+                  router.push(`/dm/${encodeURIComponent(roomId)}`)
+                }, 'Could not open a conversation. Try again.')
+              }
+            >
+              Message
+            </PrimaryButton>
+            <SecondaryButton
+              type="button"
+              disabled={busy || !heard}
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    `Disconnect from ${name}? Your private conversation will be removed.`,
+                  )
+                )
+                  return
+                run(() => heard!.disconnectConnection(userId), 'Could not disconnect. Try again.')
+              }}
+            >
+              Disconnect
+            </SecondaryButton>
+          </>
         ) : null}
         {relation !== 'self' && publicExists && !following ? (
           <SecondaryButton

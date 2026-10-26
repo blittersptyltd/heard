@@ -7,6 +7,7 @@ import {
 } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf, heardGroupState } from './heard-rooms.js'
 import { shareHistoryWith } from './history.js'
+import { DIRECT_ACCOUNT_DATA, findDm } from './dm.js'
 
 /** Local part of a Matrix user id: `@brad:heard.au` → `brad`. */
 export function localpart(userId: string): string {
@@ -273,6 +274,48 @@ export async function declineConnection(client: MatrixClient, userId: string): P
   const own = getProfileRoom(client)
   if (!own) throw new Error('heard: no profile room')
   await client.kick(own.roomId, userId, 'declined')
+}
+
+/** End a connection and remove its private rooms without blocking either account. */
+export async function disconnectConnection(client: MatrixClient, userId: string): Promise<void> {
+  const own = getProfileRoom(client)
+  const theirMembership = own?.getMember(userId)?.membership
+  if (
+    own &&
+    (theirMembership === KnownMembership.Join ||
+      theirMembership === KnownMembership.Invite ||
+      theirMembership === KnownMembership.Knock)
+  ) {
+    await client.kick(own.roomId, userId, 'disconnected')
+  }
+
+  const theirProfiles = client
+    .getRooms()
+    .filter((room) => looksLikeProfileRoomOf(room, userId))
+    .filter(
+      (room) =>
+        room.getMyMembership() === KnownMembership.Join ||
+        room.getMyMembership() === KnownMembership.Invite ||
+        room.getMyMembership() === KnownMembership.Knock,
+    )
+  for (const room of theirProfiles) {
+    await client.leave(room.roomId)
+    await client.forget(room.roomId)
+  }
+
+  const dm = findDm(client, userId)
+  if (dm) {
+    await client.leave(dm.roomId)
+    await client.forget(dm.roomId)
+  }
+
+  const direct =
+    client.getAccountData(DIRECT_ACCOUNT_DATA)?.getContent<Record<string, string[]>>() ?? {}
+  if (userId in direct) {
+    delete direct[userId]
+    await client.setAccountData(DIRECT_ACCOUNT_DATA, direct)
+  }
+  await rememberRequest(client, userId, false)
 }
 
 /** Join every profile room we were invited to after knocking. Call on start and on invites. */

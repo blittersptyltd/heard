@@ -28,6 +28,7 @@ import {
   connectionRequests,
   connections,
   declineConnection,
+  disconnectConnection,
   pendingConnections,
   relationTo,
   requestConnection,
@@ -298,6 +299,10 @@ export class HeardClient {
 
   declineConnection(userId: string): Promise<void> {
     return declineConnection(this.matrix, userId)
+  }
+
+  disconnectConnection(userId: string): Promise<void> {
+    return disconnectConnection(this.matrix, userId)
   }
 
   acceptPendingProfileInvites(): Promise<string[]> {
