@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Page } from '@playwright/test'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
@@ -40,10 +41,9 @@ test('a second device is approved with one tap on the first, then signed out fro
   const username = `wes_${stamp}`
   await join(page, username, 'Wes')
   const body = `history for the new device ${stamp}`
-  if (!(await page.getByLabel('Share something').isVisible()))
-    await page.getByTestId('create-post').click()
+  if (!(await page.getByLabel('Share something').isVisible())) await openProfileComposer(page)
   await page.getByLabel('Share something').fill(body)
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByTestId('posts')).toContainText(body)
 
   // Second browser logs in and waits for approval.

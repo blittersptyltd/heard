@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { readFile } from 'node:fs/promises'
@@ -32,12 +33,11 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   const fay = await person(browser, `fay_${stamp}`, 'Fay')
   const gus = await person(browser, `gus_${stamp}`, 'Gus')
 
-  // Fay posts from home before anyone follows.
+  // Fay posts from her profile before anyone follows.
   const early = `early post ${stamp}`
-  if (!(await fay.getByLabel('Share something').isVisible()))
-    await fay.getByTestId('create-post').click()
+  if (!(await fay.getByLabel('Share something').isVisible())) await openProfileComposer(fay)
   await fay.getByLabel('Share something').fill(early)
-  await fay.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(fay)
   await expect(fay.getByTestId('posts')).toContainText(early)
   await expect(fay.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
 
@@ -57,10 +57,9 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
   await expect(gus.getByTestId('posts')).toContainText(early, { timeout: 30_000 })
   await fay.goto('/home')
   const later = `later post ${stamp}`
-  if (!(await fay.getByLabel('Share something').isVisible()))
-    await fay.getByTestId('create-post').click()
+  if (!(await fay.getByLabel('Share something').isVisible())) await openProfileComposer(fay)
   await fay.getByLabel('Share something').fill(later)
-  await fay.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(fay)
   await expect(gus.getByTestId('posts')).toContainText(later, { timeout: 30_000 })
   const order = await gus.getByTestId('posts').locator('li').allTextContents()
   expect(order.findIndex((t) => t.includes(later))).toBeLessThan(
@@ -75,6 +74,7 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
     .click()
   await expect(gus).toHaveURL(new RegExp('/u/fay_' + stamp + '$'))
   await expect(gus.getByLabel('Share something')).toHaveCount(0)
+  await expect(gus.getByTestId('create-post')).toHaveCount(0)
 
   await fay.context().close()
   await gus.context().close()
@@ -85,9 +85,9 @@ test('post cards resize and profile history retries a failed request', async ({ 
   const username = `tiles_${stamp}`
   await join(page, username, 'Tile tester')
   for (const body of ['First card', 'Second card', 'Third card']) {
-    await page.getByTestId('create-post').click()
+    await openProfileComposer(page)
     await page.getByLabel('Share something').fill(body)
-    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(page)
     await expect(page.getByTestId('posts')).toContainText(body)
     await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
@@ -187,13 +187,13 @@ test('post cards resize and profile history retries a failed request', async ({ 
   await expect(page.getByTestId('post')).toHaveCount(3)
 })
 
-test('home shows only posts, opens composing from navigation, and snaps mobile posts', async ({
+test('home shows only posts, opens composing from the profile card, and snaps mobile posts', async ({
   page,
 }) => {
   await join(page, `home_${Date.now().toString(36)}`, 'Home tester')
   const longPost = 'A longer note.\n\n'.repeat(2000).slice(0, 24992) + 'THE END.'
   for (const body of ['A short thought', 'A small text-only update', longPost]) {
-    await page.getByTestId('create-post').click()
+    await openProfileComposer(page)
     if (body === 'A short thought') {
       const portrait = await sharp({
         create: { width: 600, height: 1200, channels: 3, background: '#b32d45' },
@@ -215,7 +215,7 @@ test('home shows only posts, opens composing from navigation, and snaps mobile p
       await expect(
         page.getByRole('status').filter({ hasText: '/ 25,000 characters' }),
       ).toBeVisible()
-    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(page)
     await expect(page.getByTestId('posts')).toContainText(body.slice(0, 100))
     await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
@@ -227,6 +227,7 @@ test('home shows only posts, opens composing from navigation, and snaps mobile p
   await expect(cards).toHaveCount(3)
   await expect(page.getByTestId('security-link')).toHaveCount(0)
   await expect(controls).toHaveCount(0)
+  await expect(page.getByTestId('create-post')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'My page', exact: true })).toHaveCount(0)
   await expect(page.locator('.home-feed').getByLabel('Share something')).toHaveCount(0)
   const firstBox = await cards.first().boundingBox()
@@ -352,7 +353,7 @@ test('link previews load automatically, stay separated and survive encrypted rel
       },
     })
   })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   await page.getByLabel('Share something').fill('A website worth sharing https://example.com/')
   expect(previewRequests).toBe(0)
   await expect(page.getByTestId('link-preview')).toContainText('Example preview')
@@ -367,7 +368,7 @@ test('link previews load automatically, stay separated and survive encrypted rel
   await page.getByLabel('Share something').fill('No link for now')
   await page.getByLabel('Share something').fill('A website worth sharing https://example.com/')
   await expect(page.getByRole('button', { name: 'Remove preview' })).toBeVisible()
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   expect(encryptedUploads).toBeGreaterThan(0)
   await page.reload()
@@ -397,11 +398,11 @@ test('link previews load automatically, stay separated and survive encrypted rel
 
   // A link posted without saved metadata loads automatically when it enters view.
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   await page.getByLabel('Share something').fill('Older link https://example.com/')
   await expect(page.getByRole('button', { name: 'Remove preview' })).toBeVisible()
   await page.getByRole('button', { name: 'Remove preview' }).click()
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await expect(page.getByTestId('posts').getByTestId('link-preview')).toHaveCount(2)
   expect(previewRequests).toBe(4)
@@ -409,9 +410,9 @@ test('link previews load automatically, stay separated and survive encrypted rel
     0,
   )
   for (let i = 0; i < 4; i++) {
-    await page.getByTestId('create-post').click()
+    await openProfileComposer(page)
     await page.getByLabel('Share something').fill('A little update from today. '.repeat(i + 1))
-    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(page)
     await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
   await expect(page.getByTestId('post')).toHaveCount(6)
@@ -461,7 +462,7 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   const stamp = Date.now().toString(36)
   await join(page, `edit_${stamp}`, 'Editor')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   await page.getByLabel('Share something').fill('Original post')
   const buffer = process.env.HEARD_E2E_IMAGE
     ? await readFile(process.env.HEARD_E2E_IMAGE)
@@ -472,7 +473,7 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await page
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'original.png', mimeType: 'image/png', buffer })
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   const originalId = await page.getByTestId('post').getAttribute('data-event-id')
   await page.getByTestId('posts').locator('.mobile-post-copy').click()
@@ -547,7 +548,7 @@ test('automatic previews ignore stale results and allow posting when a preview f
 }) => {
   await join(page, 'autolinks_' + Date.now().toString(36), 'Auto preview tester')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   let releaseOld: () => void = () => {}
   const oldGate = new Promise<void>((resolve) => {
     releaseOld = resolve
@@ -575,7 +576,7 @@ test('automatic previews ignore stale results and allow posting when a preview f
   await expect(page.getByText('The link will be included without a preview.')).toBeVisible()
   await expect(page.getByTestId('link-preview')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Post', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByTestId('post')).toContainText('https://example.com/new')
   await expect(page.getByText('Old result')).toHaveCount(0)
 })
@@ -585,7 +586,7 @@ test('detail photo opens centered full-size viewer and closes without losing the
 }) => {
   await join(page, 'zoom_' + Date.now().toString(36), 'Photo viewer tester')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   const buffer = await sharp({
     create: { width: 1800, height: 1200, channels: 3, background: '#5c829b' },
   })
@@ -595,7 +596,7 @@ test('detail photo opens centered full-size viewer and closes without losing the
   await page
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'large.jpg', mimeType: 'image/jpeg', buffer })
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await page.getByTestId('posts').locator('.mobile-post-copy').click()
   const focus = page.getByTestId('focused-post')
@@ -628,19 +629,19 @@ test('detail photo opens centered full-size viewer and closes without losing the
   await expect(focus).toBeVisible()
 })
 
-test('profile viewing uses shared navigation and keeps management in settings and home', async ({
-  page,
-}) => {
+test('profile card owns the posting dialog with responsive keyboard access', async ({ page }) => {
   const username = 'view_' + Date.now().toString(36)
   await join(page, username, 'Profile viewer')
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   await page.getByLabel('Share something').fill('A post for my page')
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByTestId('posts')).toContainText('A post for my page')
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await page.getByRole('link', { name: 'Your profile', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
   await expect(page.getByTestId('profile-name')).toHaveText('Profile viewer')
+  await expect(page.locator('.app-header').getByTestId('create-post')).toHaveCount(0)
+  await expect(page.getByTestId('profile-tile').getByTestId('create-post')).toBeVisible()
   await expect(page.getByLabel('Share something')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Back|Change photo|Edit profile/ })).toHaveCount(0)
   await expect(page.getByTestId('public-toggle')).toHaveCount(0)
@@ -664,23 +665,41 @@ test('profile viewing uses shared navigation and keeps management in settings an
     await page.screenshot({ path: `/tmp/heard-profile-${size.width}.png` })
   }
   for (const width of [320, 390, 820, 1180, 1440]) {
-    await page.setViewportSize({ width, height: 900 })
-    await page.getByTestId('create-post').click()
+    await page.setViewportSize({ width, height: width === 390 ? 420 : 900 })
+    await openProfileComposer(page)
     const composer = page.getByRole('dialog', { name: 'Create a post' })
     await expect(composer).toBeVisible()
     await expect(composer.getByLabel('Share something')).toBeFocused()
+    await expect(composer).toContainText('Your profile')
+    const bounds = (await composer.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+    await composer.getByRole('button', { name: 'Post', exact: true }).scrollIntoViewIfNeeded()
+    await page.keyboard.press('Tab')
+    expect(await composer.evaluate((el) => el.contains(document.activeElement))).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-compose-dialog-${width}.png` })
     await page.keyboard.press('Escape')
     await expect(composer).not.toBeVisible()
     await expect(page.getByTestId('create-post')).toBeFocused()
   }
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openProfileComposer(page)
+  await page.getByLabel('Share something').fill('Posted from my profile card')
+  await page.screenshot({ path: '/tmp/heard-card-composer-dark.png' })
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
+  await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
+  await expect(page.getByTestId('posts')).toContainText('Posted from my profile card')
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page.getByTestId('public-toggle')).toBeVisible()
   await expect(page.getByTestId('profile-link')).toBeVisible()
   await page.getByRole('link', { name: 'Home', exact: true }).press('Enter')
   await page
     .getByTestId('post')
+    .first()
     .getByRole('button', { name: /^(Read post|Open post:)/ })
     .press('Enter')
   await page.getByLabel('Post options').click()
@@ -691,7 +710,7 @@ test('a tall single photo keeps its whole image with filled gutters on desktop a
   page,
 }) => {
   await join(page, `fill_${Date.now().toString(36)}`, 'Image tester')
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   const buffer = await sharp({
     create: { width: 600, height: 1400, channels: 3, background: '#b32d45' },
   })
@@ -712,7 +731,7 @@ test('a tall single photo keeps its whole image with filled gutters on desktop a
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'portrait.png', mimeType: 'image/png', buffer })
   await page.getByLabel('Share something').fill('Portrait without cropping')
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   const card = page.getByTestId('post')
   for (const width of [1440, 390]) {
@@ -736,7 +755,7 @@ test('a tall single photo keeps its whole image with filled gutters on desktop a
 test('clipboard images attach to new and edited posts with photo limits', async ({ page }) => {
   await join(page, `paste_${Date.now().toString(36)}`, 'Paste tester')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   const editor = page.getByLabel('Share something')
   await editor.fill('Clipboard photo')
   const png = (
@@ -780,7 +799,7 @@ test('clipboard images attach to new and edited posts with photo limits', async 
   await paste('Share something', 6)
   await expect(page.getByTestId('composer-error')).toHaveText('Choose up to six photos per post.')
   await expect(page.getByTestId('composer-previews').locator('img')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await page
     .getByTestId('post')

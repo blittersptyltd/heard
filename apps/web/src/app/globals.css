@@ -259,15 +259,27 @@ body {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 .post-composer-dialog {
-  margin: auto;
+  margin: 0 auto;
+  top: calc(var(--composer-top, 0px) + var(--composer-height, 100dvh) / 2);
+  bottom: auto;
+  transform: translateY(-50%);
   width: min(42rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(var(--composer-height, 100dvh) - 2rem);
   overflow-y: auto;
   padding: 1.25rem;
   border: 1px solid #8884;
   border-radius: 1.5rem;
   background: var(--background);
   color: var(--foreground);
+}
+.post-composer-dialog button,
+.post-composer-dialog select,
+.post-composer-dialog label[for] {
+  min-height: 44px;
+}
+.post-composer-dialog select {
+  max-width: 100%;
+  font-size: 1rem;
 }
 .post-composer-dialog::backdrop {
   background: #0008;
@@ -344,12 +356,6 @@ body {
   .app-header > .profile-nav-link {
     margin-left: auto;
   }
-  .app-header > .create-post-action {
-    margin-left: auto;
-  }
-  .app-header > .create-post-action + .profile-nav-link {
-    margin-left: 0;
-  }
   .app-nav {
     position: fixed;
     z-index: 30;
@@ -406,7 +412,8 @@ body {
     scroll-snap-align: start;
     scroll-snap-stop: always;
   }
-  .profile-shell .home-presentation .post-grid > .leading-tile {
+  .profile-shell .home-presentation .post-grid > .leading-tile,
+  .group-shell .home-presentation .post-grid > .leading-tile {
     height: auto;
   }
   .home-presentation .masonry-content {

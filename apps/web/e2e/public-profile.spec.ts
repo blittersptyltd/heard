@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
@@ -41,19 +42,19 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await lou.getByTestId('public-toggle').click()
   await expect(lou.getByTestId('public-toggle')).toBeChecked({ timeout: 30_000 })
   await lou.goto('/home')
-  await lou.getByTestId('create-post').click()
+  await openProfileComposer(lou)
   await expect(lou.getByTestId('audience')).toBeVisible({ timeout: 30_000 })
   const open = `open to all ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Everyone' })
   await lou.getByLabel('Share something').fill(open)
-  await lou.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(lou)
   await expect(lou.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(lou.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await lou.getByTestId('create-post').click()
+  await openProfileComposer(lou)
   const secret = `just us ${stamp}`
   await lou.getByTestId('audience').selectOption({ label: 'Connections' })
   await lou.getByLabel('Share something').fill(secret)
-  await lou.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(lou)
   await expect(lou.getByTestId('posts')).toContainText(secret, { timeout: 30_000 })
 
   // Logged out: the public post is readable, the private one is not, and there is no composer.

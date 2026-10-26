@@ -23,6 +23,9 @@ import { PostList } from '@/components/post-list'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { ProfileAbout } from '@/components/profile-about'
 import { AppHeader } from '@/components/app-header'
+import { CreatePostDialog } from '@/components/create-post-dialog'
+import { PostComposer } from '@/components/post-composer'
+import { ownAudiences } from '@/lib/client/audiences'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -132,6 +135,13 @@ export default function ProfilePage() {
       )}
       <FormError message={startError ?? error} />
       <div className="mt-4 w-full space-y-3">
+        {relation === 'self' && heard?.profileRoomId && (
+          <CreatePostDialog context="Your profile">
+            {(close) => (
+              <PostComposer heard={heard} audiences={ownAudiences(heard)} onPosted={close} />
+            )}
+          </CreatePostDialog>
+        )}
         {blocked ? (
           <SecondaryButton
             onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}

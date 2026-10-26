@@ -10,6 +10,7 @@ import { requireGroupRules } from '@/lib/client/group-rules'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { PostComposer } from '@/components/post-composer'
+import { CreatePostDialog } from '@/components/create-post-dialog'
 import { GroupRulesPanel } from '@/components/group-rules'
 
 export default function GroupPage() {
@@ -79,7 +80,7 @@ export default function GroupPage() {
     }
   }
   return (
-    <main className="home-shell">
+    <main className="home-shell group-shell">
       <AppHeader heard={heard} profile={profile} />
       {(error || failure) && (
         <p role="alert" className="p-4 text-red-600">
@@ -142,10 +143,18 @@ export default function GroupPage() {
                   membership === 'join' &&
                   (ready ? (
                     <div className="mt-4">
-                      <PostComposer
-                        heard={heard}
-                        audiences={[{ roomId, label: 'Group members' }]}
-                      />
+                      <CreatePostDialog
+                        key={roomId}
+                        context={`${room?.name ?? 'Group'} · Group members`}
+                      >
+                        {(close) => (
+                          <PostComposer
+                            heard={heard}
+                            audiences={[{ roomId, label: 'Group members' }]}
+                            onPosted={close}
+                          />
+                        )}
+                      </CreatePostDialog>
                     </div>
                   ) : (
                     <p className="mt-4 text-sm">Accept the current rules before posting.</p>

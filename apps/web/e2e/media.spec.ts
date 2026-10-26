@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
 
@@ -53,15 +54,14 @@ for (const clip of [
     const kim = await person(browser, `kim_${stamp}`, 'Kim')
 
     // Jo posts a photo.
-    await jo.getByTestId('create-post').click()
+    await openProfileComposer(jo)
     await jo
       .getByTestId('post-photo-input')
       .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG })
     await expect(jo.getByTestId('composer-previews').locator('img')).toHaveCount(1)
-    if (!(await jo.getByLabel('Share something').isVisible()))
-      await jo.getByTestId('create-post').click()
+    if (!(await jo.getByLabel('Share something').isVisible())) await openProfileComposer(jo)
     await jo.getByLabel('Share something').fill(`photo post ${stamp}`)
-    await jo.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(jo)
     await expect(jo.getByTestId('post-images').locator('img')).toHaveCount(1, {
       timeout: 30_000,
     })
@@ -200,13 +200,13 @@ for (const clip of [
     await expect(kim.getByTestId('chat-error')).toContainText('too big')
 
     await jo.goto('/home')
-    await jo.getByTestId('create-post').click()
+    await openProfileComposer(jo)
     await jo.getByTestId('post-photo-input').setInputFiles({
       ...clip,
       mimeType: clip.mimeType === 'video/quicktime' ? '' : clip.mimeType,
     })
     await jo.getByLabel('Share something').fill('Video post')
-    await jo.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(jo)
     await expect(jo.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
     const videoPost = jo.getByTestId('post').filter({ hasText: 'Video post' })
     await expect(videoPost.getByRole('button', { name: 'Play video' })).toBeVisible({
@@ -353,14 +353,14 @@ test('profile introduction: encrypted video, explicit public sharing and animate
 
 test('video without a poster shows a paused frame before playing', async ({ page }) => {
   await join(page, `poster${Date.now()}`, 'Poster test')
-  await page.getByTestId('create-post').click()
+  await openProfileComposer(page)
   await page.getByTestId('post-photo-input').setInputFiles({
     name: 'clip.webm',
     mimeType: 'video/webm',
     buffer: VIDEO,
   })
   await page.getByLabel('Share something').fill('Original video')
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByTestId('post').filter({ hasText: 'Original video' })).toBeVisible()
   await page.evaluate(async () => {
     const heard = (window as unknown as { __heard: import('@heard/core').HeardClient }).__heard

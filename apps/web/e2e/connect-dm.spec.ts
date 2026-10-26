@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /** Needs the local homeserver and Supabase stack running with the dev invite seeded. */
@@ -38,10 +39,9 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     [ann, annPost],
     [ben, benPost],
   ] as const) {
-    if (!(await page.getByLabel('Share something').isVisible()))
-      await page.getByTestId('create-post').click()
+    if (!(await page.getByLabel('Share something').isVisible())) await openProfileComposer(page)
     await page.getByLabel('Share something').fill(body)
-    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await publishAndViewHome(page)
     await expect(page.getByTestId('posts')).toContainText(body)
   }
 

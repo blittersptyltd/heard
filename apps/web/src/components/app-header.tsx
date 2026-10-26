@@ -1,15 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { useEffect, useRef } from 'react'
+import { usePathname } from 'next/navigation'
 import { unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
 import { conversationInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
-import { PostComposer } from './post-composer'
-import { ownAudiences } from '@/lib/client/audiences'
 
 export function AppHeader({
   heard,
@@ -20,15 +18,6 @@ export function AppHeader({
 }) {
   useRoomsVersion(heard)
   const path = usePathname()
-  const router = useRouter()
-  const composer = useRef<HTMLDialogElement>(null)
-  const [composing, setComposing] = useState(false)
-  useEffect(() => {
-    if (composing) {
-      composer.current?.showModal()
-      composer.current?.querySelector('textarea')?.focus()
-    }
-  }, [composing])
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
     navigation.current
@@ -130,17 +119,6 @@ export function AppHeader({
           Settings
         </Link>
       </nav>
-      {heard?.profileRoomId && (
-        <button
-          type="button"
-          data-testid="create-post"
-          className="create-post-action inline-flex min-h-11 shrink-0 items-center rounded-full border border-gray-400/40 px-4 text-sm"
-          onClick={() => setComposing(true)}
-          aria-haspopup="dialog"
-        >
-          Create a post
-        </button>
-      )}
       <Link
         href={myPage}
         className="profile-nav-link flex min-h-11 shrink-0 items-center gap-3 rounded-full px-2"
@@ -162,35 +140,6 @@ export function AppHeader({
           )}
         </span>
       </Link>
-      <dialog
-        ref={composer}
-        className="post-composer-dialog"
-        aria-labelledby="create-post-title"
-        onClose={() => setComposing(false)}
-      >
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <h2 id="create-post-title" className="text-xl font-semibold">
-            Create a post
-          </h2>
-          <button
-            type="button"
-            className="min-h-11 rounded-full border px-4"
-            onClick={() => composer.current?.close()}
-          >
-            Close
-          </button>
-        </div>
-        {composing && heard && (
-          <PostComposer
-            heard={heard}
-            audiences={ownAudiences(heard)}
-            onPosted={() => {
-              composer.current?.close()
-              if (path !== '/home') router.push('/home')
-            }}
-          />
-        )}
-      </dialog>
     </header>
   )
 }

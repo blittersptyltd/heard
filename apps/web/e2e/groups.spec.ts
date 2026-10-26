@@ -59,11 +59,38 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
 
   // Chat both ways, with sender names in a group.
   const hello = `hello from dan ${stamp}`
+  await expect(dan.locator('.app-header').getByTestId('create-post')).toHaveCount(0)
+  await expect(dan.getByLabel('Share something')).toHaveCount(0)
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await dan.setViewportSize({ width, height: width === 390 ? 420 : 900 })
+    const trigger = dan
+      .getByRole('region', { name: 'Group information' })
+      .getByTestId('create-post')
+    await trigger.click()
+    const composer = dan.getByRole('dialog', { name: 'Create a post' })
+    await expect(composer).toContainText('Family · Group members')
+    await expect(composer.getByTestId('audience')).toHaveCount(0)
+    await expect(composer.getByLabel('Share something')).toBeFocused()
+    const bounds = (await composer.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(dan.viewportSize()!.height)
+    expect(await dan.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await dan.screenshot({ path: `/tmp/heard-group-composer-${width}.png` })
+    await dan.keyboard.press('Escape')
+    await expect(composer).not.toBeVisible()
+    await expect(trigger).toBeFocused()
+  }
+  const postingUrl = dan.url()
+  await dan.getByTestId('create-post').click()
   await dan.getByLabel('Share something').fill(hello)
   await dan.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(dan.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
+  await expect(dan).toHaveURL(postingUrl)
   await cara.goto(cara.url().replace(/\/members$/, ''))
   await expect(cara.getByTestId('posts')).toContainText(hello, { timeout: 30_000 })
   const reply = `welcome dan ${stamp}`
+  await cara.getByTestId('create-post').click()
   await cara.getByLabel('Share something').fill(reply)
   await cara.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(dan.getByTestId('posts')).toContainText(reply, { timeout: 30_000 })
@@ -124,7 +151,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   ).toBeVisible()
   await dan.getByLabel('I accept these group rules').check()
   await dan.getByRole('button', { name: 'Accept rules', exact: true }).click()
-  await expect(dan.getByLabel('Share something')).toBeVisible()
+  await expect(dan.getByTestId('create-post')).toBeVisible()
   await expect(dan.getByText('Edit group rules', { exact: true })).toHaveCount(0)
 
   // Roles: Dan is a member and cannot rename; Cara promotes him.
@@ -235,6 +262,7 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await expect(owner.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
   const privatePost = `Only members ${stamp}`
+  await owner.getByTestId('create-post').click()
   await owner.getByLabel('Share something').fill(privatePost)
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(owner.getByTestId('posts')).toContainText(privatePost)
@@ -300,10 +328,11 @@ test('favourite groups combine posts, persist and support ranking and removal', 
     await page.getByLabel('Group description').fill(`${name} with friends`)
     await page.getByRole('button', { name: 'Create group', exact: true }).click()
     await expect(page.getByTestId('group-title')).toHaveText(`${name} ${stamp}`)
+    await page.getByTestId('create-post').click()
     await page.getByLabel('Share something').fill(`${name} post ${stamp}`)
     await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(page.getByTestId('posts')).toContainText(`${name} post ${stamp}`)
-    await expect(page.getByLabel('Share something')).toHaveValue('')
+    await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
   await page.goto('/groups?view=favourites')
   await expect(page.getByText('Star a group in Your groups to see its posts here.')).toBeVisible()
@@ -382,12 +411,13 @@ test('group cards use private post photos only for members and prefer admin cove
   )
     .png()
     .toBuffer()
+  await owner.getByTestId('create-post').click()
   await owner.getByLabel('Share something').fill('A private mountain photo')
   await owner
     .getByTestId('post-photo-input')
     .setInputFiles({ name: 'mountain.png', mimeType: 'image/png', buffer: photo })
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
-  await expect(owner.getByLabel('Share something')).toHaveValue('')
+  await expect(owner.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await owner.goto('/groups')
   const card = owner.getByTestId('groups').getByTestId('group-card').filter({ hasText: name })
   const cover = card.getByTestId('group-cover')

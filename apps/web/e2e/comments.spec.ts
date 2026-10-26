@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
@@ -30,10 +31,9 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
 
   // Hal posts; Ivy connects and Hal accepts.
   const body = `movie night ${stamp}`
-  if (!(await hal.getByLabel('Share something').isVisible()))
-    await hal.getByTestId('create-post').click()
+  if (!(await hal.getByLabel('Share something').isVisible())) await openProfileComposer(hal)
   await hal.getByLabel('Share something').fill(body)
-  await hal.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(hal)
   await expect(hal.getByTestId('posts')).toContainText(body)
   await expect(hal.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await hal.goto('/settings')

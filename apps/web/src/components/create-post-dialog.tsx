@@ -1,0 +1,80 @@
+'use client'
+
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+
+/** The same card action and accessible composer surface for profiles and groups. */
+export function CreatePostDialog({
+  context,
+  children,
+}: {
+  context: string
+  children: (close: () => void) => ReactNode
+}) {
+  const titleId = useId()
+  const contextId = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    if (!open) {
+      element.close()
+      return
+    }
+    // Mobile keyboards shrink the visual viewport without always changing CSS viewport units.
+    const viewport = window.visualViewport
+    const resize = () => {
+      element.style.setProperty('--composer-height', `${viewport?.height ?? innerHeight}px`)
+      element.style.setProperty('--composer-top', `${viewport?.offsetTop ?? 0}px`)
+    }
+    resize()
+    element.showModal()
+    element.querySelector('textarea')?.focus()
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('scroll', resize)
+    return () => {
+      viewport?.removeEventListener('resize', resize)
+      viewport?.removeEventListener('scroll', resize)
+    }
+  }, [open])
+  const close = () => setOpen(false)
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="create-post"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-gray-400/40 px-4 text-sm"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        Create a post
+      </button>
+      <dialog
+        ref={dialog}
+        className="post-composer-dialog"
+        aria-labelledby={titleId}
+        aria-describedby={contextId}
+        onClose={() => setOpen(false)}
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-xl font-semibold">
+              Create a post
+            </h2>
+            <p id={contextId} className="mt-1 break-words text-sm text-gray-500">
+              {context}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="min-h-11 shrink-0 rounded-full border px-4"
+            onClick={close}
+          >
+            Close
+          </button>
+        </div>
+        {open && children(close)}
+      </dialog>
+    </>
+  )
+}

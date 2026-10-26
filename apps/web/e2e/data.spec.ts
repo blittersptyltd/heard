@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync, strFromU8 } from 'fflate'
 
@@ -22,10 +23,9 @@ test('export everything, then delete the account', async ({ page, request }) => 
   const username = `vic_${stamp}`
   await join(page, username, 'Vic')
   const body = `keep this ${stamp}`
-  if (!(await page.getByLabel('Share something').isVisible()))
-    await page.getByTestId('create-post').click()
+  if (!(await page.getByLabel('Share something').isVisible())) await openProfileComposer(page)
   await page.getByLabel('Share something').fill(body)
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await publishAndViewHome(page)
   await expect(page.getByTestId('posts')).toContainText(body)
 
   // An agent, so deletion has something to revoke.
