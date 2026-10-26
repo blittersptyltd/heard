@@ -11,6 +11,7 @@ import {
   heardGroupState,
   looksLikeProfileRoomOf,
   publicAliasFor,
+  roomPosts,
   unfollowPublic,
   type HeardPost,
   type ProfileRelation,
@@ -49,6 +50,7 @@ export default function ProfilePage() {
   >(undefined)
   const [publicExists, setPublicExists] = useState<boolean | null>(null)
   const [publicRoomId, setPublicRoomId] = useState<string | null>(null)
+  const [publicPreviewPosts, setPublicPreviewPosts] = useState<HeardPost[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
@@ -83,8 +85,11 @@ export default function ProfilePage() {
         setPublicExists(true)
         const room = heard.matrix.getRoom(roomId)
         if (room?.getMyMembership() !== 'join') {
-          await heard.matrix.peekInRoom(roomId, 50)
+          const preview = await heard.matrix.peekInRoom(roomId, 50)
           peeking = true
+          if (!cancelled) setPublicPreviewPosts(roomPosts(preview))
+        } else {
+          setPublicPreviewPosts([])
         }
         if (!cancelled) setPublicRoomId(roomId)
       })
@@ -92,6 +97,7 @@ export default function ProfilePage() {
         if (!cancelled) {
           setPublicExists(false)
           setPublicRoomId(null)
+          setPublicPreviewPosts([])
         }
       })
     return () => {
@@ -119,7 +125,8 @@ export default function ProfilePage() {
   const following = publicRoom?.getMyMembership() === 'join'
   const blocked = heard && relation !== 'self' ? isBlocked(heard.matrix, userId) : false
   const privatePosts = useRoomPosts(heard, privateRoomId)
-  const publicPosts = useRoomPosts(heard, blocked ? null : publicRoomId)
+  const joinedPublicPosts = useRoomPosts(heard, blocked || !following ? null : publicRoomId)
+  const publicPosts = blocked ? [] : following ? joinedPublicPosts : publicPreviewPosts
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
@@ -230,12 +237,18 @@ export default function ProfilePage() {
           <SecondaryButton
             onClick={() =>
               run(async () => {
+                setPublicPreviewPosts(joinedPublicPosts)
                 await unfollowPublic(heard!.matrix, userId)
                 const { room_id: roomId } = await heard!.matrix.getRoomIdForAlias(
                   publicAliasFor(userId),
                 )
-                await heard!.matrix.peekInRoom(roomId, 50)
                 setPublicRoomId(roomId)
+                try {
+                  const preview = await heard!.matrix.peekInRoom(roomId, 50)
+                  setPublicPreviewPosts(roomPosts(preview))
+                } catch {
+                  // The joined timeline already provides a public snapshot while leave sync settles.
+                }
               }, 'Could not unfollow.')
             }
           >
@@ -300,7 +313,9 @@ export default function ProfilePage() {
                 allowEdit={false}
                 allowEngagement={following}
                 leading={profileCard}
-                roomIds={[privateRoomId, publicRoomId].filter((id): id is string => id !== null)}
+                roomIds={[privateRoomId, following ? publicRoomId : null].filter(
+                  (id): id is string => id !== null,
+                )}
               />
             ) : (
               <div className="post-grid">{profileCard}</div>
