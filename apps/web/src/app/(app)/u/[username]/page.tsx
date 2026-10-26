@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { z } from 'zod'
 import {
   blockUser,
   isBlocked,
@@ -10,8 +11,6 @@ import {
   followPublic,
   heardGroupState,
   looksLikeProfileRoomOf,
-  publicAliasFor,
-  roomPosts,
   unfollowPublic,
   type HeardPost,
   type ProfileRelation,
@@ -30,6 +29,77 @@ import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
+
+const publicPreviewSchema = z.object({
+  profile: z.object({
+    roomId: z.string(),
+    userId: z.string(),
+    posts: z.array(
+      z.object({
+        eventId: z.string(),
+        body: z.string(),
+        ts: z.number(),
+        editedAt: z.number().optional(),
+        images: z.array(
+          z.object({
+            url: z.string().startsWith('mxc://'),
+            w: z.number().optional(),
+            h: z.number().optional(),
+            mimetype: z.string(),
+          }),
+        ),
+        videos: z
+          .array(
+            z.object({
+              url: z.string().startsWith('mxc://'),
+              duration: z.number(),
+              thumbnailUrl: z.string().startsWith('mxc://').optional(),
+            }),
+          )
+          .optional(),
+      }),
+    ),
+  }),
+})
+
+async function loadPublicPreview(username: string): Promise<{
+  roomId: string
+  posts: HeardPost[]
+} | null> {
+  const response = await fetch(`/api/public-profile?username=${encodeURIComponent(username)}`)
+  if (response.status === 404) return null
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Could not load public profile.')
+  const { profile } = publicPreviewSchema.parse(await response.json())
+  return {
+    roomId: profile.roomId,
+    posts: profile.posts.map((post) => ({
+      roomId: profile.roomId,
+      eventId: post.eventId,
+      author: profile.userId,
+      body: post.body,
+      ts: post.ts,
+      wasEncrypted: false,
+      images: post.images.map((image) => ({
+        url: image.url,
+        info: { mimetype: image.mimetype, size: 0, w: image.w, h: image.h },
+      })),
+      videos: post.videos?.map((video) => ({
+        url: video.url,
+        info: { mimetype: 'video/mp4', size: 0, duration: video.duration },
+        ...(video.thumbnailUrl
+          ? {
+              thumbnail: {
+                url: video.thumbnailUrl,
+                info: { mimetype: 'image/jpeg', size: 0 },
+              },
+            }
+          : {}),
+      })),
+      ...(post.editedAt === undefined ? {} : { editedAt: post.editedAt }),
+    })),
+  }
+}
 
 const RELATION_TEXT: Record<ProfileRelation, string> = {
   self: '',
@@ -77,21 +147,12 @@ export default function ProfilePage() {
       .catch(() => {
         if (!cancelled) setProfile(null)
       })
-    let peeking = false
-    heard.matrix
-      .getRoomIdForAlias(publicAliasFor(userId))
-      .then(async ({ room_id: roomId }) => {
+    loadPublicPreview(params.username)
+      .then((preview) => {
         if (cancelled) return
-        setPublicExists(true)
-        const room = heard.matrix.getRoom(roomId)
-        if (room?.getMyMembership() !== 'join') {
-          const preview = await heard.matrix.peekInRoom(roomId, 50)
-          peeking = true
-          if (!cancelled) setPublicPreviewPosts(roomPosts(preview))
-        } else {
-          setPublicPreviewPosts([])
-        }
-        if (!cancelled) setPublicRoomId(roomId)
+        setPublicExists(Boolean(preview))
+        setPublicRoomId(preview?.roomId ?? null)
+        setPublicPreviewPosts(preview?.posts ?? [])
       })
       .catch(() => {
         if (!cancelled) {
@@ -102,9 +163,8 @@ export default function ProfilePage() {
       })
     return () => {
       cancelled = true
-      if (peeking) heard.matrix.stopPeeking()
     }
-  }, [heard, userId])
+  }, [heard, params.username, userId])
 
   const relation: ProfileRelation = heard ? heard.relationTo(userId) : 'none'
   void version
@@ -225,7 +285,6 @@ export default function ProfilePage() {
           <SecondaryButton
             onClick={() =>
               run(async () => {
-                heard!.matrix.stopPeeking()
                 setPublicRoomId(await followPublic(heard!.matrix, userId))
               }, 'Could not follow. Their profile may not be public.')
             }
@@ -239,13 +298,10 @@ export default function ProfilePage() {
               run(async () => {
                 setPublicPreviewPosts(joinedPublicPosts)
                 await unfollowPublic(heard!.matrix, userId)
-                const { room_id: roomId } = await heard!.matrix.getRoomIdForAlias(
-                  publicAliasFor(userId),
-                )
-                setPublicRoomId(roomId)
                 try {
-                  const preview = await heard!.matrix.peekInRoom(roomId, 50)
-                  setPublicPreviewPosts(roomPosts(preview))
+                  const preview = await loadPublicPreview(params.username)
+                  setPublicRoomId(preview?.roomId ?? null)
+                  setPublicPreviewPosts(preview?.posts ?? joinedPublicPosts)
                 } catch {
                   // The joined timeline already provides a public snapshot while leave sync settles.
                 }

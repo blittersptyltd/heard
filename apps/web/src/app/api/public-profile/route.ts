@@ -1,0 +1,25 @@
+import { NextResponse, type NextRequest } from 'next/server'
+import { z } from 'zod'
+import { loadPublicProfile } from '@/lib/server/public-profile'
+
+const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
+const inputSchema = z.object({
+  username: z.string().regex(/^(?:ai\.)?[a-z0-9_]{3,32}$/),
+})
+
+/** Public profile data for signed-in profile previews. The room is public and unencrypted. */
+export async function GET(req: NextRequest): Promise<Response> {
+  const input = inputSchema.safeParse(Object.fromEntries(req.nextUrl.searchParams))
+  if (!input.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
+
+  try {
+    const profile = await loadPublicProfile(input.data.username, SERVER_NAME)
+    if (!profile) return NextResponse.json({ profile: null }, { status: 404 })
+    return NextResponse.json(
+      { profile },
+      { headers: { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=30' } },
+    )
+  } catch {
+    return NextResponse.json({ error: 'Could not load public profile.' }, { status: 503 })
+  }
+}
