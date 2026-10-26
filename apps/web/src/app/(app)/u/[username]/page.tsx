@@ -206,15 +206,9 @@ export default function ProfilePage() {
             <SecondaryButton
               type="button"
               disabled={busy || !heard}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    `Disconnect from ${name}? Your private conversation will be removed.`,
-                  )
-                )
-                  return
+              onClick={() =>
                 run(() => heard!.disconnectConnection(userId), 'Could not disconnect. Try again.')
-              }}
+              }
             >
               Disconnect
             </SecondaryButton>
