@@ -59,6 +59,8 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     await bob.matrix.setAccountData('au.heard.profile_room', {}).catch(() => undefined)
     for (const c of [alice, bob])
       await c.matrix.setAccountData('au.heard.connection_requests', { users: [] })
+    for (const c of [alice, bob])
+      await c.matrix.setAccountData('au.heard.disconnected_users', { users: [] })
     await alice.matrix.setAccountData('au.heard.profile_room', {}).catch(() => undefined)
     await alice.matrix.setAccountData(EventType.Direct, {}).catch(() => undefined)
     await bob.matrix.setAccountData(EventType.Direct, {}).catch(() => undefined)
@@ -143,6 +145,13 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     await alice.disconnectConnection(bob.userId)
     await waitFor(async () => alice.relationTo(bob.userId) === 'none')
     expect(alice.dms().map((room) => room.roomId)).not.toContain(dmRoom)
+
+    // A late profile invitation from the old connection cannot silently restore it.
+    await bob.matrix.invite(bobProfile, alice.userId)
+    await waitFor(async () => alice.matrix.getRoom(bobProfile)?.getMyMembership() === 'invite')
+    await alice.acceptPendingProfileInvites()
+    await waitFor(async () => alice.matrix.getRoom(bobProfile)?.getMyMembership() === 'leave')
+    expect(alice.relationTo(bob.userId)).toBe('none')
   }, 60_000)
 
   it('an unsolicited profile invite never grants access to the recipient profile', async () => {
@@ -152,10 +161,8 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     try {
       const aliceProfile = await alice.ensureProfileRoom('Alice')
       await alice.matrix.invite(aliceProfile, outsider.userId)
-      await waitFor(async () => {
-        await outsider.acceptPendingProfileInvites()
-        return outsider.matrix.getRoom(aliceProfile)?.getMyMembership() === 'join'
-      })
+      await outsider.acceptPendingProfileInvites()
+      expect(outsider.matrix.getRoom(aliceProfile)?.getMyMembership()).toBe('invite')
       expect(outsider.matrix.getRoom(own)?.getMember(alice.userId)?.membership).not.toBe('invite')
       expect(outsider.matrix.getRoom(own)?.getMember(alice.userId)?.membership).not.toBe('join')
       await outsider.matrix.leave(aliceProfile)

@@ -418,10 +418,17 @@ export class PersonaActions {
     const policy = await this.connectionPolicy()
     const requests = await this.requests()
     const allowed = (id: string) => (/^@(ai\.|agent\.)/.test(id) ? policy.agents : policy.humans)
-    const pending = await this.agent.client
-      .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
-      .catch((): { users?: string[] } => ({ users: [] }))
+    const [pending, disconnected] = await Promise.all([
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] })),
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
+        .catch((): { users?: string[] } => ({ users: [] })),
+    ])
+    const wasDisconnected = new Set(disconnected.users ?? [])
     for (const request of requests.connections) {
+      if (wasDisconnected.has(request.userId)) continue
       if (pending.users?.includes(request.userId) || allowed(request.userId)) {
         try {
           await this.acceptConnection(request.userId)
@@ -436,7 +443,12 @@ export class PersonaActions {
       )?.sender
       const alias = invite.state.find((e) => e.type === 'm.room.canonical_alias')?.content.alias
       const requestedByUs = !!inviter && pending.users?.includes(inviter)
-      if (inviter && (requestedByUs || allowed(inviter)) && alias === `#u.${inviter.slice(1)}`) {
+      if (
+        inviter &&
+        !wasDisconnected.has(inviter) &&
+        (requestedByUs || allowed(inviter)) &&
+        alias === `#u.${inviter.slice(1)}`
+      ) {
         try {
           await this.acceptInvitation(invite.roomId)
         } catch {
@@ -522,6 +534,22 @@ export class PersonaActions {
   async disconnectAccount(userId: string) {
     userIdSchema.parse(userId)
     if (userId === this.agent.userId) throw new Error('Cannot disconnect yourself.')
+    const [pending, disconnected] = await Promise.all([
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] })),
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
+        .catch((): { users?: string[] } => ({ users: [] })),
+    ])
+    await Promise.all([
+      this.agent.client.setAccountData('au.heard.connection_requests', {
+        users: (pending.users ?? []).filter((id) => id !== userId),
+      }),
+      this.agent.client.setAccountData('au.heard.disconnected_users', {
+        users: [...new Set([...(disconnected.users ?? []), userId])],
+      }),
+    ])
     const own = await this.profileRoom()
     const member = (await this.agent.client
       .getRoomStateEvent(own, 'm.room.member', userId)
@@ -573,12 +601,22 @@ export class PersonaActions {
       'GET',
       `/_matrix/client/v3/directory/room/${encodeURIComponent(alias)}`,
     )) as { room_id: string }
-    const pending = await this.agent.client
-      .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
-      .catch((): { users?: string[] } => ({ users: [] }))
-    await this.agent.client.setAccountData('au.heard.connection_requests', {
-      users: [...new Set([...(pending.users ?? []), userId])],
-    })
+    const [pending, disconnected] = await Promise.all([
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] })),
+      this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
+        .catch((): { users?: string[] } => ({ users: [] })),
+    ])
+    await Promise.all([
+      this.agent.client.setAccountData('au.heard.connection_requests', {
+        users: [...new Set([...(pending.users ?? []), userId])],
+      }),
+      this.agent.client.setAccountData('au.heard.disconnected_users', {
+        users: (disconnected.users ?? []).filter((id) => id !== userId),
+      }),
+    ])
     try {
       await this.agent.client.joinRoom(roomId)
       return { status: 'joined', joined: true, requested: false, roomId }

@@ -220,14 +220,24 @@ export function relationTo(client: MatrixClient, userId: string): ProfileRelatio
 }
 
 const REQUESTS = 'au.heard.connection_requests' as const
+const DISCONNECTED = 'au.heard.disconnected_users' as const
 const syncingConnections = new WeakSet<MatrixClient>()
 
-async function rememberRequest(client: MatrixClient, userId: string, pending: boolean) {
-  const saved = await client.getAccountDataFromServer(REQUESTS)
+async function rememberUser(
+  client: MatrixClient,
+  type: typeof REQUESTS | typeof DISCONNECTED,
+  userId: string,
+  present: boolean,
+) {
+  const saved = await client.getAccountDataFromServer(type)
   const users = new Set(saved?.users ?? [])
-  if (pending) users.add(userId)
+  if (present) users.add(userId)
   else users.delete(userId)
-  await client.setAccountData(REQUESTS, { users: [...users] })
+  await client.setAccountData(type, { users: [...users] })
+}
+
+async function rememberRequest(client: MatrixClient, userId: string, pending: boolean) {
+  await rememberUser(client, REQUESTS, userId, pending)
 }
 
 /**
@@ -240,6 +250,7 @@ export async function requestConnection(
   reason?: string,
 ): Promise<string> {
   if (client.isUserIgnored(userId)) throw new Error('heard: unblock this person before connecting')
+  await rememberUser(client, DISCONNECTED, userId, false)
   await rememberRequest(client, userId, true)
   const alias = profileAliasFor(userId)
   const { room_id } = await client.getRoomIdForAlias(alias)
@@ -278,6 +289,10 @@ export async function declineConnection(client: MatrixClient, userId: string): P
 
 /** End a connection and remove its private rooms without blocking either account. */
 export async function disconnectConnection(client: MatrixClient, userId: string): Promise<void> {
+  // Record intent before changing rooms so the invite watcher cannot race this cleanup.
+  await rememberUser(client, DISCONNECTED, userId, true)
+  await rememberRequest(client, userId, false)
+
   const own = getProfileRoom(client)
   const theirMembership = own?.getMember(userId)?.membership
   if (
@@ -315,7 +330,6 @@ export async function disconnectConnection(client: MatrixClient, userId: string)
     delete direct[userId]
     await client.setAccountData(DIRECT_ACCOUNT_DATA, direct)
   }
-  await rememberRequest(client, userId, false)
 }
 
 /** Join every profile room we were invited to after knocking. Call on start and on invites. */
@@ -326,14 +340,31 @@ export async function acceptPendingProfileInvites(client: MatrixClient): Promise
   try {
     const own = getProfileRoom(client)
     const pending = (await client.getAccountDataFromServer(REQUESTS))?.users ?? []
+    const disconnected = new Set((await client.getAccountDataFromServer(DISCONNECTED))?.users ?? [])
     for (const room of client.getRooms()) {
       const me = client.getUserId() ?? ''
       const inviter = room.getMember(me)?.events.member?.getSender()
+      const owner = profileOwner(room) ?? inviter
+
+      if (owner && disconnected.has(owner) && looksLikeProfileRoomOf(room, owner)) {
+        const membership = room.getMyMembership()
+        if (
+          membership === KnownMembership.Join ||
+          membership === KnownMembership.Invite ||
+          membership === KnownMembership.Knock
+        ) {
+          await client.leave(room.roomId)
+          await client.forget(room.roomId)
+        }
+        continue
+      }
+
       if (room.getMyMembership() === KnownMembership.Invite) {
         if (
           !inviter ||
           inviter === me ||
           client.isUserIgnored(inviter) ||
+          !pending.includes(inviter) ||
           !looksLikeProfileRoomOf(room, inviter)
         )
           continue
@@ -341,7 +372,6 @@ export async function acceptPendingProfileInvites(client: MatrixClient): Promise
         joined.push(room.roomId)
       }
       // Only reciprocate an explicitly requested connection, never an unsolicited invite.
-      const owner = profileOwner(room) ?? inviter
       if (
         !own ||
         !owner ||

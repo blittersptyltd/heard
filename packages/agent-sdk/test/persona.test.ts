@@ -16,6 +16,7 @@ function setup() {
       avatar_url: 'mxc://local/existing-avatar',
     })),
     sendStateEvent: vi.fn(),
+    setAccountData: vi.fn(),
     uploadContent: vi.fn(async () => 'mxc://local/avatar'),
     setAvatarUrl: vi.fn(),
   }
@@ -272,7 +273,9 @@ describe('automatic connection policy', () => {
   it('completes both halves of a connection it initiated', async () => {
     const { actions, client } = setup()
     vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: false, agents: false })
-    client.getAccountData.mockResolvedValue({ users: ['@human:local'] } as never)
+    client.getAccountData
+      .mockResolvedValueOnce({ users: ['@human:local'] } as never)
+      .mockResolvedValueOnce({} as never)
     vi.spyOn(actions, 'requests').mockResolvedValue({
       currentConnections: [],
       connections: [{ userId: '@human:local', name: 'Human' }],
@@ -314,6 +317,47 @@ describe('automatic connection policy', () => {
     await actions.autoAcceptConnections()
     expect(acceptConnection).toHaveBeenCalledWith('@human:local')
     expect(accept).toHaveBeenCalledWith('!human-profile:local')
+  })
+
+  it('does not restore a deliberately disconnected account from delayed activity', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: true, agents: true })
+    client.getAccountData
+      .mockResolvedValueOnce({ users: [] } as never)
+      .mockResolvedValueOnce({ users: ['@human:local'] } as never)
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [{ userId: '@human:local', name: 'Human' }],
+      invitations: [
+        {
+          roomId: '!human-profile:local',
+          name: 'Human',
+          kind: 'profile',
+          status: 'invited',
+          state: [
+            {
+              type: 'm.room.canonical_alias',
+              state_key: '',
+              sender: '@human:local',
+              content: { alias: '#u.human:local' },
+            },
+            {
+              type: 'm.room.member',
+              state_key: '@ai.salem:local',
+              sender: '@human:local',
+              content: { membership: 'invite' },
+            },
+          ],
+        },
+      ],
+    })
+    const acceptConnection = vi.spyOn(actions, 'acceptConnection')
+    const acceptInvitation = vi.spyOn(actions, 'acceptInvitation')
+
+    await actions.autoAcceptConnections()
+
+    expect(acceptConnection).not.toHaveBeenCalled()
+    expect(acceptInvitation).not.toHaveBeenCalled()
   })
 })
 
@@ -359,7 +403,6 @@ describe('retry-safe connections', () => {
   })
   it('joins an existing invitation instead of knocking again', async () => {
     const { actions, client } = setup()
-    Object.assign(client, { setAccountData: vi.fn() })
     client.doRequest.mockResolvedValue({ room_id: '!their:local' })
     client.joinRoom.mockResolvedValue('!their:local')
     expect(await actions.requestConnection('@person:local')).toMatchObject({
