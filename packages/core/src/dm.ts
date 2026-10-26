@@ -2,6 +2,7 @@ import {
   EventType,
   KnownMembership,
   MatrixEventEvent,
+  NotificationCountType,
   Preset,
   ReceiptType,
   RoomEvent,
@@ -14,10 +15,12 @@ import {
 import { z } from 'zod'
 import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
+import { roomMessages } from './timeline.js'
 
 export const DIRECT_ACCOUNT_DATA = EventType.Direct
 export const HEARD_DM_RECEIVED_EVENT_TYPE = 'au.heard.dm.received'
 const acceptingConnectedInvites = new WeakSet<MatrixClient>()
+const localReadReceipts = new WeakMap<MatrixClient, Map<string, string>>()
 
 const receivedAcknowledgementSchema = z.object({
   version: z.literal(1),
@@ -77,6 +80,28 @@ export function dms(client: MatrixClient): Room[] {
         room.getMyMembership() === KnownMembership.Join && heardGroupState(room)?.kind === 'dm',
     )
     .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())
+}
+
+/** Decrypted incoming DM messages after this account's latest read receipt. */
+export function unreadDmCount(client: MatrixClient): number {
+  const userId = client.getUserId()
+  if (!userId) return 0
+  return dms(client).reduce(
+    (count, room) =>
+      count +
+      roomMessages(room).filter((message) => {
+        if (message.sender === userId) return false
+        const receipt = room.getReadReceiptForUserId(userId, true, ReceiptType.Read)
+        const localReceiptId = localReadReceipts.get(client)?.get(room.roomId)
+        return ![receipt?.eventId, localReceiptId].some(
+          (receiptId) =>
+            receiptId === message.eventId ||
+            (receiptId !== undefined &&
+              room.compareEventOrdering(message.eventId, receiptId) === -1),
+        )
+      }).length,
+    0,
+  )
 }
 
 /** The other person in a DM room. */
@@ -223,6 +248,12 @@ export async function markDmRead(
 ): Promise<void> {
   const event = decryptedIncomingMessage(client, roomId, eventId)
   await client.sendReadReceipt(event, ReceiptType.Read, true)
+  const receipts = localReadReceipts.get(client) ?? new Map<string, string>()
+  receipts.set(roomId, eventId)
+  localReadReceipts.set(client, receipts)
+  const room = joinedDm(client, roomId)
+  room.setUnread(NotificationCountType.Total, 0)
+  room.setUnread(NotificationCountType.Highlight, 0)
 }
 
 /** Advertise or clear this user's standard Matrix typing state in a DM. */

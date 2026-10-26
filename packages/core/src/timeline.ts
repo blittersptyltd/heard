@@ -123,18 +123,35 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
  * our membership, member lists, timelines or account data. Returns an unsubscribe.
  */
 export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
+  const watched = new Set<MatrixEvent>()
+  const watchDecryption = (event: MatrixEvent): void => {
+    if (watched.has(event) || !event.isEncrypted()) return
+    watched.add(event)
+    event.on(MatrixEventEvent.Decrypted, onChange)
+  }
+  for (const room of client.getRooms()) {
+    room.getLiveTimeline().getEvents().forEach(watchDecryption)
+  }
+  const onTimeline = (event: MatrixEvent): void => {
+    watchDecryption(event)
+    onChange()
+  }
   client.on(RoomEvent.Tags, onChange)
   client.on(ClientEvent.Room, onChange)
   client.on(ClientEvent.AccountData, onChange)
   client.on(RoomEvent.MyMembership, onChange)
-  client.on(RoomEvent.Timeline, onChange)
+  client.on(RoomEvent.Timeline, onTimeline)
+  client.on(RoomEvent.Receipt, onChange)
   client.on(RoomStateEvent.Members, onChange)
   return () => {
     client.off(RoomEvent.Tags, onChange)
     client.off(ClientEvent.Room, onChange)
     client.off(ClientEvent.AccountData, onChange)
     client.off(RoomEvent.MyMembership, onChange)
-    client.off(RoomEvent.Timeline, onChange)
+    client.off(RoomEvent.Timeline, onTimeline)
+    client.off(RoomEvent.Receipt, onChange)
     client.off(RoomStateEvent.Members, onChange)
+    for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
+    watched.clear()
   }
 }

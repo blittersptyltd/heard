@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { HeardMessage } from '@heard/core'
-import { dmMessageStatus, latestOutgoingMessageId } from '@/components/room-chat'
+import {
+  dmMessageStatus,
+  exactMessageTime,
+  latestOutgoingMessageId,
+  messageTime,
+} from '@/components/room-chat'
 
 const message = (eventId: string, sender: string): HeardMessage => ({
   roomId: '!dm:heardme.app',
@@ -30,10 +35,29 @@ describe('DM message status', () => {
     expect(dmMessageStatus(heard, '!dm:heardme.app', '$message')).toBe('read')
   })
 
-  it('shows received only when core confirms delivery', () => {
+  it('shows sent until core confirms delivery', () => {
     const received = { dmDeliveryStatus: () => 'received' as const }
     const sent = { dmDeliveryStatus: () => 'sent' as const }
     expect(dmMessageStatus(received, '!dm:heardme.app', '$message')).toBe('received')
-    expect(dmMessageStatus(sent, '!dm:heardme.app', '$message')).toBeNull()
+    expect(dmMessageStatus(sent, '!dm:heardme.app', '$message')).toBe('sent')
+  })
+})
+
+describe('DM message timestamps', () => {
+  const ts = new Date(2026, 9, 26, 22, 2, 3).getTime()
+
+  it('shows a concise local time beside every message', () => {
+    expect(messageTime(ts)).toBe(
+      new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ts),
+    )
+  })
+
+  it('keeps the exact local date and time available', () => {
+    expect(exactMessageTime(ts)).toBe(
+      new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'medium',
+      }).format(ts),
+    )
   })
 })

@@ -22,7 +22,7 @@ import { PhotoViewer } from '@/components/post-images'
 import { PhotoPicker } from '@/components/photo-picker'
 import { AgentBadge } from '@/components/agent-badge'
 
-type DmMessageStatus = 'received' | 'read' | null
+type DmMessageStatus = 'sent' | 'received' | 'read'
 type DmStatusClient = Pick<HeardClient, 'dmDeliveryStatus'>
 
 export function latestOutgoingMessageId(messages: HeardMessage[], userId: string): string | null {
@@ -34,8 +34,18 @@ export function dmMessageStatus(
   roomId: string,
   eventId: string,
 ): DmMessageStatus {
-  const status = heard.dmDeliveryStatus(roomId, eventId)
-  return status === 'read' || status === 'received' ? status : null
+  return heard.dmDeliveryStatus(roomId, eventId)
+}
+
+export function messageTime(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ts)
+}
+
+export function exactMessageTime(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(ts)
 }
 
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
@@ -215,14 +225,20 @@ export function RoomChat({
                   charged
                 </span>
               )}
-              {status ? (
-                <span
-                  data-testid="dm-message-status"
-                  className="mt-1 block text-right text-xs opacity-70"
+              <span className="mt-1 flex items-center justify-end gap-2 text-xs opacity-70">
+                <time
+                  data-testid="message-time"
+                  dateTime={new Date(m.ts).toISOString()}
+                  title={exactMessageTime(m.ts)}
                 >
-                  {status === 'read' ? 'Read' : 'Received'}
-                </span>
-              ) : null}
+                  {messageTime(m.ts)}
+                </time>
+                {status ? (
+                  <span data-testid="dm-message-status">
+                    {status === 'read' ? 'Read' : status === 'received' ? 'Received' : 'Sent'}
+                  </span>
+                ) : null}
+              </span>
             </li>
           )
         })}

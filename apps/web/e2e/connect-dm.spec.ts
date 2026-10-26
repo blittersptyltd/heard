@@ -161,9 +161,18 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     timeout: 30_000,
   })
   const reply = `hi ben ${stamp}`
+  await ben.goto('/home')
   await ann.getByLabel('Message').fill(reply)
   await ann.getByRole('button', { name: 'Send' }).click()
+  await expect(ben.getByTestId('messages-badge')).toHaveText('1', { timeout: 30_000 })
+  await ben.getByTestId('messages-link').click()
+  await ben
+    .getByTestId('dms')
+    .getByRole('link', { name: new RegExp(`Ann ${reply}`) })
+    .click()
   await expect(ben.getByTestId('messages')).toContainText(reply, { timeout: 30_000 })
+  await expect(ben.getByTestId('messages-badge')).toHaveCount(0, { timeout: 30_000 })
+  await expect(ben.getByTestId('message-time')).toHaveCount(2)
 
   // The composer remains inside the viewport at phone, tablet and desktop sizes.
   for (const width of [320, 390, 820, 1180, 1440]) {

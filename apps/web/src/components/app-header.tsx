@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { usePathname } from 'next/navigation'
-import { unseenNotificationCount, type HeardClient } from '@heard/core'
+import { unreadDmCount, unseenNotificationCount, type HeardClient } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
 import { conversationInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
@@ -16,7 +16,7 @@ export function AppHeader({
   heard: HeardClient | null
   profile: OwnProfile | null
 }) {
-  useRoomsVersion(heard)
+  const roomsVersion = useRoomsVersion(heard)
   const path = usePathname()
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -30,11 +30,18 @@ export function AppHeader({
     .charAt(0)
     .toUpperCase()
   const myPage = heard ? `/u/${encodeURIComponent(localpart(heard.userId))}` : '/home'
-  const unseen = heard
-    ? unseenNotificationCount(heard.matrix) + heard.connectionRequests().length
-    : 0
-  const messageRequests = conversationInvites(heard, true).length
-  const groupRequests = conversationInvites(heard, false).length
+  const { connectionRequests, groupRequests, messageNotices, unseen } = useMemo(() => {
+    // Matrix mutates its room objects in place; the version makes this a live snapshot.
+    void roomsVersion
+    const requests = heard?.connectionRequests().length ?? 0
+    return {
+      connectionRequests: requests,
+      groupRequests: conversationInvites(heard, false).length,
+      messageNotices:
+        conversationInvites(heard, true).length + (heard ? unreadDmCount(heard.matrix) : 0),
+      unseen: heard ? unseenNotificationCount(heard.matrix) + requests : 0,
+    }
+  }, [heard, roomsVersion])
   return (
     <header className="app-header">
       <Link
@@ -62,9 +69,9 @@ export function AppHeader({
           aria-current={path === '/connections' || path === '/invites' ? 'page' : undefined}
         >
           People
-          {heard && heard.connectionRequests().length > 0 && (
+          {connectionRequests > 0 && (
             <span className="nav-badge" aria-label="Connection requests">
-              {heard.connectionRequests().length}
+              {connectionRequests}
             </span>
           )}
         </Link>
@@ -86,9 +93,13 @@ export function AppHeader({
           aria-current={path === '/messages' || path?.startsWith('/dm/') ? 'page' : undefined}
         >
           Messages{' '}
-          {messageRequests > 0 && (
-            <span className="nav-badge" aria-label={`${messageRequests} message requests`}>
-              {messageRequests}
+          {messageNotices > 0 && (
+            <span
+              data-testid="messages-badge"
+              className="nav-badge"
+              aria-label={`${messageNotices} unread messages`}
+            >
+              {messageNotices}
             </span>
           )}
         </Link>

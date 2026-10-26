@@ -41,6 +41,13 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(cara.getByTestId('group-title')).toHaveText('Family')
   const roomId = decodeURIComponent(cara.url().split('/g/')[1]!)
   await cara.getByTestId('members-link').click()
+  await expect(cara.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+  await expect(cara.locator('#workspace-content')).toBeVisible()
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await cara.setViewportSize({ width, height: 900 })
+    expect(await cara.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await cara.screenshot({ path: `/tmp/heard-group-setup-${width}.png`, fullPage: true })
+  }
   const link = (await cara.getByTestId('share-link').textContent())?.trim() ?? ''
   expect(link).toMatch(/\/g\/join\/g\./)
 

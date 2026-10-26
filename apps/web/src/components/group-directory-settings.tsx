@@ -5,6 +5,7 @@ import { groupJoinMode, renameGroup, setGroupJoinMode, type HeardClient } from '
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { prepareAvatar } from '@/lib/client/images'
 import { useMediaUrl } from '@/lib/client/media'
+import { SettingsSection } from '@/components/workspace-layout'
 
 export type GroupDetails = Omit<DirectoryEntry, 'roomId'>
 export const DEFAULT_GROUP_DETAILS: GroupDetails = {
@@ -155,10 +156,12 @@ export function GroupDirectorySettings({
     }
   }
   return (
-    <section className="mt-6 space-y-4 rounded-xl border p-4">
-      <h2 className="font-semibold">Discovery and privacy</h2>
+    <SettingsSection
+      title="Discovery and privacy"
+      description="Choose how people find and join this group. Posts remain private to members."
+    >
       {value && (
-        <>
+        <div className="workspace-form space-y-4">
           {image && value.imageMxc && (
             // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL
             <img src={image} alt="Group" className="h-28 w-full rounded-lg object-cover" />
@@ -197,13 +200,13 @@ export function GroupDirectorySettings({
           >
             Save group details
           </button>
-        </>
+        </div>
       )}
       {message && (
         <p role="status" className="text-sm">
           {message}
         </p>
       )}
-    </section>
+    </SettingsSection>
   )
 }

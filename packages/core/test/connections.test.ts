@@ -11,6 +11,7 @@ import {
   connectionActivity,
   isProfileRoomOf,
   profileAliasFor,
+  unreadDmCount,
   type HeardMessage,
 } from '../src/index.js'
 
@@ -141,6 +142,7 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     const message = await got
     expect(message.body).toBe(secret)
     expect(message.wasEncrypted).toBe(true)
+    expect(unreadDmCount(alice.matrix)).toBe(1)
 
     await waitFor(async () => deliveryStatus === 'received')
     const receivedEvent = bob.matrix
@@ -150,6 +152,7 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
       .find((event) => event.getType() === HEARD_DM_RECEIVED_EVENT_TYPE)
     expect(receivedEvent?.getWireType()).toBe(EventType.RoomMessageEncrypted)
     expect(await alice.acknowledgeDmReceived(dmRoom, message.eventId)).toBe(receivedEvent?.getId())
+    expect(unreadDmCount(alice.matrix)).toBe(1)
     expect(
       bob.matrix
         .getRoom(dmRoom)
@@ -169,6 +172,7 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     await waitFor(async () => !bob.dmTypingUsers(dmRoom).includes(alice.userId))
 
     await alice.markDmRead(dmRoom, message.eventId)
+    expect(unreadDmCount(alice.matrix)).toBe(0)
     await waitFor(async () => deliveryStatus === 'read')
     stopTyping()
     stopDelivery()

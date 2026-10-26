@@ -34,6 +34,8 @@ import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
 import { AgentBadge } from '@/components/agent-badge'
 import { handleOf } from '@/lib/client/profile'
+import { SettingsShell } from '@/components/settings-shell'
+import { SettingsSection } from '@/components/workspace-layout'
 
 export default function GroupMembersPage() {
   const params = useParams<{ roomId: string }>()
@@ -57,10 +59,16 @@ export default function GroupMembersPage() {
   }, [heard])
 
   const room = heard?.matrix.getRoom(roomId) ?? null
-  if (!heard || !room) return <main className="p-6 lg:p-8">Loading…</main>
+  if (!heard || !room)
+    return (
+      <SettingsShell heard={heard} title="Group setup">
+        <p role="status">Loading group…</p>
+      </SettingsShell>
+    )
 
   const me = heard.userId
   const isAdmin = roleOf(room, me) === 'admin'
+  const isCreator = room.currentState.getStateEvents('m.room.create', '')?.getSender() === me
   const members = groupMembers(room)
   const requests = groupJoinRequests(room)
   const alias = groupLinkAlias(room)
@@ -124,56 +132,63 @@ export default function GroupMembersPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6 lg:p-8">
-      <Link
-        href={`/g/${encodeURIComponent(roomId)}`}
-        className="mb-4 -ml-2 self-start text-sm text-gray-500"
-      >
-        ← {room.name}
-      </Link>
-      {name === null ? (
-        <div className="flex items-center justify-between">
-          <h1 data-testid="group-name" className="text-2xl font-semibold tracking-tight">
-            {room.name}
-          </h1>
-          {isAdmin ? (
-            <button type="button" onClick={() => setName(room.name)} className="text-sm underline">
-              Rename
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <form onSubmit={onRename} className="flex gap-2">
-          <input
-            aria-label="Group name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="h-11 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
-          />
-          <button
-            type="submit"
-            disabled={busy === 'rename'}
-            className="h-11 rounded-lg bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900"
-          >
-            Save
-          </button>
-        </form>
-      )}
+    <SettingsShell
+      heard={heard}
+      title={<span data-testid="group-name">{room.name}</span>}
+      intro="Manage this group’s details, invitations, agents and members."
+      leading={
+        <Link
+          href={`/g/${encodeURIComponent(roomId)}`}
+          className="mb-2 inline-flex min-h-11 items-center self-start text-sm text-gray-500"
+        >
+          ← Back to group
+        </Link>
+      }
+    >
       {notice ? (
-        <p data-testid="notice" className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+        <p data-testid="notice" role="status" className="text-sm text-gray-600 dark:text-gray-300">
           {notice}
         </p>
       ) : null}
 
-      {room.currentState.getStateEvents('m.room.create', '')?.getSender() === me && (
-        <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} />
-      )}
+      {isCreator && <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} />}
+      {isAdmin && !isCreator ? (
+        <SettingsSection title="Group name" description="Choose the name members see.">
+          {name === null ? (
+            <button
+              type="button"
+              onClick={() => setName(room.name)}
+              className="min-h-11 rounded-full border px-4"
+            >
+              Rename group
+            </button>
+          ) : (
+            <form onSubmit={onRename} className="workspace-form flex flex-col gap-3 sm:flex-row">
+              <input
+                aria-label="Group name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+              />
+              <button
+                type="submit"
+                disabled={busy === 'rename'}
+                className="h-11 rounded-lg bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900"
+              >
+                Save
+              </button>
+            </form>
+          )}
+        </SettingsSection>
+      ) : null}
       {isAdmin ? (
-        <section className="mt-6 space-y-3">
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Invite</h2>
+        <SettingsSection
+          title="Invite people"
+          description="Share a private link or invite someone by username."
+        >
           {link ? <ShareLink url={link} /> : null}
-          <div className="flex items-center justify-between text-sm">
-            <label className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <label className="flex min-h-11 items-center gap-2">
               <input
                 type="checkbox"
                 data-testid="open-join"
@@ -205,14 +220,14 @@ export default function GroupMembersPage() {
               New link
             </button>
           </div>
-          <form onSubmit={onInvite} className="flex gap-2">
+          <form onSubmit={onInvite} className="workspace-form flex flex-col gap-2 sm:flex-row">
             <input
               aria-label="Username to invite"
               value={inviteId}
               onChange={(e) => setInviteId(e.target.value)}
               placeholder="username"
               autoCapitalize="none"
-              className="h-11 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+              className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
             />
             <button
               type="submit"
@@ -222,13 +237,15 @@ export default function GroupMembersPage() {
               Invite
             </button>
           </form>
-        </section>
+        </SettingsSection>
       ) : null}
 
-      <section className="mt-8 space-y-3">
-        <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Agents</h2>
+      <SettingsSection
+        title="Agents"
+        description="Choose whether AI assistants can participate in this group."
+      >
         {isAdmin ? (
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
               type="checkbox"
               data-testid="allow-agents"
@@ -266,7 +283,7 @@ export default function GroupMembersPage() {
                       `Invited ${a.displayName}`,
                     )
                   }
-                  className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                  className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
                 >
                   Add to group
                 </button>
@@ -281,13 +298,13 @@ export default function GroupMembersPage() {
             </Link>
           </p>
         ) : null}
-      </section>
+      </SettingsSection>
 
       {isAdmin && requests.length > 0 ? (
-        <section className="mt-8">
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-            Requests ({requests.length})
-          </h2>
+        <SettingsSection
+          title={`Requests (${requests.length})`}
+          description="Approve or decline people waiting to join."
+        >
           <ul
             data-testid="group-requests"
             className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
@@ -306,7 +323,7 @@ export default function GroupMembersPage() {
                   onClick={() =>
                     run(r.userId, () => acceptGroupRequest(heard.matrix, roomId, r.userId))
                   }
-                  className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                  className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
                 >
                   Accept
                 </button>
@@ -316,20 +333,17 @@ export default function GroupMembersPage() {
                   onClick={() =>
                     run(r.userId, () => declineGroupRequest(heard.matrix, roomId, r.userId))
                   }
-                  className="h-10 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
+                  className="h-11 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
                 >
                   Decline
                 </button>
               </PersonRow>
             ))}
           </ul>
-        </section>
+        </SettingsSection>
       ) : null}
 
-      <section className="mt-8">
-        <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-          Members ({members.length})
-        </h2>
+      <SettingsSection title={`Members (${members.length})`}>
         <ul
           data-testid="group-members"
           className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
@@ -410,11 +424,10 @@ export default function GroupMembersPage() {
             </PersonRow>
           ))}
         </ul>
-      </section>
+      </SettingsSection>
 
       {isAdmin && bannedFromGroup(heard.matrix, roomId).length > 0 ? (
-        <section className="mt-8">
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Banned</h2>
+        <SettingsSection title="Banned" description="People who cannot rejoin this group.">
           <ul data-testid="banned" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
             {bannedFromGroup(heard.matrix, roomId).map((b) => (
               <PersonRow
@@ -437,23 +450,28 @@ export default function GroupMembersPage() {
               </PersonRow>
             ))}
           </ul>
-        </section>
+        </SettingsSection>
       ) : null}
 
-      <button
-        type="button"
-        disabled={busy === 'leave'}
-        onClick={() => {
-          if (!window.confirm('Leave this group? You will stop receiving its messages.')) return
-          run('leave', async () => {
-            await leaveGroup(heard.matrix, roomId)
-            router.replace('/home')
-          })
-        }}
-        className="mt-10 h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800"
+      <SettingsSection
+        title="Leave group"
+        description="You will stop receiving this group’s posts and messages."
       >
-        Leave group
-      </button>
-    </main>
+        <button
+          type="button"
+          disabled={busy === 'leave'}
+          onClick={() => {
+            if (!window.confirm('Leave this group? You will stop receiving its messages.')) return
+            run('leave', async () => {
+              await leaveGroup(heard.matrix, roomId)
+              router.replace('/home')
+            })
+          }}
+          className="h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800"
+        >
+          Leave group
+        </button>
+      </SettingsSection>
+    </SettingsShell>
   )
 }
