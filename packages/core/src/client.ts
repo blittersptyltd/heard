@@ -40,10 +40,19 @@ import {
 import {
   acceptConnectedDmInvites,
   acceptDm,
+  acknowledgeDmReceived,
+  dmDeliveryStatus,
   dmPartner,
+  dmTypingUsers,
   dms,
   ensureDm,
   findDm,
+  markDmRead,
+  setDmTyping,
+  watchDmDeliveryStatus,
+  watchDmTyping,
+  watchIncomingDmReceived,
+  type DmDeliveryStatus,
 } from './dm.js'
 import { passwordLoginRequest } from './login-request.js'
 import {
@@ -124,6 +133,7 @@ export class HeardClient {
   private readonly options: HeardClientOptions
   private readonly logger
   private readonly secretStorageKeys = new SecretStorageKeyCache()
+  private stopDmReceivedWatcher: Unsubscribe | null = null
 
   constructor(options: HeardClientOptions) {
     this.options = options
@@ -240,6 +250,9 @@ export class HeardClient {
       pendingEventOrdering: PendingEventOrdering.Detached,
     })
     await synced
+    this.stopDmReceivedWatcher = watchIncomingDmReceived(client, (error) =>
+      this.logger.warn('Could not acknowledge received DM', error),
+    )
   }
 
   /** The user's own profile room, created on first call. Idempotent. */
@@ -345,6 +358,42 @@ export class HeardClient {
     )
   }
 
+  /** Confirm a specific incoming DM has synced and decrypted on this device. */
+  acknowledgeDmReceived(roomId: string, eventId: string): Promise<string> {
+    return acknowledgeDmReceived(this.matrix, roomId, eventId)
+  }
+
+  /** Latest delivery state known for an outgoing DM. */
+  dmDeliveryStatus(roomId: string, eventId: string): DmDeliveryStatus {
+    return dmDeliveryStatus(this.matrix, roomId, eventId)
+  }
+
+  /** Mark a decrypted incoming DM read using a standard Matrix read receipt. */
+  markDmRead(roomId: string, eventId: string): Promise<void> {
+    return markDmRead(this.matrix, roomId, eventId)
+  }
+
+  /** Set or clear this user's standard Matrix typing state. */
+  setDmTyping(roomId: string, isTyping: boolean, timeoutMs?: number): Promise<void> {
+    return setDmTyping(this.matrix, roomId, isTyping, timeoutMs)
+  }
+
+  dmTypingUsers(roomId: string): string[] {
+    return dmTypingUsers(this.matrix, roomId)
+  }
+
+  onDmTyping(roomId: string, handler: (userIds: string[]) => void): Unsubscribe {
+    return watchDmTyping(this.matrix, roomId, handler)
+  }
+
+  onDmDeliveryStatus(
+    roomId: string,
+    eventId: string,
+    handler: (status: DmDeliveryStatus) => void,
+  ): Unsubscribe {
+    return watchDmDeliveryStatus(this.matrix, roomId, eventId, handler)
+  }
+
   /** Recovery: secret storage, key backup and cross-signing state for this account and device. */
   recoveryStatus(): Promise<RecoveryStatus> {
     return recoveryStatus(this.matrix)
@@ -371,6 +420,8 @@ export class HeardClient {
   /** Stops syncing and releases the crypto store. Safe to call twice. */
   async logout(): Promise<void> {
     if (!this.client) return
+    this.stopDmReceivedWatcher?.()
+    this.stopDmReceivedWatcher = null
     this.client.stopClient()
     await this.client.logout(true).catch(() => undefined)
     this.secretStorageKeys.clear()
@@ -379,6 +430,8 @@ export class HeardClient {
 
   /** Stop syncing without invalidating the device. Used by tests to simulate closing the app. */
   stop(): void {
+    this.stopDmReceivedWatcher?.()
+    this.stopDmReceivedWatcher = null
     this.client?.stopClient()
     this.client = null
   }

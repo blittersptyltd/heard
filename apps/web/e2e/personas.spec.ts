@@ -131,7 +131,7 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       })
       .toBe(true)
     const dm = await visitor.actions.sendDm(salem.agent.userId, 'Private hello')
-    if (!('roomId' in dm)) throw new Error('Expected the connected DM to send immediately.')
+    if (dm.status !== 'sent') throw new Error('Expected the connected DM to send immediately.')
     const dmRaw = await visitor.agent.client.doRequest(
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(dm.roomId)}/event/${encodeURIComponent(dm.eventId)}`,

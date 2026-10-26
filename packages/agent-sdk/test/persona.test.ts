@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PersonaActions } from '../src/persona.js'
+import { PersonaActions, type ReplyTimingDependencies } from '../src/persona.js'
 import type { HeardAgent } from '../src/agent.js'
+import type { ActivityEvent, PendingDm } from '../src/activity.js'
 
-function setup() {
+function setup(replyTiming?: ReplyTimingDependencies) {
+  const pendingDms: PendingDm[] = []
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'shared', allowAgents: true })),
     getAccountData: vi.fn(async () => ({})),
@@ -21,6 +23,7 @@ function setup() {
     setAccountData: vi.fn(),
     uploadContent: vi.fn(async () => 'mxc://local/avatar'),
     setAvatarUrl: vi.fn(),
+    setTyping: vi.fn(async () => undefined),
   }
   const agent = {
     client,
@@ -32,16 +35,31 @@ function setup() {
     post: vi.fn(async () => '$photo-post'),
     sendText: vi.fn(async () => '$dm'),
     activity: {
-      pendingDms: vi.fn((): { id: string; userId: string; body: string; queuedAt: number }[] => []),
-      queueDm: vi.fn(
-        (message: { id: string; userId: string; body: string; queuedAt: number }) => message,
-      ),
-      removePendingDm: vi.fn(),
+      pendingDms: vi.fn(() => pendingDms),
+      queueDm: vi.fn((message: PendingDm) => {
+        if (!pendingDms.some((item) => item.id === message.id)) pendingDms.push(message)
+        return message
+      }),
+      updatePendingDm: vi.fn((id: string, changes: Partial<PendingDm>) => {
+        const item = pendingDms.find((candidate) => candidate.id === id)
+        if (item) Object.assign(item, changes)
+        return item
+      }),
+      removePendingDm: vi.fn((id: string) => {
+        const index = pendingDms.findIndex((item) => item.id === id)
+        if (index >= 0) pendingDms.splice(index, 1)
+      }),
       removePendingDmsFor: vi.fn(),
+      unansweredDmFrom: vi.fn(() => undefined as ActivityEvent | undefined),
+      hasRecentOwnDm: vi.fn(() => false),
     },
   }
-  const actions = new PersonaActions(agent as unknown as HeardAgent)
-  return { client, agent, actions }
+  const actions = new PersonaActions(
+    agent as unknown as HeardAgent,
+    'https://heardme.app',
+    replyTiming,
+  )
+  return { client, agent, actions, pendingDms }
 }
 
 const PNG = new Uint8Array([
@@ -286,6 +304,42 @@ describe('persona permissions', () => {
     ])
     expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello')
     expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
+  })
+
+  it('uses the normal sender for a paced reply without AI reply metadata', async () => {
+    let now = 1_000
+    const { actions, agent, client, pendingDms } = setup({
+      now: () => now,
+      random: () => 0,
+      pace: 'natural',
+    })
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.getRoomStateEvent.mockResolvedValue({ membership: 'join' } as never)
+    client.getAccountData.mockResolvedValue({ '@person:local': ['!dm:local'] } as never)
+    vi.mocked(agent.activity.unansweredDmFrom).mockReturnValue({
+      roomId: '!dm:local',
+      roomKind: 'dm',
+      event_id: '$incoming',
+      sender: '@person:local',
+      type: 'm.room.message',
+      origin_server_ts: 900,
+      content: { body: 'Hello' },
+    })
+
+    await expect(actions.sendDm('@person:local', 'Natural reply')).resolves.toMatchObject({
+      status: 'scheduled',
+      typingAt: 11_000,
+    })
+    now = 11_000
+    await actions.flushScheduledReplies()
+    expect(client.setTyping).toHaveBeenCalledWith('!dm:local', true, expect.any(Number))
+    expect(agent.sendText).not.toHaveBeenCalled()
+
+    now = pendingDms[0]!.sendAt!
+    await actions.flushScheduledReplies()
+    expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Natural reply')
+    expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
+    expect(pendingDms).toEqual([])
   })
 
   it('replaces a stale direct room and queues the message until the recipient joins', async () => {

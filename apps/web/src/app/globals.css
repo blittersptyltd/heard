@@ -991,6 +991,13 @@ body {
 .chat-message img {
   max-width: 100%;
 }
+.chat-presence {
+  min-height: 1.25rem;
+  padding: 0 0.5rem;
+  color: var(--workspace-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
 .chat-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

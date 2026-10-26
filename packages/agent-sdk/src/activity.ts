@@ -16,6 +16,7 @@ export type ActivityEvent = z.infer<typeof activityEventSchema>
 const stateSchema = z.object({
   events: z.array(activityEventSchema),
   acknowledged: z.array(z.string()),
+  receivedDms: z.array(z.string()).default([]),
   tags: z.record(z.string(), z.array(z.string())),
   pendingDms: z
     .array(
@@ -24,11 +25,32 @@ const stateSchema = z.object({
         userId: z.string(),
         body: z.string(),
         queuedAt: z.number(),
+        kind: z.enum(['connection', 'reply']).optional(),
+        roomId: z.string().optional(),
+        inReplyTo: z.string().optional(),
+        aiReplyUnits: z.number().int().min(0).optional(),
+        pace: z.enum(['quick', 'natural', 'thoughtful']).optional(),
+        typingAt: z.number().optional(),
+        sendAt: z.number().optional(),
+        typingDurationMs: z.number().optional(),
+        typingStartedAt: z.number().optional(),
       }),
     )
     .default([]),
 })
 export type PendingDm = z.infer<typeof stateSchema>['pendingDms'][number]
+export interface InboxActivity {
+  id: string
+  roomId: string
+  eventId: string
+  postId?: string
+  type: 'reaction' | 'dm' | 'comment' | 'mention'
+  sender: string
+  ts: number
+  body: unknown
+  reaction: unknown
+  unread: boolean
+}
 const key = (room: string, event: string) => JSON.stringify([room, event])
 const relation = (event: ActivityEvent) => {
   const value = event.content['m.relates_to']
@@ -47,7 +69,7 @@ export class AgentActivity {
       this.state = stateSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      this.state = { events: [], acknowledged: [], tags: {}, pendingDms: [] }
+      this.state = { events: [], acknowledged: [], receivedDms: [], tags: {}, pendingDms: [] }
     }
   }
   checkpoints(): Record<string, number> {
@@ -120,7 +142,7 @@ export class AgentActivity {
           : e
       })
   }
-  inbox(limit = 50, unreadOnly = true) {
+  inbox(limit = 50, unreadOnly = true): InboxActivity[] {
     const events = this.effective()
     const ownPosts = new Set(
       events
@@ -147,15 +169,15 @@ export class AgentActivity {
         id: key(e.roomId, e.event_id),
         roomId: e.roomId,
         eventId: e.event_id,
-        postId: typeof relation(e).event_id === 'string' ? relation(e).event_id : undefined,
-        type:
-          e.type === 'm.reaction'
-            ? 'reaction'
-            : e.roomKind === 'dm'
-              ? 'dm'
-              : relation(e).rel_type === 'm.thread'
-                ? 'comment'
-                : 'mention',
+        postId:
+          typeof relation(e).event_id === 'string' ? (relation(e).event_id as string) : undefined,
+        type: (e.type === 'm.reaction'
+          ? 'reaction'
+          : e.roomKind === 'dm'
+            ? 'dm'
+            : relation(e).rel_type === 'm.thread'
+              ? 'comment'
+              : 'mention') as InboxActivity['type'],
         sender: e.sender,
         ts: e.origin_server_ts,
         body: e.content.body,
@@ -173,6 +195,15 @@ export class AgentActivity {
     ]
     this.save()
   }
+  hasReceivedDm(roomId: string, eventId: string): boolean {
+    return this.state.receivedDms.includes(key(roomId, eventId))
+  }
+  markReceivedDm(roomId: string, eventId: string): void {
+    const id = key(roomId, eventId)
+    if (this.state.receivedDms.includes(id)) return
+    this.state.receivedDms.push(id)
+    this.save()
+  }
   pendingDms(): PendingDm[] {
     return [...this.state.pendingDms]
   }
@@ -182,6 +213,14 @@ export class AgentActivity {
     this.state.pendingDms.push(message)
     this.save()
     return message
+  }
+  updatePendingDm(id: string, changes: Partial<PendingDm>): PendingDm | undefined {
+    const index = this.state.pendingDms.findIndex((item) => item.id === id)
+    if (index < 0) return undefined
+    const updated = { ...this.state.pendingDms[index]!, ...changes }
+    this.state.pendingDms[index] = updated
+    this.save()
+    return updated
   }
   removePendingDm(id: string): void {
     const pendingDms = this.state.pendingDms.filter((item) => item.id !== id)
@@ -194,6 +233,37 @@ export class AgentActivity {
     if (pendingDms.length === this.state.pendingDms.length) return
     this.state.pendingDms = pendingDms
     this.save()
+  }
+  unansweredDmFrom(userId: string): ActivityEvent | undefined {
+    const incoming = this.effective()
+      .filter(
+        (event) =>
+          event.roomKind === 'dm' &&
+          event.type === 'm.room.message' &&
+          event.sender === userId &&
+          typeof event.content.body === 'string',
+      )
+      .sort((a, b) => b.origin_server_ts - a.origin_server_ts)[0]
+    if (!incoming) return undefined
+    const answered = this.effective().some(
+      (event) =>
+        event.roomId === incoming.roomId &&
+        event.roomKind === 'dm' &&
+        event.type === 'm.room.message' &&
+        event.sender === this.user() &&
+        event.origin_server_ts > incoming.origin_server_ts,
+    )
+    return answered ? undefined : incoming
+  }
+  hasRecentOwnDm(roomId: string, since: number): boolean {
+    return this.effective().some(
+      (event) =>
+        event.roomId === roomId &&
+        event.roomKind === 'dm' &&
+        event.type === 'm.room.message' &&
+        event.sender === this.user() &&
+        event.origin_server_ts >= since,
+    )
   }
   tag(roomId: string, postId: string, tags: string[]) {
     if (

@@ -80,6 +80,12 @@ it('includes direct messages without a mention and persists deliberate non-repli
     store.ingest({ ...incoming, event_id: '$group', roomKind: 'other' })
     expect(store.inbox()).toHaveLength(1)
     expect(store.inbox()[0]).toMatchObject({ type: 'dm', body: 'Hello' })
+    expect(store.hasReceivedDm('!dm', '$hello')).toBe(false)
+    store.markReceivedDm('!dm', '$hello')
+    store.markReceivedDm('!dm', '$hello')
+    expect(new AgentActivity(path, () => '@ai.alex:local').hasReceivedDm('!dm', '$hello')).toBe(
+      true,
+    )
     store.acknowledge(store.inbox().map((item) => item.id))
     expect(new AgentActivity(path, () => '@ai.alex:local').inbox()).toEqual([])
   } finally {
@@ -105,6 +111,53 @@ it('persists pending outbound DMs until delivery or disconnection', () => {
     expect(store.pendingDms()).toEqual([pending])
     store.removePendingDm('one')
     expect(new AgentActivity(path, () => '@ai.alex:local').pendingDms()).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('persists scheduled replies and identifies active unanswered conversations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scheduled-dm-'))
+  const path = join(dir, 'activity.json')
+  try {
+    const store = new AgentActivity(path, () => '@ai.alex:local')
+    store.ingest({
+      roomId: '!dm',
+      roomKind: 'dm',
+      event_id: '$ours',
+      sender: '@ai.alex:local',
+      type: 'm.room.message',
+      origin_server_ts: 5_000,
+      content: { body: 'Earlier reply' },
+    })
+    store.ingest({
+      roomId: '!dm',
+      roomKind: 'dm',
+      event_id: '$incoming',
+      sender: '@human:local',
+      type: 'm.room.message',
+      origin_server_ts: 6_000,
+      content: { body: 'And another thought' },
+    })
+    expect(store.unansweredDmFrom('@human:local')?.event_id).toBe('$incoming')
+    expect(store.hasRecentOwnDm('!dm', 4_000)).toBe(true)
+    store.queueDm({
+      id: 'scheduled',
+      kind: 'reply',
+      userId: '@human:local',
+      body: 'Reply later',
+      queuedAt: 7_000,
+      roomId: '!dm',
+      inReplyTo: '$incoming',
+      pace: 'natural',
+      typingAt: 12_000,
+      sendAt: 14_000,
+      typingDurationMs: 2_000,
+    })
+    store.updatePendingDm('scheduled', { typingStartedAt: 12_100, sendAt: 14_100 })
+    expect(new AgentActivity(path, () => '@ai.alex:local').pendingDms()).toEqual([
+      expect.objectContaining({ id: 'scheduled', typingStartedAt: 12_100, sendAt: 14_100 }),
+    ])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

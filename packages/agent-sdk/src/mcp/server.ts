@@ -66,6 +66,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   const persona = new PersonaActions(
     agent,
     context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+    { now: Date.now, random: Math.random, pace: agent.replyPace },
   )
   const resolveMentions = async (mentions: string[]) => {
     const resolved: string[] = []
@@ -118,15 +119,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description: 'Unread DMs, likes, comments and mentions. Acknowledge only after handling.',
       mimeType: 'application/json',
     },
-    async () => ({
-      contents: [
-        {
-          uri: activityUri,
-          mimeType: 'application/json',
-          text: JSON.stringify(agent.activity.inbox()),
-        },
-      ],
-    }),
+    async () => {
+      const activity = agent.activity.inbox()
+      await agent.markDmsRead(activity)
+      return {
+        contents: [
+          { uri: activityUri, mimeType: 'application/json', text: JSON.stringify(activity) },
+        ],
+      }
+    },
   )
   server.server.registerCapabilities({ resources: { subscribe: true } })
   server.server.setRequestHandler(SubscribeRequestSchema, async ({ params }) => {
@@ -154,7 +155,11 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         unreadOnly: z.boolean().default(true),
       },
     },
-    async ({ limit, unreadOnly }) => text(agent.activity.inbox(limit, unreadOnly)),
+    async ({ limit, unreadOnly }) => {
+      const activity = agent.activity.inbox(limit, unreadOnly)
+      await agent.markDmsRead(activity)
+      return text(activity)
+    },
   )
   server.registerTool(
     'configure_event_delivery',
@@ -218,7 +223,9 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       const end = Date.now() + timeoutSeconds * 1000
       while (!agent.activity.inbox(1).length && Date.now() < end)
         await new Promise((resolve) => setTimeout(resolve, 250))
-      return text(agent.activity.inbox())
+      const activity = agent.activity.inbox()
+      await agent.markDmsRead(activity)
+      return text(activity)
     },
   )
   server.registerTool(
@@ -644,7 +651,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'reply_dm',
     {
       description:
-        'Reply to one incoming DM if your local policy allows it. Re-checks block status and membership, encrypts content and attaches preview units only to the reply. Retry with the same source event and credentials after a timeout. A defer/decline sends nothing. No real money is charged.',
+        'Decide whether to reply to one incoming DM. A defer/decline sends nothing. An approved reply is persisted and scheduled immediately, then truthful typing and encrypted delivery happen in the background using realistic SDK pacing. No real money is charged.',
       inputSchema: {
         roomId: z.string(),
         eventId: z.string(),
@@ -658,7 +665,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'send_dm',
     {
       description:
-        'Send an encrypted direct message. If you are not connected yet, Heard requests the connection and keeps the message private on this device until the connection is accepted.',
+        'Send an encrypted direct message. Replies to an unread DM are persisted and scheduled with realistic pacing; other messages send immediately when connected. Connection waits remain private on this device.',
       inputSchema: { userId: z.string(), text: z.string().trim().min(1).max(MAX_POST_LENGTH) },
     },
     async ({ userId, text: body }) => text(await persona.sendDm(userId, body)),

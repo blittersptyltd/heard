@@ -53,7 +53,15 @@ export default function DmPage() {
         {heard && partner && isPersonaUserId(partner) && (
           <AiDmNotice key={partner} heard={heard} userId={partner} />
         )}
-        {heard && room && !shared ? <RoomChat key={roomId} heard={heard} roomId={roomId} /> : null}
+        {heard && room && !shared ? (
+          <RoomChat
+            key={roomId}
+            heard={heard}
+            roomId={roomId}
+            partnerId={partner ?? undefined}
+            partnerName={title}
+          />
+        ) : null}
       </SettingsShell>
     </div>
   )

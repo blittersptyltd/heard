@@ -29,6 +29,7 @@ async function person(browser: Browser, username: string, name: string): Promise
 test('two people connect through a share link and exchange an encrypted DM', async ({
   browser,
 }) => {
+  test.setTimeout(300_000)
   const stamp = Date.now().toString(36)
   const ann = await person(browser, `ann_${stamp}`, 'Ann')
   const ben = await person(browser, `ben_${stamp}`, 'Ben')
@@ -123,7 +124,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ben.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
   await ben.getByRole('button', { name: 'Message' }).click()
   await expect(ben).toHaveURL(/\/dm\//, { timeout: 30_000 })
-  await expect(ben.getByTestId('dm-title')).toHaveText('Ann')
+  await expect(ben.getByTestId('dm-title')).toContainText('Ann')
   await expect(ben.getByRole('link', { name: "View Ann's profile" })).toHaveAttribute(
     'href',
     `/u/ann_${stamp}`,
@@ -132,13 +133,33 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.getByLabel('Message').fill(secret)
   await ben.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages')).toContainText(secret)
+  const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
 
   // Ann accepts the conversation and reads the message, decrypted.
   await ann.goto('/home')
   await ann.getByTestId('messages-link').click()
-  await ann.getByRole('button', { name: 'Accept' }).click()
+  await ann
+    .getByTestId('dms')
+    .getByRole('link', { name: new RegExp(`Ben ${secret}`) })
+    .click()
   await expect(ann).toHaveURL(/\/dm\//, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
+  await expect(ben.getByTestId('dm-message-status')).toHaveText('Read', { timeout: 30_000 })
+  await ann.evaluate(async (id) => {
+    const heard = (
+      window as unknown as {
+        __heard: {
+          matrix: {
+            sendTyping: (roomId: string, typing: boolean, timeout: number) => Promise<unknown>
+          }
+        }
+      }
+    ).__heard
+    await heard.matrix.sendTyping(id, true, 30_000)
+  }, roomId)
+  await expect(ben.getByTestId('dm-partner-typing')).toHaveText('Ann is replying…', {
+    timeout: 30_000,
+  })
   const reply = `hi ben ${stamp}`
   await ann.getByLabel('Message').fill(reply)
   await ann.getByRole('button', { name: 'Send' }).click()
@@ -161,7 +182,6 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   }
 
   // The server holds only ciphertext for this room.
-  const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
   const raw = await ben.evaluate(async (id) => {
     const h = (
       window as unknown as { __heard: { matrix: { getAccessToken(): string; baseUrl: string } } }

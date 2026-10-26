@@ -5,7 +5,8 @@
  *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL]
  *
  * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
- * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_SOUL_PATH, HEARD_BRAND_URL, HEARD_APP_URL.
+ * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_REPLY_PACE, HEARD_SOUL_PATH, HEARD_BRAND_URL,
+ * HEARD_APP_URL.
  */
 import { writeSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -63,6 +64,10 @@ serveMcp({
   persona: !!persona,
   ownerUserId: arg('owner', 'HEARD_AGENT_OWNER'),
   runtimeLabel: arg('runtime', 'HEARD_AGENT_RUNTIME'),
+  replyPace: z
+    .enum(['quick', 'natural', 'thoughtful'])
+    .default('natural')
+    .parse(arg('pace', 'HEARD_REPLY_PACE')),
   soulPath: arg('soul', 'HEARD_SOUL_PATH'),
   brandUrl: arg('brand', 'HEARD_BRAND_URL'),
   appUrl: arg('app', 'HEARD_APP_URL'),

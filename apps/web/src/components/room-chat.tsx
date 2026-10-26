@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   UploadTooLargeError,
@@ -22,9 +22,39 @@ import { PhotoViewer } from '@/components/post-images'
 import { PhotoPicker } from '@/components/photo-picker'
 import { AgentBadge } from '@/components/agent-badge'
 
+type DmMessageStatus = 'received' | 'read' | null
+type DmStatusClient = Pick<HeardClient, 'dmDeliveryStatus'>
+
+export function latestOutgoingMessageId(messages: HeardMessage[], userId: string): string | null {
+  return messages.findLast((message) => message.sender === userId)?.eventId ?? null
+}
+
+export function dmMessageStatus(
+  heard: DmStatusClient,
+  roomId: string,
+  eventId: string,
+): DmMessageStatus {
+  const status = heard.dmDeliveryStatus(roomId, eventId)
+  return status === 'read' || status === 'received' ? status : null
+}
+
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
-export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+export function RoomChat({
+  heard,
+  roomId,
+  partnerId,
+  partnerName,
+}: {
+  heard: HeardClient
+  roomId: string
+  partnerId?: string
+  partnerName?: string
+}) {
   const [messages, setMessages] = useState<HeardMessage[]>([])
+  const [, setStatusVersion] = useState(0)
+  const [partnerTyping, setPartnerTyping] = useState(() =>
+    Boolean(partnerId && heard.dmTypingUsers(roomId).includes(partnerId)),
+  )
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,6 +62,7 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
   const bottom = useRef<HTMLLIElement>(null)
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
+  const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
 
   useEffect(() => {
     const target = heard.matrix.getRoom(roomId)
@@ -45,6 +76,42 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
       .catch(() => undefined)
     return stop
   }, [heard, roomId])
+
+  useEffect(() => {
+    if (!partnerId || !latestOutgoingId) return
+    const refreshStatus = (): void => setStatusVersion((version) => version + 1)
+    return heard.onDmDeliveryStatus(roomId, latestOutgoingId, refreshStatus)
+  }, [heard, roomId, partnerId, latestOutgoingId])
+
+  useEffect(() => {
+    if (!partnerId) return
+    return heard.onDmTyping(roomId, (userIds) => setPartnerTyping(userIds.includes(partnerId)))
+  }, [heard, roomId, partnerId])
+
+  const latestIncomingId = useMemo(
+    () => messages.findLast((message) => message.sender !== me)?.eventId ?? null,
+    [messages, me],
+  )
+
+  useEffect(() => {
+    if (!partnerId || !latestIncomingId) return
+    const markRead = async (): Promise<void> => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        await heard.markDmRead(roomId, latestIncomingId)
+      } catch {
+        // A later sync or visibility change retries this without interrupting the conversation.
+      }
+    }
+    const markReadWhenVisible = (): void => void markRead()
+    markReadWhenVisible()
+    document.addEventListener('visibilitychange', markReadWhenVisible)
+    window.addEventListener('focus', markReadWhenVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', markReadWhenVisible)
+      window.removeEventListener('focus', markReadWhenVisible)
+    }
+  }, [heard, roomId, partnerId, latestIncomingId])
 
   useEffect(() => {
     const event = new URLSearchParams(window.location.search).get('event')
@@ -103,47 +170,62 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
   return (
     <>
       <ol data-testid="messages" className="chat-messages">
-        {messages.map((m) => (
-          <li
-            key={m.eventId}
-            id={`message-${m.eventId}`}
-            tabIndex={-1}
-            data-sender={m.sender === me ? 'me' : 'them'}
-            className={`chat-message rounded-2xl px-4 py-2 text-base ${
-              m.sender === me
-                ? 'self-end bg-gray-900 text-white dark:bg-white dark:text-gray-900'
-                : 'self-start bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
-            }`}
-          >
-            {showSender && m.sender !== me ? (
-              <span className="block text-xs text-gray-500 dark:text-gray-400">
-                {room?.getMember(m.sender)?.name ?? m.sender}{' '}
-                <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
-              </span>
-            ) : null}
-            {m.video ? (
-              <div className="w-72 max-w-full">
-                <AttachmentVideo heard={heard} attachment={m.video} />
-              </div>
-            ) : m.image ? (
-              <button
-                type="button"
-                aria-label={`Enlarge photo: ${m.body || 'Photo'}`}
-                className="block w-80 max-w-full cursor-zoom-in"
-                onClick={() => setZoomed(m.image!)}
-              >
-                <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
-              </button>
-            ) : (
-              m.body
-            )}
-            {m.aiReply && (
-              <span className="mt-2 block text-xs opacity-70">
-                {m.aiReply.units} {m.aiReply.units === 1 ? 'unit' : 'units'} · Preview, not charged
-              </span>
-            )}
-          </li>
-        ))}
+        {messages.map((m) => {
+          const status =
+            partnerId && m.eventId === latestOutgoingId && room
+              ? dmMessageStatus(heard, roomId, m.eventId)
+              : null
+          return (
+            <li
+              key={m.eventId}
+              id={`message-${m.eventId}`}
+              tabIndex={-1}
+              data-sender={m.sender === me ? 'me' : 'them'}
+              className={`chat-message rounded-2xl px-4 py-2 text-base ${
+                m.sender === me
+                  ? 'self-end bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+                  : 'self-start bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
+              }`}
+            >
+              {showSender && m.sender !== me ? (
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  {room?.getMember(m.sender)?.name ?? m.sender}{' '}
+                  <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
+                </span>
+              ) : null}
+              {m.video ? (
+                <div className="w-72 max-w-full">
+                  <AttachmentVideo heard={heard} attachment={m.video} />
+                </div>
+              ) : m.image ? (
+                <button
+                  type="button"
+                  aria-label={`Enlarge photo: ${m.body || 'Photo'}`}
+                  className="block w-80 max-w-full cursor-zoom-in"
+                  onClick={() => setZoomed(m.image!)}
+                >
+                  <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
+                </button>
+              ) : (
+                m.body
+              )}
+              {m.aiReply && (
+                <span className="mt-2 block text-xs opacity-70">
+                  {m.aiReply.units} {m.aiReply.units === 1 ? 'unit' : 'units'} · Preview, not
+                  charged
+                </span>
+              )}
+              {status ? (
+                <span
+                  data-testid="dm-message-status"
+                  className="mt-1 block text-right text-xs opacity-70"
+                >
+                  {status === 'read' ? 'Read' : 'Received'}
+                </span>
+              ) : null}
+            </li>
+          )
+        })}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
@@ -154,6 +236,16 @@ export function RoomChat({ heard, roomId }: { heard: HeardClient; roomId: string
       {error ? (
         <p data-testid="chat-error" className="text-sm text-red-600">
           {error}
+        </p>
+      ) : null}
+      {partnerId ? (
+        <p
+          data-testid="dm-partner-typing"
+          role="status"
+          aria-live="polite"
+          className="chat-presence"
+        >
+          {partnerTyping ? `${partnerName ?? 'They'} is replying…` : '\u00a0'}
         </p>
       ) : null}
       <form aria-label="Compose" onSubmit={send} className="chat-composer">

@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
-import { AgentActivity } from './activity.js'
-import { PersonaActions } from './persona.js'
+import { AgentActivity, type InboxActivity } from './activity.js'
+import { PersonaActions, type ReplyPacePreset } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
 import {
   attachmentFromContent,
@@ -44,6 +44,8 @@ export interface HeardAgentOptions {
   runtimeLabel?: string
   /** 'silent' | 'error' | 'warn' | 'info' | 'debug'. Default 'warn'. */
   logLevel?: 'silent' | 'error' | 'warn' | 'info' | 'debug'
+  /** Natural is the default; quick and thoughtful preserve the product timing bounds. */
+  replyPace?: ReplyPacePreset
 }
 
 export interface AgentMessage {
@@ -94,7 +96,9 @@ export class HeardAgent {
     post: new Set<Handler<AgentPost>>(),
   }
   private connectionTimer?: ReturnType<typeof setInterval>
+  private replyTimer?: ReturnType<typeof setInterval>
   private acceptingConnections = false
+  private processingReplies = false
   private me = ''
   private displayName = ''
 
@@ -181,11 +185,24 @@ export class HeardAgent {
         )
       })
       await this.processConnections()
+      await this.processScheduledReplies()
       this.connectionTimer = setInterval(() => {
         void this.processConnections()
       }, 15000)
       this.connectionTimer.unref()
+      this.replyTimer = setInterval(() => {
+        void this.processScheduledReplies()
+      }, 1_000)
+      this.replyTimer.unref()
     }
+  }
+
+  private personaActions(): PersonaActions {
+    return new PersonaActions(this, this.options.appUrl, {
+      now: Date.now,
+      random: Math.random,
+      pace: this.options.replyPace ?? 'natural',
+    })
   }
 
   private async processConnections() {
@@ -202,9 +219,46 @@ export class HeardAgent {
     }
   }
 
+  private async processScheduledReplies() {
+    if (this.processingReplies) return
+    this.processingReplies = true
+    try {
+      await this.personaActions().flushScheduledReplies()
+    } catch {
+      LogService.warn('heard', 'Scheduled reply check failed; will retry.')
+    } finally {
+      this.processingReplies = false
+    }
+  }
+
   stop(): void {
     clearInterval(this.connectionTimer)
+    clearInterval(this.replyTimer)
     this.client.stop()
+  }
+
+  get replyPace(): ReplyPacePreset {
+    return this.options.replyPace ?? 'natural'
+  }
+
+  async markDmReceived(roomId: string, eventId: string): Promise<void> {
+    if (this.activity.hasReceivedDm(roomId, eventId)) return
+    await this.client.sendEvent(roomId, 'au.heard.dm.received', { version: 1, eventId })
+    this.activity.markReceivedDm(roomId, eventId)
+  }
+
+  async markDmsRead(items: InboxActivity[]): Promise<void> {
+    const latest = new Map<string, InboxActivity>()
+    for (const item of items) {
+      if (item.type !== 'dm' || item.sender === this.me) continue
+      const current = latest.get(item.roomId)
+      if (!current || item.ts > current.ts) latest.set(item.roomId, item)
+    }
+    await Promise.all(
+      [...latest.values()].map((item) =>
+        this.client.sendReadReceipt(item.roomId, item.eventId).catch(() => undefined),
+      ),
+    )
   }
 
   onMessage(handler: Handler<AgentMessage>): () => void {
@@ -341,7 +395,10 @@ export class HeardAgent {
     return out.reverse()
   }
 
-  private async observeActivity(roomId: string, event: RawEvent): Promise<void> {
+  private async observeActivity(
+    roomId: string,
+    event: RawEvent,
+  ): Promise<'dm' | 'other' | undefined> {
     try {
       if (event.type === 'm.room.encrypted') return
       let roomKind: 'dm' | 'other' = 'other'
@@ -356,6 +413,8 @@ export class HeardAgent {
         }
       }
       this.activity.ingest({ ...event, roomId, roomKind })
+      if (roomKind === 'dm' && event.type === 'm.room.message' && event.sender !== this.me)
+        await this.markDmReceived(roomId, event.event_id).catch(() => undefined)
       const rel = event.content['m.relates_to'] as { event_id?: string } | undefined
       if (
         rel?.event_id &&
@@ -368,9 +427,11 @@ export class HeardAgent {
           ).raw as RawEvent
         this.activity.ingest({ ...parent, roomId })
       }
+      return roomKind
     } catch {
       // Keep Matrix sync running; callers can explicitly refresh history after a transient failure.
       LogService.warn('heard', 'Activity journal update failed; refresh activity to retry.')
+      return undefined
     }
   }
 

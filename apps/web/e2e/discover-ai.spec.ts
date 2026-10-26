@@ -147,15 +147,26 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     ).toMatchObject({ sent: false, units: 0 })
     const first = await actions.replyDm(input)
     const retry = await actions.replyDm(input)
-    expect(retry).toMatchObject({ eventId: 'eventId' in first ? first.eventId : '' })
+    if (
+      !('status' in first) ||
+      first.status !== 'scheduled' ||
+      !('status' in retry) ||
+      retry.status !== 'scheduled'
+    )
+      throw new Error('Expected the AI reply to be scheduled.')
+    expect(retry.pendingId).toBe(first.pendingId)
+    await actions.flushScheduledReplies(first.typingAt)
+    const delivered = await actions.flushScheduledReplies(first.sendAt)
+    const sent = delivered.find((entry) => entry.pendingId === first.pendingId)
+    if (!sent?.eventId) throw new Error('Expected the scheduled AI reply to be delivered.')
     await expect(page.getByTestId('messages')).toContainText(input.text)
     await expect(
       page.getByTestId('messages').getByText('3 units · Preview, not charged'),
     ).toHaveCount(1)
-    const raw = await agent.client.doRequest(
+    const raw = (await agent.client.doRequest(
       'GET',
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent('eventId' in first ? first.eventId : '')}`,
-    )
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(sent.eventId)}`,
+    )) as { type?: string }
     expect(raw.type).toBe('m.room.encrypted')
     expect(JSON.stringify(raw)).not.toContain(input.text)
     expect(JSON.stringify(raw)).not.toContain('au.heard.ai_reply')

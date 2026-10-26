@@ -1,16 +1,47 @@
 import {
   EventType,
   KnownMembership,
+  MatrixEventEvent,
   Preset,
+  ReceiptType,
+  RoomEvent,
+  RoomMemberEvent,
   Visibility,
   type MatrixClient,
+  type MatrixEvent,
   type Room,
 } from 'matrix-js-sdk'
+import { z } from 'zod'
 import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 
 export const DIRECT_ACCOUNT_DATA = EventType.Direct
+export const HEARD_DM_RECEIVED_EVENT_TYPE = 'au.heard.dm.received'
 const acceptingConnectedInvites = new WeakSet<MatrixClient>()
+
+const receivedAcknowledgementSchema = z.object({
+  version: z.literal(1),
+  eventId: z.string().min(1).max(255),
+})
+
+export type DmDeliveryStatus = 'sent' | 'received' | 'read'
+
+function receivedAcknowledgementId(room: Room, senderId: string, eventId: string): string | null {
+  const acknowledgement = room
+    .getLiveTimeline()
+    .getEvents()
+    .find((event) => {
+      if (
+        event.getType() !== HEARD_DM_RECEIVED_EVENT_TYPE ||
+        event.getSender() !== senderId ||
+        event.isDecryptionFailure()
+      )
+        return false
+      const parsed = receivedAcknowledgementSchema.safeParse(event.getContent())
+      return parsed.success && parsed.data.eventId === eventId
+    })
+  return acknowledgement?.getId() ?? null
+}
 
 function directMap(client: MatrixClient): Record<string, string[]> {
   return (client.getAccountData(DIRECT_ACCOUNT_DATA)?.getContent<Record<string, string[]>>() ??
@@ -110,4 +141,206 @@ export async function acceptConnectedDmInvites(
   } finally {
     acceptingConnectedInvites.delete(client)
   }
+}
+
+function joinedDm(client: MatrixClient, roomId: string): Room {
+  const room = client.getRoom(roomId)
+  if (
+    !room ||
+    room.getMyMembership() !== KnownMembership.Join ||
+    heardGroupState(room)?.kind !== 'dm'
+  )
+    throw new Error('Heard DM: room is not a joined direct message')
+  return room
+}
+
+function decryptedIncomingMessage(
+  client: MatrixClient,
+  roomId: string,
+  eventId: string,
+): MatrixEvent {
+  const event = joinedDm(client, roomId).findEventById(eventId)
+  if (
+    !event ||
+    event.getType() !== EventType.RoomMessage ||
+    event.getSender() === client.getUserId()
+  )
+    throw new Error('Heard DM: event is not an incoming message')
+  if (
+    !event.isEncrypted() ||
+    event.isDecryptionFailure() ||
+    event.isBeingDecrypted() ||
+    event.shouldAttemptDecryption()
+  )
+    throw new Error('Heard DM: message has not been decrypted')
+  return event
+}
+
+/**
+ * Confirms that this device has synced and decrypted an incoming DM. The
+ * acknowledgement is itself encrypted by Matrix because DM rooms are encrypted.
+ */
+export async function acknowledgeDmReceived(
+  client: MatrixClient,
+  roomId: string,
+  eventId: string,
+): Promise<string> {
+  const room = joinedDm(client, roomId)
+  decryptedIncomingMessage(client, roomId, eventId)
+  const existing = receivedAcknowledgementId(room, client.getUserId() ?? '', eventId)
+  if (existing) return existing
+  const { event_id } = await client.sendEvent(
+    roomId,
+    HEARD_DM_RECEIVED_EVENT_TYPE as never,
+    { version: 1, eventId } as never,
+  )
+  return event_id
+}
+
+/** Latest known delivery state for one outgoing DM. Read takes precedence over received. */
+export function dmDeliveryStatus(
+  client: MatrixClient,
+  roomId: string,
+  eventId: string,
+  recipientId = dmPartner(client, joinedDm(client, roomId)),
+): DmDeliveryStatus {
+  const room = joinedDm(client, roomId)
+  if (!recipientId) return 'sent'
+  const receipt = room.getReadReceiptForUserId(recipientId, true, ReceiptType.Read)
+  if (
+    receipt &&
+    (receipt.eventId === eventId || room.compareEventOrdering(eventId, receipt.eventId) === -1)
+  )
+    return 'read'
+  return receivedAcknowledgementId(room, recipientId, eventId) ? 'received' : 'sent'
+}
+
+/** Send a standard, unthreaded Matrix read receipt for a decrypted incoming DM. */
+export async function markDmRead(
+  client: MatrixClient,
+  roomId: string,
+  eventId: string,
+): Promise<void> {
+  const event = decryptedIncomingMessage(client, roomId, eventId)
+  await client.sendReadReceipt(event, ReceiptType.Read, true)
+}
+
+/** Advertise or clear this user's standard Matrix typing state in a DM. */
+export async function setDmTyping(
+  client: MatrixClient,
+  roomId: string,
+  isTyping: boolean,
+  timeoutMs = 30_000,
+): Promise<void> {
+  joinedDm(client, roomId)
+  await client.sendTyping(roomId, isTyping, timeoutMs)
+}
+
+/** Other joined members currently typing in a DM according to Matrix sync state. */
+export function dmTypingUsers(client: MatrixClient, roomId: string): string[] {
+  return joinedDm(client, roomId)
+    .getJoinedMembers()
+    .filter((member) => member.userId !== client.getUserId() && member.typing)
+    .map((member) => member.userId)
+}
+
+/** Observe standard Matrix typing changes for one DM. */
+export function watchDmTyping(
+  client: MatrixClient,
+  roomId: string,
+  handler: (userIds: string[]) => void,
+): () => void {
+  joinedDm(client, roomId)
+  const onTyping = (_event: MatrixEvent, member: { roomId: string }): void => {
+    if (member.roomId === roomId) handler(dmTypingUsers(client, roomId))
+  }
+  client.on(RoomMemberEvent.Typing, onTyping)
+  queueMicrotask(() => handler(dmTypingUsers(client, roomId)))
+  return () => client.off(RoomMemberEvent.Typing, onTyping)
+}
+
+/** Observe received acknowledgements and standard read receipts for one outgoing DM. */
+export function watchDmDeliveryStatus(
+  client: MatrixClient,
+  roomId: string,
+  eventId: string,
+  handler: (status: DmDeliveryStatus) => void,
+): () => void {
+  const room = joinedDm(client, roomId)
+  const emit = (): void => handler(dmDeliveryStatus(client, roomId, eventId))
+  const onTimeline = (event: MatrixEvent, eventRoom: Room | undefined): void => {
+    if (eventRoom?.roomId !== roomId) return
+    const emitAcknowledgement = (): void => {
+      if (event.getType() === HEARD_DM_RECEIVED_EVENT_TYPE) emit()
+    }
+    if (event.isBeingDecrypted() || event.shouldAttemptDecryption()) {
+      event.once(MatrixEventEvent.Decrypted, emitAcknowledgement)
+      return
+    }
+    emitAcknowledgement()
+  }
+  const onReceipt = (_event: MatrixEvent, eventRoom: Room): void => {
+    if (eventRoom.roomId === roomId) emit()
+  }
+  client.on(RoomEvent.Timeline, onTimeline)
+  room.on(RoomEvent.Receipt, onReceipt)
+  queueMicrotask(emit)
+  return () => {
+    client.off(RoomEvent.Timeline, onTimeline)
+    room.off(RoomEvent.Receipt, onReceipt)
+  }
+}
+
+/**
+ * Automatically acknowledge incoming DMs after decryption succeeds, including
+ * messages restored by the first sync after this device was offline.
+ */
+export function watchIncomingDmReceived(
+  client: MatrixClient,
+  onError?: (error: unknown) => void,
+): () => void {
+  const inFlight = new Set<string>()
+  const acknowledge = async (event: MatrixEvent, room: Room): Promise<void> => {
+    const eventId = event.getId()
+    if (!eventId || inFlight.has(eventId)) return
+    if (
+      heardGroupState(room)?.kind !== 'dm' ||
+      event.getType() !== EventType.RoomMessage ||
+      event.getSender() === client.getUserId() ||
+      event.isDecryptionFailure()
+    )
+      return
+    inFlight.add(eventId)
+    try {
+      await acknowledgeDmReceived(client, room.roomId, eventId)
+    } catch (error) {
+      onError?.(error)
+    } finally {
+      inFlight.delete(eventId)
+    }
+  }
+  const schedule = (event: MatrixEvent, room: Room): void => {
+    if (event.isBeingDecrypted() || event.shouldAttemptDecryption()) {
+      event.once(MatrixEventEvent.Decrypted, () => void acknowledge(event, room))
+      return
+    }
+    void acknowledge(event, room)
+  }
+  const onTimeline = (
+    event: MatrixEvent,
+    room: Room | undefined,
+    toStartOfTimeline: boolean | undefined,
+    removed: boolean,
+    data: { liveEvent?: boolean },
+  ): void => {
+    if (!room || toStartOfTimeline || removed || !data.liveEvent) return
+    schedule(event, room)
+  }
+  client.on(RoomEvent.Timeline, onTimeline)
+  for (const room of client.getRooms()) {
+    if (room.getMyMembership() !== KnownMembership.Join || heardGroupState(room)?.kind !== 'dm')
+      continue
+    for (const event of room.getLiveTimeline().getEvents()) schedule(event, room)
+  }
+  return () => client.off(RoomEvent.Timeline, onTimeline)
 }

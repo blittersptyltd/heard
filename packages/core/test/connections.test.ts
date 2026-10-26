@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EventType } from 'matrix-js-sdk'
 import {
+  HEARD_DM_RECEIVED_EVENT_TYPE,
   HeardClient,
   connectionActivity,
   isProfileRoomOf,
@@ -131,10 +132,46 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
       })
     })
     const secret = `dm ${Date.now()}`
-    await bob.sendText(dmRoom, secret)
+    const eventId = await bob.sendText(dmRoom, secret)
+    expect(bob.dmDeliveryStatus(dmRoom, eventId)).toBe('sent')
+    let deliveryStatus = bob.dmDeliveryStatus(dmRoom, eventId)
+    const stopDelivery = bob.onDmDeliveryStatus(dmRoom, eventId, (status) => {
+      deliveryStatus = status
+    })
     const message = await got
     expect(message.body).toBe(secret)
     expect(message.wasEncrypted).toBe(true)
+
+    await waitFor(async () => deliveryStatus === 'received')
+    const receivedEvent = bob.matrix
+      .getRoom(dmRoom)
+      ?.getLiveTimeline()
+      .getEvents()
+      .find((event) => event.getType() === HEARD_DM_RECEIVED_EVENT_TYPE)
+    expect(receivedEvent?.getWireType()).toBe(EventType.RoomMessageEncrypted)
+    expect(await alice.acknowledgeDmReceived(dmRoom, message.eventId)).toBe(receivedEvent?.getId())
+    expect(
+      bob.matrix
+        .getRoom(dmRoom)
+        ?.getLiveTimeline()
+        .getEvents()
+        .filter((event) => event.getType() === HEARD_DM_RECEIVED_EVENT_TYPE),
+    ).toHaveLength(1)
+
+    let typingUsers: string[] = []
+    const stopTyping = bob.onDmTyping(dmRoom, (userIds) => {
+      typingUsers = userIds
+    })
+    await alice.setDmTyping(dmRoom, true, 5_000)
+    await waitFor(async () => typingUsers.includes(alice.userId))
+    expect(bob.dmTypingUsers(dmRoom)).toContain(alice.userId)
+    await alice.setDmTyping(dmRoom, false)
+    await waitFor(async () => !bob.dmTypingUsers(dmRoom).includes(alice.userId))
+
+    await alice.markDmRead(dmRoom, message.eventId)
+    await waitFor(async () => deliveryStatus === 'read')
+    stopTyping()
+    stopDelivery()
 
     // Reuse, from both sides.
     expect(await bob.ensureDm(alice.userId)).toBe(dmRoom)

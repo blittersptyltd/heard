@@ -33,4 +33,10 @@ export {
   type FetchBrandOptions,
 } from './brand.js'
 
-export { PersonaActions } from './persona.js'
+export {
+  PersonaActions,
+  calculateReplyTiming,
+  replyPacePresetSchema,
+  type ReplyPacePreset,
+  type ReplyTimingDependencies,
+} from './persona.js'

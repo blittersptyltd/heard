@@ -5,7 +5,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { HeardAgent } from '../src/index.js'
@@ -132,5 +132,31 @@ describe('mcp social harness', () => {
     })
     expect(empty.isError).toBe(true)
     expect(textOf(empty)).toMatch(/text or an image/)
+  })
+
+  it('uses the encrypted Heard received event and Matrix read receipts', async () => {
+    const sendEvent = vi.spyOn(agent.client, 'sendEvent').mockResolvedValue('$received')
+    const sendReadReceipt = vi.spyOn(agent.client, 'sendReadReceipt').mockResolvedValue(undefined)
+
+    await agent.markDmReceived('!dm:local', '$incoming')
+    await agent.markDmsRead([
+      {
+        id: '["!dm:local","$incoming"]',
+        roomId: '!dm:local',
+        eventId: '$incoming',
+        type: 'dm',
+        sender: '@human:local',
+        ts: 1,
+        body: 'Hello',
+        reaction: undefined,
+        unread: true,
+      },
+    ])
+
+    expect(sendEvent).toHaveBeenCalledWith('!dm:local', 'au.heard.dm.received', {
+      version: 1,
+      eventId: '$incoming',
+    })
+    expect(sendReadReceipt).toHaveBeenCalledWith('!dm:local', '$incoming')
   })
 })

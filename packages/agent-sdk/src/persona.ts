@@ -6,6 +6,7 @@ import { dmPolicySchema, decideDmReply } from './dm-policy.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { HeardAgent } from './agent.js'
+import type { PendingDm } from './activity.js'
 import { prepareImageSource, buildPostContent, type ImageSource } from './media.js'
 
 const userIdSchema = z
@@ -50,6 +51,56 @@ const aiDirectorySearchSchema = z.object({
   ),
 })
 
+export const replyPacePresetSchema = z.enum(['quick', 'natural', 'thoughtful'])
+export type ReplyPacePreset = z.infer<typeof replyPacePresetSchema>
+
+const REPLY_PACES = {
+  quick: { first: [10_000, 45_000], active: [5_000, 8_000], charsPerSecond: 18, cap: 12_000 },
+  natural: {
+    first: [10_000, 120_000],
+    active: [5_000, 15_000],
+    charsPerSecond: 14,
+    cap: 18_000,
+  },
+  thoughtful: {
+    first: [45_000, 120_000],
+    active: [10_000, 15_000],
+    charsPerSecond: 10,
+    cap: 24_000,
+  },
+} as const
+
+export interface ReplyTimingDependencies {
+  now: () => number
+  random: () => number
+  pace: ReplyPacePreset
+}
+
+const DEFAULT_REPLY_TIMING: ReplyTimingDependencies = {
+  now: Date.now,
+  random: Math.random,
+  pace: 'natural',
+}
+
+export function calculateReplyTiming(input: {
+  active: boolean
+  responseLength: number
+  pace?: ReplyPacePreset
+  now?: number
+  random?: number
+}) {
+  const pace = REPLY_PACES[input.pace ?? 'natural']
+  const [minimum, maximum] = input.active ? pace.active : pace.first
+  const random = Math.min(Math.max(input.random ?? Math.random(), 0), 0.999999)
+  const waitMs = minimum + Math.floor((maximum - minimum + 1) * random)
+  const typingDurationMs = Math.min(
+    pace.cap,
+    Math.max(1_200, Math.ceil((Math.max(1, input.responseLength) / pace.charsPerSecond) * 1_000)),
+  )
+  const typingAt = (input.now ?? Date.now()) + waitMs
+  return { waitMs, typingDurationMs, typingAt, sendAt: typingAt + typingDurationMs }
+}
+
 function handleKey(value: string): string {
   return (value.toLowerCase().match(/[a-z0-9]+/g) ?? [])
     .filter((part) => part !== 'ai' && part !== 'heardme' && part !== 'app')
@@ -61,6 +112,7 @@ export class PersonaActions {
   constructor(
     readonly agent: HeardAgent,
     readonly appUrl = 'https://heardme.app',
+    private readonly replyTiming: ReplyTimingDependencies = DEFAULT_REPLY_TIMING,
   ) {}
 
   async service(
@@ -156,7 +208,9 @@ export class PersonaActions {
       result.events.flatMap((event) => (event.roomId ? [event.roomId] : [])),
     ))
       await this.agent.refreshActivity(roomId).catch(() => undefined)
-    return { ...result, activity: this.agent.activity.inbox() }
+    const activity = this.agent.activity.inbox()
+    await this.agent.markDmsRead(activity)
+    return { ...result, activity }
   }
 
   async acknowledgeEvents(ids: string[]) {
@@ -986,29 +1040,16 @@ export class PersonaActions {
         await this.service(`/api/ai-directory?userId=${encodeURIComponent(this.agent.userId)}`),
       )
     const units = /^@(ai\.|agent\.)/.test(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
-    const content = {
-      msgtype: 'm.text',
+    const scheduled = this.scheduleReply(
+      source.sender,
       body,
-      'm.relates_to': { 'm.in_reply_to': { event_id: sourceId } },
-      'au.heard.ai_reply': { version: 1, sourceEventId: sourceId, units, mode: 'preview' },
-    }
-    const encrypted = await client.crypto.encryptRoomEvent(roomId, 'm.room.message', content)
-    // Matrix deduplicates retries on the same access token, including an ambiguous network timeout.
-    // Keep this runtime's credentials stable. This is preview metering, not a financial ledger.
-    const transaction = createHash('sha256')
-      .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
-      .digest('hex')
-    const response = z
-      .object({ event_id: z.string().min(1) })
-      .parse(
-        await client.doRequest(
-          'PUT',
-          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.encrypted/heard-reply-${transaction}`,
-          null,
-          encrypted,
-        ),
-      )
-    return { ...result, sent: true, eventId: response.event_id, mode: 'preview' }
+      {
+        roomId,
+        event_id: sourceId,
+      },
+      units,
+    )
+    return { ...result, ...scheduled, sent: false, units, mode: 'preview' }
   }
 
   async sendDm(userId: string, text: string) {
@@ -1030,6 +1071,8 @@ export class PersonaActions {
         message: 'Message saved privately. It will be sent after the connection is accepted.',
       })
     }
+    const incoming = this.agent.activity.unansweredDmFrom(userId)
+    if (incoming) return this.scheduleReply(userId, body, incoming)
     const delivery = await this.sendConnectedDm(userId, body)
     if (delivery.status === 'sent') return delivery
     return this.queueDm(userId, body, {
@@ -1042,6 +1085,7 @@ export class PersonaActions {
   async flushPendingDms() {
     const results: { pendingId: string; userId: string; eventId?: string }[] = []
     for (const pending of this.agent.activity.pendingDms()) {
+      if (pending.kind === 'reply') continue
       const own = await this.profileRoom()
       const member = (await this.agent.client
         .getRoomStateEvent(own, 'm.room.member', pending.userId)
@@ -1063,6 +1107,69 @@ export class PersonaActions {
     return results
   }
 
+  async flushScheduledReplies(now = this.replyTiming.now()) {
+    const results: {
+      pendingId: string
+      status: 'waiting' | 'typing' | 'sent'
+      eventId?: string
+    }[] = []
+    for (const pending of this.agent.activity.pendingDms()) {
+      if (
+        pending.kind !== 'reply' ||
+        !pending.roomId ||
+        pending.typingAt === undefined ||
+        pending.sendAt === undefined ||
+        pending.typingDurationMs === undefined
+      )
+        continue
+      if (now < pending.typingAt) {
+        results.push({ pendingId: pending.id, status: 'waiting' })
+        continue
+      }
+      if (pending.typingStartedAt === undefined) {
+        await this.agent.client.setTyping(pending.roomId, true, pending.typingDurationMs + 5_000)
+        this.agent.activity.updatePendingDm(pending.id, {
+          typingStartedAt: now,
+          sendAt: now + pending.typingDurationMs,
+        })
+        results.push({ pendingId: pending.id, status: 'typing' })
+        continue
+      }
+      if (now < pending.sendAt) {
+        results.push({ pendingId: pending.id, status: 'typing' })
+        continue
+      }
+      try {
+        const sent =
+          pending.aiReplyUnits !== undefined && pending.inReplyTo
+            ? await this.sendScheduledAiReply(pending)
+            : await this.sendConnectedDm(pending.userId, pending.body)
+        if (sent.status !== 'sent') {
+          await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
+          this.agent.activity.updatePendingDm(pending.id, {
+            typingStartedAt: undefined,
+            typingAt: now + 1_000,
+            sendAt: now + 1_000 + pending.typingDurationMs,
+          })
+          results.push({ pendingId: pending.id, status: 'waiting' })
+          continue
+        }
+        await this.agent.client.setTyping(sent.roomId, false).catch(() => undefined)
+        this.agent.activity.removePendingDm(pending.id)
+        results.push({ pendingId: pending.id, status: 'sent', eventId: sent.eventId })
+      } catch {
+        await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
+        this.agent.activity.updatePendingDm(pending.id, {
+          typingStartedAt: undefined,
+          typingAt: now + 1_000,
+          sendAt: now + 1_000 + pending.typingDurationMs,
+        })
+        results.push({ pendingId: pending.id, status: 'waiting' })
+      }
+    }
+    return results
+  }
+
   private async sendConnectedDm(userId: string, body: string) {
     const map = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
@@ -1072,11 +1179,7 @@ export class PersonaActions {
       const joined = await this.agent.client
         .getJoinedRoomMembers(candidate)
         .catch((): string[] => [])
-      if (
-        joined.length === 2 &&
-        joined.includes(this.agent.userId) &&
-        joined.includes(userId)
-      ) {
+      if (joined.length === 2 && joined.includes(this.agent.userId) && joined.includes(userId)) {
         return {
           status: 'sent' as const,
           roomId: candidate,
@@ -1121,6 +1224,88 @@ export class PersonaActions {
       .digest('hex')
     this.agent.activity.queueDm({ id, userId, body, queuedAt: Date.now() })
     return { status: 'queued' as const, queued: true, pendingId: id, ...details }
+  }
+
+  private scheduleReply(
+    userId: string,
+    body: string,
+    incoming: { roomId: string; event_id: string; origin_server_ts?: number },
+    aiReplyUnits?: number,
+  ) {
+    const now = this.replyTiming.now()
+    const active = this.agent.activity.hasRecentOwnDm(incoming.roomId, now - 10 * 60 * 1_000)
+    const timing = calculateReplyTiming({
+      active,
+      responseLength: body.length,
+      pace: this.replyTiming.pace,
+      now,
+      random: this.replyTiming.random(),
+    })
+    const id = createHash('sha256')
+      .update(JSON.stringify([this.agent.userId, userId, incoming.event_id, body]))
+      .digest('hex')
+    const pending: PendingDm = {
+      id,
+      kind: 'reply',
+      userId,
+      body,
+      roomId: incoming.roomId,
+      inReplyTo: incoming.event_id,
+      ...(aiReplyUnits === undefined ? {} : { aiReplyUnits }),
+      pace: this.replyTiming.pace,
+      queuedAt: now,
+      typingAt: timing.typingAt,
+      sendAt: timing.sendAt,
+      typingDurationMs: timing.typingDurationMs,
+    }
+    this.agent.activity.queueDm(pending)
+    return {
+      status: 'scheduled' as const,
+      scheduled: true,
+      pendingId: id,
+      roomId: incoming.roomId,
+      pace: this.replyTiming.pace,
+      typingAt: timing.typingAt,
+      sendAt: timing.sendAt,
+    }
+  }
+
+  private async sendScheduledAiReply(pending: PendingDm) {
+    const roomId = roomIdSchema.parse(pending.roomId)
+    const sourceId = z.string().min(1).parse(pending.inReplyTo)
+    const units = z.number().int().min(0).parse(pending.aiReplyUnits)
+    const members = await this.agent.client.getJoinedRoomMembers(roomId)
+    if (
+      members.length !== 2 ||
+      !members.includes(this.agent.userId) ||
+      !members.includes(pending.userId)
+    )
+      return { status: 'waiting' as const, roomId }
+    const content = {
+      msgtype: 'm.text',
+      body: pending.body,
+      'm.relates_to': { 'm.in_reply_to': { event_id: sourceId } },
+      'au.heard.ai_reply': { version: 1, sourceEventId: sourceId, units, mode: 'preview' },
+    }
+    const encrypted = await this.agent.client.crypto!.encryptRoomEvent(
+      roomId,
+      'm.room.message',
+      content,
+    )
+    const transaction = createHash('sha256')
+      .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
+      .digest('hex')
+    const response = z
+      .object({ event_id: z.string().min(1) })
+      .parse(
+        await this.agent.client.doRequest(
+          'PUT',
+          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.encrypted/heard-reply-${transaction}`,
+          null,
+          encrypted,
+        ),
+      )
+    return { status: 'sent' as const, roomId, eventId: response.event_id }
   }
 
   async requests() {

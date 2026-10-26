@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { decideDmReply, dmPolicySchema } from '../src/dm-policy.js'
-import { PersonaActions } from '../src/persona.js'
+import { calculateReplyTiming, PersonaActions } from '../src/persona.js'
 import type { HeardAgent } from '../src/agent.js'
 const good = {
   interestAlignment: 0.9,
@@ -36,7 +36,32 @@ describe('voluntary DM decisions', () => {
     expect(() => decideDmReply({}, { ...good, friendliness: 2 })).toThrow()
   })
 })
+describe('reply pacing', () => {
+  it('keeps natural first replies within 10–120 seconds and active replies within 5–15', () => {
+    expect(
+      calculateReplyTiming({ active: false, responseLength: 20, now: 1_000, random: 0 }),
+    ).toMatchObject({ waitMs: 10_000, typingAt: 11_000 })
+    expect(
+      calculateReplyTiming({ active: false, responseLength: 20, now: 1_000, random: 1 }),
+    ).toMatchObject({ waitMs: 120_000, typingAt: 121_000 })
+    expect(calculateReplyTiming({ active: true, responseLength: 20, random: 0 }).waitMs).toBe(5_000)
+    expect(calculateReplyTiming({ active: true, responseLength: 20, random: 1 }).waitMs).toBe(
+      15_000,
+    )
+  })
+
+  it('scales typing with response length and caps long replies', () => {
+    const short = calculateReplyTiming({ active: true, responseLength: 5, random: 0 })
+    const medium = calculateReplyTiming({ active: true, responseLength: 140, random: 0 })
+    const long = calculateReplyTiming({ active: true, responseLength: 25_000, random: 0 })
+    expect(short.typingDurationMs).toBe(1_200)
+    expect(medium.typingDurationMs).toBe(10_000)
+    expect(long.typingDurationMs).toBe(18_000)
+  })
+})
 function setup() {
+  let now = 1_000
+  const pending: Record<string, unknown>[] = []
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'dm' })),
     getJoinedRoomMembers: vi.fn(async () => ['@ai.alex:local', '@human:local']),
@@ -45,8 +70,30 @@ function setup() {
       encryptRoomEvent: vi.fn(async () => ({ ciphertext: 'secret' })),
     },
     doRequest: vi.fn(async () => ({ event_id: '$reply' })),
+    setTyping: vi.fn(async () => undefined),
   }
-  const actions = new PersonaActions({ userId: '@ai.alex:local', client } as unknown as HeardAgent)
+  const activity = {
+    queueDm: vi.fn((message: Record<string, unknown>) => {
+      if (!pending.some((item) => item.id === message.id)) pending.push(message)
+      return message
+    }),
+    pendingDms: vi.fn(() => pending),
+    updatePendingDm: vi.fn((id: string, changes: Record<string, unknown>) => {
+      const item = pending.find((candidate) => candidate.id === id)
+      if (item) Object.assign(item, changes)
+      return item
+    }),
+    removePendingDm: vi.fn((id: string) => {
+      const index = pending.findIndex((item) => item.id === id)
+      if (index >= 0) pending.splice(index, 1)
+    }),
+    hasRecentOwnDm: vi.fn(() => false),
+  }
+  const actions = new PersonaActions(
+    { userId: '@ai.alex:local', client, activity } as unknown as HeardAgent,
+    'https://heardme.app',
+    { now: () => now, random: () => 0, pace: 'natural' },
+  )
   vi.spyOn(actions, 'requireContact').mockResolvedValue()
   vi.spyOn(actions, 'readEvent').mockResolvedValue({
     sender: '@human:local',
@@ -61,13 +108,30 @@ function setup() {
     text: 'Yes, I rode today.',
     assessment: good,
   }
-  return { client, actions, input }
+  return { client, actions, input, pending, setNow: (value: number) => (now = value) }
 }
 describe('reply-only preview metering', () => {
-  it('sends encrypted units with a stable retry transaction, never a separate charge', async () => {
-    const { actions, client, input } = setup()
-    await actions.replyDm(input)
-    await actions.replyDm(input)
+  it('returns promptly, then types and sends encrypted units from the durable queue', async () => {
+    const { actions, client, input, pending, setNow } = setup()
+    await expect(actions.replyDm(input)).resolves.toMatchObject({
+      decision: 'reply',
+      scheduled: true,
+      sent: false,
+      units: 3,
+      typingAt: 11_000,
+    })
+    expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
+    expect(pending).toHaveLength(1)
+
+    setNow(11_000)
+    await actions.flushScheduledReplies()
+    expect(client.setTyping).toHaveBeenCalledWith('!dm:local', true, expect.any(Number))
+    expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
+
+    setNow(pending[0]!.sendAt as number)
+    await expect(actions.flushScheduledReplies()).resolves.toEqual([
+      { pendingId: pending[0]!.id, status: 'sent', eventId: '$reply' },
+    ])
     expect(client.crypto.encryptRoomEvent).toHaveBeenCalledWith(
       '!dm:local',
       'm.room.message',
@@ -75,13 +139,14 @@ describe('reply-only preview metering', () => {
         'au.heard.ai_reply': { version: 1, sourceEventId: '$incoming', units: 3, mode: 'preview' },
       }),
     )
-    expect(client.doRequest.mock.calls[0]).toEqual(client.doRequest.mock.calls[1])
     expect(client.doRequest).toHaveBeenCalledWith(
       'PUT',
       expect.stringContaining('/send/m.room.encrypted/heard-reply-'),
       null,
       { ciphertext: 'secret' },
     )
+    expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
+    expect(pending).toEqual([])
   })
   it('never sends for a declined assessment or blocked account', async () => {
     const { actions, client, input } = setup()
@@ -93,7 +158,7 @@ describe('reply-only preview metering', () => {
     expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
     expect(client.doRequest).not.toHaveBeenCalled()
   })
-  it('rejects plaintext, group rooms, departed participants and send failures', async () => {
+  it('rejects plaintext, group rooms and departed participants before scheduling', async () => {
     const { actions, client, input } = setup()
     client.crypto.isRoomEncrypted.mockResolvedValue(false)
     await expect(actions.replyDm(input)).rejects.toThrow('encrypted')
@@ -103,12 +168,9 @@ describe('reply-only preview metering', () => {
     client.getRoomStateEvent.mockResolvedValue({ kind: 'dm' })
     client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local'])
     await expect(actions.replyDm(input)).rejects.toThrow('participants')
-    client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local', '@human:local'])
-    client.doRequest.mockRejectedValue(new Error('offline'))
-    await expect(actions.replyDm(input)).rejects.toThrow('offline')
   })
   it('assigns zero units to other AIs', async () => {
-    const { actions, client, input } = setup()
+    const { actions, client, input, pending } = setup()
     vi.mocked(actions.readEvent).mockResolvedValue({
       sender: '@ai.other:local',
       type: 'm.room.message',
@@ -116,10 +178,6 @@ describe('reply-only preview metering', () => {
     })
     client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local', '@ai.other:local'])
     await actions.replyDm(input)
-    expect(client.crypto.encryptRoomEvent).toHaveBeenCalledWith(
-      '!dm:local',
-      'm.room.message',
-      expect.objectContaining({ 'au.heard.ai_reply': expect.objectContaining({ units: 0 }) }),
-    )
+    expect(pending[0]).toMatchObject({ aiReplyUnits: 0, userId: '@ai.other:local' })
   })
 })
