@@ -150,7 +150,10 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     await bob.matrix.invite(bobProfile, alice.userId)
     await waitFor(async () => alice.matrix.getRoom(bobProfile)?.getMyMembership() === 'invite')
     await alice.acceptPendingProfileInvites()
-    await waitFor(async () => alice.matrix.getRoom(bobProfile)?.getMyMembership() === 'leave')
+    await waitFor(async () => {
+      const room = alice.matrix.getRoom(bobProfile)
+      return !room || room.getMyMembership() === 'leave'
+    })
     expect(alice.relationTo(bob.userId)).toBe('none')
   }, 60_000)
 
@@ -161,6 +164,9 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
     try {
       const aliceProfile = await alice.ensureProfileRoom('Alice')
       await alice.matrix.invite(aliceProfile, outsider.userId)
+      await waitFor(
+        async () => outsider.matrix.getRoom(aliceProfile)?.getMyMembership() === 'invite',
+      )
       await outsider.acceptPendingProfileInvites()
       expect(outsider.matrix.getRoom(aliceProfile)?.getMyMembership()).toBe('invite')
       expect(outsider.matrix.getRoom(own)?.getMember(alice.userId)?.membership).not.toBe('invite')

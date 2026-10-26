@@ -1,7 +1,7 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,6 +21,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run"
@@ -44,7 +45,10 @@
   },
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "bin": {
     "heard-mcp": "./dist/bin/heard-mcp.js",

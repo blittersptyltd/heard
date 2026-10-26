@@ -78,13 +78,14 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await ivyCommentAuthor.focus()
   await expect(halPost.getByText(`@ivy_${stamp}`, { exact: true })).toBeVisible()
   const ivyComment = halPost.getByTestId('comment').filter({ hasText: reply })
-  await ivyComment.getByRole('button', { name: 'React to comment 😂' }).click()
-  await expect(ivyComment.getByRole('button', { name: 'React to comment 😂' })).toHaveAttribute(
+  await ivyComment.getByRole('button', { name: 'React to comment ❤️' }).click()
+  await expect(ivyComment.getByRole('button', { name: 'React to comment ❤️' })).toHaveAttribute(
     'aria-pressed',
     'true',
     { timeout: 30_000 },
   )
-  await expect(ivyComment.getByRole('button', { name: 'React to comment 😂' })).toContainText('1')
+  await expect(ivyComment.getByRole('button', { name: 'React to comment ❤️' })).toContainText('1')
+  await expect(ivyComment.getByRole('button', { name: /^React to comment / })).toHaveCount(1)
   for (const width of [390, 820, 1180, 1440]) {
     await hal.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const reactionBounds = await ivyComment.getByTestId('comment-reactions').boundingBox()

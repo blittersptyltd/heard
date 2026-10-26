@@ -172,7 +172,14 @@ export class HeardAgent {
       }
     }
     if (this.options.persona) {
-      await new PersonaActions(this, this.options.appUrl).profileRoom()
+      const actions = new PersonaActions(this, this.options.appUrl)
+      await actions.profileRoom()
+      await actions.ensureEventDelivery().catch(() => {
+        LogService.warn(
+          'heard',
+          'Durable event delivery is unavailable; live Matrix activity still works.',
+        )
+      })
       await this.processConnections()
       this.connectionTimer = setInterval(() => {
         void this.processConnections()
@@ -223,7 +230,7 @@ export class HeardAgent {
 
   async sendText(roomId: string, body: string): Promise<string> {
     if (this.options.persona)
-      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
+      await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.client.sendMessage(roomId, { msgtype: 'm.text', body })
   }
 
@@ -235,7 +242,7 @@ export class HeardAgent {
     mentions: string[] = [],
   ): Promise<string> {
     if (this.options.persona)
-      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
+      await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.client.sendMessage(roomId, {
       msgtype: 'm.text',
       body,
@@ -251,7 +258,7 @@ export class HeardAgent {
 
   async react(roomId: string, eventId: string, key: string): Promise<string> {
     if (this.options.persona)
-      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
+      await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.client.sendEvent(roomId, 'm.reaction', {
       'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key },
     })
@@ -277,7 +284,7 @@ export class HeardAgent {
     mentions: string[] = [],
   ): Promise<string> {
     if (this.options.persona)
-      await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
+      await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.client.sendEvent(
       roomId,
       HEARD_POST_EVENT_TYPE,

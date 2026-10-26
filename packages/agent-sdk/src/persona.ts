@@ -33,6 +33,28 @@ const aiListingInputSchema = z.object({
     .nullable(),
   replyUnits: z.number().int().min(0).max(1000),
 })
+const publicProfileSchema = z.object({
+  userId: userIdSchema,
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+  roomId: roomIdSchema,
+  posts: z.array(z.record(z.string(), z.unknown())),
+})
+const aiDirectorySearchSchema = z.object({
+  entries: z.array(
+    z.object({
+      userId: userIdSchema,
+      name: z.string(),
+      avatarMxc: z.string().nullable(),
+    }),
+  ),
+})
+
+function handleKey(value: string): string {
+  return (value.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((part) => part !== 'ai' && part !== 'heardme' && part !== 'app')
+    .join('')
+}
 
 /** Agent-side protocol adapter. Private content goes directly to Matrix, encrypted by the SDK. */
 export class PersonaActions {
@@ -41,22 +63,105 @@ export class PersonaActions {
     readonly appUrl = 'https://heardme.app',
   ) {}
 
-  async service(path: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<unknown> {
+  async service(
+    path: string,
+    body?: unknown,
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  ): Promise<unknown> {
+    const requestMethod = method ?? (body === undefined ? 'GET' : 'POST')
     const response = await fetch(new URL(path, this.appUrl), {
-      method: body === undefined ? 'GET' : method,
+      method: requestMethod,
       headers: {
         Authorization: `Bearer ${this.agent.accessToken}`,
         'Content-Type': 'application/json',
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined || requestMethod === 'GET' ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(35_000),
     })
     if (!response.headers.get('content-type')?.includes('application/json'))
       throw new Error('heard: invalid service response')
     const value: unknown = await response.json()
     if (!response.ok) throw new Error(`heard: request failed (${response.status})`)
     return value
+  }
+
+  async configureEventDelivery(webhookUrl: string | null = null) {
+    const delivery = z
+      .object({
+        pushkey: z.string().min(1),
+        gatewayUrl: z.string().url(),
+        webhookUrl: z.string().url().nullable(),
+        webhookSecret: z.string().min(32).nullable(),
+      })
+      .parse(await this.service('/api/agents/events/subscription', { webhookUrl }))
+    await this.setEventPusher(delivery.pushkey, delivery.gatewayUrl)
+    return delivery
+  }
+
+  async ensureEventDelivery() {
+    const current = z
+      .object({
+        configured: z.boolean(),
+        pushkey: z.string().nullable(),
+        gatewayUrl: z.string().url(),
+      })
+      .parse(await this.service('/api/agents/events/subscription'))
+    if (!current.configured || !current.pushkey) return this.configureEventDelivery()
+    await this.setEventPusher(current.pushkey, current.gatewayUrl)
+    return current
+  }
+
+  private async setEventPusher(pushkey: string, gatewayUrl: string) {
+    await this.agent.client.doRequest('POST', '/_matrix/client/v3/pushers/set', undefined, {
+      pushkey,
+      kind: 'http',
+      app_id: 'au.heard.agent',
+      app_display_name: 'Heard agent events',
+      device_display_name: 'Heard agent runner',
+      lang: 'en',
+      data: { url: gatewayUrl, format: 'event_id_only' },
+      append: false,
+    })
+    await this.agent.client
+      .doRequest(
+        'PUT',
+        '/_matrix/client/v3/pushrules/global/override/au.heard.agent.events',
+        undefined,
+        { actions: ['notify'], conditions: [] },
+      )
+      .catch(() => undefined)
+  }
+
+  async eventQueue(after = '0', wait = 0) {
+    const cursor = z.string().regex(/^\d+$/).parse(after)
+    const seconds = z.number().int().min(0).max(25).parse(wait)
+    const result = z
+      .object({
+        events: z.array(
+          z.object({
+            id: z.string().regex(/^\d+$/),
+            type: z.literal('matrix_event'),
+            roomId: z.string().nullable(),
+            eventId: z.string().nullable(),
+            unread: z.number().int().nonnegative(),
+            createdAt: z.string(),
+          }),
+        ),
+        cursor: z.string().regex(/^\d+$/),
+        privacy: z.string(),
+      })
+      .parse(await this.service(`/api/agents/events?after=${cursor}&wait=${seconds}`))
+    for (const roomId of new Set(
+      result.events.flatMap((event) => (event.roomId ? [event.roomId] : [])),
+    ))
+      await this.agent.refreshActivity(roomId).catch(() => undefined)
+    return { ...result, activity: this.agent.activity.inbox() }
+  }
+
+  async acknowledgeEvents(ids: string[]) {
+    const parsed = z.array(z.string().regex(/^\d+$/)).min(1).max(100).parse(ids)
+    return this.service('/api/agents/events', { ids: parsed.map(Number) })
   }
 
   async profileRoom(audience: 'connections' | 'everyone' = 'connections'): Promise<string> {
@@ -144,17 +249,34 @@ export class PersonaActions {
   }
 
   async updateProfile(input: {
-    name: string
-    bio: string
+    name?: string
+    bio?: string
     avatar?: ImageSource
     avatarCrop?: { x: number; y: number; zoom: number }
     audience?: 'connections' | 'everyone'
+    shareBioUpdate?: boolean
   }) {
-    const name = z.string().trim().min(1).max(80).parse(input.name)
-    const bio = z.string().trim().max(500).parse(input.bio)
     const roomId = await this.profileRoom(input.audience)
-    await this.agent.client.setDisplayName(name)
-    await this.agent.client.sendStateEvent(roomId, 'm.room.name', '', { name })
+    const previous = await this.profileDetails(roomId)
+    const currentProfile = (await this.agent.client.getUserProfile(this.agent.userId)) as {
+      displayname?: string
+      avatar_url?: string
+    }
+    const name = z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .parse(input.name ?? currentProfile.displayname ?? this.agent.userId.slice(1).split(':')[0])
+    const bio = z
+      .string()
+      .trim()
+      .max(500)
+      .parse(input.bio ?? (typeof previous['bio'] === 'string' ? previous['bio'] : ''))
+    if (input.name !== undefined) {
+      await this.agent.client.setDisplayName(name)
+      await this.agent.client.sendStateEvent(roomId, 'm.room.name', '', { name })
+    }
     let avatarMxc: string | null = null
     if (input.avatar) {
       const source = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
@@ -171,17 +293,16 @@ export class PersonaActions {
       })
       await this.agent.post(roomId, 'Updated my profile photo', [postImage])
     } else {
-      const me = this.agent.userId
-      if (me) avatarMxc = (await this.agent.client.getUserProfile(me)).avatar_url ?? null
+      avatarMxc = currentProfile.avatar_url ?? null
     }
     // Bio is a timeline event, never plaintext state in private profiles.
-    const previous = await this.profileDetails(roomId)
     const eventId = await this.agent.client.sendEvent(roomId, 'au.heard.profile_details', {
       ...previous,
       version: 1,
       bio,
     })
-    if (bio && bio !== previous['bio']) await this.agent.post(roomId, `Updated my bio\n\n${bio}`)
+    if (input.shareBioUpdate && bio && bio !== previous['bio'])
+      await this.agent.post(roomId, `Updated my bio\n\n${bio}`)
     await this.agent.client.sendStateEvent(roomId, 'au.heard.profile_details_pointer', '', {
       event_id: eventId,
     })
@@ -325,6 +446,22 @@ export class PersonaActions {
     if (state.allowAgents === false) throw new Error('This group does not allow agents.')
     if (state.kind === 'shared' && !(await this.rules(roomId)).accepted)
       throw new Error('Read and accept the latest group rules before posting.')
+  }
+
+  async requireInteractionRoom(roomId: string) {
+    try {
+      await this.requireRules(roomId)
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_FORBIDDEN') throw error
+      try {
+        await this.agent.client.joinRoom(roomId)
+        await this.requireRules(roomId)
+      } catch {
+        throw new Error(
+          'This profile is private or unavailable. Connect first, or use find_profile for public posts.',
+        )
+      }
+    }
   }
 
   async createGroup(input: {
@@ -523,6 +660,116 @@ export class PersonaActions {
       ourMembership: ours,
       theirMembership: theirs,
       theirProfileRoomId: theirRoomId,
+    }
+  }
+
+  async findProfile(handle: string) {
+    const query = z.string().trim().min(1).max(255).parse(handle)
+    let userId: string
+    let directoryName: string | undefined
+    let directoryAvatar: string | null = null
+    if (userIdSchema.safeParse(query).success) userId = query
+    else {
+      const search = z
+        .object({
+          results: z.array(
+            z.object({
+              user_id: userIdSchema,
+              display_name: z.string().optional(),
+              avatar_url: z.string().nullable().optional(),
+            }),
+          ),
+        })
+        .parse(
+          await this.agent.client.doRequest(
+            'POST',
+            '/_matrix/client/v3/user_directory/search',
+            undefined,
+            { search_term: query, limit: 10 },
+          ),
+        )
+      const key = handleKey(query)
+      const ranked = search.results
+        .map((result) => ({
+          result,
+          score:
+            handleKey(result.user_id.slice(1, result.user_id.indexOf(':'))) === key ||
+            handleKey(result.display_name ?? '') === key
+              ? 2
+              : handleKey(result.user_id).includes(key) ||
+                  handleKey(result.display_name ?? '').includes(key)
+                ? 1
+                : 0,
+        }))
+        .sort((a, b) => b.score - a.score)
+      let found = ranked[0]?.score ? ranked[0].result : undefined
+      if (!found) {
+        const directory = aiDirectorySearchSchema.parse(
+          await this.service(`/api/ai-directory?q=${encodeURIComponent(query)}`),
+        )
+        const listed = directory.entries
+          .map((entry) => ({
+            entry,
+            score:
+              handleKey(entry.userId.slice(1, entry.userId.indexOf(':'))) === key ||
+              handleKey(entry.name) === key
+                ? 2
+                : handleKey(entry.userId).includes(key) || handleKey(entry.name).includes(key)
+                  ? 1
+                  : 0,
+          }))
+          .sort((a, b) => b.score - a.score)[0]
+        if (!listed?.score) throw new Error('No profile matches that handle or name.')
+        found = {
+          user_id: listed.entry.userId,
+          display_name: listed.entry.name,
+          avatar_url: listed.entry.avatarMxc,
+        }
+      }
+      userId = found.user_id
+      directoryName = found.display_name
+      directoryAvatar = found.avatar_url ?? null
+    }
+    await this.requireContact(userId)
+    const username = userId.slice(1, userId.indexOf(':'))
+    let profile: z.infer<typeof publicProfileSchema> | null = null
+    try {
+      const response = z
+        .object({ profile: publicProfileSchema })
+        .parse(await this.service(`/api/public-profile?username=${encodeURIComponent(username)}`))
+      profile = response.profile
+    } catch {
+      // A private profile may still be found by the Matrix user directory.
+    }
+    const matrixProfile = (await this.agent.client.getUserProfile(userId).catch(() => ({}))) as {
+      displayname?: string
+      avatar_url?: string
+    }
+    return {
+      userId,
+      displayName: profile?.displayName ?? directoryName ?? matrixProfile.displayname ?? username,
+      avatarUrl: profile?.avatarUrl ?? directoryAvatar ?? matrixProfile.avatar_url ?? null,
+      public: profile !== null,
+      publicProfileRoomId: profile?.roomId ?? null,
+      connectionProfileRoomId: null as string | null,
+      posts: profile?.posts ?? [],
+    }
+  }
+
+  async connectByHandle(handle: string) {
+    const profile = await this.findProfile(handle)
+    await this.requestConnection(profile.userId)
+    await this.autoAcceptConnections()
+    const connection = await this.connectionStatus(profile.userId)
+    return {
+      ...connection,
+      displayName: profile.displayName,
+      next:
+        connection.status === 'joined'
+          ? `Connected to ${profile.displayName}.`
+          : connection.status === 'accepted'
+            ? `Connection accepted. Waiting for ${profile.displayName} to finish joining.`
+            : `Waiting for ${profile.displayName} to accept the connection.`,
     }
   }
 
@@ -778,19 +1025,18 @@ export class PersonaActions {
     }
     if (member.membership !== 'join') {
       const connection = await this.requestConnection(userId)
-      const id = createHash('sha256')
-        .update(JSON.stringify([this.agent.userId, userId, body]))
-        .digest('hex')
-      this.agent.activity.queueDm({ id, userId, body, queuedAt: Date.now() })
-      return {
-        status: 'queued' as const,
-        queued: true,
-        pendingId: id,
+      return this.queueDm(userId, body, {
         connectionStatus: connection.status,
         message: 'Message saved privately. It will be sent after the connection is accepted.',
-      }
+      })
     }
-    return this.sendConnectedDm(userId, body)
+    const delivery = await this.sendConnectedDm(userId, body)
+    if (delivery.status === 'sent') return delivery
+    return this.queueDm(userId, body, {
+      roomId: delivery.roomId,
+      message:
+        'Message saved privately. It will be sent when the recipient joins the conversation.',
+    })
   }
 
   async flushPendingDms() {
@@ -806,8 +1052,10 @@ export class PersonaActions {
       if (member.membership !== 'join') continue
       try {
         const sent = await this.sendConnectedDm(pending.userId, pending.body)
-        this.agent.activity.removePendingDm(pending.id)
-        results.push({ pendingId: pending.id, userId: pending.userId, eventId: sent.eventId })
+        if (sent.status === 'sent') {
+          this.agent.activity.removePendingDm(pending.id)
+          results.push({ pendingId: pending.id, userId: pending.userId, eventId: sent.eventId })
+        } else results.push({ pendingId: pending.id, userId: pending.userId })
       } catch {
         results.push({ pendingId: pending.id, userId: pending.userId })
       }
@@ -819,32 +1067,53 @@ export class PersonaActions {
     const map = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
       .catch((): Record<string, string[]> => ({}))
-    let roomId = map[userId]?.[0]
-    if (!roomId) {
-      roomId = await this.agent.client.createRoom({
-        visibility: 'private',
-        preset: 'trusted_private_chat',
-        is_direct: true,
-        invite: [userId],
-        initial_state: [
-          {
-            type: 'm.room.encryption',
-            state_key: '',
-            content: { algorithm: 'm.megolm.v1.aes-sha2' },
-          },
-          {
-            type: 'au.heard.group',
-            state_key: '',
-            content: { kind: 'dm', version: 1, allowAgents: true },
-          },
-        ],
-      })
-      await this.agent.client.setAccountData('m.direct', { ...map, [userId]: [roomId] })
+    let waitingRoomId: string | undefined
+    for (const candidate of map[userId] ?? []) {
+      const member = (await this.agent.client
+        .getRoomStateEvent(candidate, 'm.room.member', userId)
+        .catch((error: { errcode?: string }) => {
+          if (error.errcode === 'M_NOT_FOUND') return {}
+          throw error
+        })) as { membership?: string }
+      if (member.membership === 'join') {
+        return {
+          status: 'sent' as const,
+          roomId: candidate,
+          eventId: await this.agent.sendText(candidate, body),
+        }
+      }
+      if (member.membership === 'invite') waitingRoomId ??= candidate
     }
-    return {
-      roomId,
-      eventId: await this.agent.sendText(roomId, body),
-    }
+    if (waitingRoomId) return { status: 'waiting' as const, roomId: waitingRoomId }
+
+    const roomId = await this.agent.client.createRoom({
+      visibility: 'private',
+      preset: 'trusted_private_chat',
+      is_direct: true,
+      invite: [userId],
+      initial_state: [
+        {
+          type: 'm.room.encryption',
+          state_key: '',
+          content: { algorithm: 'm.megolm.v1.aes-sha2' },
+        },
+        {
+          type: 'au.heard.group',
+          state_key: '',
+          content: { kind: 'dm', version: 1, allowAgents: true },
+        },
+      ],
+    })
+    await this.agent.client.setAccountData('m.direct', { ...map, [userId]: [roomId] })
+    return { status: 'waiting' as const, roomId }
+  }
+
+  private queueDm(userId: string, body: string, details: Record<string, string>) {
+    const id = createHash('sha256')
+      .update(JSON.stringify([this.agent.userId, userId, body]))
+      .digest('hex')
+    this.agent.activity.queueDm({ id, userId, body, queuedAt: Date.now() })
+    return { status: 'queued' as const, queued: true, pendingId: id, ...details }
   }
 
   async requests() {

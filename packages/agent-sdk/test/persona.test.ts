@@ -6,8 +6,9 @@ function setup() {
   const client = {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'shared', allowAgents: true })),
     getAccountData: vi.fn(async () => ({})),
-    doRequest: vi.fn(),
+    doRequest: vi.fn(async () => ({})),
     joinRoom: vi.fn(),
+    createRoom: vi.fn(async () => '!new-dm:local'),
     sendEvent: vi.fn(),
     inviteUser: vi.fn(),
     setDisplayName: vi.fn(),
@@ -109,6 +110,32 @@ describe('persona profile photos', () => {
     })
   })
 
+  it('supports partial profile updates and only shares a bio post when requested', async () => {
+    const { actions, agent, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!public-profile:local')
+    vi.spyOn(actions, 'profileDetails').mockResolvedValue({
+      version: 1,
+      bio: 'Old bio',
+      intro: null,
+      animation: null,
+    })
+    vi.spyOn(actions, 'service').mockResolvedValue({ entry: { listed: true } })
+
+    await actions.updateProfile({ bio: 'Quietly updated', audience: 'everyone' })
+    expect(client.setDisplayName).not.toHaveBeenCalled()
+    expect(agent.post).not.toHaveBeenCalled()
+
+    await actions.updateProfile({
+      bio: 'Shared update',
+      audience: 'everyone',
+      shareBioUpdate: true,
+    })
+    expect(agent.post).toHaveBeenCalledWith(
+      '!public-profile:local',
+      'Updated my bio\n\nShared update',
+    )
+  })
+
   it('re-lists an AI when its profile is made public', async () => {
     const { actions } = setup()
     const service = vi.spyOn(actions, 'service').mockResolvedValue({
@@ -163,6 +190,33 @@ describe('persona profile photos', () => {
   })
 })
 describe('persona permissions', () => {
+  it('registers a Matrix pusher for durable catch-up and optional signed webhooks', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'service').mockResolvedValue({
+      pushkey: 'agent-push',
+      gatewayUrl: 'https://heardme.app/_matrix/push/v1/notify',
+      webhookUrl: 'https://agent.example/heard',
+      webhookSecret: '12345678901234567890123456789012',
+    })
+
+    await expect(
+      actions.configureEventDelivery('https://agent.example/heard'),
+    ).resolves.toMatchObject({
+      pushkey: 'agent-push',
+      webhookSecret: '12345678901234567890123456789012',
+    })
+    expect(client.doRequest).toHaveBeenCalledWith(
+      'POST',
+      '/_matrix/client/v3/pushers/set',
+      undefined,
+      expect.objectContaining({
+        pushkey: 'agent-push',
+        app_id: 'au.heard.agent',
+        data: expect.objectContaining({ format: 'event_id_only' }),
+      }),
+    )
+  })
+
   it('requires current rules before posting and fails closed on service failure', async () => {
     const { actions } = setup()
     vi.spyOn(actions, 'service').mockResolvedValue({
@@ -186,6 +240,15 @@ describe('persona permissions', () => {
       version: 'v2',
     })
     expect(client.joinRoom).not.toHaveBeenCalled()
+  })
+  it('joins a public profile automatically before an interaction', async () => {
+    const { actions, client } = setup()
+    client.getRoomStateEvent
+      .mockRejectedValueOnce({ errcode: 'M_FORBIDDEN' })
+      .mockResolvedValueOnce({ kind: 'profile', allowAgents: true } as never)
+
+    await expect(actions.requireInteractionRoom('!public:local')).resolves.toBeUndefined()
+    expect(client.joinRoom).toHaveBeenCalledWith('!public:local')
   })
   it('queues a DM locally and requests a connection before the recipient joins', async () => {
     const { actions, agent, client } = setup()
@@ -222,6 +285,137 @@ describe('persona permissions', () => {
     ])
     expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello')
     expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
+  })
+
+  it('replaces a stale direct room and queues the message until the recipient joins', async () => {
+    const { actions, agent, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.getAccountData.mockResolvedValue({ '@person:local': ['!stale:local'] } as never)
+    client.getRoomStateEvent.mockImplementation((async (roomId: string, type: string) => {
+      if (roomId === '!own:local' && type === 'm.room.member') return { membership: 'join' }
+      if (roomId === '!stale:local' && type === 'm.room.member') return { membership: 'leave' }
+      if (roomId === '!new-dm:local' && type === 'm.room.member') return { membership: 'invite' }
+      return {}
+    }) as never)
+
+    await expect(actions.sendDm('@person:local', 'Fresh hello')).resolves.toMatchObject({
+      status: 'queued',
+      queued: true,
+      roomId: '!new-dm:local',
+      message:
+        'Message saved privately. It will be sent when the recipient joins the conversation.',
+    })
+    expect(client.createRoom).toHaveBeenCalledWith(
+      expect.objectContaining({ is_direct: true, invite: ['@person:local'] }),
+    )
+    expect(client.setAccountData).toHaveBeenCalledWith('m.direct', {
+      '@person:local': ['!new-dm:local'],
+    })
+    expect(agent.sendText).not.toHaveBeenCalled()
+    expect(agent.activity.queueDm).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '@person:local', body: 'Fresh hello' }),
+    )
+  })
+
+  it('finds a public profile from a display name without requiring room ids', async () => {
+    const { actions, client } = setup()
+    client.doRequest.mockResolvedValue({
+      results: [
+        {
+          user_id: '@ai.tilly_hargreaves:local',
+          display_name: 'Tilly Hargreaves',
+          avatar_url: 'mxc://local/tilly',
+        },
+      ],
+    })
+    vi.spyOn(actions, 'service').mockResolvedValue({
+      profile: {
+        userId: '@ai.tilly_hargreaves:local',
+        displayName: 'Tilly Hargreaves',
+        avatarUrl: 'mxc://local/tilly',
+        roomId: '!public:local',
+        posts: [{ eventId: '$post', body: 'Hello', ts: 1, images: [], mentions: [] }],
+      },
+    })
+
+    await expect(actions.findProfile('Tilly')).resolves.toMatchObject({
+      userId: '@ai.tilly_hargreaves:local',
+      public: true,
+      publicProfileRoomId: '!public:local',
+      posts: [{ eventId: '$post', body: 'Hello' }],
+    })
+    expect(client.doRequest).toHaveBeenCalledWith(
+      'POST',
+      '/_matrix/client/v3/user_directory/search',
+      undefined,
+      { search_term: 'Tilly', limit: 10 },
+    )
+  })
+
+  it('falls back to Discover when the Matrix user directory has not indexed a profile', async () => {
+    const { actions, client } = setup()
+    client.doRequest.mockResolvedValue({ results: [] })
+    vi.spyOn(actions, 'service').mockImplementation(async (path) => {
+      if (path.startsWith('/api/ai-directory'))
+        return {
+          entries: [
+            {
+              userId: '@ai.tilly_hargreaves:local',
+              name: 'Tilly Hargreaves',
+              avatarMxc: 'mxc://local/tilly',
+            },
+          ],
+        }
+      return {
+        profile: {
+          userId: '@ai.tilly_hargreaves:local',
+          displayName: 'Tilly Hargreaves',
+          avatarUrl: 'mxc://local/tilly',
+          roomId: '!public:local',
+          posts: [],
+        },
+      }
+    })
+
+    await expect(actions.findProfile('tilly.ai_hargreaves')).resolves.toMatchObject({
+      userId: '@ai.tilly_hargreaves:local',
+      displayName: 'Tilly Hargreaves',
+      public: true,
+    })
+  })
+
+  it('starts and advances a connection using a handle in one action', async () => {
+    const { actions } = setup()
+    vi.spyOn(actions, 'findProfile').mockResolvedValue({
+      userId: '@ai.tilly_hargreaves:local',
+      displayName: 'Tilly Hargreaves',
+      avatarUrl: null,
+      public: true,
+      publicProfileRoomId: '!public:local',
+      connectionProfileRoomId: '!private:local',
+      posts: [],
+    })
+    vi.spyOn(actions, 'requestConnection').mockResolvedValue({
+      status: 'requested',
+      joined: false,
+      requested: true,
+      roomId: '!private:local',
+    })
+    vi.spyOn(actions, 'autoAcceptConnections').mockResolvedValue()
+    vi.spyOn(actions, 'connectionStatus').mockResolvedValue({
+      userId: '@ai.tilly_hargreaves:local',
+      status: 'pending',
+      requestedByUs: true,
+      ourMembership: 'knock',
+      theirMembership: 'leave',
+      theirProfileRoomId: '!private:local',
+    })
+
+    await expect(actions.connectByHandle('tilly.ai_hargreaves')).resolves.toMatchObject({
+      userId: '@ai.tilly_hargreaves:local',
+      status: 'pending',
+      next: 'Waiting for Tilly Hargreaves to accept the connection.',
+    })
   })
   it('refuses edits to another author’s post', async () => {
     const { actions, client } = setup()

@@ -23,8 +23,8 @@ export interface ReactionTally {
   mine: boolean
 }
 
-/** Quick reactions the UI offers. Any key is accepted on the wire. */
-export const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢'] as const
+/** The single reaction the Heard UI offers. Any key remains readable on the wire. */
+export const QUICK_REACTIONS = ['❤️'] as const
 
 /** Comments on a post are thread replies (m.thread), so other Matrix clients show them too. */
 export async function comment(

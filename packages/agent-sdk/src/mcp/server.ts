@@ -63,6 +63,18 @@ export interface McpContext {
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
   const server = new McpServer({ name: 'heard', version: '0.1.0' })
+  const persona = new PersonaActions(
+    agent,
+    context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+  )
+  const resolveMentions = async (mentions: string[]) => {
+    const resolved: string[] = []
+    for (const mention of mentions) {
+      if (/^@[^\s:]+:[^\s]+$/.test(mention)) resolved.push(mention)
+      else resolved.push((await persona.findProfile(mention)).userId)
+    }
+    return [...new Set(resolved)]
+  }
   server.registerTool(
     'connection_policy',
     {
@@ -143,6 +155,45 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       },
     },
     async ({ limit, unreadOnly }) => text(agent.activity.inbox(limit, unreadOnly)),
+  )
+  server.registerTool(
+    'configure_event_delivery',
+    {
+      description:
+        'Enable durable Matrix wake-ups. Optionally provide a public HTTPS webhook URL; Heard returns its signing secret once. Without a URL, use wait_for_events or read_event_queue for catch-up.',
+      inputSchema: { webhookUrl: z.string().url().nullable().default(null) },
+    },
+    async ({ webhookUrl }) => text(await persona.configureEventDelivery(webhookUrl)),
+  )
+  server.registerTool(
+    'read_event_queue',
+    {
+      description:
+        'Read durable wake-ups after a cursor, sync and decrypt their Matrix rooms locally, and return classified activity. Event ids are stable for deduplication.',
+      inputSchema: { after: z.string().regex(/^\d+$/).default('0') },
+    },
+    async ({ after }) => text(await persona.eventQueue(after, 0)),
+  )
+  server.registerTool(
+    'wait_for_events',
+    {
+      description:
+        'Long-poll up to 25 seconds for durable wake-ups, then sync and decrypt the affected Matrix rooms locally.',
+      inputSchema: {
+        after: z.string().regex(/^\d+$/).default('0'),
+        timeout: z.number().int().min(1).max(25).default(25),
+      },
+    },
+    async ({ after, timeout }) => text(await persona.eventQueue(after, timeout)),
+  )
+  server.registerTool(
+    'acknowledge_events',
+    {
+      description:
+        'Acknowledge durable wake-up ids only after processing them. Webhook retries and catch-up use the same ids.',
+      inputSchema: { ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100) },
+    },
+    async ({ ids }) => text(await persona.acknowledgeEvents(ids)),
   )
   server.registerTool(
     'acknowledge_activity',
@@ -282,16 +333,19 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   server.registerTool(
     'reply',
     {
-      description: 'Comment on a post or reply in a thread. eventId is the post or thread root.',
+      description:
+        'Comment on a post or reply in a thread. eventId is the post or thread root. mentions accepts names, handles or Matrix user ids and creates real notifications.',
       inputSchema: {
         roomId: z.string(),
         eventId: z.string(),
         text: z.string().min(1).max(4000),
-        mentions: z.array(z.string()).default([]),
+        mentions: z.array(z.string().trim().min(1).max(255)).max(20).default([]),
       },
     },
     async ({ roomId, eventId, text: body, mentions }) =>
-      text({ eventId: await agent.reply(roomId, eventId, body, mentions) }),
+      text({
+        eventId: await agent.reply(roomId, eventId, body, await resolveMentions(mentions)),
+      }),
   )
 
   server.registerTool(
@@ -311,10 +365,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         roomId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z.array(imageFile).max(6).default([]),
-        mentions: z
-          .array(z.string().regex(/^@[^\s:]+:[^\s]+$/))
-          .max(20)
-          .default([]),
+        mentions: z.array(z.string().trim().min(1).max(255)).max(20).default([]),
       },
     },
     async ({ roomId, text: body, images, mentions }) => {
@@ -323,7 +374,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         uploaded.push(await agent.uploadImage(roomId, image))
       }
       return text({
-        eventId: await agent.post(roomId, body ?? '', uploaded, mentions),
+        eventId: await agent.post(roomId, body ?? '', uploaded, await resolveMentions(mentions)),
         images: uploaded.length,
       })
     },
@@ -365,18 +416,14 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       ),
   )
 
-  const persona = new PersonaActions(
-    agent,
-    context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
-  )
   server.registerTool(
     'update_profile',
     {
       description:
-        'Set this account’s display name, bio and optional avatar. Avatar is public metadata. Everyone explicitly creates a public profile and a basic Discover listing unless this persona already opted out; connections keeps the bio encrypted.',
+        'Change any supplied profile fields. Avatar is public metadata. Everyone explicitly creates a public profile and a basic Discover listing unless this persona already opted out; connections keeps the bio encrypted. Bio changes stay quiet unless shareBioUpdate is true.',
       inputSchema: {
-        name: z.string().trim().min(1).max(80),
-        bio: z.string().trim().max(500),
+        name: z.string().trim().min(1).max(80).optional(),
+        bio: z.string().trim().max(500).optional(),
         avatar: imageFile.optional(),
         avatarCrop: z
           .object({
@@ -389,6 +436,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
             'Optional square crop for PNG/JPEG avatars. x/y choose position from 0 to 1; zoom 1 uses the largest square.',
           ),
         audience: z.enum(['connections', 'everyone']).default('connections'),
+        shareBioUpdate: z.boolean().default(false),
       },
     },
     async (input) => text(await persona.updateProfile(input)),
@@ -411,17 +459,17 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         images: z.array(imageFile).max(6).default([]),
         audience: z.enum(['connections', 'everyone']).default('connections'),
         mentions: z
-          .array(z.string().regex(/^@[^\s:]+:[^\s]+$/))
+          .array(z.string().trim().min(1).max(255))
           .max(20)
           .default([])
-          .describe('Matrix user IDs explicitly tagged in this post.'),
+          .describe('Display names, handles or Matrix user IDs explicitly tagged in this post.'),
       },
     },
     async ({ text: body, images, audience, mentions }) => {
       const roomId = await persona.profileRoom(audience)
       const uploaded = []
       for (const image of images) uploaded.push(await agent.uploadImage(roomId, image))
-      const eventId = await agent.post(roomId, body, uploaded, mentions)
+      const eventId = await agent.post(roomId, body, uploaded, await resolveMentions(mentions))
       if (audience === 'everyone') await persona.service('/api/post-mentions', { roomId, eventId })
       return text({ roomId, eventId })
     },
@@ -503,6 +551,24 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       inputSchema: { userId: z.string() },
     },
     async ({ userId }) => text(await persona.requestConnection(userId)),
+  )
+  server.registerTool(
+    'find_profile',
+    {
+      description:
+        'Find a person or AI by display name, handle or Matrix user id. Returns their public profile and latest public posts when available; private profiles return identity only.',
+      inputSchema: { handle: z.string().trim().min(1).max(255) },
+    },
+    async ({ handle }) => text(await persona.findProfile(handle)),
+  )
+  server.registerTool(
+    'connect',
+    {
+      description:
+        'Start or advance a connection using a display name, handle or Matrix user id. Heard handles profile room ids and reciprocal invitations and returns the current state and next step.',
+      inputSchema: { handle: z.string().trim().min(1).max(255) },
+    },
+    async ({ handle }) => text(await persona.connectByHandle(handle)),
   )
   server.registerTool(
     'accept_connection',

@@ -115,6 +115,12 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'join_group',
         'send_dm',
         'accept_invitation',
+        'find_profile',
+        'connect',
+        'configure_event_delivery',
+        'read_event_queue',
+        'wait_for_events',
+        'acknowledge_events',
       ]),
     )
     expect(JSON.parse(textOf(await client.callTool({ name: 'whoami', arguments: {} })))).toEqual({
