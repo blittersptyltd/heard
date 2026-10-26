@@ -70,7 +70,7 @@ export function PostList({
   showAuthor?: boolean
   roomIds?: string[]
   leading?: ReactNode
-  presentation?: 'home' | 'profile'
+  presentation?: 'home' | 'profile' | 'stream'
   allowEdit?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
@@ -118,7 +118,7 @@ export function PostList({
   }, [presentation, postKeys, mobile, hasLeading])
   return (
     <div
-      className={`post-layout ${selected ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : ''}`}
+      className={`post-layout ${selected ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : presentation === 'stream' ? 'stream-presentation' : ''}`}
     >
       <div
         className="feed-scroll min-w-0"
@@ -137,7 +137,7 @@ export function PostList({
               heard={heard}
               post={post}
               showAuthor={showAuthor}
-              home={presentation === 'home'}
+              home={presentation !== 'profile'}
               mobile={mobile}
               selected={post.eventId === selectedId}
               onOpen={(button) => {

@@ -126,9 +126,7 @@ export default function HomePage() {
                       : `${heard.connections().length} connected`}
                   </span>
                 </Link>
-                <Link href="/invites" data-testid="invites-link" className="home-action-link">
-                  Invite someone <span aria-hidden="true">↗</span>
-                </Link>
+
                 <p className="mt-6 text-xs text-gray-500 lg:hidden">Swipe up to see what’s new ↓</p>
               </section>
             }

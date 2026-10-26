@@ -16,6 +16,9 @@ import {
   feed,
   comment,
   groupJoinMode,
+  groupFeed,
+  isFavouriteGroup,
+  setGroupFavourite,
   groupJoinRequests,
   groupLinkAlias,
   groupMembers,
@@ -115,6 +118,22 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     })
     expect(feed(bob.matrix)).toContainEqual(expect.objectContaining({ eventId: posted }))
     expect(feed(alice.matrix).some((p) => p.eventId === posted)).toBe(false)
+    // Favourites are account-private, persisted by the server and include other members' posts.
+    await setGroupFavourite(alice.matrix, roomId, true)
+    await waitFor(async () => isFavouriteGroup(room))
+    expect((await alice.matrix.getRoomTags(roomId)).tags).toHaveProperty('m.favourite')
+    expect(isFavouriteGroup(bob.matrix.getRoom(roomId)!)).toBe(false)
+    expect(groupFeed(alice.matrix, true, 'new')).toContainEqual(
+      expect.objectContaining({ eventId: posted }),
+    )
+    await setGroupFavourite(alice.matrix, roomId, false)
+    await waitFor(async () => !isFavouriteGroup(room))
+    expect((await alice.matrix.getRoomTags(roomId)).tags).not.toHaveProperty('m.favourite')
+    expect(groupFeed(alice.matrix, true, 'new').some((p) => p.eventId === posted)).toBe(false)
+    await expect(
+      setGroupFavourite(alice.matrix, await alice.ensureProfileRoom(), true),
+    ).rejects.toThrow('Join this group')
+
     await comment(bob.matrix, roomId, posted, 'A reply, not another card')
     await waitFor(async () =>
       room
@@ -173,9 +192,13 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     expect(await joinGroupByLink(agent.matrix, newLink)).toEqual({ status: 'joined', roomId })
     await alice.waitForMember(roomId, agent.userId)
 
+    await setGroupFavourite(bob.matrix, roomId, true)
+    await waitFor(async () => isFavouriteGroup(bob.matrix.getRoom(roomId)!))
     // bob leaves: the server refuses him the room's later history.
     await leaveGroup(bob.matrix, roomId)
     await waitFor(async () => room.getMember(bob.userId)?.membership === 'leave')
+    expect(groupFeed(bob.matrix, true, 'new').some((p) => p.roomId === roomId)).toBe(false)
+    await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this group')
     await alice.sendText(roomId, 'after bob left')
     const res = await fetch(
       `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=5`,

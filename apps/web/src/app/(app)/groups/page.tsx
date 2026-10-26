@@ -1,77 +1,139 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState, type FormEvent } from 'react'
-import { groups, type HeardClient } from '@heard/core'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState, type FormEvent } from 'react'
+import {
+  groups,
+  isFavouriteGroup,
+  sortedGroups,
+  acceptGroupHistory,
+  type GroupFeedSort,
+  type HeardClient,
+  type HeardPost,
+} from '@heard/core'
 import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
-import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { useGroupFeed } from '@/lib/client/use-feed'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
-import { useMediaUrl } from '@/lib/client/media'
-import { AppHeader } from '@/components/app-header'
+import { SettingsShell } from '@/components/settings-shell'
+import { GroupCard } from '@/components/group-card'
+import { PostList } from '@/components/post-list'
 
-function GroupCard({ entry, heard }: { entry: DirectoryEntry; heard: HeardClient }) {
-  const image = useMediaUrl(heard, entry.imageMxc, 512)
-  const joined = heard.matrix.getRoom(entry.roomId)?.getMyMembership() === 'join'
+const SORTS: { value: GroupFeedSort; label: string; description: string }[] = [
+  { value: 'new', label: 'New', description: 'Newest posts first.' },
+  {
+    value: 'active',
+    label: 'Active',
+    description: 'Latest posts, edits, comments and reactions first.',
+  },
+  {
+    value: 'hot',
+    label: 'Hot',
+    description: 'Recent engagement, with newer posts given more weight.',
+  },
+  {
+    value: 'top',
+    label: 'Top all time',
+    description: 'Most reactions and comments, with no date limit.',
+  },
+]
+
+function CombinedPosts({
+  heard,
+  favouritesOnly,
+  posts,
+}: {
+  heard: HeardClient
+  favouritesOnly: boolean
+  posts: HeardPost[]
+}) {
+  const rooms = groups(heard.matrix).filter((room) => !favouritesOnly || isFavouriteGroup(room))
+  const scope = JSON.stringify(rooms.map((room) => room.roomId).sort())
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        for (const id of JSON.parse(scope) as string[]) await acceptGroupHistory(heard.matrix, id)
+        if (active) setError('')
+      } catch {
+        if (active) setError('Some shared history could not be opened.')
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [heard, scope, retry])
   return (
-    <article
-      data-testid="directory-group"
-      className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
-    >
-      {image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL
-        <img src={image} alt="" className="h-40 w-full object-cover" />
-      ) : (
-        <div className="flex h-40 items-center justify-center bg-stone-100 text-5xl text-stone-500 dark:bg-gray-800">
-          {entry.name.charAt(0).toUpperCase()}
-        </div>
+    <>
+      <p className="text-sm text-gray-500">
+        Posts from {rooms.length} {rooms.length === 1 ? 'group' : 'groups'}. Rankings update as
+        older history loads.
+      </p>
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <button className="underline" onClick={() => setRetry((n) => n + 1)}>
+            Try again
+          </button>
+        </p>
       )}
-      <div className="space-y-3 p-5">
-        <h2 className="text-xl font-semibold">{entry.name}</h2>
-        <p className="whitespace-pre-wrap break-words text-sm text-gray-600 dark:text-gray-300">
-          {entry.description || 'A shared space for your people.'}
+      {rooms.length === 0 ? (
+        <p className="rounded-2xl border border-dashed p-6">
+          {favouritesOnly
+            ? 'Star a group in Your groups to see its posts here.'
+            : 'Join a group to see its posts here.'}
         </p>
-        <p className="text-xs text-gray-500">
-          {entry.joinMode === 'open' ? 'Open to join' : 'Admin approval'} · Encrypted posts
-        </p>
-        <Link
-          href={
-            joined
-              ? `/g/${encodeURIComponent(entry.roomId)}`
-              : `/g/join/${encodeURIComponent(entry.roomId)}`
-          }
-          className="inline-block rounded-full bg-gray-900 px-4 py-2 text-sm text-white dark:bg-white dark:text-gray-900"
-        >
-          {joined ? 'Open group' : entry.joinMode === 'open' ? 'Join group' : 'Request to join'}
-        </Link>
-      </div>
-    </article>
+      ) : (
+        <PostList
+          heard={heard}
+          posts={posts}
+          roomIds={rooms.map((room) => room.roomId)}
+          presentation="stream"
+        />
+      )}
+    </>
   )
 }
-export default function GroupsPage() {
+
+function GroupsContent() {
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
-  const [profile, setProfile] = useState<OwnProfile | null>(null)
+  const router = useRouter()
+  const params = useSearchParams()
+  const view =
+    params.get('view') === 'favourites'
+      ? 'favourites'
+      : params.get('view') === 'posts'
+        ? 'posts'
+        : 'groups'
+  const sort = SORTS.find((item) => item.value === params.get('sort')) ?? SORTS[0]!
+  // Keep both card and post rankings live, including late decryptions and Hot's age decay.
+  const posts = useGroupFeed(heard, view === 'favourites', sort.value)
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState({ query: '', offset: 0 })
   const [entries, setEntries] = useState<DirectoryEntry[]>([])
   const [busy, setBusy] = useState(true)
   const [failure, setFailure] = useState('')
   useEffect(() => {
-    if (heard) void loadOwnProfile(heard).then(setProfile)
-  }, [heard])
-  useEffect(() => {
     if (!heard) return
     let active = true
-    directoryRequest(heard, `?q=${encodeURIComponent(search.query)}&offset=${search.offset}`)
-      .then((data) => {
+    async function load() {
+      try {
+        const data = await directoryRequest(
+          heard!,
+          `?q=${encodeURIComponent(search.query)}&offset=${search.offset}`,
+        )
         if (active) setEntries(data.entries ?? [])
-      })
-      .catch(() => {
+      } catch {
         if (active) setFailure('Could not load groups. Try searching again.')
-      })
-      .finally(() => {
+      } finally {
         if (active) setBusy(false)
-      })
+      }
+    }
+    void load()
     return () => {
       active = false
     }
@@ -85,128 +147,183 @@ export default function GroupsPage() {
     e.preventDefault()
     changeSearch({ query: query.trim(), offset: 0 })
   }
+  const joined = heard ? sortedGroups(heard.matrix, sort.value) : []
+  const invitations = conversationInvites(heard, false)
   return (
-    <main className="groups-shell">
-      <AppHeader heard={heard} profile={profile} />
-      <div className="mx-auto w-full max-w-6xl px-5 pb-28 pt-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold">Groups</h1>
-            <p className="mt-2 text-gray-500">
-              Find your people. Posts are shared only with group members.
-            </p>
-          </div>
-          <Link
-            href="/groups/new"
-            data-testid="new-group"
-            className="rounded-full border px-5 py-3"
-          >
-            New group
-          </Link>
-        </div>
-        {heard && (
-          <div className="my-8 grid gap-5 md:grid-cols-2">
-            <section className="settings-section">
-              <h2>Your groups</h2>
-              <ul
-                data-testid="groups"
-                className="mt-3 divide-y divide-gray-200 dark:divide-gray-800"
-              >
-                {groups(heard.matrix).map((room) => (
-                  <li key={room.roomId}>
-                    <Link
-                      href={`/g/${encodeURIComponent(room.roomId)}`}
-                      className="flex min-h-14 items-center justify-between gap-3 py-3"
-                    >
-                      <span className="min-w-0 break-words font-medium">{room.name}</span>
-                      <span className="shrink-0 text-xs text-gray-500">
-                        {room.getJoinedMemberCount()} members
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              {groups(heard.matrix).length === 0 && (
-                <p className="mt-3 text-sm text-gray-500">
-                  No groups yet. Create one or discover a group below.
-                </p>
-              )}
-            </section>
-            {conversationInvites(heard, false).length > 0 && (
-              <section className="settings-section">
-                <h2>Group invitations</h2>
-                <ul className="mt-3 divide-y divide-gray-200 dark:divide-gray-800">
-                  {conversationInvites(heard, false).map((room) => (
-                    <li key={room.roomId}>
-                      <Link
-                        href={`/g/${encodeURIComponent(room.roomId)}`}
-                        className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-3"
-                      >
-                        <span className="min-w-0 break-words font-medium">{room.name}</span>
-                        <span className="text-sm underline">Review invitation</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </div>
-        )}
-        <h2 className="mt-8 text-xl font-semibold">Discover groups</h2>
-        <form onSubmit={submit} className="my-6 flex gap-3">
-          <input
-            aria-label="Search groups"
-            maxLength={100}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search group names"
-            className="min-w-0 flex-1 rounded-xl border bg-transparent p-3"
-          />
-          <button className="rounded-xl bg-gray-900 px-5 text-white dark:bg-white dark:text-gray-900">
-            Search
-          </button>
-        </form>
-        {(error || failure) && <p role="alert">{error || failure}</p>}
-        {busy ? (
-          <p role="status">Loading groups…</p>
-        ) : (
-          !failure && (
-            <>
-              {entries.length === 0 && (
-                <p>
-                  No listed groups found. Private groups are available through invitations or links.
-                </p>
-              )}
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {heard &&
-                  entries.map((entry) => (
-                    <GroupCard key={entry.roomId} entry={entry} heard={heard} />
-                  ))}
-              </div>
-              <div className="mt-6 flex gap-5">
-                {search.offset > 0 && (
-                  <button
-                    className="underline"
-                    onClick={() =>
-                      changeSearch({ ...search, offset: Math.max(0, search.offset - 24) })
-                    }
-                  >
-                    Previous
-                  </button>
-                )}
-                {entries.length === 24 && (
-                  <button
-                    className="underline"
-                    onClick={() => changeSearch({ ...search, offset: search.offset + 24 })}
-                  >
-                    Next
-                  </button>
-                )}
-              </div>
-            </>
-          )
-        )}
+    <SettingsShell
+      heard={heard}
+      title="Groups"
+      intro="Find your people. Share posts, join conversations and keep your favourite communities close."
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <nav aria-label="Group views" className="flex flex-wrap gap-2">
+          {(
+            [
+              { value: 'groups', label: 'Your groups' },
+              { value: 'posts', label: 'All posts' },
+              {
+                value: 'favourites',
+                label: `Favourites${heard ? ` (${joined.filter(isFavouriteGroup).length})` : ''}`,
+              },
+            ] as const
+          ).map((item) => (
+            <Link
+              key={item.value}
+              href={`/groups?view=${item.value}&sort=${sort.value}`}
+              aria-current={view === item.value ? 'page' : undefined}
+              className={`inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm ${view === item.value ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'border-gray-300 dark:border-gray-700'}`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <Link
+          href="/groups/new"
+          data-testid="new-group"
+          className="inline-flex min-h-11 items-center rounded-full border px-5 py-2"
+        >
+          New group
+        </Link>
       </div>
-    </main>
+      <div className="flex flex-wrap items-center gap-3">
+        <label htmlFor="group-sort" className="text-sm font-medium">
+          Sort {view === 'groups' ? 'your groups' : 'posts'}
+        </label>
+        <select
+          id="group-sort"
+          value={sort.value}
+          onChange={(e) =>
+            router.replace(`/groups?view=${view}&sort=${e.target.value}`, { scroll: false })
+          }
+          className="min-h-11 rounded-xl border border-gray-300 bg-transparent px-3 dark:border-gray-700"
+        >
+          {SORTS.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-sm text-gray-500">{sort.description}</p>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!heard ? (
+        <p role="status">Loading groups…</p>
+      ) : view !== 'groups' ? (
+        <section
+          aria-label={view === 'favourites' ? 'Favourite group posts' : 'All group posts'}
+          className="space-y-5"
+        >
+          <CombinedPosts heard={heard} favouritesOnly={view === 'favourites'} posts={posts} />
+        </section>
+      ) : (
+        <>
+          <section>
+            <h2 className="mb-4 text-xl font-semibold">Your groups</h2>
+            <p className="mb-4 text-sm text-gray-500">
+              Star groups to bring their posts together in Favourites. Activity rankings use the
+              posts loaded on this device.
+            </p>
+            <div data-testid="groups" className="people-grid">
+              {joined.map((room) => (
+                <GroupCard key={room.roomId} heard={heard} roomId={room.roomId} />
+              ))}
+            </div>
+            {joined.length === 0 && (
+              <p className="rounded-2xl border border-dashed p-6 text-sm text-gray-500">
+                No groups yet. Create one or discover a group below.
+              </p>
+            )}
+          </section>
+          {invitations.length > 0 && (
+            <section>
+              <h2 className="mb-4 text-xl font-semibold">Group invitations</h2>
+              <div className="people-grid">
+                {invitations.map((room) => (
+                  <GroupCard key={room.roomId} heard={heard} roomId={room.roomId} invitation />
+                ))}
+              </div>
+            </section>
+          )}
+          <section>
+            <h2 className="text-xl font-semibold">Discover groups</h2>
+            <p className="mt-2 text-sm text-gray-500">
+              Find listed groups by name. Posts are only visible after you join.
+            </p>
+            <form onSubmit={submit} className="my-5 flex gap-3">
+              <input
+                aria-label="Search groups"
+                maxLength={100}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search group names"
+                className="min-w-0 flex-1 rounded-xl border bg-transparent p-3"
+              />
+              <button className="rounded-xl bg-gray-900 px-5 text-white dark:bg-white dark:text-gray-900">
+                Search
+              </button>
+            </form>
+            {failure && <p role="alert">{failure}</p>}
+            {busy ? (
+              <p role="status">Loading groups…</p>
+            ) : (
+              !failure && (
+                <>
+                  {entries.length === 0 && (
+                    <p>
+                      No listed groups found. Private groups are available through invitations or
+                      links.
+                    </p>
+                  )}
+                  <div className="people-grid">
+                    {entries.map((entry) => (
+                      <GroupCard
+                        key={entry.roomId}
+                        entry={entry}
+                        roomId={entry.roomId}
+                        heard={heard}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-6 flex gap-5">
+                    {search.offset > 0 && (
+                      <button
+                        className="min-h-11 underline"
+                        onClick={() =>
+                          changeSearch({ ...search, offset: Math.max(0, search.offset - 24) })
+                        }
+                      >
+                        Previous
+                      </button>
+                    )}
+                    {entries.length === 24 && (
+                      <button
+                        className="min-h-11 underline"
+                        onClick={() => changeSearch({ ...search, offset: search.offset + 24 })}
+                      >
+                        Next
+                      </button>
+                    )}
+                  </div>
+                </>
+              )
+            )}
+          </section>
+        </>
+      )}
+    </SettingsShell>
+  )
+}
+
+export default function GroupsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-6">
+          Loading groups…
+        </p>
+      }
+    >
+      <GroupsContent />
+    </Suspense>
   )
 }

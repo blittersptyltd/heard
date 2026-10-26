@@ -997,3 +997,43 @@ body {
     padding-bottom: 1rem;
   }
 }
+
+/* Profile cards fit the same workspace on phones, tablets and desktop. */
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.25rem;
+}
+@media (min-width: 768px) {
+  .people-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .people-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Ranked group feeds use ordinary reading order and page scrolling at every size. */
+.stream-presentation .post-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+.stream-presentation .mobile-post,
+.stream-presentation .masonry-content {
+  height: auto;
+}
+@media (max-width: 1023px) {
+  .stream-presentation .mobile-post-media {
+    flex: none;
+    height: 22rem;
+  }
+  .stream-presentation .mobile-post-copy {
+    flex: none;
+  }
+  .stream-presentation .short-copy {
+    font-size: 1.65rem;
+  }
+}

@@ -3,9 +3,17 @@
 import { useState } from 'react'
 import type { HeardClient } from '@heard/core'
 import { PersonRow } from '@/components/person'
+import { PersonProfileCard } from './people-card'
 
 /** People waiting to connect, with accept and decline. Empty renders nothing. */
-export function ConnectionRequests({ heard }: { heard: HeardClient | null }) {
+export function ConnectionRequests({
+  heard,
+  cards = false,
+}: {
+  heard: HeardClient | null
+  cards?: boolean
+}) {
+  const Person = cards ? PersonProfileCard : PersonRow
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const requests = heard?.connectionRequests() ?? []
@@ -31,9 +39,14 @@ export function ConnectionRequests({ heard }: { heard: HeardClient | null }) {
         Accepting shares your profile feeds with each other.
       </p>
       {error && <p role="alert">{error}</p>}
-      <ul data-testid="requests" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+      <ul
+        data-testid="requests"
+        className={
+          cards ? 'people-grid mt-4' : 'mt-2 divide-y divide-gray-200 dark:divide-gray-800'
+        }
+      >
         {requests.map((r) => (
-          <PersonRow
+          <Person
             key={r.userId}
             heard={heard}
             userId={r.userId}
@@ -44,7 +57,7 @@ export function ConnectionRequests({ heard }: { heard: HeardClient | null }) {
               type="button"
               disabled={busy === r.userId}
               onClick={() => act(r.userId, 'accept')}
-              className="h-10 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+              className="min-h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
             >
               Accept
             </button>
@@ -52,11 +65,11 @@ export function ConnectionRequests({ heard }: { heard: HeardClient | null }) {
               type="button"
               disabled={busy === r.userId}
               onClick={() => act(r.userId, 'decline')}
-              className="h-10 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
+              className="min-h-11 rounded-lg border border-gray-300 px-3 text-sm dark:border-gray-700"
             >
               Decline
             </button>
-          </PersonRow>
+          </Person>
         ))}
       </ul>
     </div>

@@ -92,12 +92,14 @@ export function ProfileAbout({
   name,
   avatarUrl,
   userId,
+  heading = 'h1',
 }: {
   heard: HeardClient
   roomId: string | null
   name: string
   avatarUrl: string | null
   userId: string
+  heading?: 'h1' | 'h3'
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
   const [failed, setFailed] = useState(false)
@@ -128,9 +130,13 @@ export function ProfileAbout({
     }
   }, [heard, roomId, retry])
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-4">
-        {details.animation ? (
+    <ProfileSummary
+      name={name}
+      userId={userId}
+      heading={heading}
+      bio={details.bio}
+      avatar={
+        details.animation ? (
           <AnimatedAvatar
             key={details.animation.file?.url ?? details.animation.url}
             heard={heard}
@@ -139,20 +145,9 @@ export function ProfileAbout({
           />
         ) : (
           <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} />
-        )}
-        <div className="min-w-0">
-          <h1 data-testid="profile-name" className="truncate text-2xl font-semibold tracking-tight">
-            {name}
-            {isPersonaUserId(userId) ? ' · AI' : ''}
-          </h1>
-          <p className="truncate text-sm text-gray-500">{handleOf(userId)}</p>
-        </div>
-      </div>
-      {details.bio && (
-        <p data-testid="profile-bio" className="text-sm whitespace-pre-wrap break-words">
-          {details.bio}
-        </p>
-      )}
+        )
+      }
+    >
       {details.intro && (
         <div>
           <p className="text-xs text-gray-500">Meet {name}</p>
@@ -164,6 +159,50 @@ export function ProfileAbout({
           Retry introduction
         </button>
       )}
+    </ProfileSummary>
+  )
+}
+
+/** Shared profile identity for feeds, People and component previews. */
+export function ProfileSummary({
+  name,
+  userId,
+  avatar,
+  bio,
+  heading: Heading = 'h1',
+  children,
+}: {
+  name: string
+  userId: string
+  avatar: React.ReactNode
+  bio?: string
+  heading?: 'h1' | 'h3'
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start gap-4">
+        {avatar}
+        <div className="min-w-0 self-center">
+          <Heading
+            data-testid="profile-name"
+            className={`${Heading === 'h1' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight [overflow-wrap:anywhere]`}
+          >
+            {name}
+            {isPersonaUserId(userId) ? ' · AI' : ''}
+          </Heading>
+          <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere]">{handleOf(userId)}</p>
+        </div>
+      </div>
+      {bio && (
+        <p
+          data-testid="profile-bio"
+          className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+        >
+          {bio}
+        </p>
+      )}
+      {children}
     </div>
   )
 }

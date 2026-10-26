@@ -45,6 +45,19 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     await expect(page.getByTestId('posts')).toContainText(body)
   }
 
+  // People owns invitations, and empty states remain usable on a narrow phone.
+  await ann.goto('/connections')
+  await expect(ann.getByText('No one is waiting.')).toBeVisible()
+  await expect(ann.getByText('Share your link to connect with family and friends.')).toBeVisible()
+  await ann.getByTestId('invites-link').click()
+  await expect(ann).toHaveURL(/\/invites$/)
+
+  // A private introduction is revealed only after the connection is accepted.
+  await ben.goto('/welcome')
+  await ben.getByTestId('profile-bio-input').fill('Weekend rides and new adventures.')
+  await ben.getByRole('button', { name: 'Save introduction', exact: true }).click()
+  await expect(ben.getByRole('status')).toContainText('Introduction saved.')
+
   // Ann shares her link; Ben opens it and asks to connect.
   await ann.goto('/settings')
   const link = (await ann.getByTestId('share-link').textContent())?.trim() ?? ''
@@ -60,8 +73,34 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   // Ann sees the request and accepts.
   await ann.goto('/connections')
   await expect(ann.getByTestId('requests')).toContainText('Ben', { timeout: 30_000 })
+  await expect(ann.getByTestId('requests').getByTestId('profile-bio')).toHaveCount(0)
   await ann.getByRole('button', { name: 'Accept' }).click()
   await expect(ann.getByTestId('connections')).toContainText('Ben', { timeout: 30_000 })
+
+  const benCard = ann.getByTestId('connections').getByTestId('person-card')
+  await expect(benCard.getByTestId('profile-bio')).toHaveText('Weekend rides and new adventures.', {
+    timeout: 30_000,
+  })
+  await expect(benCard.getByRole('heading', { name: 'Ben', exact: true })).toBeVisible()
+  await expect(benCard.getByRole('link', { name: 'View profile' })).toHaveAttribute(
+    'href',
+    `/u/ben_${stamp}`,
+  )
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await ann.setViewportSize({ width, height: 900 })
+    await ann.emulateMedia({
+      colorScheme: width >= 820 ? 'dark' : 'light',
+      reducedMotion: 'reduce',
+    })
+    await expect(ann.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(ann.getByTestId('invites-link')).toBeVisible()
+    expect(await ann.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const action = await benCard.getByRole('link', { name: 'View profile' }).boundingBox()
+    expect(action!.height).toBeGreaterThanOrEqual(44)
+    await ann.screenshot({ path: `/tmp/heard-people-${width}.png`, fullPage: true })
+  }
+  await benCard.getByRole('link', { name: 'View profile' }).click()
+  await expect(ann.getByTestId('profile-name')).toHaveText('Ben')
 
   await ann.goto('/settings')
   await expect(ann.getByTestId('activity-badge')).toHaveCount(0)
@@ -153,6 +192,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     ben.getByTestId('home-controls').getByRole('link', { name: 'View profile' }),
   ).toBeVisible()
   await expect(ben.getByTestId('home-controls').locator('summary')).toHaveCount(1)
+  await expect(ben.getByTestId('home-controls').getByTestId('invites-link')).toHaveCount(0)
   await ben.screenshot({ path: '/tmp/heard-home-nav-1440.png' })
 
   await ann.context().close()

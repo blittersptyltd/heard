@@ -72,6 +72,21 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.screenshot({ path: '/tmp/heard-group-desktop.png', fullPage: true })
   await dan.screenshot({ path: '/tmp/heard-group-mobile.png', fullPage: true })
 
+  // A favourite feed includes everyone's group posts, unlike Home's own-group-post scope.
+  const favouriteGroupUrl = dan.url()
+  await dan.goto('/groups')
+  await dan
+    .getByTestId('groups')
+    .getByRole('button', { name: 'Favourite Family', exact: true })
+    .click()
+  await expect(
+    dan.getByTestId('groups').getByRole('button', { name: 'Favourite Family', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await dan.getByRole('link', { name: 'Favourites (1)', exact: true }).click()
+  await expect(dan.getByTestId('posts')).toContainText(hello)
+  await expect(dan.getByTestId('posts')).toContainText(reply)
+  await dan.goto(favouriteGroupUrl)
+
   // Home includes our group posts, but My page is profile-only.
   const danGroupUrl = dan.url()
   await dan.goto('/home')
@@ -271,4 +286,78 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
   await owner.context().close()
   await guest.context().close()
+})
+
+test('favourite groups combine posts, persist and support ranking and removal', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36)
+  const page = await person(browser, `favourite_${stamp}`, 'Group reader')
+  const names = ['Rides', 'Photos', 'Other']
+  for (const name of names) {
+    await page.goto('/groups/new')
+    await page.getByLabel('Group name', { exact: true }).fill(`${name} ${stamp}`)
+    await page.getByLabel('Group description').fill(`${name} with friends`)
+    await page.getByRole('button', { name: 'Create group', exact: true }).click()
+    await expect(page.getByTestId('group-title')).toHaveText(`${name} ${stamp}`)
+    await page.getByLabel('Share something').fill(`${name} post ${stamp}`)
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(page.getByTestId('posts')).toContainText(`${name} post ${stamp}`)
+    await expect(page.getByLabel('Share something')).toHaveValue('')
+  }
+  await page.goto('/groups?view=favourites')
+  await expect(page.getByText('Star a group in Your groups to see its posts here.')).toBeVisible()
+  await page.getByRole('link', { name: 'Your groups', exact: true }).click()
+  for (const name of names.slice(0, 2)) {
+    const star = page
+      .getByTestId('groups')
+      .getByRole('button', { name: `Favourite ${name} ${stamp}`, exact: true })
+    await star.click()
+    await expect(star).toHaveAttribute('aria-pressed', 'true')
+  }
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-group-cards-${width}.png`, fullPage: true })
+  }
+  await page.getByRole('link', { name: 'Favourites (2)', exact: true }).click()
+  await expect(page.getByTestId('posts')).toContainText(`Rides post ${stamp}`, { timeout: 30_000 })
+  await expect(page.getByTestId('posts')).toContainText(`Photos post ${stamp}`)
+  await expect(page.getByTestId('posts')).not.toContainText(`Other post ${stamp}`)
+  await page.reload()
+  await expect(page.getByTestId('posts')).toContainText(`Rides post ${stamp}`)
+  await expect(page.getByTestId('post').first()).toContainText(`Photos post ${stamp}`)
+  const rides = page.getByTestId('post').filter({ hasText: `Rides post ${stamp}` })
+  await rides.getByRole('button', { name: 'React ❤️', exact: true }).click()
+  await expect(rides.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByLabel('Sort posts').selectOption('top')
+  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
+  await page.getByLabel('Sort posts').selectOption('active')
+  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
+  await page.getByLabel('Sort posts').selectOption('hot')
+  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
+  await page.getByLabel('Sort posts').selectOption('new')
+  await expect(page.getByTestId('post').first()).toContainText(`Photos post ${stamp}`)
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.getByTestId('post-group-link')).toHaveCount(2)
+    await page.screenshot({ path: `/tmp/heard-group-favourites-${width}.png`, fullPage: true })
+  }
+  await page.getByRole('link', { name: 'All posts', exact: true }).click()
+  await expect(page.getByTestId('posts')).toContainText(`Other post ${stamp}`)
+  await page.getByRole('link', { name: 'Your groups', exact: true }).click()
+  const star = page
+    .getByTestId('groups')
+    .getByRole('button', { name: `Favourite Rides ${stamp}`, exact: true })
+  await star.click()
+  await expect(star).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('link', { name: 'Favourites (1)', exact: true }).click()
+  await expect(page.getByTestId('posts')).not.toContainText(`Rides post ${stamp}`)
+  await expect(page.getByTestId('posts')).toContainText(`Photos post ${stamp}`)
+  await page.context().close()
 })

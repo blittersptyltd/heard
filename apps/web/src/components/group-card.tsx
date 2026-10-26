@@ -1,0 +1,181 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { groupJoinMode, isFavouriteGroup, setGroupFavourite, type HeardClient } from '@heard/core'
+import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
+import { useMediaUrl } from '@/lib/client/media'
+
+export function GroupCardView({
+  name,
+  description,
+  image,
+  members,
+  access,
+  href,
+  action,
+  favourite,
+  onFavourite,
+  busy,
+  error,
+  testId = 'group-card',
+}: {
+  name: string
+  description: string
+  image?: string | null
+  members?: number
+  access: string
+  href: string
+  action: string
+  favourite?: boolean
+  onFavourite?: () => void
+  busy?: boolean
+  error?: string
+  testId?: string
+}) {
+  return (
+    <article
+      data-testid={testId}
+      className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-stone-50 dark:border-gray-800 dark:bg-stone-900"
+    >
+      <Link href={href} tabIndex={-1} aria-hidden="true">
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- authenticated media URL
+          <img src={image} alt="" className="h-40 w-full object-cover" />
+        ) : (
+          <div className="flex h-40 items-center justify-center bg-stone-200 text-5xl text-stone-500 dark:bg-gray-800">
+            {name.charAt(0).toUpperCase()}
+          </div>
+        )}
+      </Link>
+      <div className="flex flex-1 flex-col gap-3 p-5">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">
+            <Link href={href}>{name}</Link>
+          </h3>
+          {onFavourite && (
+            <button
+              type="button"
+              aria-label={`Favourite ${name}`}
+              aria-pressed={favourite}
+              disabled={busy}
+              onClick={onFavourite}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-gray-300 text-xl disabled:opacity-50 dark:border-gray-700"
+            >
+              {favourite ? '★' : '☆'}
+            </button>
+          )}
+        </div>
+        <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {description || 'A shared space for your people.'}
+        </p>
+        <p className="text-xs text-gray-500">
+          {members !== undefined && `${members} ${members === 1 ? 'member' : 'members'} · `}
+          {access}
+        </p>
+        {error && (
+          <p role="alert" className="text-sm">
+            {error}
+          </p>
+        )}
+        <Link
+          href={href}
+          className="mt-auto inline-flex min-h-11 items-center justify-center self-start rounded-full bg-gray-900 px-4 py-2 text-sm text-white dark:bg-white dark:text-gray-900"
+        >
+          {action}
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+export function GroupCard({
+  heard,
+  roomId,
+  entry,
+  invitation = false,
+}: {
+  heard: HeardClient
+  roomId: string
+  entry?: DirectoryEntry
+  invitation?: boolean
+}) {
+  const [details, setDetails] = useState<DirectoryEntry | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const room = heard.matrix.getRoom(roomId)
+  const joined = room?.getMyMembership() === 'join'
+  useEffect(() => {
+    if (entry || !joined) return
+    let active = true
+    async function load() {
+      try {
+        const result = await directoryRequest(heard, `?roomId=${encodeURIComponent(roomId)}`)
+        if (active) setDetails(result.entry ?? null)
+      } catch {
+        /* Room metadata still provides a usable card. */
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [heard, roomId, joined, entry])
+  const metadata = entry ?? details
+  const image = useMediaUrl(
+    heard,
+    metadata?.imageMxc ??
+      room?.currentState.getStateEvents('m.room.avatar', '')?.getContent().url ??
+      null,
+    512,
+  )
+  const mode = metadata?.joinMode ?? (room ? groupJoinMode(room) : 'approval')
+  async function favourite() {
+    if (!room) return
+    setBusy(true)
+    setError('')
+    try {
+      await setGroupFavourite(heard.matrix, roomId, !isFavouriteGroup(room))
+    } catch {
+      setError('Could not save this favourite. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <GroupCardView
+      name={room?.name || metadata?.name || 'Group'}
+      description={
+        metadata?.description ??
+        room?.currentState.getStateEvents('m.room.topic', '')?.getContent().topic ??
+        ''
+      }
+      image={image}
+      members={joined ? room?.getJoinedMemberCount() : undefined}
+      access={
+        metadata
+          ? `${metadata.listed ? 'Listed' : 'Private'} · ${mode === 'open' ? 'Open to join' : 'Admin approval'}`
+          : 'Members only'
+      }
+      href={
+        joined || invitation
+          ? `/g/${encodeURIComponent(roomId)}`
+          : `/g/join/${encodeURIComponent(roomId)}`
+      }
+      action={
+        invitation
+          ? 'Review invitation'
+          : joined
+            ? 'Open group'
+            : mode === 'open'
+              ? 'Join group'
+              : 'Request to join'
+      }
+      favourite={room ? isFavouriteGroup(room) : false}
+      onFavourite={joined ? () => void favourite() : undefined}
+      busy={busy}
+      error={error}
+      testId={entry ? 'directory-group' : 'group-card'}
+    />
+  )
+}

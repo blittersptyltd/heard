@@ -12,6 +12,7 @@ import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-room
 import { serverName } from './connections.js'
 import { shareHistoryWith } from './history.js'
 import { agentMarkOf, isAgentMember, type AgentMark } from './agents.js'
+import { z } from 'zod'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -62,6 +63,36 @@ export function groups(client: MatrixClient): Room[] {
         room.getMyMembership() === KnownMembership.Join && heardGroupState(room)?.kind === 'shared',
     )
     .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())
+}
+
+/** Matrix room tags are private account preferences, synced to the user's devices. */
+export function isFavouriteGroup(room: Room): boolean {
+  return room.tags['m.favourite'] !== undefined
+}
+
+export async function setGroupFavourite(
+  client: MatrixClient,
+  roomId: string,
+  favourite: boolean,
+): Promise<void> {
+  const input = z
+    .object({
+      roomId: z
+        .string()
+        .trim()
+        .regex(/^![^:]+:.+$/),
+      favourite: z.boolean(),
+    })
+    .parse({ roomId, favourite })
+  const room = client.getRoom(input.roomId)
+  if (
+    !room ||
+    room.getMyMembership() !== KnownMembership.Join ||
+    heardGroupState(room)?.kind !== 'shared'
+  )
+    throw new Error('Join this group before adding it to favourites.')
+  if (input.favourite) await client.setRoomTag(input.roomId, 'm.favourite', {})
+  else await client.deleteRoomTag(input.roomId, 'm.favourite')
 }
 
 /** Creates an encrypted shared group. The creator is admin; members may invite and chat. */

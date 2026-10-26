@@ -123,12 +123,14 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
  * our membership, member lists, timelines or account data. Returns an unsubscribe.
  */
 export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
+  client.on(RoomEvent.Tags, onChange)
   client.on(ClientEvent.Room, onChange)
   client.on(ClientEvent.AccountData, onChange)
   client.on(RoomEvent.MyMembership, onChange)
   client.on(RoomEvent.Timeline, onChange)
   client.on(RoomStateEvent.Members, onChange)
   return () => {
+    client.off(RoomEvent.Tags, onChange)
     client.off(ClientEvent.Room, onChange)
     client.off(ClientEvent.AccountData, onChange)
     client.off(RoomEvent.MyMembership, onChange)
