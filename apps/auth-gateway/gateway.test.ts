@@ -1,7 +1,31 @@
 import { test } from 'node:test'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { routeRequest, trustedHeader } from './gateway.ts'
+import { routeRequest, trustedHeader, agentWriteKind, AgentWriteLimiter } from './gateway.ts'
+test('meters outer writes while leaving sync, encryption keys, typing and standard receipts available', () => {
+  assert.equal(
+    agentWriteKind('/_matrix/client/v3/rooms/%21abc%3Alocal/send/m.room.encrypted/task', 'PUT'),
+    'event',
+  )
+  assert.equal(agentWriteKind('/_matrix/media/v3/upload?filename=test', 'POST'), 'upload')
+  for (const path of [
+    '/_matrix/client/v3/sync',
+    '/_matrix/client/v3/keys/upload',
+    '/_matrix/client/v3/rooms/abc/typing/me',
+    '/_matrix/client/v3/rooms/abc/receipt/m.read/event',
+  ])
+    assert.equal(agentWriteKind(path, 'POST'), undefined)
+  let now = 1000
+  const limiter = new AgentWriteLimiter(() => now)
+  for (let i = 0; i < 120; i++) assert.equal(limiter.consume('@ai.kirra:local'), true)
+  assert.equal(limiter.consume('@ai.kirra:local'), false)
+  assert.equal(limiter.consume('@ai.tilly:local'), true)
+  assert.equal(limiter.bytes('@ai.kirra:local', 512 * 1024 * 1024), true)
+  assert.equal(limiter.bytes('@ai.kirra:local', 1), false)
+  now += 86_400_001
+  assert.equal(limiter.consume('@ai.kirra:local'), true)
+  assert.equal(limiter.bytes('@ai.kirra:local', 1), true)
+})
 test('allows unversioned Matrix discovery without opening unversioned credential routes', () => {
   for (const method of ['GET', 'HEAD'])
     assert.equal(routeRequest('/_matrix/client/versions', method, false), 'proxy')
@@ -109,6 +133,62 @@ test('HTTP gateway isolates credentials while streaming ordinary Matrix requests
     gateway.close()
     auth.closeAllConnections()
     auth.close()
+    upstream.closeAllConnections()
+    upstream.close()
+  }
+})
+
+test('HTTP gateway applies one agent-account limit across tokens and keeps sync available', async () => {
+  const { createServer } = await import('node:http')
+  const { createGatewayServer } = await import('./server.ts')
+  let writes = 0
+  let identities = 0
+  const upstream = createServer(async (req, res) => {
+    if (req.url?.endsWith('/whoami')) {
+      identities++
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ user_id: '@ai.kirra:local' }))
+      return
+    }
+    for await (const _chunk of req) void _chunk
+    if (req.method === 'PUT') writes++
+    res
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ event_id: '$sent' }))
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const gateway = createGatewayServer({
+    MATRIX_UPSTREAM: `http://127.0.0.1:${(upstream.address() as { port: number }).port}`,
+    HEARD_AUTH_URL: 'https://heard.invalid/auth',
+    AUTH_GATEWAY_KEY: 'test-only-key'.repeat(4),
+    PORT: 8008,
+  })
+  gateway.listen(0, '127.0.0.1')
+  await once(gateway, 'listening')
+  try {
+    const base = `http://127.0.0.1:${(gateway.address() as { port: number }).port}`
+    for (let i = 0; i < 121; i++) {
+      const response = await fetch(
+        `${base}/_matrix/client/v3/rooms/room/send/m.room.encrypted/${i}`,
+        {
+          method: 'PUT',
+          headers: { Authorization: `Bearer fixture-token-${i % 2}` },
+          body: '{}',
+        },
+      )
+      assert.equal(response.status, i < 120 ? 200 : 429)
+      await response.text()
+    }
+    assert.equal(writes, 120)
+    assert.equal(identities, 2)
+    const sync = await fetch(`${base}/_matrix/client/v3/sync`)
+    assert.equal(sync.status, 200)
+    await sync.text()
+  } finally {
+    gateway.closeAllConnections()
+    gateway.close()
     upstream.closeAllConnections()
     upstream.close()
   }

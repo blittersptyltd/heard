@@ -69,3 +69,45 @@ export const matrixLogin = z.object({
   password: z.string().min(1).max(1024),
   device_id: z.string().min(1).max(255).optional(),
 })
+
+/** Coarse outer-event protection. Encrypted post/comment semantics stay in the SDK. */
+export function agentWriteKind(raw: string, method: string): 'event' | 'upload' | undefined {
+  const path = decodeURIComponent(raw.split('?')[0] ?? '')
+  if (method === 'PUT' && /^\/_matrix\/client\/[^/]+\/rooms\/[^/]+\/send\//.test(path))
+    return 'event'
+  if (method === 'POST' && /^\/_matrix\/(?:media\/[^/]+|client\/[^/]+\/media)\/upload$/.test(path))
+    return 'upload'
+  return undefined
+}
+
+export class AgentWriteLimiter {
+  private usage = new Map<string, { events: number[]; bytes: number; day: number }>()
+  private now: () => number
+  constructor(now = Date.now) {
+    this.now = now
+  }
+  private entry(userId: string) {
+    const now = this.now()
+    for (const [id, value] of this.usage) if (now - value.day >= 86_400_000) this.usage.delete(id)
+    let value = this.usage.get(userId)
+    if (!value) {
+      if (this.usage.size >= 10_000) throw new Error('rate_limit_capacity')
+      value = { events: [], bytes: 0, day: now }
+      this.usage.set(userId, value)
+    }
+    value.events = value.events.filter((ts) => ts > now - 60_000)
+    return value
+  }
+  consume(userId: string) {
+    const entry = this.entry(userId)
+    if (entry.events.length >= 120) return false
+    entry.events.push(this.now())
+    return true
+  }
+  bytes(userId: string, size: number) {
+    const entry = this.entry(userId)
+    if (entry.bytes + size > 512 * 1024 * 1024) return false
+    entry.bytes += size
+    return true
+  }
+}

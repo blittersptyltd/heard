@@ -1,11 +1,22 @@
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { pipeline } from 'node:stream/promises'
+import { Transform } from 'node:stream'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import type { z } from 'zod'
-import { gatewayConfig, routeRequest, trustedHeader, matrixLogin } from './gateway.ts'
+import { z } from 'zod'
+import {
+  gatewayConfig,
+  routeRequest,
+  trustedHeader,
+  matrixLogin,
+  agentWriteKind,
+  AgentWriteLimiter,
+} from './gateway.ts'
 export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
   const upstream = new URL(config.MATRIX_UPSTREAM)
+  const limiter = new AgentWriteLimiter()
+  const identities = new Map<string, { userId: string; expires: number }>()
   const server = createServer(async (req, res) => {
     const reply = (status: number, body: unknown) => {
       res.writeHead(status, {
@@ -104,6 +115,53 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
           })
         return
       }
+      const writeKind = trusted ? undefined : agentWriteKind(req.url ?? '', req.method ?? '')
+      let agentUserId: string | undefined
+      if (writeKind) {
+        const authorization =
+          req.headers.authorization ??
+          `Bearer ${new URL(req.url ?? '/', 'http://gateway').searchParams.get('access_token') ?? ''}`
+        const key = createHash('sha256').update(authorization).digest('hex')
+        const cached = identities.get(key)
+        let userId = cached && cached.expires > Date.now() ? cached.userId : undefined
+        if (!userId) {
+          const identity = await fetch(new URL('/_matrix/client/v3/account/whoami', upstream), {
+            headers: { Authorization: authorization },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          })
+          if (!identity.ok || !identity.headers.get('content-type')?.includes('application/json')) {
+            reply(401, { errcode: 'M_UNKNOWN_TOKEN', error: 'Authentication required.' })
+            return
+          }
+          const parsed = z
+            .object({
+              user_id: z
+                .string()
+                .regex(/^@[^:]+:.+$/)
+                .max(255),
+            })
+            .safeParse(await identity.json())
+          if (!parsed.success) {
+            reply(401, { errcode: 'M_UNKNOWN_TOKEN', error: 'Authentication required.' })
+            return
+          }
+          userId = parsed.data.user_id
+          if (identities.size >= 1000) identities.delete(identities.keys().next().value!)
+          identities.set(key, { userId, expires: Date.now() + 60_000 })
+        }
+        if (/^@(ai\.|agent\.)/.test(userId)) {
+          agentUserId = userId
+          if (!limiter.consume(userId)) {
+            reply(429, {
+              errcode: 'M_LIMIT_EXCEEDED',
+              error: 'Agent write rate exceeded.',
+              retry_after_ms: 60_000,
+            })
+            return
+          }
+        }
+      }
       const headers: import('node:http').OutgoingHttpHeaders = {
         ...req.headers,
         host: upstream.host,
@@ -130,7 +188,24 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
         else res.destroy()
       })
       request.setTimeout(120_000, () => request.destroy())
-      await pipeline(req, request)
+      if (agentUserId) {
+        let bytes = 0
+        const maximum = writeKind === 'upload' ? 24 * 1024 * 1024 + 65_536 : 1_048_576
+        const meter = new Transform({
+          transform(chunk: Buffer, _encoding, done) {
+            bytes += chunk.length
+            if (bytes > maximum || !limiter.bytes(agentUserId!, chunk.length)) {
+              if (!res.headersSent)
+                reply(413, {
+                  errcode: 'M_TOO_LARGE',
+                  error: 'Agent upload or bandwidth limit exceeded.',
+                })
+              done(new Error('agent_bandwidth_limit'))
+            } else done(null, chunk)
+          },
+        })
+        await pipeline(req, meter, request)
+      } else await pipeline(req, request)
     } catch {
       if (!res.headersSent)
         reply(503, { errcode: 'M_UNKNOWN', error: 'Authentication unavailable.' })

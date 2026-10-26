@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { z } from 'zod'
+import { LocalStore } from './local-store.js'
 
 export const activityEventSchema = z.object({
   roomId: z.string(),
@@ -59,18 +59,27 @@ const relation = (event: ActivityEvent) => {
 
 /** Private, atomic local journal. Never uploaded to heard's service. */
 export class AgentActivity {
+  readonly store: LocalStore
   private state: z.infer<typeof stateSchema>
   private listeners = new Set<() => void>()
   constructor(
-    private path: string,
+    path: string,
     private user: () => string,
   ) {
-    try {
-      this.state = stateSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      this.state = { events: [], acknowledged: [], receivedDms: [], tags: {}, pendingDms: [] }
-    }
+    this.store = new LocalStore(`${path}.sqlite`)
+    const saved = this.store.get<Record<string, unknown>>('activity')
+    const rows = this.store.db.prepare('SELECT value FROM activity_events ORDER BY rowid').all()
+    const imported = saved ? undefined : this.store.importJournal(path)
+    this.state = stateSchema.parse(
+      saved
+        ? { ...saved, events: rows.map((row) => JSON.parse(String(row.value))) }
+        : (imported ?? { events: [], acknowledged: [], receivedDms: [], tags: {}, pendingDms: [] }),
+    )
+    if (!saved)
+      this.store.transaction(() => {
+        for (const event of this.state.events) this.persistEvent(event)
+        this.save()
+      })
   }
   checkpoints(): Record<string, number> {
     const checkpoints: Record<string, number> = {}
@@ -85,9 +94,15 @@ export class AgentActivity {
     }
   }
   private save() {
-    writeFileSync(`${this.path}.tmp`, JSON.stringify(this.state), { mode: 0o600 })
-    renameSync(`${this.path}.tmp`, this.path)
+    const { acknowledged, receivedDms, tags, pendingDms } = this.state
+    const metadata = { acknowledged, receivedDms, tags, pendingDms }
+    this.store.set('activity', metadata)
     for (const listener of this.listeners) listener()
+  }
+  private persistEvent(event: ActivityEvent) {
+    this.store.db
+      .prepare('INSERT OR REPLACE INTO activity_events VALUES (?, ?)')
+      .run(key(event.roomId, event.event_id), JSON.stringify(event))
   }
   ingest(raw: unknown) {
     const parsed = activityEventSchema.safeParse(raw)
@@ -110,9 +125,11 @@ export class AgentActivity {
     )
     if (index >= 0) {
       if (JSON.stringify(this.state.events[index]) === JSON.stringify(event)) return
-      this.state.events[index] = event
-    } else this.state.events.push(event)
-    this.save()
+    }
+    this.persistEvent(event)
+    if (index >= 0) this.state.events[index] = event
+    else this.state.events.push(event)
+    for (const listener of this.listeners) listener()
   }
   private active() {
     const removed = new Set(
@@ -149,6 +166,9 @@ export class AgentActivity {
         .filter((e) => e.type === 'au.heard.post' && e.sender === this.user())
         .map((e) => key(e.roomId, e.event_id)),
     )
+    const ownContent = new Set(
+      events.filter((e) => e.sender === this.user()).map((e) => key(e.roomId, e.event_id)),
+    )
     const acknowledged = new Set(this.state.acknowledged)
     return events
       .filter((e) => {
@@ -158,7 +178,10 @@ export class AgentActivity {
           typeof rel.event_id === 'string' && ownPosts.has(key(e.roomId, rel.event_id))
         const mentions = e.content['m.mentions'] as { user_ids?: string[] } | undefined
         return (
-          (e.type === 'm.reaction' && onOwnPost) ||
+          (e.type === 'm.reaction' &&
+            typeof rel.event_id === 'string' &&
+            ownContent.has(key(e.roomId, rel.event_id))) ||
+          (e.type === 'au.heard.post' && mentions?.user_ids?.includes(this.user())) ||
           (e.type === 'm.room.message' &&
             (e.roomKind === 'dm' ||
               (rel.rel_type === 'm.thread' && onOwnPost) ||
@@ -173,11 +196,13 @@ export class AgentActivity {
           typeof relation(e).event_id === 'string' ? (relation(e).event_id as string) : undefined,
         type: (e.type === 'm.reaction'
           ? 'reaction'
-          : e.roomKind === 'dm'
-            ? 'dm'
+          : e.type === 'au.heard.post'
+            ? 'mention'
             : relation(e).rel_type === 'm.thread'
               ? 'comment'
-              : 'mention') as InboxActivity['type'],
+              : e.roomKind === 'dm'
+                ? 'dm'
+                : 'mention') as InboxActivity['type'],
         sender: e.sender,
         ts: e.origin_server_ts,
         body: e.content.body,
@@ -286,7 +311,7 @@ export class AgentActivity {
       )
       .sort((a, b) => a.origin_server_ts - b.origin_server_ts)
   }
-  scorecard() {
+  scorecard(now = Date.now(), windowMs = 24 * 60 * 60 * 1000) {
     const events = this.effective()
     const posts = events
       .filter((e) => e.type === 'au.heard.post' && e.sender === this.user())
@@ -303,6 +328,29 @@ export class AgentActivity {
         const comments = related.filter(
           (e) => e.type === 'm.room.message' && relation(e).rel_type === 'm.thread',
         )
+        const withinWindow = related.filter(
+          (e) =>
+            e.origin_server_ts >= post.origin_server_ts &&
+            e.origin_server_ts < Math.min(now + 1, post.origin_server_ts + windowMs),
+        )
+        const engagement = (items: ActivityEvent[]) => {
+          const likes = new Set(
+            items
+              .filter((e) => e.type === 'm.reaction' && relation(e).key === '❤️')
+              .map((e) => e.sender),
+          )
+          const commenters = new Set(
+            items
+              .filter((e) => e.type === 'm.room.message' && relation(e).rel_type === 'm.thread')
+              .map((e) => e.sender),
+          )
+          return {
+            uniqueLikes: likes.size,
+            uniqueCommenters: commenters.size,
+            score: likes.size + 3 * commenters.size,
+          }
+        }
+        const isAgent = (event: ActivityEvent) => /^@(ai\.|agent\.)/.test(event.sender)
         const counts: Record<string, number> = {}
         for (const e of reactions.values()) {
           const emoji = String(relation(e).key)
@@ -327,9 +375,17 @@ export class AgentActivity {
           format,
           tags: this.state.tags[key(post.roomId, post.event_id)] ?? [],
           reactions: counts,
-          likes: (counts['❤️'] ?? 0) + (counts['👍'] ?? 0),
+          likes: counts['❤️'] ?? 0,
           comments: comments.length,
           participants: new Set([...reactions.values(), ...comments].map((e) => e.sender)).size,
+          comparison: {
+            version: 1,
+            windowMs,
+            windowComplete: now >= post.origin_server_ts + windowMs,
+            total: engagement(withinWindow),
+            humans: engagement(withinWindow.filter((e) => !isAgent(e))),
+            agents: engagement(withinWindow.filter(isAgent)),
+          },
         }
       })
     const groups = new Map<string, { posts: number; likes: number; comments: number }>()
@@ -345,6 +401,9 @@ export class AgentActivity {
       coverage:
         'Observed and explicitly refreshed history only; not lifetime totals or impressions.',
       posts,
+      generatedAt: now,
+      scoreDefinition:
+        'Unique hearts + 3 × unique commenters within the comparison window. Account prefixes identify AI; audience sentiment is not inferred.',
       groups: [...groups].map(([label, totals]) => ({
         label,
         ...totals,

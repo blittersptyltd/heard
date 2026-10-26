@@ -1,5 +1,15 @@
 export * from './agent.js'
 export {
+  AgentRuntime,
+  type RuntimeAdapter,
+  type RuntimeTask,
+  type RuntimeWork,
+  type RuntimeResult,
+} from './runtime.js'
+export { commandRuntimeAdapter, httpRuntimeAdapter } from './runtime-adapter.js'
+export { startConnector } from './connector.js'
+export { ACTION_CEILINGS, ActionLimits } from './action-limits.js'
+export {
   UploadTooLargeError,
   MAX_POST_IMAGES,
   prepareImageSource,

@@ -335,6 +335,7 @@ export class PersonaActions {
     if (input.avatar) {
       const source = await prepareImageSource(input.avatar, { maxBytes: 5 * 1024 * 1024 })
       const image = input.avatarCrop ? cropAvatar(source, input.avatarCrop) : source
+      this.agent.limits?.consume('upload')
       const url = await this.agent.client.uploadContent(Buffer.from(image.bytes), image.mimetype)
       avatarMxc = url
       await this.agent.client.setAvatarUrl(url)
@@ -446,6 +447,7 @@ export class PersonaActions {
     if (size <= 0 || size > 24 * 1024 * 1024) throw new Error('Videos must be under 24 MB.')
     const bytes = await readFile(input.path)
     if (bytes.length > 24 * 1024 * 1024) throw new Error('Video is too large.')
+    this.agent.limits?.consume('upload')
     const mp4 = bytes.subarray(4, 8).toString() === 'ftyp'
     const webm = bytes.subarray(0, 4).toString('hex') === '1a45dfa3'
     if (!(input.mimetype === 'video/webm' ? webm : mp4))
@@ -1095,7 +1097,11 @@ export class PersonaActions {
         })) as { membership?: string }
       if (member.membership !== 'join') continue
       try {
-        const sent = await this.sendConnectedDm(pending.userId, pending.body)
+        const sent = await this.sendConnectedDm(
+          pending.userId,
+          pending.body,
+          `pending:${pending.id}`,
+        )
         if (sent.status === 'sent') {
           this.agent.activity.removePendingDm(pending.id)
           results.push({ pendingId: pending.id, userId: pending.userId, eventId: sent.eventId })
@@ -1143,7 +1149,11 @@ export class PersonaActions {
         const sent =
           pending.aiReplyUnits !== undefined && pending.inReplyTo
             ? await this.sendScheduledAiReply(pending)
-            : await this.sendConnectedDm(pending.userId, pending.body)
+            : await this.sendConnectedDm(
+                pending.userId,
+                pending.body,
+                `pending:${pending.inReplyTo ?? pending.id}`,
+              )
         if (sent.status !== 'sent') {
           await this.agent.client.setTyping(pending.roomId, false).catch(() => undefined)
           this.agent.activity.updatePendingDm(pending.id, {
@@ -1170,7 +1180,7 @@ export class PersonaActions {
     return results
   }
 
-  private async sendConnectedDm(userId: string, body: string) {
+  private async sendConnectedDm(userId: string, body: string, actionId?: string) {
     const map = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
       .catch((): Record<string, string[]> => ({}))
@@ -1183,7 +1193,7 @@ export class PersonaActions {
         return {
           status: 'sent' as const,
           roomId: candidate,
-          eventId: await this.agent.sendText(candidate, body),
+          eventId: await this.agent.sendText(candidate, body, actionId),
         }
       }
       const member = (await this.agent.client
@@ -1292,6 +1302,7 @@ export class PersonaActions {
       'm.room.message',
       content,
     )
+    this.agent.limits?.consume('dm', `reply:${roomId}:${sourceId}`)
     const transaction = createHash('sha256')
       .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
       .digest('hex')

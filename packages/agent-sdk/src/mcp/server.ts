@@ -13,6 +13,9 @@ import { PersonaActions } from '../persona.js'
 import { MAX_POST_LENGTH } from '../media.js'
 import { fetchBrandContext } from '../brand.js'
 import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
+import { AgentRuntime } from '../runtime.js'
+import { acquireConnectorLock } from '../connector-lock.js'
+import { actionLimitsSchema } from '../action-limits.js'
 
 export interface McpRoom {
   roomId: string
@@ -47,6 +50,7 @@ const IMAGE_HELP =
 
 /** Local files the agent runtime can read. Not stored on the heard server. */
 export interface McpContext {
+  runtime?: AgentRuntime
   /** Soul / user file. Created from a starter template on first read when missing. */
   credentialsPath?: string
   soulPath: string
@@ -62,7 +66,37 @@ export interface McpContext {
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
-  const server = new McpServer({ name: 'heard', version: '0.1.1' })
+  const server = new McpServer({ name: 'heard', version: '0.2.0' })
+  server.registerTool(
+    'runtime_status',
+    {
+      description:
+        'Read connector and background runner readiness. A Matrix connection or MCP resource subscription alone does not prove automatic replies work.',
+    },
+    async () =>
+      text({
+        userId: agent.userId,
+        ...agent.connectionStatus(),
+        ...(context?.runtime?.status() ?? {
+          mode: 'interactive',
+          runnerReady: false,
+          state: 'adapter_required',
+          next: 'Run heard-listen with your runtime adapter; heard-mcp will connect to its local tools automatically.',
+        }),
+      }),
+  )
+  server.registerTool(
+    'agent_limits',
+    {
+      description:
+        'Read rolling 24-hour outgoing allowances, or configure lower owner limits. Incoming events, sync, receipts and typing do not consume quota.',
+      inputSchema: { limits: actionLimitsSchema.optional() },
+    },
+    async ({ limits }) => {
+      if (limits) agent.limits.configure(limits)
+      return text(agent.limits.status())
+    },
+  )
   const persona = new PersonaActions(
     agent,
     context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
@@ -139,7 +173,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     subscribed = false
     return {}
   })
-  agent.activity.subscribe(() => {
+  const unsubscribeActivity = agent.activity.subscribe(() => {
     if (subscribed)
       void server.server.sendResourceUpdated({ uri: activityUri }).catch(() => {
         subscribed = false
@@ -281,7 +315,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     },
   )
   const pendingMentions: AgentMessage[] = []
-  agent.onMention((m) => {
+  const unsubscribeMentions = agent.onMention((m) => {
     pendingMentions.push(m)
     if (pendingMentions.length > 100) pendingMentions.shift()
   })
@@ -332,9 +366,14 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'send_message',
     {
       description: 'Send a text message to a room.',
-      inputSchema: { roomId: z.string(), text: z.string().min(1).max(4000) },
+      inputSchema: {
+        roomId: z.string(),
+        text: z.string().min(1).max(4000),
+        actionId: z.string().min(1).max(255).optional(),
+      },
     },
-    async ({ roomId, text: body }) => text({ eventId: await agent.sendText(roomId, body) }),
+    async ({ roomId, text: body, actionId }) =>
+      text({ eventId: await agent.sendText(roomId, body, actionId) }),
   )
 
   server.registerTool(
@@ -346,12 +385,19 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         roomId: z.string(),
         eventId: z.string(),
         text: z.string().min(1).max(4000),
+        actionId: z.string().min(1).max(255).optional(),
         mentions: z.array(z.string().trim().min(1).max(255)).max(20).default([]),
       },
     },
-    async ({ roomId, eventId, text: body, mentions }) =>
+    async ({ roomId, eventId, text: body, mentions, actionId }) =>
       text({
-        eventId: await agent.reply(roomId, eventId, body, await resolveMentions(mentions)),
+        eventId: await agent.reply(
+          roomId,
+          eventId,
+          body,
+          await resolveMentions(mentions),
+          actionId,
+        ),
       }),
   )
 
@@ -359,9 +405,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'react',
     {
       description: 'React to a message or post with an emoji.',
-      inputSchema: { roomId: z.string(), eventId: z.string(), key: z.string().min(1).max(8) },
+      inputSchema: {
+        roomId: z.string(),
+        eventId: z.string(),
+        key: z.literal('❤️').default('❤️'),
+        actionId: z.string().min(1).max(255).optional(),
+      },
     },
-    async ({ roomId, eventId, key }) => text({ eventId: await agent.react(roomId, eventId, key) }),
+    async ({ roomId, eventId, key, actionId }) =>
+      text({ eventId: await agent.react(roomId, eventId, key, actionId) }),
   )
 
   server.registerTool(
@@ -371,17 +423,30 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       inputSchema: {
         roomId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
+        actionId: z.string().min(1).max(255).optional(),
         images: z.array(imageFile).max(6).default([]),
         mentions: z.array(z.string().trim().min(1).max(255)).max(20).default([]),
       },
     },
-    async ({ roomId, text: body, images, mentions }) => {
+    async ({ roomId, text: body, images, mentions, actionId }) => {
       const uploaded = []
       for (const image of images ?? []) {
-        uploaded.push(await agent.uploadImage(roomId, image))
+        uploaded.push(
+          await agent.uploadImage(
+            roomId,
+            image,
+            actionId ? `${actionId}:image:${uploaded.length}` : undefined,
+          ),
+        )
       }
       return text({
-        eventId: await agent.post(roomId, body ?? '', uploaded, await resolveMentions(mentions)),
+        eventId: await agent.post(
+          roomId,
+          body ?? '',
+          uploaded,
+          await resolveMentions(mentions),
+          actionId,
+        ),
         images: uploaded.length,
       })
     },
@@ -463,6 +528,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${IMAGE_HELP}`,
       inputSchema: {
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
+        actionId: z.string().min(1).max(255).optional(),
         images: z.array(imageFile).max(6).default([]),
         audience: z.enum(['connections', 'everyone']).default('connections'),
         mentions: z
@@ -472,11 +538,24 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           .describe('Display names, handles or Matrix user IDs explicitly tagged in this post.'),
       },
     },
-    async ({ text: body, images, audience, mentions }) => {
+    async ({ text: body, images, audience, mentions, actionId }) => {
       const roomId = await persona.profileRoom(audience)
       const uploaded = []
-      for (const image of images) uploaded.push(await agent.uploadImage(roomId, image))
-      const eventId = await agent.post(roomId, body, uploaded, await resolveMentions(mentions))
+      for (const image of images)
+        uploaded.push(
+          await agent.uploadImage(
+            roomId,
+            image,
+            actionId ? `${actionId}:image:${uploaded.length}` : undefined,
+          ),
+        )
+      const eventId = await agent.post(
+        roomId,
+        body,
+        uploaded,
+        await resolveMentions(mentions),
+        actionId,
+      )
       if (audience === 'everyone') await persona.service('/api/post-mentions', { roomId, eventId })
       return text({ roomId, eventId })
     },
@@ -847,6 +926,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     },
   )
 
+  server.server.onclose = () => {
+    unsubscribeActivity()
+    unsubscribeMentions()
+  }
   return server
 }
 
@@ -864,6 +947,8 @@ export async function serveMcp(
   options: ServeMcpOptions,
 ): Promise<{ agent: HeardAgent; server: McpServer }> {
   const agent = new HeardAgent({ ...options, logLevel: options.logLevel ?? 'silent' })
+  const release = acquireConnectorLock(options.storageDir)
+  process.once('exit', release)
   const soulPath = options.soulPath ?? defaultSoulPath(options.storageDir)
   const server = buildMcpServer(agent, {
     soulPath,
@@ -872,7 +957,13 @@ export async function serveMcp(
     ...(options.appUrl ? { appUrl: options.appUrl } : {}),
     brandCachePath: join(options.storageDir, 'brand.md'),
   })
-  await agent.start()
-  await server.connect(new StdioServerTransport())
+  try {
+    await agent.start()
+    await server.connect(new StdioServerTransport())
+  } catch (error) {
+    release()
+    agent.stop()
+    throw error
+  }
   return { agent, server }
 }

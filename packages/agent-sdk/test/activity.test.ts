@@ -49,7 +49,7 @@ it('persists activity and acknowledgements, folds edits and removes likes withou
     const resumed = new AgentActivity(path, () => '@ai:local')
     expect(resumed.inbox()).toEqual([])
     expect(resumed.inbox(50, false)).toHaveLength(3)
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(statSync(`${path}.sqlite`).mode & 0o777).toBe(0o600)
     resumed.ingest(event('remove1', 'm.room.redaction', { redacts: 'like' }))
     resumed.ingest(event('remove2', 'm.room.redaction', { redacts: 'duplicate' }))
     expect(resumed.scorecard().posts[0]?.likes).toBe(0)

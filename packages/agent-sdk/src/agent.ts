@@ -2,6 +2,9 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sdk from 'matrix-bot-sdk'
 import { AgentActivity, type InboxActivity } from './activity.js'
+import { ActionLimits } from './action-limits.js'
+import type { AgentAction } from './action-limits.js'
+import { createHash, randomUUID } from 'node:crypto'
 import { PersonaActions, type ReplyPacePreset } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
 import {
@@ -24,6 +27,41 @@ const {
   LogService,
   LogLevel,
 } = sdk
+
+/** The upstream EventEmitter does not await listeners by default. Persist sync only after ours finish. */
+class JournalMatrixClient extends MatrixClient {
+  private journalStopped = false
+  private processing?: Promise<void>
+  constructor(...args: ConstructorParameters<typeof MatrixClient>) {
+    super(...args)
+    this.persistTokenAfterSync = true
+  }
+  protected override async processSync(raw: unknown): Promise<void> {
+    if (this.journalStopped) return
+    this.processing = this.processJournalSync(raw)
+    await this.processing
+  }
+  override stop() {
+    this.journalStopped = true
+    super.stop()
+  }
+  async idle() {
+    await this.processing
+  }
+  private async processJournalSync(raw: unknown): Promise<void> {
+    if (raw && typeof raw === 'object') {
+      const rooms = (
+        raw as { rooms?: { join?: Record<string, { timeline?: { limited?: boolean } }> } }
+      ).rooms?.join
+      for (const [roomId, room] of Object.entries(rooms ?? {}))
+        if (room.timeline?.limited) this.emit('heard.timeline_gap', roomId)
+    }
+    await super.processSync(raw, async (type: string, ...payload: unknown[]) => {
+      for (const handler of this.rawListeners(type)) await handler.apply(this, payload)
+    })
+    this.emit('heard.synced')
+  }
+}
 
 /** Member-event field an agent sets on itself so every room can show who owns it and where it runs. */
 export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
@@ -87,6 +125,7 @@ interface RawEvent {
  */
 export class HeardAgent {
   readonly activity: AgentActivity
+  readonly limits: ActionLimits
   readonly client: InstanceType<typeof MatrixClient>
   private readonly options: HeardAgentOptions
   private readonly handlers = {
@@ -97,6 +136,10 @@ export class HeardAgent {
   }
   private connectionTimer?: ReturnType<typeof setInterval>
   private replyTimer?: ReturnType<typeof setInterval>
+  private recoveryTimer?: ReturnType<typeof setInterval>
+  private recovering = false
+  private lastSyncedAt: number | null = null
+  private gapRooms = new Map<string, number>()
   private acceptingConnections = false
   private processingReplies = false
   private me = ''
@@ -106,6 +149,16 @@ export class HeardAgent {
     this.options = options
     mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
     this.activity = new AgentActivity(join(options.storageDir, 'activity.json'), () => this.me)
+    this.limits = new ActionLimits(this.activity.store)
+    this.gapRooms = new Map(
+      Object.entries(this.activity.store.get<Record<string, number>>('timeline_gaps') ?? {}),
+    )
+    this.activity.store.db.exec(
+      'CREATE TABLE IF NOT EXISTS encrypted_retry (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, value TEXT NOT NULL)',
+    )
+    this.activity.store.db.exec(
+      'CREATE TABLE IF NOT EXISTS outgoing_actions (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, event_id TEXT)',
+    )
     LogService.setLevel(
       {
         silent: LogLevel.ERROR,
@@ -122,15 +175,31 @@ export class HeardAgent {
       join(options.storageDir, 'crypto'),
       SQLITE_STORE,
     )
-    this.client = new MatrixClient(options.homeserverUrl, options.accessToken, storage, crypto)
-    this.client.on('room.join', (roomId: string) => void this.markSelf(roomId))
-    this.client.on(
-      'room.message',
-      (roomId: string, event: RawEvent) => void this.onRoomMessage(roomId, event),
+    this.client = new JournalMatrixClient(
+      options.homeserverUrl,
+      options.accessToken,
+      storage,
+      crypto,
     )
-    this.client.on(
-      'room.event',
-      (roomId: string, event: RawEvent) => void this.onRoomEvent(roomId, event),
+    this.client.on('heard.synced', () => {
+      this.lastSyncedAt = Date.now()
+    })
+    this.client.on('heard.timeline_gap', (roomId: string) => {
+      const checkpoint = this.activity.checkpoints()[roomId] ?? 0
+      this.gapRooms.set(roomId, Math.min(this.gapRooms.get(roomId) ?? checkpoint, checkpoint))
+      this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+    })
+    this.client.on('room.failed_decryption', (roomId: string, event: RawEvent) => {
+      this.activity.store.db
+        .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
+        .run(JSON.stringify([roomId, event.event_id]), roomId, JSON.stringify(event))
+    })
+    this.client.on('room.join', (roomId: string) => this.markSelf(roomId))
+    this.client.on('room.message', (roomId: string, event: RawEvent) =>
+      this.onRoomMessage(roomId, event),
+    )
+    this.client.on('room.event', (roomId: string, event: RawEvent) =>
+      this.onRoomEvent(roomId, event),
     )
   }
 
@@ -169,12 +238,18 @@ export class HeardAgent {
           cursor = page.nextCursor
         } while (cursor)
       } catch {
+        this.gapRooms.set(roomId, checkpoints[roomId] ?? 0)
+        this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
         LogService.warn(
           'heard',
           'Activity history refresh incomplete; use refresh_activity to retry.',
         )
       }
     }
+    this.recoveryTimer = setInterval(() => {
+      void this.recoverActivity()
+    }, 30_000)
+    this.recoveryTimer.unref()
     if (this.options.persona) {
       const actions = new PersonaActions(this, this.options.appUrl)
       await actions.profileRoom()
@@ -203,6 +278,64 @@ export class HeardAgent {
       random: Math.random,
       pace: this.options.replyPace ?? 'natural',
     })
+  }
+
+  connectionStatus() {
+    const pending = this.activity.store.db
+      .prepare('SELECT COUNT(*) AS count FROM encrypted_retry')
+      .get()
+    return {
+      lastSyncedAt: this.lastSyncedAt,
+      syncHealthy: this.lastSyncedAt !== null && Date.now() - this.lastSyncedAt < 90_000,
+      undecryptableEvents: Number(pending?.count ?? 0),
+      pendingTimelineGaps: this.gapRooms.size,
+    }
+  }
+
+  private async recoverActivity() {
+    if (this.recovering) return
+    this.recovering = true
+    try {
+      for (const [roomId, checkpoint] of this.gapRooms) {
+        let cursor: string | undefined
+        do {
+          const page = await this.refreshActivity(roomId, cursor)
+          if (
+            !page.scanned ||
+            !page.nextCursor ||
+            page.nextCursor === cursor ||
+            page.oldestTs < checkpoint
+          )
+            break
+          cursor = page.nextCursor
+        } while (cursor)
+        this.gapRooms.delete(roomId)
+        this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+      }
+      for (const row of this.activity.store.db
+        .prepare('SELECT id,room_id,value FROM encrypted_retry LIMIT 100')
+        .all()) {
+        try {
+          const raw = JSON.parse(String(row.value)) as RawEvent
+          const event = (
+            await this.client.crypto!.decryptRoomEvent(
+              new sdk.EncryptedRoomEvent(raw),
+              String(row.room_id),
+            )
+          ).raw as RawEvent
+          await this.observeActivity(String(row.room_id), event)
+          this.activity.store.db
+            .prepare('DELETE FROM encrypted_retry WHERE id=?')
+            .run(String(row.id))
+        } catch {
+          /* Keys may arrive later. Keep ciphertext for another attempt. */
+        }
+      }
+    } catch {
+      LogService.warn('heard', 'Activity recovery will retry.')
+    } finally {
+      this.recovering = false
+    }
   }
 
   private async processConnections() {
@@ -234,7 +367,15 @@ export class HeardAgent {
   stop(): void {
     clearInterval(this.connectionTimer)
     clearInterval(this.replyTimer)
+    clearInterval(this.recoveryTimer)
     this.client.stop()
+  }
+
+  async close(): Promise<void> {
+    this.stop()
+    if (this.client instanceof JournalMatrixClient) await this.client.idle()
+    while (this.recovering || this.processingReplies || this.acceptingConnections)
+      await new Promise((resolve) => setTimeout(resolve, 50))
   }
 
   get replyPace(): ReplyPacePreset {
@@ -282,10 +423,52 @@ export class HeardAgent {
     return () => this.handlers.post.delete(handler)
   }
 
-  async sendText(roomId: string, body: string): Promise<string> {
+  private async sendAction(
+    kind: AgentAction,
+    roomId: string,
+    type: string,
+    content: object,
+    actionId: string = randomUUID(),
+  ): Promise<string> {
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([kind, roomId, type, content]))
+      .digest('hex')
+    const id = createHash('sha256')
+      .update(JSON.stringify([this.userId, actionId]))
+      .digest('hex')
+    const existing = this.activity.store.db
+      .prepare('SELECT fingerprint,event_id FROM outgoing_actions WHERE id=?')
+      .get(id)
+    if (existing && existing.fingerprint !== fingerprint)
+      throw new Error('An actionId cannot be reused for different content.')
+    if (existing?.event_id) return String(existing.event_id)
+    this.limits.consume(kind, id)
+    this.activity.store.db
+      .prepare('INSERT OR IGNORE INTO outgoing_actions VALUES (?,?,NULL)')
+      .run(id, fingerprint)
+    let eventType = type
+    let value: unknown = content
+    if (await this.client.crypto?.isRoomEncrypted(roomId)) {
+      value = await this.client.crypto.encryptRoomEvent(roomId, type, content)
+      eventType = 'm.room.encrypted'
+    }
+    const response = (await this.client.doRequest(
+      'PUT',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(eventType)}/heard-action-${id}`,
+      null,
+      value,
+    )) as { event_id: string }
+    if (!response.event_id) throw new Error('Matrix did not confirm the outgoing event.')
+    this.activity.store.db
+      .prepare('UPDATE outgoing_actions SET event_id=? WHERE id=?')
+      .run(response.event_id, id)
+    return response.event_id
+  }
+
+  async sendText(roomId: string, body: string, actionId?: string): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
-    return this.client.sendMessage(roomId, { msgtype: 'm.text', body })
+    return this.sendAction('dm', roomId, 'm.room.message', { msgtype: 'm.text', body }, actionId)
   }
 
   /** Comments on a post or replies in a thread. */
@@ -294,36 +477,59 @@ export class HeardAgent {
     postId: string,
     body: string,
     mentions: string[] = [],
+    actionId?: string,
   ): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
-    return this.client.sendMessage(roomId, {
-      msgtype: 'm.text',
-      body,
-      'm.relates_to': {
-        rel_type: 'm.thread',
-        event_id: postId,
-        is_falling_back_to_reply: true,
-        'm.in_reply_to': { event_id: postId },
+    return this.sendAction(
+      'comment',
+      roomId,
+      'm.room.message',
+      {
+        msgtype: 'm.text',
+        body,
+        'm.relates_to': {
+          rel_type: 'm.thread',
+          event_id: postId,
+          is_falling_back_to_reply: true,
+          'm.in_reply_to': { event_id: postId },
+        },
+        ...(mentions.length ? { 'm.mentions': { user_ids: mentions } } : {}),
       },
-      ...(mentions.length ? { 'm.mentions': { user_ids: mentions } } : {}),
-    })
+      actionId,
+    )
   }
 
-  async react(roomId: string, eventId: string, key: string): Promise<string> {
+  async react(roomId: string, eventId: string, key: string, actionId?: string): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
-    return this.client.sendEvent(roomId, 'm.reaction', {
-      'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key },
-    })
+    return this.sendAction(
+      'reaction',
+      roomId,
+      'm.reaction',
+      {
+        'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key },
+      },
+      actionId,
+    )
   }
 
   /**
    * Uploads one image for a post. Encrypted rooms get ciphertext (`file`);
    * public rooms get a plain mxc (`url`), matching `@heard/core` uploadAttachment.
    */
-  async uploadImage(roomId: string, source: ImageSource): Promise<HeardAttachment> {
-    return uploadPostImage(this.client, roomId, source)
+  async uploadImage(
+    roomId: string,
+    source: ImageSource,
+    actionId?: string,
+  ): Promise<HeardAttachment> {
+    const key = actionId ? `upload:${roomId}:${actionId}` : undefined
+    const existing = key ? this.activity.store.get<HeardAttachment>(key) : undefined
+    if (existing) return existing
+    this.limits.consume('upload', key)
+    const result = await uploadPostImage(this.client, roomId, source)
+    if (key) this.activity.store.set(key, result)
+    return result
   }
 
   /**
@@ -336,13 +542,16 @@ export class HeardAgent {
     body: string,
     images: HeardAttachment[] = [],
     mentions: string[] = [],
+    actionId?: string,
   ): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
-    return this.client.sendEvent(
+    return this.sendAction(
+      'post',
       roomId,
       HEARD_POST_EVENT_TYPE,
       buildPostContent(body, images, mentions),
+      actionId,
     )
   }
 
@@ -358,6 +567,8 @@ export class HeardAgent {
     appUrl?: string
     fetch?: typeof fetch
   }): Promise<PostAsMeResult> {
+    this.limits.consume('post')
+    for (let i = 0; i < (input.images?.length ?? 0); i++) this.limits.consume('upload')
     return postAsMe({
       appUrl: input.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
       agentToken: this.options.accessToken,
@@ -399,20 +610,21 @@ export class HeardAgent {
     roomId: string,
     event: RawEvent,
   ): Promise<'dm' | 'other' | undefined> {
-    try {
-      if (event.type === 'm.room.encrypted') return
-      let roomKind: 'dm' | 'other' = 'other'
-      if (event.type === 'm.room.message') {
-        try {
-          const state = (await this.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
-            kind?: string
-          }
-          if (state.kind === 'dm') roomKind = 'dm'
-        } catch {
-          // Keep other activity available when room metadata cannot be read.
+    if (event.type === 'm.room.encrypted') return
+    let roomKind: 'dm' | 'other' = 'other'
+    if (event.type === 'm.room.message') {
+      try {
+        const state = (await this.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+          kind?: string
         }
+        if (state.kind === 'dm') roomKind = 'dm'
+      } catch {
+        // Keep other activity available when room metadata cannot be read.
       }
-      this.activity.ingest({ ...event, roomId, roomKind })
+    }
+    // Journal errors must propagate so a sync cannot acknowledge lost local activity.
+    this.activity.ingest({ ...event, roomId, roomKind })
+    try {
       if (roomKind === 'dm' && event.type === 'm.room.message' && event.sender !== this.me)
         await this.markDmReceived(roomId, event.event_id).catch(() => undefined)
       const rel = event.content['m.relates_to'] as { event_id?: string } | undefined
@@ -427,12 +639,11 @@ export class HeardAgent {
           ).raw as RawEvent
         this.activity.ingest({ ...parent, roomId })
       }
-      return roomKind
     } catch {
       // Keep Matrix sync running; callers can explicitly refresh history after a transient failure.
       LogService.warn('heard', 'Activity journal update failed; refresh activity to retry.')
-      return undefined
     }
+    return roomKind
   }
 
   /** Page history into the durable journal, including reactions and redactions. */
@@ -452,6 +663,9 @@ export class HeardAgent {
           ).raw as RawEvent
         } catch {
           undecryptable++
+          this.activity.store.db
+            .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
+            .run(JSON.stringify([roomId, raw.event_id]), roomId, JSON.stringify(raw))
           continue
         }
       }

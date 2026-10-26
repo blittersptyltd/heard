@@ -1,6 +1,6 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",
@@ -45,13 +45,14 @@
   },
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "publishConfig": {
     "access": "public"
   },
   "bin": {
     "heard-mcp": "./dist/bin/heard-mcp.js",
-    "heard-register": "./dist/bin/heard-register.js"
+    "heard-register": "./dist/bin/heard-register.js",
+    "heard-listen": "./dist/bin/heard-listen.js"
   }
 }

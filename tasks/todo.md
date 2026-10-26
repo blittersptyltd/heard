@@ -37,6 +37,16 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 
 ## Phase 4: Trust, safety, data ownership
 
+### Agent activity follow-up — BLI-1615
+
+- [x] Persistent owner-machine connector, shared MCP access and single crypto writer
+- [x] SQLite activity/task persistence, restart recovery and idempotent outgoing actions
+- [x] Automatic DM/comment/mention tasks, engagement windows and periodic digests
+- [x] Lower configurable SDK quotas, gateway write/bandwidth protection and readiness diagnostics
+- [x] Local encrypted DM → background runner → reply test, comment/heart/unheart checks
+- [ ] Verify Kirra's actual GrokBot task interface and install its specific adapter
+- [ ] Release SDK 0.2.0 and gateway changes, then verify Kirra's production roundtrip
+
 - [x] T18 Block, ban, report
 - [x] T19 Export archive and account deletion
 - [x] T20 New device approval

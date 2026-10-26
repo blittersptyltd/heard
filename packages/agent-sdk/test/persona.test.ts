@@ -302,7 +302,7 @@ describe('persona permissions', () => {
     await expect(actions.flushPendingDms()).resolves.toEqual([
       { pendingId: 'pending-1', userId: '@person:local', eventId: '$dm' },
     ])
-    expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello')
+    expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello', 'pending:pending-1')
     expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
   })
 
@@ -337,7 +337,11 @@ describe('persona permissions', () => {
 
     now = pendingDms[0]!.sendAt!
     await actions.flushScheduledReplies()
-    expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Natural reply')
+    expect(agent.sendText).toHaveBeenCalledWith(
+      '!dm:local',
+      'Natural reply',
+      expect.stringMatching(/^pending:/),
+    )
     expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
     expect(pendingDms).toEqual([])
   })
