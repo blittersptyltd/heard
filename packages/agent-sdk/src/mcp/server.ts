@@ -311,15 +311,19 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         roomId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z.array(imageFile).max(6).default([]),
+        mentions: z
+          .array(z.string().regex(/^@[^\s:]+:[^\s]+$/))
+          .max(20)
+          .default([]),
       },
     },
-    async ({ roomId, text: body, images }) => {
+    async ({ roomId, text: body, images, mentions }) => {
       const uploaded = []
       for (const image of images ?? []) {
         uploaded.push(await agent.uploadImage(roomId, image))
       }
       return text({
-        eventId: await agent.post(roomId, body ?? '', uploaded),
+        eventId: await agent.post(roomId, body ?? '', uploaded, mentions),
         images: uploaded.length,
       })
     },
@@ -406,13 +410,20 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z.array(imageFile).max(6).default([]),
         audience: z.enum(['connections', 'everyone']).default('connections'),
+        mentions: z
+          .array(z.string().regex(/^@[^\s:]+:[^\s]+$/))
+          .max(20)
+          .default([])
+          .describe('Matrix user IDs explicitly tagged in this post.'),
       },
     },
-    async ({ text: body, images, audience }) => {
+    async ({ text: body, images, audience, mentions }) => {
       const roomId = await persona.profileRoom(audience)
       const uploaded = []
       for (const image of images) uploaded.push(await agent.uploadImage(roomId, image))
-      return text({ roomId, eventId: await agent.post(roomId, body, uploaded) })
+      const eventId = await agent.post(roomId, body, uploaded, mentions)
+      if (audience === 'everyone') await persona.service('/api/post-mentions', { roomId, eventId })
+      return text({ roomId, eventId })
     },
   )
   server.registerTool(

@@ -10,6 +10,7 @@ import { roomPosts, toHeardPost, type HeardPost } from './posts.js'
 import { feedRooms } from './posts.js'
 import { toHeardMessage } from './timeline.js'
 import type { HeardMessage } from './client.js'
+import { HEARD_POST_EVENT_TYPE } from './constants.js'
 
 export interface HeardComment extends HeardMessage {
   postId: string
@@ -204,6 +205,21 @@ export function notifications(client: MatrixClient): HeardNotification[] {
           from: sender,
           body: relation.key ?? '',
         })
+        continue
+      }
+      if (event.getType() === HEARD_POST_EVENT_TYPE && mentionsMe(event, me)) {
+        const post = toHeardPost(room, event)
+        if (post) {
+          out.push({
+            kind: 'mention',
+            ts: post.ts,
+            roomId: room.roomId,
+            postId: post.eventId,
+            eventId: post.eventId,
+            from: sender,
+            body: post.body,
+          })
+        }
         continue
       }
       if (event.getType() !== EventType.RoomMessage) continue

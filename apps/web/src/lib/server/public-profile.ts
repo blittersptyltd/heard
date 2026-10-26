@@ -9,6 +9,7 @@ export interface PublicPost {
   editedAt?: number
   videos?: { url: string; duration: number; thumbnailUrl?: string }[]
   images: { url: string; w?: number; h?: number; mimetype: string }[]
+  mentions: string[]
 }
 
 export interface PublicProfile {
@@ -73,6 +74,9 @@ const CONTENT = z.object({
     )
     .max(6)
     .optional(),
+  'm.mentions': z
+    .object({ user_ids: z.array(z.string().regex(/^@[^\s:]+:[^\s]+$/)).max(20) })
+    .optional(),
 })
 const RELATION = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() })
 
@@ -135,6 +139,7 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
             h: image.info?.h,
             mimetype: image.info?.mimetype ?? 'image/jpeg',
           })),
+          mentions: parsed.data['m.mentions']?.user_ids ?? [],
         },
       ]
     })

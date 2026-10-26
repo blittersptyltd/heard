@@ -40,7 +40,7 @@ it('ignores other authors, invalid content, and edits without a loaded original'
       [edit('$forged', 400, 'Forged', '@bob:local'), edit('$empty', 500, ''), original],
       original.sender,
     ),
-  ).toEqual([{ eventId: '$post', ts: 100, body: 'Before', images: [] }])
+  ).toEqual([{ eventId: '$post', ts: 100, body: 'Before', images: [], mentions: [] }])
   expect(resolvePublicPosts([edit('$orphan', 600, 'After')], original.sender)).toEqual([])
 })
 

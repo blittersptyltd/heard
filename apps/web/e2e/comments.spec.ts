@@ -73,6 +73,29 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   const halPost = hal.getByTestId('focused-post')
   await expect(halPost.getByTestId('comments-toggle')).toHaveText('1 comment', { timeout: 30_000 })
   await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
+  const ivyCommentAuthor = halPost.getByRole('link', { name: 'Ivy', exact: true })
+  await expect(ivyCommentAuthor).toHaveAttribute('href', new RegExp(`/u/ivy_${stamp}$`))
+  await ivyCommentAuthor.focus()
+  await expect(halPost.getByText(`@ivy_${stamp}`, { exact: true })).toBeVisible()
+  const ivyComment = halPost.getByTestId('comment').filter({ hasText: reply })
+  await ivyComment.getByRole('button', { name: 'React to comment 😂' }).click()
+  await expect(ivyComment.getByRole('button', { name: 'React to comment 😂' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+    { timeout: 30_000 },
+  )
+  await expect(ivyComment.getByRole('button', { name: 'React to comment 😂' })).toContainText('1')
+  for (const width of [390, 820, 1180, 1440]) {
+    await hal.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const reactionBounds = await ivyComment.getByTestId('comment-reactions').boundingBox()
+    expect(reactionBounds).not.toBeNull()
+    expect(reactionBounds!.x).toBeGreaterThanOrEqual(0)
+    expect(reactionBounds!.x + reactionBounds!.width).toBeLessThanOrEqual(width)
+    expect(await hal.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await hal.screenshot({ path: `/tmp/heard-comment-reactions-${width}.png` })
+  }
   await halPost.getByRole('button', { name: 'React ❤️' }).click()
   await expect(halPost.getByRole('button', { name: 'React ❤️' })).toContainText('2', {
     timeout: 30_000,
@@ -93,10 +116,30 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(hal).toHaveURL(/\/u\/.*[?]event=.*&post=/)
   await expect(hal.getByTestId('focused-post').getByTestId('comments')).toContainText(reply)
   await expect(
-    hal.getByTestId('focused-post').getByText(reply, { exact: true }).locator('..'),
+    hal.getByTestId('focused-post').getByTestId('comment').filter({ hasText: reply }),
   ).toBeFocused()
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })
+
+  // A selected @ tag links to the profile, appears in Activity and has a Tagged view.
+  if (!(await hal.getByLabel('Share something').isVisible())) await openProfileComposer(hal)
+  const taggedBody = `This one is for @ivy_${stamp}`
+  await hal.getByLabel('Share something').fill(taggedBody)
+  const option = hal.getByRole('option').filter({ hasText: 'Ivy' })
+  await expect(option).toBeVisible({ timeout: 30_000 })
+  await option.click()
+  await publishAndViewHome(hal)
+  await ivy.goto('/notifications')
+  await expect(ivy.getByTestId('notifications')).toContainText('Hal mentioned you', {
+    timeout: 30_000,
+  })
+  await ivy.goto(`/u/ivy_${stamp}`)
+  await ivy.getByRole('tab', { name: /Tagged/ }).click()
+  await expect(ivy.getByTestId('posts')).toContainText('This one is for Ivy', {
+    timeout: 30_000,
+  })
+  const taggedLink = ivy.getByTestId('post').getByRole('link', { name: 'Ivy', exact: true })
+  await expect(taggedLink).toHaveAttribute('href', `/u/ivy_${stamp}`)
 
   await hal.context().close()
   await ivy.context().close()

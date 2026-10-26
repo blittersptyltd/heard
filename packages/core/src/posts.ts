@@ -103,6 +103,11 @@ export interface HeardPost {
   via?: PostVia
   preview?: LinkPreview
   editedAt?: number
+  /** Matrix users explicitly tagged in the post. */
+  mentions: string[]
+  /** Public-directory fallback when the author's room is not joined. */
+  authorName?: string
+  authorAvatarUrl?: string | null
   /** Original chat event displayed as a card, not editable as a post. */
   legacyMessage?: boolean
 }
@@ -114,12 +119,24 @@ export interface PostContent {
   videos?: Attachment[]
   via?: PostVia
   preview?: LinkPreview
+  'm.mentions'?: { user_ids: string[] }
 }
 
 export const MAX_POST_LENGTH = 25_000
 export const postTextSchema = z.string().trim().max(MAX_POST_LENGTH)
 
 const MATRIX_USER_ID = /^@[^\s:]+:[^\s]+$/
+
+export function validMentionUserIds(values: readonly string[]): string[] {
+  return Array.from(new Set(values.filter((value) => MATRIX_USER_ID.test(value)))).slice(0, 20)
+}
+
+export function mentionsFromContent(content: { 'm.mentions'?: unknown }): string[] {
+  const parsed = z
+    .object({ user_ids: z.array(z.string()).max(20) })
+    .safeParse(content['m.mentions'])
+  return parsed.success ? validMentionUserIds(parsed.data.user_ids) : []
+}
 
 function visibleName(value: string): string {
   let out = ''
@@ -147,13 +164,16 @@ export async function createPost(
   images: Attachment[] = [],
   preview?: LinkPreview,
   videos: Attachment[] = [],
+  mentions: string[] = [],
 ): Promise<string> {
+  const mentionedUserIds = validMentionUserIds(mentions)
   const content: PostContent = {
     body: postTextSchema.parse(body),
     version: 1,
     videos: validateVideos(client, roomId, videos),
     ...(images.length ? { images } : {}),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
+    ...(mentionedUserIds.length ? { 'm.mentions': { user_ids: mentionedUserIds } } : {}),
   }
   const { event_id } = await client.sendEvent(
     roomId,
@@ -171,6 +191,7 @@ export async function editPost(
   images: Attachment[],
   preview?: LinkPreview,
   videos: Attachment[] = [],
+  mentions: string[] = post.mentions,
 ): Promise<string> {
   const room = client.getRoom(post.roomId)
   const original = room?.findEventById(post.eventId)
@@ -195,6 +216,9 @@ export async function editPost(
     images: validatedImages,
     videos: validateVideos(client, post.roomId, videos),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
+    ...(validMentionUserIds(mentions).length
+      ? { 'm.mentions': { user_ids: validMentionUserIds(mentions) } }
+      : {}),
   }
   if (room.hasEncryptionStateEvent() && content.preview?.image && !content.preview.image.file)
     throw new Error('Private previews must be encrypted.')
@@ -225,6 +249,7 @@ const EDIT_CONTENT = z
     images: z.array(PREVIEW_IMAGE).max(6).optional(),
     videos: z.array(profileVideoSchema).max(1).optional(),
     preview: linkPreviewSchema.optional(),
+    'm.mentions': z.object({ user_ids: z.array(z.string()).max(20) }).optional(),
   })
   .refine((value) => !!value.body || !!value.images?.length || !!value.videos?.length)
 
@@ -328,6 +353,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     ...(via ? { via } : {}),
     ...(preview.success ? { preview: preview.data } : {}),
     ...(editedAt !== undefined ? { editedAt } : {}),
+    mentions: mentionsFromContent(content),
   }
 }
 

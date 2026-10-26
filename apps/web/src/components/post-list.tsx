@@ -27,6 +27,7 @@ import {
   reactions,
   toggleReaction,
   type HeardClient,
+  type HeardComment,
   type HeardPost,
   type PostVia,
 } from '@heard/core'
@@ -38,6 +39,8 @@ import { PostComposer } from '@/components/post-composer'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
+import { MentionText } from '@/components/mention-text'
+import { ProfileHoverLink } from '@/components/profile-hover-link'
 
 export function when(ts: number): string {
   const diff = Date.now() - ts
@@ -161,7 +164,9 @@ export function PostList({
           post={selected}
           onClose={close}
           allowEdit={allowEdit}
-          allowEngagement={allowEngagement}
+          allowEngagement={
+            allowEngagement && heard.matrix.getRoom(selected.roomId)?.getMyMembership() === 'join'
+          }
         />
       ) : null}
     </div>
@@ -191,6 +196,7 @@ function PostTile({
   const count = room ? commentCount(room, post.eventId) : 0
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
+  const canEngage = allowEngagement && room?.getMyMembership() === 'join'
   return (
     <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
       <div className="masonry-content">
@@ -200,7 +206,7 @@ function PostTile({
             post={post}
             mobile={mobile}
             selected={selected}
-            allowEngagement={allowEngagement}
+            allowEngagement={canEngage}
             onOpen={onOpen}
           />
         ) : (
@@ -267,7 +273,7 @@ function FeedPost({
   const openButton = useRef<HTMLButtonElement>(null)
   const gesture = useRef({ x: 0, y: 0, moved: false })
   const room = heard.matrix.getRoom(post.roomId)
-  const name = room?.getMember(post.author)?.name ?? localpart(post.author)
+  const name = room?.getMember(post.author)?.name ?? post.authorName ?? localpart(post.author)
   const count = room ? commentCount(room, post.eventId) : 0
   const heart = room
     ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
@@ -354,9 +360,15 @@ function FeedPost({
           body ? (
             <div className={`mobile-post-copy ${body.length < 80 ? 'short-copy' : ''}`}>
               <p>
-                {body.length > (post.images.length ? 300 : 800)
-                  ? `${body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
-                  : body}
+                <MentionText
+                  heard={heard}
+                  body={
+                    body.length > (post.images.length ? 300 : 800)
+                      ? `${body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
+                      : body
+                  }
+                  mentions={post.mentions}
+                />
               </p>
             </div>
           ) : null
@@ -571,7 +583,7 @@ function PostItem({
 }) {
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
-  const name = member?.name ?? post.author
+  const name = member?.name ?? post.authorName ?? localpart(post.author)
   const [open, setOpen] = useState(true)
   const [editing, setEditing] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -585,7 +597,12 @@ function PostItem({
   const focusedComment = useRef<string | null>(null)
   useEffect(() => {
     const target = new URLSearchParams(window.location.search).get('event')
-    if (!target || focusedComment.current === target || !list.some((c) => c.eventId === target))
+    const currentComments = room && open ? comments(room, post.eventId) : []
+    if (
+      !target ||
+      focusedComment.current === target ||
+      !currentComments.some((c) => c.eventId === target)
+    )
       return
     const frame = requestAnimationFrame(() => {
       const element = document.getElementById(`comment-${target}`)
@@ -594,7 +611,7 @@ function PostItem({
       if (element) focusedComment.current = target
     })
     return () => cancelAnimationFrame(frame)
-  }, [list])
+  }, [open, post.eventId, room])
   const showPublic = group ? group.audience === 'everyone' : !post.wasEncrypted
 
   async function onReact(key: string): Promise<void> {
@@ -678,7 +695,12 @@ function PostItem({
       )}
       {showAuthor ? (
         <Link href={`/u/${localpart(post.author)}`} className="flex items-center gap-3">
-          <Avatar heard={heard} mxc={member?.getMxcAvatarUrl() ?? null} name={name} size={36} />
+          <Avatar
+            heard={heard}
+            mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+            name={name}
+            size={36}
+          />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium">{name}</span>
@@ -731,7 +753,9 @@ function PostItem({
           >
             {(body) =>
               body ? (
-                <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">{body}</p>
+                <p className="mt-4 text-base leading-relaxed whitespace-pre-wrap">
+                  <MentionText heard={heard} body={body} mentions={post.mentions} />
+                </p>
               ) : null
             }
           </PostLinkPreview>
@@ -789,16 +813,13 @@ function PostItem({
 
       {open ? (
         <div className="mt-3 space-y-3" data-testid="comments">
-          {list.map((c) => (
-            <div
-              key={c.eventId}
-              id={`comment-${c.eventId}`}
-              tabIndex={-1}
-              className="flex items-start gap-2 rounded p-1 text-sm focus:bg-blue-500/15 focus:outline-none"
-            >
-              <span className="font-medium">{room?.getMember(c.sender)?.name ?? c.sender}</span>
-              <span className="min-w-0 flex-1 whitespace-pre-wrap">{c.body}</span>
-            </div>
+          {list.map((comment) => (
+            <CommentItem
+              key={comment.eventId}
+              heard={heard}
+              comment={comment}
+              allowEngagement={allowEngagement}
+            />
           ))}
           {allowEngagement ? (
             <form onSubmit={onComment} className="flex gap-2">
@@ -826,6 +847,75 @@ function PostItem({
         </div>
       ) : null}
     </article>
+  )
+}
+
+function CommentItem({
+  heard,
+  comment,
+  allowEngagement,
+}: {
+  heard: HeardClient
+  comment: HeardComment
+  allowEngagement: boolean
+}) {
+  const room = heard.matrix.getRoom(comment.roomId)
+  const [busy, setBusy] = useState<string | null>(null)
+  const tallies = room ? reactions(room, comment.eventId, heard.userId) : []
+
+  async function onReact(key: string): Promise<void> {
+    setBusy(key)
+    try {
+      await checkGroupRules(heard, comment.roomId)
+      await toggleReaction(heard.matrix, comment.roomId, comment.eventId, key)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div
+      id={`comment-${comment.eventId}`}
+      tabIndex={-1}
+      data-testid="comment"
+      className="rounded-lg p-1 text-sm focus:bg-blue-500/15 focus:outline-none"
+    >
+      <div className="flex items-start gap-2">
+        <ProfileHoverLink
+          heard={heard}
+          userId={comment.sender}
+          className="shrink-0 font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
+        >
+          {room?.getMember(comment.sender)?.name ?? localpart(comment.sender)}
+        </ProfileHoverLink>
+        <span className="min-w-0 flex-1 whitespace-pre-wrap">{comment.body}</span>
+      </div>
+      {allowEngagement ? (
+        <div className="mt-1 flex flex-wrap gap-1" data-testid="comment-reactions">
+          {QUICK_REACTIONS.map((key) => {
+            const tally = tallies.find((item) => item.key === key)
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={`React to comment ${key}`}
+                aria-pressed={tally?.mine ?? false}
+                disabled={busy === key}
+                onClick={() => onReact(key)}
+                className={`h-11 min-w-11 rounded-full border px-2 text-sm ${
+                  tally?.mine
+                    ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                    : 'border-gray-300 dark:border-gray-700'
+                }`}
+              >
+                {key}
+                {tally ? <span className="ml-1">{tally.count}</span> : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
   )
 }
 

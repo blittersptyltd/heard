@@ -49,6 +49,11 @@ describe('post images', () => {
   })
   it('builds the same post content shape as createPost', () => {
     expect(buildPostContent('hello')).toEqual({ body: 'hello', version: 1 })
+    expect(buildPostContent('hello @bob', [], ['@bob:local'])).toEqual({
+      body: 'hello @bob',
+      version: 1,
+      'm.mentions': { user_ids: ['@bob:local'] },
+    })
     const image = {
       url: 'mxc://local/plain',
       info: { mimetype: 'image/png', size: 4, w: 1, h: 1 },

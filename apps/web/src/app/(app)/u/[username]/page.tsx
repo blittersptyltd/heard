@@ -10,6 +10,7 @@ import {
   unblockUser,
   findPublicProfileRoom,
   followPublic,
+  roomPosts,
   heardGroupState,
   looksLikeProfileRoomOf,
   unfollowPublic,
@@ -29,6 +30,7 @@ import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
 import { recordAiFollow } from '@/lib/client/ai-directory'
+import { loadPublicPostMentions } from '@/lib/client/post-mentions'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -42,6 +44,7 @@ const publicPreviewSchema = z.object({
         body: z.string(),
         ts: z.number(),
         editedAt: z.number().optional(),
+        mentions: z.array(z.string()),
         images: z.array(
           z.object({
             url: z.string().startsWith('mxc://'),
@@ -99,6 +102,7 @@ async function loadPublicPreview(username: string): Promise<{
           : {}),
       })),
       ...(post.editedAt === undefined ? {} : { editedAt: post.editedAt }),
+      mentions: post.mentions,
     })),
   }
 }
@@ -126,6 +130,8 @@ export default function ProfilePage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
+  const [view, setView] = useState<'posts' | 'tagged'>('posts')
+  const [publicTaggedPosts, setPublicTaggedPosts] = useState<HeardPost[]>([])
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -167,6 +173,20 @@ export default function ProfilePage() {
       cancelled = true
     }
   }, [heard, params.username, userId])
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    loadPublicPostMentions(heard, userId)
+      .then(({ posts }) => {
+        if (active) setPublicTaggedPosts(posts)
+      })
+      .catch(() => {
+        if (active) setPublicTaggedPosts([])
+      })
+    return () => {
+      active = false
+    }
+  }, [heard, userId])
 
   const relation: ProfileRelation = heard ? heard.relationTo(userId) : 'none'
   void version
@@ -190,6 +210,19 @@ export default function ProfilePage() {
   const joinedPublicPosts = useRoomPosts(heard, blocked || !following ? null : publicRoomId)
   const publicPosts = blocked ? [] : following ? joinedPublicPosts : publicPreviewPosts
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
+  const localTaggedPosts = heard
+    ? heard.matrix
+        .getRooms()
+        .filter((room) => room.getMyMembership() === 'join')
+        .flatMap(roomPosts)
+        .filter((post) => post.author !== userId && post.mentions.includes(userId))
+    : []
+  const taggedPosts = [
+    ...new Map(
+      [...localTaggedPosts, ...publicTaggedPosts].map((post) => [post.eventId, post]),
+    ).values(),
+  ].sort((a, b) => b.ts - a.ts)
+  const displayedPosts = view === 'tagged' ? taggedPosts : posts
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
@@ -228,6 +261,26 @@ export default function ProfilePage() {
         </p>
       )}
       <FormError message={startError ?? error} />
+      <div role="tablist" aria-label="Profile posts" className="mt-4 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'posts'}
+          onClick={() => setView('posts')}
+          className={`h-10 rounded-full border text-sm ${view === 'posts' ? 'bg-white text-gray-950' : ''}`}
+        >
+          Posts
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'tagged'}
+          onClick={() => setView('tagged')}
+          className={`h-10 rounded-full border text-sm ${view === 'tagged' ? 'bg-white text-gray-950' : ''}`}
+        >
+          Tagged{taggedPosts.length ? ` (${taggedPosts.length})` : ''}
+        </button>
+      </div>
       <div className="mt-4 w-full space-y-3">
         {relation === 'self' && heard?.profileRoomId && (
           <CreatePostDialog context="Your profile">
@@ -369,11 +422,13 @@ export default function ProfilePage() {
               <PostList
                 key={userId}
                 heard={heard}
-                posts={posts}
-                showAuthor={false}
+                posts={displayedPosts}
+                showAuthor={view === 'tagged'}
                 presentation="home"
                 allowEdit={false}
-                allowEngagement={following}
+                allowEngagement={
+                  view === 'posts' && (following || relation === 'connected' || relation === 'self')
+                }
                 leading={profileCard}
                 roomIds={[privateRoomId, following ? publicRoomId : null].filter(
                   (id): id is string => id !== null,

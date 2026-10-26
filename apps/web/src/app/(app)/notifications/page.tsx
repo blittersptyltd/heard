@@ -1,7 +1,7 @@
 'use client'
 
 import { SettingsShell } from '@/components/settings-shell'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   heardGroupState,
   connectionActivity,
@@ -14,6 +14,7 @@ import {
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
 import { when } from '@/components/post-list'
+import { loadPublicPostMentions, type PublicMentionEntry } from '@/lib/client/post-mentions'
 
 export default function NotificationsPage() {
   const { heard } = useHeard()
@@ -22,6 +23,23 @@ export default function NotificationsPage() {
   const list = heard ? notifications(heard.matrix) : []
   const seenAt = heard ? notificationsSeenAt(heard.matrix) : 0
   const connections = heard ? connectionActivity(heard.matrix) : []
+  const [publicMentions, setPublicMentions] = useState<PublicMentionEntry[]>([])
+
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    loadPublicPostMentions(heard, heard.userId)
+      .then(({ entries }) => {
+        if (active) setPublicMentions(entries)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [heard, version])
+  const visiblePublicMentions = publicMentions.filter(
+    (entry) => !list.some((item) => item.eventId === entry.eventId),
+  )
 
   useEffect(() => {
     if (!heard) return
@@ -75,7 +93,31 @@ export default function NotificationsPage() {
           </ul>
         </section>
       )}
-      {list.length === 0 && connections.length === 0 ? (
+      {visiblePublicMentions.length > 0 ? (
+        <section className="mt-5">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Tags</h2>
+          <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
+            {visiblePublicMentions.map((entry) => (
+              <PersonRow
+                key={`${entry.roomId}:${entry.eventId}`}
+                href={`/u/${encodeURIComponent(localpart(entry.authorUserId))}?post=${encodeURIComponent(entry.eventId)}`}
+                heard={heard}
+                userId={entry.authorUserId}
+                displayName={`${entry.authorName} tagged you in a post`}
+                avatarUrl={entry.authorAvatarUrl}
+              >
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {when(entry.postTs)}
+                </span>
+                {entry.postTs > seenAt ? (
+                  <span aria-label="new" className="h-2 w-2 rounded-full bg-blue-600" />
+                ) : null}
+              </PersonRow>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {list.length === 0 && connections.length === 0 && visiblePublicMentions.length === 0 ? (
         <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Nothing yet. Connection requests, comments, reactions and mentions land here.
         </p>

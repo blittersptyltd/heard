@@ -101,6 +101,12 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
       postId,
     })
     expect(commentCount(aliceRoom, postId)).toBe(1)
+    await toggleReaction(alice.matrix, roomId, commentId, '😂')
+    await waitFor(async () =>
+      reactions(aliceRoom, commentId, alice.userId).some(
+        (t) => t.key === '😂' && t.count === 1 && t.mine,
+      ),
+    )
     await waitFor(async () =>
       reactions(aliceRoom, postId, alice.userId).some(
         (t) => t.key === '❤️' && t.count === 1 && !t.mine,
@@ -142,6 +148,22 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
       'count me in',
       'great, bring dessert',
     ])
+
+    // A tag on a post uses the same structured mention and reaches Activity.
+    const taggedPostId = await createPost(
+      alice.matrix,
+      roomId,
+      'Bob should see this tag @bob',
+      [],
+      undefined,
+      [],
+      [bob.userId],
+    )
+    await waitFor(async () =>
+      notifications(bob.matrix).some(
+        (n) => n.kind === 'mention' && n.postId === taggedPostId && n.from === alice.userId,
+      ),
+    )
   }, 60_000)
 })
 

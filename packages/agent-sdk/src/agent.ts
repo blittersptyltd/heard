@@ -270,10 +270,19 @@ export class HeardAgent {
    * heard renders the post when the agent's power level in that room is at least 50.
    * Pass attachments from `uploadImage` to include photos.
    */
-  async post(roomId: string, body: string, images: HeardAttachment[] = []): Promise<string> {
+  async post(
+    roomId: string,
+    body: string,
+    images: HeardAttachment[] = [],
+    mentions: string[] = [],
+  ): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireRules(roomId)
-    return this.client.sendEvent(roomId, HEARD_POST_EVENT_TYPE, buildPostContent(body, images))
+    return this.client.sendEvent(
+      roomId,
+      HEARD_POST_EVENT_TYPE,
+      buildPostContent(body, images, mentions),
+    )
   }
 
   /**

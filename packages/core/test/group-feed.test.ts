@@ -12,6 +12,7 @@ const post = (id: string, age: number): HeardPost => ({
   ts: NOW - age * HOUR,
   wasEncrypted: true,
   images: [],
+  mentions: [],
 })
 const ids = (posts: HeardPost[]) => posts.map((p) => p.eventId)
 

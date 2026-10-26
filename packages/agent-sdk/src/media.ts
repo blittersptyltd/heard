@@ -63,6 +63,7 @@ export interface PostContent {
   body: string
   version: 1
   images?: HeardAttachment[]
+  'm.mentions'?: { user_ids: string[] }
 }
 
 export class UploadTooLargeError extends Error {
@@ -93,13 +94,25 @@ export interface PreparedImage {
 const uploadLimits = new WeakMap<object, number>()
 
 /** The `au.heard.post` body the web app sends from createPost. */
-export function buildPostContent(body: string, images: HeardAttachment[] = []): PostContent {
+export function buildPostContent(
+  body: string,
+  images: HeardAttachment[] = [],
+  mentions: string[] = [],
+): PostContent {
   const text = postTextSchema.parse(body)
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
   if (images.length > MAX_POST_IMAGES) {
     throw new Error(`heard: a post can have at most ${MAX_POST_IMAGES} images`)
   }
-  return { body: text, version: 1, ...(images.length ? { images } : {}) }
+  const userIds = Array.from(
+    new Set(mentions.filter((value) => /^@[^\s:]+:[^\s]+$/.test(value))),
+  ).slice(0, 20)
+  return {
+    body: text,
+    version: 1,
+    ...(images.length ? { images } : {}),
+    ...(userIds.length ? { 'm.mentions': { user_ids: userIds } } : {}),
+  }
 }
 
 /** http(s) URL, or null when the value is empty or another scheme (including mxc). */

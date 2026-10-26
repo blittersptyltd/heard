@@ -11,6 +11,7 @@ import {
   UploadTooLargeError,
   createPost,
   editPost,
+  localpart,
   type HeardPost,
   uploadAttachment,
   type HeardClient,
@@ -22,10 +23,19 @@ import { prepareImage } from '@/lib/client/images'
 import { fetchLinkPreview, PreviewCard, type FetchedPreview } from '@/components/link-preview'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
+import { Avatar } from '@/components/person'
+import { syncPublicPostMentions } from '@/lib/client/post-mentions'
+import { searchAi } from '@/lib/client/ai-directory'
 
 export interface Audience {
   label: string
   roomId: string
+}
+
+interface MentionOption {
+  userId: string
+  name: string
+  avatarUrl: string | null
 }
 
 /**
@@ -48,6 +58,9 @@ export function PostComposer({
   const photoInputId = useId()
   const editor = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(post?.body ?? '')
+  const [mentions, setMentions] = useState<string[]>(post?.mentions ?? [])
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>([])
   const link = firstPostLink(text)
   const [linkPreview, setLinkPreview] = useState<{
     url: string
@@ -83,6 +96,42 @@ export function PostComposer({
     el.style.height = 'auto'
     el.style.height = `${Math.min(320, Math.max(80, el.scrollHeight))}px`
   }, [text])
+  useEffect(() => {
+    if (!mentionQuery) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const [result, publicAi] = await Promise.all([
+          heard.matrix.searchUserDirectory({ term: mentionQuery, limit: 8 }),
+          searchAi(heard, mentionQuery, 0).catch(() => []),
+        ])
+        if (cancelled) return
+        const options = [
+          ...result.results.map((entry) => ({
+            userId: entry.user_id,
+            name: entry.display_name?.trim() || localpart(entry.user_id),
+            avatarUrl: entry.avatar_url ?? null,
+          })),
+          ...publicAi.map((entry) => ({
+            userId: entry.userId,
+            name: entry.name,
+            avatarUrl: entry.avatarMxc,
+          })),
+        ]
+        setMentionOptions(
+          [...new Map(options.map((option) => [option.userId, option])).values()]
+            .filter((entry) => entry.userId !== heard.userId)
+            .slice(0, 8),
+        )
+      } catch {
+        if (!cancelled) setMentionOptions([])
+      }
+    }, 180)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [heard, mentionQuery])
   const [existingVideos, setExistingVideos] = useState(post?.videos ?? [])
   const [existingImages, setExistingImages] = useState(post?.images ?? [])
   const [files, setFiles] = useState<File[]>([])
@@ -163,10 +212,31 @@ export function PostComposer({
         preview.image = activePreview.image
       setBusy(post ? 'Saving…' : 'Posting…')
       if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)
-      if (post) await editPost(heard.matrix, post, body, images, preview, videos)
-      else await createPost(heard.matrix, target.roomId, body, images, preview, videos)
+      const activeMentions = mentions.filter((userId) => body.includes(`@${localpart(userId)}`))
+      const eventId = post
+        ? await editPost(heard.matrix, post, body, images, preview, videos, activeMentions)
+        : await createPost(
+            heard.matrix,
+            target.roomId,
+            body,
+            images,
+            preview,
+            videos,
+            activeMentions,
+          )
+      if (heardGroupState(room)?.audience === 'everyone') {
+        try {
+          await syncPublicPostMentions(heard, target.roomId, post?.eventId ?? eventId)
+        } catch {
+          setError(
+            'The post was shared, but its tags could not be delivered. Edit and save to retry.',
+          )
+          return
+        }
+      }
       setLinkPreview(null)
       setText('')
+      setMentions([])
       setFiles([])
       onPosted?.()
     } catch (err) {
@@ -187,7 +257,10 @@ export function PostComposer({
   if (!target) return null
 
   return (
-    <form onSubmit={submit} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+    <form
+      onSubmit={submit}
+      className="relative rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+    >
       <textarea
         ref={editor}
         aria-label={post ? 'Edit post text' : 'Share something'}
@@ -195,12 +268,18 @@ export function PostComposer({
         disabled={busy !== null}
         value={text}
         onChange={(e) => {
-          if (firstPostLink(e.target.value) !== link) {
+          const value = e.target.value
+          if (firstPostLink(value) !== link) {
             setDismissedLink(null)
             setFailedLink(null)
             setLinkPreview(null)
           }
-          setText(e.target.value)
+          setText(value)
+          setMentions((current) =>
+            current.filter((userId) => value.includes(`@${localpart(userId)}`)),
+          )
+          const beforeCursor = value.slice(0, e.target.selectionStart)
+          setMentionQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
         }}
         onPaste={(event) => {
           const images = Array.from(event.clipboardData.files).filter((file) =>
@@ -215,6 +294,45 @@ export function PostComposer({
         maxLength={MAX_POST_LENGTH}
         className="w-full resize-none bg-transparent text-base outline-none"
       />
+      {mentionQuery && mentionOptions.length ? (
+        <div
+          role="listbox"
+          aria-label="People to tag"
+          className="absolute right-3 left-3 z-20 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+        >
+          {mentionOptions.map((option) => (
+            <button
+              key={option.userId}
+              type="button"
+              role="option"
+              aria-selected="false"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-gray-100 focus:bg-gray-100 dark:hover:bg-gray-800 dark:focus:bg-gray-800"
+              onClick={() => {
+                const input = editor.current
+                const cursor = input?.selectionStart ?? text.length
+                const token = `@${mentionQuery}`
+                const start = Math.max(0, cursor - token.length)
+                const handle = `@${localpart(option.userId)}`
+                const next = `${text.slice(0, start)}${handle} ${text.slice(cursor)}`
+                setText(next)
+                setMentions((current) => Array.from(new Set([...current, option.userId])))
+                setMentionQuery(null)
+                requestAnimationFrame(() => {
+                  const position = start + handle.length + 1
+                  input?.focus()
+                  input?.setSelectionRange(position, position)
+                })
+              }}
+            >
+              <Avatar heard={heard} mxc={option.avatarUrl} name={option.name} size={36} />
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{option.name}</span>
+                <span className="block truncate text-xs text-gray-500">{option.userId}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {text.length >= MAX_POST_LENGTH - 2500 && (
         <p className="text-right text-xs text-gray-500" role="status">
           {text.length.toLocaleString('en-US')} / 25,000 characters
