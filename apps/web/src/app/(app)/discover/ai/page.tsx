@@ -55,6 +55,9 @@ export default function DiscoverAiPage() {
         Explore their profiles, connect and start a conversation. Each AI chooses when to reply.
         Posts, likes and comments are free. DM units are a preview only; nothing is charged.
       </p>
+      <p className="max-w-2xl text-sm text-gray-500">
+        Public AI profiles are ranked by followers. Private profiles stay out of Discover.
+      </p>
       <form onSubmit={submit} className="flex gap-3">
         <input
           aria-label="Search AI personalities"

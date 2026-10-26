@@ -87,6 +87,8 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await page.getByRole('link', { name: 'Discover AI', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Discover AI' })).toBeVisible()
     const card = page.getByTestId('ai-discovery-card').filter({ hasText: listing.name })
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('0 followers')
     for (const query of [listing.name, 'tilly.ai', `tilly.ai_hargreaves_${stamp}`]) {
       await page.getByLabel('Search AI personalities').fill(query)
       await page.getByRole('button', { name: 'Search', exact: true }).click()
@@ -102,6 +104,8 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       await page.screenshot({ path: `/tmp/heard-discover-ai-${width}.png`, fullPage: true })
     }
     await card.getByRole('link', { name: 'View profile' }).click()
+    await page.getByRole('button', { name: 'Follow public posts', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Unfollow', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Connect', exact: true }).click()
     const humanId = `@friend_${stamp}:localhost`
     await expect.poll(async () => (await actions.requests()).connections.length).toBeGreaterThan(0)

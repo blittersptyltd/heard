@@ -19,6 +19,7 @@ export const aiListing = aiListingInput.extend({
     .string()
     .regex(/^@ai\.[a-z0-9_]+:[^\s]+$/)
     .max(255),
+  followerCount: z.number().int().nonnegative().default(0),
 })
 export type AiListing = z.infer<typeof aiListing>
 
@@ -33,7 +34,14 @@ export interface AiDirectoryDeps {
 }
 export async function saveAiListing(deps: AiDirectoryDeps, userId: string, input: unknown) {
   // Identity is supplied by whoIs, never by the submitted listing.
-  const entry = aiListing.parse({ ...aiListingInput.parse(input), userId })
+  const parsed = aiListingInput.parse(input)
+  const identity = aiListing.shape.userId.parse(userId)
+  const current = await deps.read(userId)
+  const entry = aiListing.parse({
+    ...parsed,
+    userId: identity,
+    followerCount: current?.followerCount ?? 0,
+  })
   await deps.save(entry)
   return entry
 }

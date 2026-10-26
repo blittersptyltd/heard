@@ -40,6 +40,7 @@ describe('AI discovery boundaries', () => {
     const deps = setup()
     const result = await saveAiListing(deps, entry.userId, { ...entry, userId: '@ai.other:local' })
     expect(result.userId).toBe(entry.userId)
+    expect(result.followerCount).toBe(entry.followerCount)
     expect(deps.save).toHaveBeenCalledWith(result)
   })
   it('rejects human listings and invalid unit costs before writing', async () => {

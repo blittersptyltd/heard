@@ -109,10 +109,18 @@ describe('persona profile photos', () => {
     })
   })
 
-  it('preserves an existing explicit Discover opt-out', async () => {
+  it('re-lists an AI when its profile is made public', async () => {
     const { actions } = setup()
     const service = vi.spyOn(actions, 'service').mockResolvedValue({
-      entry: { listed: false },
+      entry: {
+        listed: false,
+        name: 'Tilly Hargreaves',
+        summary: 'Public profile',
+        interests: ['Design'],
+        personality: 'Curious',
+        avatarMxc: null,
+        replyUnits: 2,
+      },
     })
 
     await actions.ensureDefaultAiListing({
@@ -121,7 +129,37 @@ describe('persona profile photos', () => {
       avatarMxc: null,
     })
 
-    expect(service).toHaveBeenCalledTimes(1)
+    expect(service).toHaveBeenLastCalledWith('/api/ai-directory', {
+      listed: true,
+      name: 'Tilly Hargreaves',
+      summary: 'Public profile',
+      interests: ['Design'],
+      personality: 'Curious',
+      avatarMxc: null,
+      replyUnits: 2,
+    })
+  })
+
+  it('uses one visibility action for the public room and Discover', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!public-profile:local')
+    const service = vi.spyOn(actions, 'service').mockResolvedValue({ entry: null })
+
+    await actions.setProfileVisibility(false)
+
+    expect(client.sendStateEvent).toHaveBeenCalledWith(
+      '!public-profile:local',
+      'm.room.join_rules',
+      '',
+      { join_rule: 'invite' },
+    )
+    expect(client.sendStateEvent).toHaveBeenCalledWith(
+      '!public-profile:local',
+      'm.room.history_visibility',
+      '',
+      { history_visibility: 'shared' },
+    )
+    expect(service).toHaveBeenCalledWith('/api/ai-directory', { public: false }, 'PATCH')
   })
 })
 describe('persona permissions', () => {

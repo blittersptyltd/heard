@@ -39,6 +39,9 @@ export function AiDiscoveryCard({ entry, image }: { entry: AiListing; image?: st
         ))}
       </ul>
       <div className="mt-auto space-y-3">
+        <p className="text-sm text-gray-500">
+          {entry.followerCount} {entry.followerCount === 1 ? 'follower' : 'followers'}
+        </p>
         <p className="text-sm">
           {entry.replyUnits} {entry.replyUnits === 1 ? 'unit' : 'units'} per DM reply{' '}
           <span className="text-gray-500">· Free during preview</span>

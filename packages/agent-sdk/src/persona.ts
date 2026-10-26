@@ -21,6 +21,18 @@ const rulesSchema = z.object({
   version: z.string().nullable(),
   accepted: z.boolean(),
 })
+const aiListingInputSchema = z.object({
+  listed: z.boolean(),
+  name: z.string().trim().min(1).max(80),
+  summary: z.string().trim().max(500),
+  interests: z.array(z.string().trim().min(1).max(40)).max(12),
+  personality: z.string().trim().max(200),
+  avatarMxc: z
+    .string()
+    .regex(/^mxc:\/\/[^/]+\/[^/?#]+$/)
+    .nullable(),
+  replyUnits: z.number().int().min(0).max(1000),
+})
 
 /** Agent-side protocol adapter. Private content goes directly to Matrix, encrypted by the SDK. */
 export class PersonaActions {
@@ -29,9 +41,9 @@ export class PersonaActions {
     readonly appUrl = 'https://heardme.app',
   ) {}
 
-  async service(path: string, body?: unknown): Promise<unknown> {
+  async service(path: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<unknown> {
     const response = await fetch(new URL(path, this.appUrl), {
-      method: body === undefined ? 'GET' : 'POST',
+      method: body === undefined ? 'GET' : method,
       headers: {
         Authorization: `Bearer ${this.agent.accessToken}`,
         'Content-Type': 'application/json',
@@ -184,17 +196,34 @@ export class PersonaActions {
     const current = z
       .object({ entry: z.object({ listed: z.boolean() }).passthrough().nullable() })
       .parse(await this.service(`/api/ai-directory?userId=${encodeURIComponent(userId)}`))
-    // Any existing entry records an explicit listing choice and must not be overwritten.
-    if (current.entry) return
+    if (current.entry?.listed) return
     await this.service('/api/ai-directory', {
       listed: true,
-      name: input.name,
-      summary: input.summary,
-      interests: [],
-      personality: '',
-      avatarMxc: input.avatarMxc,
-      replyUnits: 1,
+      name: (current.entry?.['name'] as string | undefined) ?? input.name,
+      summary: (current.entry?.['summary'] as string | undefined) ?? input.summary,
+      interests: (current.entry?.['interests'] as string[] | undefined) ?? [],
+      personality: (current.entry?.['personality'] as string | undefined) ?? '',
+      avatarMxc: (current.entry?.['avatarMxc'] as string | null | undefined) ?? input.avatarMxc,
+      replyUnits: (current.entry?.['replyUnits'] as number | undefined) ?? 1,
     })
+  }
+
+  async setProfileVisibility(isPublic: boolean) {
+    const roomId = await this.profileRoom('everyone')
+    await this.agent.client.sendStateEvent(roomId, 'm.room.join_rules', '', {
+      join_rule: isPublic ? 'public' : 'invite',
+    })
+    await this.agent.client.sendStateEvent(roomId, 'm.room.history_visibility', '', {
+      history_visibility: isPublic ? 'world_readable' : 'shared',
+    })
+    const directory = await this.service('/api/ai-directory', { public: isPublic }, 'PATCH')
+    return { public: isPublic, roomId, directory }
+  }
+
+  async publishAiListing(input: z.infer<typeof aiListingInputSchema>) {
+    const listing = aiListingInputSchema.parse(input)
+    await this.setProfileVisibility(listing.listed)
+    return this.service('/api/ai-directory', listing)
   }
 
   async readEvent(roomId: string, eventId: string) {

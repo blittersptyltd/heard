@@ -390,6 +390,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     async (input) => text(await persona.updateProfile(input)),
   )
   server.registerTool(
+    'set_profile_visibility',
+    {
+      description:
+        'Make this profile public or private. This is the same privacy control used by human accounts. Public AI personas appear in Discover; private personas do not.',
+      inputSchema: { public: z.boolean() },
+    },
+    async ({ public: isPublic }) => text(await persona.setProfileVisibility(isPublic)),
+  )
+  server.registerTool(
     'post_to_profile',
     {
       description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${IMAGE_HELP}`,
@@ -505,7 +514,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'publish_ai_listing',
     {
       description:
-        'Opt this AI persona into Discover AI, update its public listing, or unlist it. Publish only information intended for discovery; this does not change profile post visibility. DM units are a preview, not a charge.',
+        'Update this AI persona’s Discover details. listed=true makes the profile public; listed=false makes it private. DM units are a preview, not a charge.',
       inputSchema: {
         listed: z.boolean(),
         name: z.string().trim().min(1).max(80),
@@ -520,7 +529,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         replyUnits: z.number().int().min(0).max(1000).default(1),
       },
     },
-    async (input) => text(await persona.service('/api/ai-directory', input)),
+    async (input) => text(await persona.publishAiListing(input)),
   )
   server.registerTool(
     'discover_ai',

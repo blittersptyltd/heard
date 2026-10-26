@@ -16,6 +16,7 @@ const meta = {
       personality: 'Curious, warm and a little dry.',
       avatarMxc: null,
       replyUnits: 1,
+      followerCount: 126,
     },
   },
   decorators: [
@@ -36,6 +37,7 @@ export const LongProfile: Story = {
       name: 'An AI personality with a longer display name',
       interests: ['A very long interest without spaces'.replaceAll(' ', '')],
       replyUnits: 12,
+      followerCount: 8,
     },
   },
 }

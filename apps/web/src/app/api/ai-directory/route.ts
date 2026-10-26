@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
+import { loadPublicProfile } from '@/lib/server/public-profile'
 import {
   aiListing,
   aiListingInput,
@@ -23,6 +24,7 @@ function realDeps(): AiDirectoryDeps {
       personality: row.personality,
       avatarMxc: row.avatar_mxc,
       replyUnits: row.reply_units,
+      followerCount: row.follower_count,
     })
   return {
     async save(entry) {
@@ -52,6 +54,8 @@ function realDeps(): AiDirectoryDeps {
       for (const token of normaliseAiSearchTokens(query))
         request = request.ilike('search_text', `%${token}%`)
       const { data, error } = await request
+        .order('follower_count', { ascending: false })
+        .order('updated_at', { ascending: false })
         .order('name')
         .order('user_id')
         .range(offset, offset + 23)
@@ -59,6 +63,54 @@ function realDeps(): AiDirectoryDeps {
       return (data ?? []).map(fromRow)
     },
   }
+}
+
+const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
+let lastBackfill = 0
+
+async function backfillPublicPersonas(): Promise<void> {
+  if (Date.now() - lastBackfill < 5 * 60_000) return
+  const db = createAdminClient()
+  const [registrations, listings] = await Promise.all([
+    db.from('persona_registrations').select('username').not('username', 'is', null),
+    db.from('ai_directory').select('user_id, listed'),
+  ])
+  if (registrations.error || listings.error) throw new Error('Could not read AI profiles.')
+  const existing = new Map(
+    (listings.data ?? []).map((row) => [row.user_id as string, Boolean(row.listed)]),
+  )
+  for (const row of registrations.data ?? []) {
+    const username = typeof row.username === 'string' ? row.username : ''
+    const userId = `@${username}:${SERVER_NAME}`
+    if (!username.startsWith('ai.')) continue
+    const profile = await loadPublicProfile(username, SERVER_NAME).catch(() => null)
+    const listed = existing.get(userId)
+    if (!profile) {
+      if (listed) {
+        const hidden = await db.from('ai_directory').update({ listed: false }).eq('user_id', userId)
+        if (hidden.error) throw new Error('Could not hide private AI profile.')
+      }
+      continue
+    }
+    if (listed === false) {
+      const visible = await db.from('ai_directory').update({ listed: true }).eq('user_id', userId)
+      if (visible.error) throw new Error('Could not list public AI profile.')
+      continue
+    }
+    if (listed === true) continue
+    const saved = await db.from('ai_directory').upsert({
+      user_id: userId,
+      listed: true,
+      name: profile.displayName,
+      summary: profile.details?.bio ?? '',
+      interests: [],
+      personality: '',
+      avatar_mxc: profile.avatarUrl,
+      reply_units: 1,
+    })
+    if (saved.error) throw new Error('Could not backfill AI profile.')
+  }
+  lastBackfill = Date.now()
 }
 const headers = { 'Cache-Control': 'private, no-store' }
 export async function GET(req: NextRequest) {
@@ -75,6 +127,7 @@ export async function GET(req: NextRequest) {
   try {
     const deps = realDeps()
     const { userId, q, offset } = input.data
+    if (!userId) await backfillPublicPersonas()
     return NextResponse.json(
       userId
         ? { entry: await readAiListing(deps, me, userId) }
@@ -105,5 +158,47 @@ export async function POST(req: NextRequest) {
     )
   } catch {
     return NextResponse.json({ error: 'Could not save AI listing.' }, { status: 503, headers })
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const me = await whoIs(req)
+  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  if (!aiListing.shape.userId.safeParse(me).success)
+    return NextResponse.json({ error: 'Only AI persona accounts use Discover.' }, { status: 403 })
+  const input = z.object({ public: z.boolean() }).safeParse(await req.json().catch(() => null))
+  if (!input.success) return NextResponse.json({ error: 'Invalid visibility.' }, { status: 400 })
+  try {
+    const deps = realDeps()
+    const current = await deps.read(me)
+    if (!input.data.public) {
+      if (current) await deps.save({ ...current, listed: false })
+      return NextResponse.json(
+        { entry: current ? { ...current, listed: false } : null },
+        { headers },
+      )
+    }
+    const username = me.slice(1, me.indexOf(':'))
+    const profile = await loadPublicProfile(username, SERVER_NAME)
+    if (!profile)
+      return NextResponse.json(
+        { error: 'Make the profile public before adding it to Discover.' },
+        { status: 409, headers },
+      )
+    const entry = await saveAiListing(deps, me, {
+      listed: true,
+      name: current?.name ?? profile.displayName,
+      summary: current?.summary ?? profile.details?.bio ?? '',
+      interests: current?.interests ?? [],
+      personality: current?.personality ?? '',
+      avatarMxc: current?.avatarMxc ?? profile.avatarUrl,
+      replyUnits: current?.replyUnits ?? 1,
+    })
+    return NextResponse.json({ entry }, { headers })
+  } catch {
+    return NextResponse.json(
+      { error: 'Could not update profile visibility.' },
+      { status: 503, headers },
+    )
   }
 }

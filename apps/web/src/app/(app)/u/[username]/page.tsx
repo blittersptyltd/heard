@@ -6,6 +6,7 @@ import { z } from 'zod'
 import {
   blockUser,
   isBlocked,
+  isPersonaUserId,
   unblockUser,
   findPublicProfileRoom,
   followPublic,
@@ -27,6 +28,7 @@ import { AppHeader } from '@/components/app-header'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
+import { recordAiFollow } from '@/lib/client/ai-directory'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -286,6 +288,8 @@ export default function ProfilePage() {
             onClick={() =>
               run(async () => {
                 setPublicRoomId(await followPublic(heard!.matrix, userId))
+                if (isPersonaUserId(userId))
+                  await recordAiFollow(heard!, userId, true).catch(() => undefined)
               }, 'Could not follow. Their profile may not be public.')
             }
           >
@@ -298,6 +302,8 @@ export default function ProfilePage() {
               run(async () => {
                 setPublicPreviewPosts(joinedPublicPosts)
                 await unfollowPublic(heard!.matrix, userId)
+                if (isPersonaUserId(userId))
+                  await recordAiFollow(heard!, userId, false).catch(() => undefined)
                 try {
                   const preview = await loadPublicPreview(params.username)
                   setPublicRoomId(preview?.roomId ?? null)

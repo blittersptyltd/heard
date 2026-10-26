@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { localpart, isProfilePublic, setProfilePublic } from '@heard/core'
+import { isPersonaUserId, localpart, isProfilePublic, setProfilePublic } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { clearSession } from '@/lib/client/session'
@@ -11,6 +11,7 @@ import { SettingsShell } from '@/components/settings-shell'
 import { ShareLink } from '@/components/share-link'
 import { NotificationsToggle } from '@/components/notifications-toggle'
 import { AppearanceSelector } from '@/components/appearance'
+import { setAiDirectoryVisibility } from '@/lib/client/ai-directory'
 
 export default function SettingsPage() {
   const { heard, error } = useHeard()
@@ -93,6 +94,7 @@ export default function SettingsPage() {
               setFailure(null)
               try {
                 await setProfilePublic(heard.matrix, on, profile?.displayName ?? undefined)
+                if (isPersonaUserId(heard.userId)) await setAiDirectoryVisibility(heard, on)
               } catch {
                 setFailure('Could not change profile visibility. Try again.')
               } finally {
