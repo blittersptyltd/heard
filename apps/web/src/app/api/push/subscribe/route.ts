@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { whoIs } from '@/lib/server/matrix-auth'
+import { whoIs, whoIsDevice } from '@/lib/server/matrix-auth'
 import { serverEnv } from '@/lib/server/env'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 
@@ -12,8 +12,9 @@ const SUBSCRIPTION = z.object({
 
 /** Stores a browser's push subscription and hands back the pushkey to register with the homeserver. */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const me = await whoIs(req)
-  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  const identity = await whoIsDevice(req)
+  if (!identity?.deviceId) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  const me = identity.userId
   const parsed = SUBSCRIPTION.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const { error } = await db.from('push_subscriptions').upsert({
       pushkey,
       user_id: me,
+      device_id: identity.deviceId,
       endpoint: parsed.data.endpoint,
       p256dh: parsed.data.keys.p256dh,
       auth: parsed.data.keys.auth,

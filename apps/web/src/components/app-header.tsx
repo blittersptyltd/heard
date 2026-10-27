@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { unreadDmCount, unseenNotificationCount, type HeardClient } from '@heard/core'
+import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { HeardMark } from '@/components/heard-mark'
 import { conversationInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
@@ -44,6 +45,7 @@ export function AppHeader({
   }, [heard, roomsVersion])
   return (
     <header className="app-header">
+      <DeviceApprovalBanner heard={heard} />
       <Link
         href="/home"
         aria-label="heard"

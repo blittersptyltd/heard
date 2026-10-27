@@ -4,6 +4,7 @@
  * local homeserver.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ClientEvent, MatrixEvent, createClient } from 'matrix-js-sdk'
 import {
   HeardClient,
   approveDevice,
@@ -130,3 +131,32 @@ async function waitFor<T>(
     await new Promise((r) => setTimeout(r, 250))
   }
 }
+
+it('ignores malformed, old, future, own and foreign-account device requests', () => {
+  const client = createClient({
+    baseUrl: 'https://matrix.test',
+    userId: '@alice:heard',
+    deviceId: 'current',
+  })
+  const requests: DeviceRequest[] = []
+  const stop = watchDeviceRequests(client, (request) => requests.push(request))
+  const emit = (content: object, sender = '@alice:heard') =>
+    client.emit(
+      ClientEvent.ToDeviceEvent,
+      new MatrixEvent({
+        type: 'au.heard.device.request',
+        sender,
+        content,
+      }),
+    )
+  const good = { deviceId: 'new', displayName: 'Laptop', ts: Date.now() }
+  emit({ ...good, ts: Date.now() - 600_001 })
+  emit({ ...good, ts: Date.now() + 120_000 })
+  emit({ ...good, ts: 'now' })
+  emit({ ...good, deviceId: 'current' })
+  emit(good, '@other:heard')
+  expect(requests).toEqual([])
+  emit(good)
+  expect(requests).toEqual([good])
+  stop()
+})

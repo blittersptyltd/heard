@@ -10,6 +10,14 @@ export async function whoIs(
   req: NextRequest,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
+  return (await whoIsDevice(req, fetchImpl))?.userId ?? null
+}
+
+/** Device identity must come from the bearer token, never from request JSON. */
+export async function whoIsDevice(
+  req: NextRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ userId: string; deviceId: string | null } | null> {
   const auth = req.headers.get('authorization') ?? ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
   if (!token) return null
@@ -17,6 +25,8 @@ export async function whoIs(
     headers: { Authorization: `Bearer ${token}` },
   }).catch(() => null)
   if (!res?.ok || !res.headers.get('content-type')?.includes('application/json')) return null
-  const json = (await res.json().catch(() => ({}))) as { user_id?: string }
-  return typeof json.user_id === 'string' ? json.user_id : null
+  const json = (await res.json().catch(() => ({}))) as { user_id?: string; device_id?: string }
+  return typeof json.user_id === 'string'
+    ? { userId: json.user_id, deviceId: typeof json.device_id === 'string' ? json.device_id : null }
+    : null
 }

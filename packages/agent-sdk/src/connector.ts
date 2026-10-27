@@ -24,12 +24,17 @@ const connectionSchema = z.object({
 /** Stdio compatibility for runners whose MCP tools should use the supervised listener. */
 export async function proxyConnectorMcp(
   directory: string,
-  expected?: { accessToken?: string; homeserverUrl?: string },
+  expected?: { accessToken?: string; homeserverUrl?: string; management?: boolean },
 ): Promise<boolean> {
   let connection: z.infer<typeof connectionSchema>
   try {
     connection = connectionSchema.parse(
-      JSON.parse(await readFile(join(directory, 'connector.json'), 'utf8')),
+      JSON.parse(
+        await readFile(
+          join(directory, expected?.management ? 'connector-management.json' : 'connector.json'),
+          'utf8',
+        ),
+      ),
     )
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
@@ -116,15 +121,18 @@ async function startOwnedConnector(
     markRead: (items) => agent.markDmsRead(items),
   })
   const token = randomBytes(32).toString('base64url')
+  const managementToken = randomBytes(32).toString('base64url')
   const sessions = new Map<
     string,
-    { transport: StreamableHTTPServerTransport; close: () => Promise<void> }
+    { transport: StreamableHTTPServerTransport; management: boolean; close: () => Promise<void> }
   >()
   let connectionFile = ''
+  let managementFile = ''
   const server = createServer(async (req, res) => {
     try {
       const received = Buffer.from(req.headers.authorization ?? '')
-      const expected = Buffer.from(`Bearer ${token}`)
+      const management = req.url === '/management/mcp'
+      const expected = Buffer.from(`Bearer ${management ? managementToken : token}`)
       if (
         req.headers.origin ||
         received.length !== expected.length ||
@@ -143,14 +151,14 @@ async function startOwnedConnector(
         )
         return
       }
-      if (req.url !== '/mcp') {
+      if (req.url !== '/mcp' && !management) {
         res.writeHead(404).end()
         return
       }
       const session = req.headers['mcp-session-id']
       if (typeof session === 'string') {
         const existing = sessions.get(session)
-        if (!existing) {
+        if (!existing || existing.management !== management) {
           res.writeHead(404).end()
           return
         }
@@ -162,6 +170,7 @@ async function startOwnedConnector(
         return
       }
       const mcp = buildMcpServer(agent, {
+        access: management ? 'management' : 'social',
         soulPath: options.soulPath ?? defaultSoulPath(options.storageDir),
         credentialsPath: join(options.storageDir, 'persona.json'),
         brandUrl: options.brandUrl,
@@ -173,7 +182,7 @@ async function startOwnedConnector(
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, close: () => mcp.close() })
+          sessions.set(id, { transport, management, close: () => mcp.close() })
         },
         onsessionclosed: async (id) => {
           const session = sessions.get(id)
@@ -213,6 +222,18 @@ async function startOwnedConnector(
       }),
       { mode: 0o600 },
     )
+    managementFile = join(options.storageDir, 'connector-management.json')
+    await writeFile(
+      managementFile,
+      JSON.stringify({
+        url: `http://127.0.0.1:${address.port}/management/mcp`,
+        token: managementToken,
+        pid: process.pid,
+        homeserverUrl: options.homeserverUrl,
+        matrixTokenHash: createHash('sha256').update(options.accessToken).digest('hex'),
+      }),
+      { mode: 0o600 },
+    )
     runtime.start()
     return {
       agent,
@@ -224,6 +245,7 @@ async function startOwnedConnector(
         await new Promise<void>((resolve) => server.close(() => resolve()))
         await agent.close()
         await unlink(connectionFile).catch(() => undefined)
+        await unlink(managementFile).catch(() => undefined)
         release()
       },
     }
@@ -231,6 +253,8 @@ async function startOwnedConnector(
     await runtime.stop()
     await agent.close()
     server.close()
+    if (connectionFile) await unlink(connectionFile).catch(() => undefined)
+    if (managementFile) await unlink(managementFile).catch(() => undefined)
     release()
     throw error
   }

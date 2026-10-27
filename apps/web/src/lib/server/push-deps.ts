@@ -61,7 +61,10 @@ export function realPushDeps(): PushDeps {
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
           {
-            TTL: 60 * 60,
+            TTL:
+              payload.kind === 'device_approval'
+                ? Math.max(0, Math.min(600, Math.ceil((payload.expiresAt - Date.now()) / 1000)))
+                : 60 * 60,
             timeout: 10_000,
             topic: createHash('sha256').update(payload.eventId).digest('base64url').slice(0, 32),
           },

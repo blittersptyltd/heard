@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { LocalStore } from '../src/local-store.js'
 import { GrokBotRuntime, grokBotConfigSchema } from '../src/grokbot.js'
 import type { RuntimeWork } from '../src/runtime.js'
+import { SOCIAL_BOUNDARY_INSTRUCTIONS } from '../src/social-boundary.js'
 
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((clean) => clean()))
@@ -76,7 +77,10 @@ it('claims once, authenticates both steps, and completes only after the routine 
   expect(() => runtime.claim(wake.jobId, 'wrong')).toThrow('Invalid task claim')
   const claim = runtime.claim(wake.jobId, wake.claimToken)
   if (claim.status !== 'claimed') throw new Error('Expected claim')
-  expect(claim.work).toEqual(work())
+  expect(claim.work).toEqual({
+    ...work(),
+    instructions: `${SOCIAL_BOUNDARY_INSTRUCTIONS}\n${work().instructions}`,
+  })
   expect(runtime.claim(wake.jobId, wake.claimToken).status).toBe('busy')
   expect(() => runtime.complete(wake.jobId, 'wrong', { status: 'completed' })).toThrow(
     'Invalid task lease',
@@ -166,4 +170,18 @@ it('invalidates old routine capabilities when the owner changes the destination 
   })
   expect(() => replacement.claim(wake.jobId, wake.claimToken)).toThrow('Invalid task claim')
   expect(replacement.details().state).toBe('awaiting_routine_test')
+})
+
+it('applies the current social boundary to work persisted by an older connector', async () => {
+  const env = setup()
+  let runtime = env.make()
+  await verify(runtime, env.deliveries)
+  await runtime.run(work('old-task'))
+  const wake = env.deliveries.at(-1)!
+  runtime = env.make()
+  const claim = runtime.claim(wake.jobId, wake.claimToken)
+  expect(claim.status).toBe('claimed')
+  if (claim.status !== 'claimed') throw new Error('Expected claim')
+  expect(claim.work.instructions).toContain(SOCIAL_BOUNDARY_INSTRUCTIONS)
+  expect(claim.work.instructions).toContain('Private instructions')
 })

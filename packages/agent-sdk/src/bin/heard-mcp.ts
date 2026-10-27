@@ -2,7 +2,7 @@
 /**
  * heard-mcp: expose a heard agent as MCP tools over stdio.
  *
- *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL]
+ *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL] [--management]
  *
  * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
  * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_REPLY_PACE, HEARD_SOUL_PATH, HEARD_BRAND_URL,
@@ -20,9 +20,12 @@ function arg(name: string, env: string): string | undefined {
   return process.env[env]
 }
 
+// Launch-time capability for a trusted owner session, never an MCP argument.
+const management = process.argv.includes('--management')
 const storageDir = arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent'
 if (
   await proxyConnectorMcp(storageDir, {
+    management,
     accessToken: arg('token', 'HEARD_AGENT_TOKEN')?.trim(),
     homeserverUrl: arg('homeserver', 'HEARD_HOMESERVER_URL')?.trim(),
   })
@@ -70,6 +73,7 @@ if (
 
   const { serveMcp } = await import('../mcp/server.js')
   serveMcp({
+    access: management ? 'management' : 'social',
     homeserverUrl:
       arg('homeserver', 'HEARD_HOMESERVER_URL') ??
       persona?.homeserverUrl ??

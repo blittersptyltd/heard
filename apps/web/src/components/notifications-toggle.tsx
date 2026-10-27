@@ -90,7 +90,8 @@ export function NotificationSettings({
       </fieldset>
       <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
         These choices apply across your devices. Alerts show the conversation or activity type,
-        never private message text.
+        never private message text. Sign-in approval alerts are also sent when notifications are on
+        for this device.
       </p>
       {loading && (
         <p role="status" className="mt-2 text-sm">

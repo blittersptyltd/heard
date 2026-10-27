@@ -98,3 +98,61 @@ describe('push notification display and navigation', () => {
     expect(w.navigate).toHaveBeenCalledWith('/notifications')
   })
 })
+
+it('shows security alerts without room metadata and opens only the request review', async () => {
+  const w = worker()
+  let pending: unknown
+  const waitUntil = (task: unknown) => {
+    pending = task
+  }
+  const href = '/settings/devices?approval=00000000-0000-4000-8000-000000000001'
+  w.handlers.push!({
+    waitUntil,
+    data: {
+      json: () => ({
+        kind: 'device_approval',
+        eventId: 'device-approval:test',
+        title: 'Approve a new sign-in',
+        expiresAt: Date.now() + 600_000,
+        href,
+      }),
+    },
+  })
+  await pending
+  expect(w.showNotification).toHaveBeenCalledWith(
+    'Approve a new sign-in',
+    expect.objectContaining({
+      body: 'A new device is asking to sign in. Open Heard to review.',
+      data: { href },
+      tag: 'device-approval:test',
+    }),
+  )
+  w.handlers.notificationclick!({ waitUntil, notification: { close: vi.fn(), data: { href } } })
+  await pending
+  expect(w.navigate).toHaveBeenCalledWith(href)
+})
+it('labels delayed expired approval pushes without suggesting approval', async () => {
+  const w = worker()
+  let pending: unknown
+  w.handlers.push!({
+    waitUntil: (task: unknown) => {
+      pending = task
+    },
+    data: {
+      json: () => ({
+        kind: 'device_approval',
+        eventId: 'device-approval:test',
+        expiresAt: 1,
+        href: '/settings/devices?approval=00000000-0000-4000-8000-000000000001',
+      }),
+    },
+  })
+  await pending
+  expect(w.showNotification).toHaveBeenCalledWith(
+    'heard',
+    expect.objectContaining({
+      body: 'This sign-in request has expired',
+      data: { href: '/settings/devices' },
+    }),
+  )
+})

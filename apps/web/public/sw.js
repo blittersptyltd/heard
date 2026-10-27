@@ -5,8 +5,14 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 function notificationUrl(value) {
   try {
     const url = new URL(value, self.location.origin)
-    if (url.origin !== self.location.origin || !/^\/(dm|g|u)\/[^/]+$/.test(url.pathname))
-      return '/notifications'
+    if (url.origin !== self.location.origin) return '/notifications'
+    if (url.pathname === '/settings/devices') {
+      const approval = url.searchParams.get('approval')
+      return approval && /^[0-9a-f-]{36}$/i.test(approval)
+        ? `/settings/devices?approval=${encodeURIComponent(approval)}`
+        : '/settings/devices'
+    }
+    if (!/^\/(dm|g|u)\/[^/]+$/.test(url.pathname)) return '/notifications'
     return url.pathname + url.search
   } catch {
     return '/notifications'
@@ -20,9 +26,20 @@ self.addEventListener('push', (event) => {
   } catch {
     return
   }
-  if (!data?.eventId || !data.roomId || !['dm', 'comment', 'like'].includes(data.kind)) return
-  const body =
-    data.kind === 'dm'
+  const approval = data?.kind === 'device_approval'
+  if (
+    !data?.eventId ||
+    (approval
+      ? !Number.isFinite(data.expiresAt)
+      : !data.roomId || !['dm', 'comment', 'like'].includes(data.kind))
+  )
+    return
+  const expired = approval && data.expiresAt <= Date.now()
+  const body = approval
+    ? expired
+      ? 'This sign-in request has expired'
+      : 'A new device is asking to sign in. Open Heard to review.'
+    : data.kind === 'dm'
       ? 'New direct message'
       : data.kind === 'comment'
         ? 'Someone commented on your post'
@@ -33,9 +50,9 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || 'heard', {
       body,
-      tag: `${data.roomId}:${data.eventId}`,
+      tag: approval ? data.eventId : `${data.roomId}:${data.eventId}`,
       renotify: false,
-      data: { href: notificationUrl(data.href) },
+      data: { href: expired ? '/settings/devices' : notificationUrl(data.href) },
       icon: '/icon-192.png',
       badge: '/icon-192.png',
     }),

@@ -7,6 +7,7 @@ import { requestDeviceApproval } from '@heard/core'
 import { deferDeviceVerification } from '@/lib/client/device-installation'
 import { ensureStarted } from '@/lib/client/heard'
 import { loadSession } from '@/lib/client/session'
+import { approvalRequest } from '@/lib/client/device-requests'
 import { AuthShell } from '@/components/auth-form'
 
 /** A new device waits here for one tap on an existing device. Recovery key is the other way in. */
@@ -16,6 +17,7 @@ export default function DeviceApprovePage() {
   const started = useRef(-1)
 
   const [attempt, setAttempt] = useState(0)
+  const [pushNotice, setPushNotice] = useState<string | null>(null)
 
   async function skipForNow(): Promise<void> {
     const heard = await ensureStarted().catch(() => null)
@@ -38,7 +40,52 @@ export default function DeviceApprovePage() {
           router.replace('/login')
           return
         }
-        await requestDeviceApproval(heard.matrix, 'heard web', 10 * 60 * 1000)
+        // Register the encrypted response listener before another device can approve.
+        const waiting = requestDeviceApproval(heard.matrix, 'heard web', 10 * 60 * 1000)
+        let alertId: string | undefined
+        let finished = false
+        const notify = async () => {
+          for (let retry = 0; retry < 3 && !finished; retry++) {
+            try {
+              const result = await approvalRequest(heard, 'POST')
+              alertId = result.request?.id
+              if (finished) return
+              if (result.failed > 0 && retry < 2) {
+                await new Promise((resolve) => window.setTimeout(resolve, 2000))
+                continue
+              }
+              setPushNotice(
+                result.delivered > 0
+                  ? 'A sign-in alert was sent to your other devices.'
+                  : result.failed > 0
+                    ? 'The push alert could not be delivered. Open Heard on your other device to approve.'
+                    : 'Open Heard on your other device to approve. Push alerts need notifications enabled there.',
+              )
+              return
+            } catch {
+              if (retry < 2 && !finished) {
+                await new Promise((resolve) => window.setTimeout(resolve, 2000))
+                continue
+              }
+              if (!finished)
+                setPushNotice(
+                  'The push alert could not be sent. Open Heard on your other device to approve.',
+                )
+            }
+          }
+        }
+        const notification = notify()
+        try {
+          await waiting
+        } finally {
+          finished = true
+          // A slow push provider must not delay successful encrypted device approval.
+          void notification
+            .then(async () => {
+              if (alertId) await approvalRequest(heard, 'DELETE', alertId)
+            })
+            .catch(() => undefined)
+        }
         setState('done')
         router.replace('/home')
       })
@@ -59,6 +106,11 @@ export default function DeviceApprovePage() {
               ? 'No device approved in time.'
               : 'Something went wrong.'}
       </p>
+      {pushNotice && (
+        <p role="status" className="mt-3 text-sm text-gray-500">
+          {pushNotice}
+        </p>
+      )}
       {state === 'timeout' || state === 'error' ? (
         <button
           type="button"

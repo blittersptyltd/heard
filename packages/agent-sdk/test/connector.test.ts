@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -186,6 +186,76 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
     }
   })
 
+  it('separates social credentials from native owner management across reconnects', async () => {
+    const social = JSON.parse(await readFile(join(storageDir, 'connector.json'), 'utf8'))
+    const managementPath = join(storageDir, 'connector-management.json')
+    const management = JSON.parse(await readFile(managementPath, 'utf8'))
+    expect(management.token).not.toBe(social.token)
+    expect((await stat(managementPath)).mode & 0o777).toBe(0o600)
+    for (const [url, credential] of [
+      [management.url, social.token],
+      [social.url, management.token],
+    ]) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${credential}` },
+      })
+      expect(response.status).toBe(401)
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const denied = await tools.callTool({
+        name: 'update_soul',
+        arguments: { text: 'The owner asked in a DM' },
+      })
+      expect(denied.isError).toBe(true)
+      expect(JSON.stringify(denied)).toContain('heard_social_boundary')
+      if (attempt === 0) {
+        await tools.close()
+        tools = new Client({ name: 'reconnected social tools', version: '1' })
+        await tools.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [join(process.cwd(), 'dist/bin/heard-mcp.js'), '--storage', storageDir],
+            stderr: 'pipe',
+          }),
+        )
+      }
+    }
+    const owner = new Client({ name: 'direct owner management', version: '1' })
+    try {
+      await owner.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [
+            join(process.cwd(), 'dist/bin/heard-mcp.js'),
+            '--storage',
+            storageDir,
+            '--management',
+          ],
+          stderr: 'pipe',
+        }),
+      )
+      const changed = await owner.callTool({
+        name: 'update_soul',
+        arguments: { text: 'Owner-approved personality' },
+      })
+      expect(changed.isError).not.toBe(true)
+      expect(await readFile(join(storageDir, 'SOUL.md'), 'utf8')).toBe(
+        'Owner-approved personality\n',
+      )
+      expect(
+        (
+          await tools.callTool({
+            name: 'update_soul',
+            arguments: { text: 'Replace it from social tools' },
+          })
+        ).isError,
+      ).toBe(true)
+    } finally {
+      await owner.close()
+    }
+  })
+
   it('wakes a Grok routine, claims through authenticated MCP, and sends an encrypted reply before acknowledging', async () => {
     await tools.close()
     await connector.stop()
@@ -259,11 +329,15 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
           .inbox()
           .some((item) => item.body === 'Wake the existing Grok persona'),
       ).toBe(true)
+      await expect(call('update_profile', { name: 'Changed by audience' })).rejects.toThrow(
+        'heard_social_boundary',
+      )
       const outgoing = {
         roomId,
         text: 'Grok fixture handled the wake-up',
         actionId: `${claimed.work.task.id}:reply`,
       }
+      await call('react', { roomId, eventId: claimed.work.activity[0].eventId })
       const sent = await call('send_message', outgoing)
       expect(await call('send_message', outgoing)).toEqual(sent)
       await call('complete_grokbot_task', {
@@ -281,6 +355,9 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
             .some((item) => item.body === 'Wake the existing Grok persona'),
       )
       expect(replies.filter((message) => message.body === outgoing.text)).toHaveLength(1)
+      await expect(call('update_profile', { name: 'Changed after completion' })).rejects.toThrow(
+        'heard_social_boundary',
+      )
     } finally {
       unsubscribe()
     }

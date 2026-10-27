@@ -73,6 +73,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         command: process.execPath,
         args: [
           join(process.cwd(), 'dist/bin/heard-mcp.js'),
+          '--management',
           '--token',
           agentToken,
           '--homeserver',

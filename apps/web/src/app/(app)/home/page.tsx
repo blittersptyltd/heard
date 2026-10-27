@@ -9,7 +9,6 @@ import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/pro
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
-import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { handleOf } from '@/lib/client/profile'
 
@@ -63,7 +62,6 @@ export default function HomePage() {
   return (
     <main className="home-shell">
       <AppHeader heard={heard} profile={profile} />
-      <DeviceApprovalBanner heard={heard} />
       <UnverifiedDeviceBanner heard={heard} />
       <p data-testid="sync-state" className="sr-only">
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}

@@ -156,6 +156,7 @@ describe('post_as_me tool', () => {
   })
   let seenAuth = ''
   const server = buildMcpServer(agent, {
+    access: 'management',
     soulPath: join(storageDir, 'SOUL.md'),
     appUrl: 'https://heard.example',
     fetch: async (_url, init) => {

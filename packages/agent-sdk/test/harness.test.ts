@@ -32,6 +32,7 @@ describe('mcp social harness', () => {
     logLevel: 'silent',
   })
   const server = buildMcpServer(agent, {
+    access: 'management',
     soulPath,
     brandUrl: 'https://example.com/brand',
     brandCachePath,

@@ -10,6 +10,7 @@ import { acquireConnectorLock } from '../src/connector-lock.js'
 import { httpRuntimeAdapter } from '../src/runtime-adapter.js'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { SOCIAL_BOUNDARY_INSTRUCTIONS } from '../src/social-boundary.js'
 
 const dirs: string[] = []
 const stores: AgentActivity[] = []
@@ -50,6 +51,7 @@ it('starts a runner turn for an incoming DM, acknowledges completion and does no
   expect(runner.run).toHaveBeenCalledWith(
     expect.objectContaining({
       type: 'task',
+      instructions: expect.stringContaining(SOCIAL_BOUNDARY_INSTRUCTIONS),
       task: expect.objectContaining({ kind: 'dm' }),
       activity: [expect.objectContaining({ body: 'Hello Kirra' })],
     }),

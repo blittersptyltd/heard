@@ -68,10 +68,22 @@ export function watchDeviceRequests(
     if (event.getType() !== DEVICE_REQUEST_TYPE || event.getSender() !== me) return
     const content = event.getContent<Partial<DeviceRequest>>()
     if (typeof content.deviceId !== 'string' || content.deviceId === client.getDeviceId()) return
+    const ts = content.ts
+    if (
+      typeof ts !== 'number' ||
+      !Number.isFinite(ts) ||
+      ts > Date.now() + 60_000 ||
+      ts <= Date.now() - 10 * 60_000 ||
+      content.deviceId.length > 255
+    )
+      return
     onRequest({
       deviceId: content.deviceId,
-      displayName: content.displayName ?? 'Unknown device',
-      ts: content.ts ?? Date.now(),
+      displayName:
+        typeof content.displayName === 'string'
+          ? content.displayName.slice(0, 255)
+          : 'Unknown device',
+      ts,
     })
   }
   client.on(ClientEvent.ToDeviceEvent, onEvent)

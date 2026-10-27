@@ -25,7 +25,7 @@ export interface MatrixNotification {
 }
 
 /** Event metadata only. Never message, post or comment text. */
-export interface PushPayload {
+export interface MessagePushPayload {
   roomId: string
   eventId: string
   kind: PushContext['kind']
@@ -34,12 +34,23 @@ export interface PushPayload {
   unread: number
 }
 
+export type PushPayload =
+  | MessagePushPayload
+  | {
+      kind: 'device_approval'
+      eventId: string
+      title: string
+      href: string
+      expiresAt: number
+    }
+
 export interface PushSubscriptionRow {
   pushkey: string
   user_id: string
   endpoint: string
   p256dh: string
   auth: string
+  device_id?: string | null
 }
 
 export interface PushDeps {
