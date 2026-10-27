@@ -698,6 +698,21 @@ export class PersonaActions {
         (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
       )?.sender
       const alias = invite.state.find((e) => e.type === 'm.room.canonical_alias')?.content.alias
+      if (inviter && invite.kind === 'dm' && !wasDisconnected.has(inviter) && !alias) {
+        // A first DM arrives as a new room invitation. Join only when the owner allows this kind of
+        // account or they are already fully connected. acceptInvitation still verifies that the room
+        // is an encrypted two-person DM, and refuses blocked accounts.
+        const connected =
+          (await this.connectionStatus(inviter).catch(() => undefined))?.status === 'joined'
+        if (allowed(inviter) || connected) {
+          try {
+            await this.acceptInvitation(invite.roomId)
+          } catch {
+            /* Blocked accounts and malformed or unrelated DM invitations remain unaccepted. */
+          }
+        }
+        continue
+      }
       const requestedByUs = !!inviter && pending.users?.includes(inviter)
       if (
         inviter &&

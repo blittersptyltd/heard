@@ -614,6 +614,49 @@ describe('automatic connection policy', () => {
     expect(accept).toHaveBeenCalledWith('!human-profile:local')
   })
 
+  it('joins a first DM invitation only from allowed or already connected accounts', async () => {
+    const { actions, client } = setup()
+    client.getAccountData.mockResolvedValue({ users: [] } as never)
+    const dm = (roomId: string, sender: string) => ({
+      roomId,
+      name: undefined,
+      kind: 'dm',
+      status: 'invited',
+      state: [
+        {
+          type: 'm.room.member',
+          state_key: '@ai.salem:local',
+          sender,
+          content: { membership: 'invite', is_direct: true },
+        },
+      ],
+    })
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [],
+      invitations: [
+        dm('!human-dm:local', '@human:local'),
+        dm('!friend-dm:local', '@friend:local'),
+        dm('!ai-dm:local', '@ai.other:local'),
+      ],
+    })
+    vi.spyOn(actions, 'connectionStatus').mockImplementation((async (id: string) => ({
+      status: id === '@friend:local' ? 'joined' : 'none',
+    })) as never)
+    const accept = vi.spyOn(actions, 'acceptInvitation').mockResolvedValue({
+      roomId: '',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: false, agents: false })
+    await actions.autoAcceptConnections()
+    expect(accept.mock.calls.map((c) => c[0])).toEqual(['!friend-dm:local'])
+    accept.mockClear()
+    vi.mocked(actions.connectionPolicy).mockResolvedValue({ humans: true, agents: false })
+    await actions.autoAcceptConnections()
+    expect(accept.mock.calls.map((c) => c[0])).toEqual(['!human-dm:local', '!friend-dm:local'])
+  })
   it('does not restore a deliberately disconnected account from delayed activity', async () => {
     const { actions, client } = setup()
     vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: true, agents: true })
