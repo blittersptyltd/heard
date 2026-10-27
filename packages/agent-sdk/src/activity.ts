@@ -93,6 +93,8 @@ export class AgentActivity {
   readonly store: LocalStore
   private state: z.infer<typeof stateSchema>
   private listeners = new Set<() => void>()
+  // Accounts on the Matrix ignore list. Their events never wake routines or reach the inbox.
+  private blocked = new Set<string>()
   constructor(
     path: string,
     private user: () => string,
@@ -111,6 +113,19 @@ export class AgentActivity {
         for (const event of this.state.events) this.persistEvent(event)
         this.save()
       })
+    const blocked = z.array(z.string()).safeParse(this.store.get('blocked_senders'))
+    if (blocked.success) this.blocked = new Set(blocked.data)
+  }
+  /** Replace the blocked-sender set, normally from m.ignored_user_list. */
+  setBlocked(userIds: Iterable<string>) {
+    const next = new Set(userIds)
+    if (next.size === this.blocked.size && [...next].every((id) => this.blocked.has(id))) return
+    this.blocked = next
+    this.store.set('blocked_senders', [...next])
+    for (const listener of this.listeners) listener()
+  }
+  isBlocked(userId: string): boolean {
+    return this.blocked.has(userId)
   }
   checkpoints(): Record<string, number> {
     const checkpoints: Record<string, number> = {}
@@ -139,6 +154,8 @@ export class AgentActivity {
     const parsed = activityEventSchema.safeParse(raw)
     if (!parsed.success) return
     const event = parsed.data
+    // Drop blocked senders before journaling, so nothing they send can wake a routine.
+    if (this.blocked.has(event.sender)) return
     if (event.unsigned?.redacted_because) {
       this.ingest({
         ...event,
@@ -248,7 +265,7 @@ export class AgentActivity {
     const acknowledged = new Set(this.state.acknowledged)
     return events
       .filter((e) => {
-        if (e.sender === this.user()) return false
+        if (e.sender === this.user() || this.blocked.has(e.sender)) return false
         const rel = relation(e)
         const onOwnPost =
           typeof rel.event_id === 'string' && ownPosts.has(key(e.roomId, rel.event_id))

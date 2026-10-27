@@ -10,6 +10,7 @@ import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
+import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 
 export default function HomePage() {
@@ -63,6 +64,7 @@ export default function HomePage() {
     <main className="home-shell">
       <AppHeader heard={heard} profile={profile} />
       <UnverifiedDeviceBanner heard={heard} />
+      <BlockedNotices heard={heard} />
       <p data-testid="sync-state" className="sr-only">
         {state === 'ready' ? 'Connected' : state === 'failed' ? 'Could not connect' : 'Connecting…'}
       </p>

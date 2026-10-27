@@ -212,6 +212,9 @@ export class HeardAgent {
         .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
         .run(JSON.stringify([roomId, event.event_id]), roomId, JSON.stringify(event))
     })
+    this.client.on('account_data', (event: { type?: string; content?: unknown }) => {
+      if (event?.type === 'm.ignored_user_list') this.applyIgnoredUsers(event.content)
+    })
     this.client.on('room.join', (roomId: string) => this.markSelf(roomId))
     this.client.on('room.message', (roomId: string, event: RawEvent) =>
       this.onRoomMessage(roomId, event),
@@ -223,6 +226,27 @@ export class HeardAgent {
 
   get userId(): string {
     return this.me
+  }
+
+  /** The account that manages this agent, when configured (HEARD_AGENT_OWNER / --owner). */
+  get ownerUserId(): string | undefined {
+    return this.options.ownerUserId?.trim() || undefined
+  }
+
+  /** Mirror the Matrix ignore list locally so blocked senders never wake routines. */
+  applyIgnoredUsers(content: unknown): void {
+    const users = (content as { ignored_users?: unknown } | null | undefined)?.ignored_users
+    this.activity.setBlocked(
+      users && typeof users === 'object' && !Array.isArray(users) ? Object.keys(users) : [],
+    )
+  }
+
+  async refreshBlocked(): Promise<void> {
+    try {
+      this.applyIgnoredUsers(await this.client.getAccountData('m.ignored_user_list'))
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode === 'M_NOT_FOUND') this.applyIgnoredUsers({})
+    }
   }
 
   /** Access token from Settings → Agents. Used to call the heard app, not as the owner. */
@@ -239,6 +263,7 @@ export class HeardAgent {
       displayname?: string
     }
     this.displayName = profile.displayname ?? this.me
+    await this.refreshBlocked()
     const checkpoints = this.activity.checkpoints()
     await this.client.start()
     for (const roomId of await this.client.getJoinedRooms()) {
@@ -826,7 +851,7 @@ export class HeardAgent {
 
   private async onRoomMessage(roomId: string, event: RawEvent): Promise<void> {
     await this.observeActivity(roomId, event)
-    if (event.sender === this.me) return
+    if (event.sender === this.me || this.activity.isBlocked(event.sender)) return
     const item = this.toItem(roomId, event)
     if (!item || !('sender' in item)) return
     if (item.postId) for (const h of this.handlers.comment) await h(item)
@@ -836,7 +861,12 @@ export class HeardAgent {
 
   private async onRoomEvent(roomId: string, event: RawEvent): Promise<void> {
     await this.observeActivity(roomId, event)
-    if (event.sender === this.me || event.type !== HEARD_POST_EVENT_TYPE) return
+    if (
+      event.sender === this.me ||
+      event.type !== HEARD_POST_EVENT_TYPE ||
+      this.activity.isBlocked(event.sender)
+    )
+      return
     const item = this.toItem(roomId, event)
     if (item && 'author' in item) for (const h of this.handlers.post) await h(item)
   }

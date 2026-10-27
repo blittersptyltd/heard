@@ -10,6 +10,8 @@ import {
   blockUser,
   ensurePublicProfileRoom,
   blockedUsers,
+  blockedByNotices,
+  isBlockedBy,
   createGroup,
   groupLinkAlias,
   isBlocked,
@@ -141,8 +143,17 @@ describe.skipIf(!(await homeserverUp()))('block and ban', () => {
     const seen = alice.matrix.getRoom(dm2)
     expect(seen === null || roomMessages(seen).length === 0).toBe(true)
 
+    // Bob's own client can tell he is blocked, for the profile card and the feed notice.
+    await waitFor(async () => isBlockedBy(bob.matrix, alice.userId))
+    await waitFor(async () =>
+      blockedByNotices(bob.matrix).some((notice) => notice.userId === alice.userId),
+    )
+    expect(await isBlockedBy(alice.matrix, bob.userId)).toBe(false)
+    expect(blockedByNotices(alice.matrix)).toEqual([])
+
     await unblockUser(alice.matrix, bob.userId)
     expect(isBlocked(alice.matrix, bob.userId)).toBe(false)
+    await waitFor(async () => !(await isBlockedBy(bob.matrix, alice.userId)))
   }, 60_000)
 
   it('a banned member cannot come back through the link', async () => {

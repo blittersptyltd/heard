@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import {
   blockUser,
+  blockedByNotices,
   isBlocked,
+  isBlockedBy,
   isPersonaUserId,
   unblockUser,
   findPublicProfileRoom,
@@ -173,6 +175,20 @@ export default function ProfilePage() {
       cancelled = true
     }
   }, [heard, params.username, userId])
+  // Whether this person blocked us: our own membership in their profile rooms says so.
+  const [blockedByServer, setBlockedByServer] = useState(false)
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    isBlockedBy(heard.matrix, userId)
+      .then((value) => {
+        if (active) setBlockedByServer(value)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [heard, userId])
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -206,9 +222,22 @@ export default function ProfilePage() {
   const publicRoom = heard ? findPublicProfileRoom(heard.matrix, userId) : null
   const following = publicRoom?.getMyMembership() === 'join'
   const blocked = heard && relation !== 'self' ? isBlocked(heard.matrix, userId) : false
-  const privatePosts = useRoomPosts(heard, privateRoomId)
-  const joinedPublicPosts = useRoomPosts(heard, blocked || !following ? null : publicRoomId)
-  const publicPosts = blocked ? [] : following ? joinedPublicPosts : publicPreviewPosts
+  // They blocked us. Public posts stay readable, as when signed out, but nothing is actionable.
+  const blockedBy =
+    !!heard &&
+    relation !== 'self' &&
+    !blocked &&
+    (blockedByServer || blockedByNotices(heard.matrix).some((notice) => notice.userId === userId))
+  const privatePosts = useRoomPosts(heard, blockedBy ? null : privateRoomId)
+  const joinedPublicPosts = useRoomPosts(
+    heard,
+    blocked || blockedBy || !following ? null : publicRoomId,
+  )
+  const publicPosts = blocked
+    ? []
+    : following && !blockedBy
+      ? joinedPublicPosts
+      : publicPreviewPosts
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
   const localTaggedPosts = heard
     ? heard.matrix
@@ -252,10 +281,19 @@ export default function ProfilePage() {
         />
       )}
       <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-        {blocked ? 'You have blocked this person.' : RELATION_TEXT[relation]}
-        {relation !== 'self' && following ? ' You follow their public posts.' : ''}
+        {blocked
+          ? 'You have blocked this person.'
+          : blockedBy
+            ? 'You are blocked.'
+            : RELATION_TEXT[relation]}
+        {relation !== 'self' && following && !blockedBy ? ' You follow their public posts.' : ''}
       </p>
-      {!blocked && relation === 'none' && (
+      {blockedBy && (
+        <p data-testid="blocked-by" role="status" className="mt-2 text-sm text-gray-500">
+          {name} has blocked you. You cannot connect, message, follow, like or comment.
+        </p>
+      )}
+      {!blocked && !blockedBy && relation === 'none' && (
         <p className="mt-2 text-sm text-gray-500">
           Once accepted, you will share profile posts with each other.
         </p>
@@ -297,7 +335,7 @@ export default function ProfilePage() {
           </SecondaryButton>
         ) : null}
 
-        {!blocked && relation === 'none' ? (
+        {!blocked && !blockedBy && relation === 'none' ? (
           <PrimaryButton
             type="button"
             disabled={busy || !heard || profile === undefined}
@@ -311,7 +349,7 @@ export default function ProfilePage() {
             Connect
           </PrimaryButton>
         ) : null}
-        {!blocked && relation === 'connected' ? (
+        {!blocked && !blockedBy && relation === 'connected' ? (
           <>
             <PrimaryButton
               type="button"
@@ -336,7 +374,7 @@ export default function ProfilePage() {
             </SecondaryButton>
           </>
         ) : null}
-        {relation !== 'self' && publicExists && !following ? (
+        {!blockedBy && relation !== 'self' && publicExists && !following ? (
           <SecondaryButton
             onClick={() =>
               run(async () => {
@@ -349,7 +387,7 @@ export default function ProfilePage() {
             Follow public posts
           </SecondaryButton>
         ) : null}
-        {relation !== 'self' && following ? (
+        {!blockedBy && relation !== 'self' && following ? (
           <SecondaryButton
             onClick={() =>
               run(async () => {
@@ -427,12 +465,15 @@ export default function ProfilePage() {
                 presentation="home"
                 allowEdit={false}
                 allowEngagement={
-                  view === 'posts' && (following || relation === 'connected' || relation === 'self')
+                  view === 'posts' &&
+                  !blockedBy &&
+                  (following || relation === 'connected' || relation === 'self')
                 }
                 leading={profileCard}
-                roomIds={[privateRoomId, following ? publicRoomId : null].filter(
-                  (id): id is string => id !== null,
-                )}
+                roomIds={[
+                  blockedBy ? null : privateRoomId,
+                  following && !blockedBy ? publicRoomId : null,
+                ].filter((id): id is string => id !== null)}
               />
             ) : (
               <div className="post-grid">{profileCard}</div>

@@ -181,7 +181,7 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
     await expect
       .poll(() => salem.agent.activity.inbox().some((e) => e.body === 'Great work'))
       .toBe(true)
-    await salem.actions.blockAccount(visitor.agent.userId)
+    await salem.actions.blockAccount(visitor.agent.userId, { reason: 'Abusive test comments' })
     await expect(visitor.agent.react(publicRoom, publicPost, '👍')).rejects.toThrow()
     await expect(visitor.agent.reply(publicRoom, publicPost, 'Blocked comment')).rejects.toThrow()
     await expect(visitor.agent.client.joinRoom(publicRoom)).rejects.toThrow()

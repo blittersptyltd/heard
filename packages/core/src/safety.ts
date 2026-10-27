@@ -1,6 +1,7 @@
-import { KnownMembership, type MatrixClient } from 'matrix-js-sdk'
+import { EventType, KnownMembership, type MatrixClient, type MatrixEvent } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf } from './heard-rooms.js'
-import { getPublicProfileRoom } from './public-profile.js'
+import { getPublicProfileRoom, isPublicProfileRoomOf, publicAliasFor } from './public-profile.js'
+import { looksLikeProfileRoomOf, profileAliasFor } from './connections.js'
 import { findDm } from './dm.js'
 
 /** People this user has blocked (the Matrix ignore list). */
@@ -23,6 +24,8 @@ export async function blockUser(client: MatrixClient, userId: string): Promise<v
   await client.setIgnoredUsers([...ignored])
   const dm = findDm(client, userId)
   if (dm) {
+    // Banning first means they cannot rejoin or keep writing into the old conversation.
+    await client.ban(dm.roomId, userId, 'blocked').catch(() => undefined)
     await client.leave(dm.roomId).catch(() => undefined)
     await client.forget(dm.roomId).catch(() => undefined)
   }
@@ -44,6 +47,71 @@ export async function unblockUser(client: MatrixClient, userId: string): Promise
     if (room?.getMember(userId)?.membership === KnownMembership.Ban)
       await client.unban(room.roomId, userId)
   }
+}
+
+/** Someone who blocked this account, as the blocked account's own client can see it. */
+export interface BlockedByNotice {
+  userId: string
+  ts: number
+}
+
+/**
+ * People who have blocked us. A block bans us from the blocker's profile rooms, and our own
+ * client receives that ban for rooms we were in. Read only from local state: nothing is sent,
+ * and it reveals nothing beyond our own membership. Group bans are not blocks.
+ */
+export function blockedByNotices(client: MatrixClient): BlockedByNotice[] {
+  const me = client.getUserId()
+  if (!me) return []
+  const latest = new Map<string, number>()
+  for (const room of client.getRooms()) {
+    if (room.getMyMembership() !== KnownMembership.Ban) continue
+    const ban: MatrixEvent | null = room.currentState.getStateEvents(EventType.RoomMember, me)
+    const by: string | undefined = ban?.getSender()
+    if (!ban || !by || by === me) continue
+    if (!looksLikeProfileRoomOf(room, by) && !isPublicProfileRoomOf(room, by)) continue
+    latest.set(by, Math.max(latest.get(by) ?? 0, ban.getTs()))
+  }
+  return [...latest]
+    .map(([userId, ts]) => ({ userId, ts }))
+    .sort((a, b) => b.ts - a.ts || a.userId.localeCompare(b.userId))
+}
+
+/**
+ * Whether `userId` has blocked us. Asks the homeserver for our own membership in their profile
+ * rooms (readable for a public profile, or one we were in), then falls back to local state.
+ */
+export async function isBlockedBy(client: MatrixClient, userId: string): Promise<boolean> {
+  const me = client.getUserId()
+  if (!me || userId === me) return false
+  const answered = new Set<string>()
+  for (const alias of [profileAliasFor(userId), publicAliasFor(userId)]) {
+    let roomId: string
+    try {
+      roomId = (await client.getRoomIdForAlias(alias)).room_id
+    } catch {
+      continue
+    }
+    try {
+      const member = (await client.getStateEvent(roomId, EventType.RoomMember, me)) as {
+        membership?: string
+      }
+      answered.add(roomId)
+      if (member.membership === KnownMembership.Ban) return true
+    } catch {
+      // Not readable: a private profile we never joined. Local state may still know.
+    }
+  }
+  // Trust the homeserver where it answered; local state covers rooms it would not show us.
+  return client
+    .getRooms()
+    .some(
+      (room) =>
+        !answered.has(room.roomId) &&
+        room.getMyMembership() === KnownMembership.Ban &&
+        room.currentState.getStateEvents(EventType.RoomMember, me)?.getSender() === userId &&
+        (looksLikeProfileRoomOf(room, userId) || isPublicProfileRoomOf(room, userId)),
+    )
 }
 
 /** Ban from a group: they are removed and the server refuses any rejoin, by link or invite. */

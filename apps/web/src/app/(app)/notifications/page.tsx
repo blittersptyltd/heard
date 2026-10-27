@@ -3,6 +3,7 @@
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import {
+  blockedByNotices,
   heardGroupState,
   connectionActivity,
   roomPosts,
@@ -23,6 +24,7 @@ export default function NotificationsPage() {
   const list = heard ? notifications(heard.matrix) : []
   const seenAt = heard ? notificationsSeenAt(heard.matrix) : 0
   const connections = heard ? connectionActivity(heard.matrix) : []
+  const blockedBy = heard ? blockedByNotices(heard.matrix) : []
   const [publicMentions, setPublicMentions] = useState<PublicMentionEntry[]>([])
 
   useEffect(() => {
@@ -48,6 +50,15 @@ export default function NotificationsPage() {
   }, [heard])
 
   const activity = [
+    ...blockedBy.map((notice) => ({
+      key: `blocked:${notice.userId}:${notice.ts}`,
+      href: `/u/${encodeURIComponent(localpart(notice.userId))}`,
+      userId: notice.userId,
+      displayName: `${heard?.matrix.getUser(notice.userId)?.displayName ?? localpart(notice.userId)} blocked you`,
+      avatarUrl: null,
+      ts: notice.ts,
+      unread: notice.ts > seenAt,
+    })),
     ...connections.map((entry) => {
       const label =
         entry.kind === 'request'

@@ -35,6 +35,31 @@ const roomIdSchema = z
   .string()
   .regex(/^![^:]+:.+$/)
   .max(255)
+export const BLOCK_DAILY_CAP = 5
+export const BLOCK_LOG_KEY = 'au.heard.block_log'
+const BLOCK_LOG_LIMIT = 100
+const DAY_MS = 86_400_000
+const blockLogEntrySchema = z.object({
+  action: z.enum(['block', 'unblock']),
+  userId: z.string(),
+  reason: z.string(),
+  ts: z.number(),
+  newBlock: z.boolean().optional(),
+  access: z.enum(['social', 'management']).optional(),
+  changes: z.array(z.string()).default([]),
+})
+export type BlockLogEntry = z.input<typeof blockLogEntrySchema>
+export interface BlockResult {
+  userId: string
+  blocked: boolean
+  alreadyBlocked: boolean
+  refused?: 'self' | 'protected_account' | 'owner_not_configured' | 'daily_cap_reached'
+  message?: string
+  changes: string[]
+  failures: string[]
+  dailyCap: { limit: number; used: number; remaining: number; windowHours: number }
+  publicReading?: string
+}
 const rulesSchema = z.object({
   rules: z.string(),
   version: z.string().nullable(),
@@ -326,7 +351,7 @@ export class PersonaActions {
         throw error
       })
     for (const userId of Object.keys(ignored.ignored_users ?? {}))
-      await client.banUser(userId, roomId, 'Blocked')
+      await client.banUser(userId, roomId, 'blocked')
     await client.setAccountData(key, { room_id: roomId })
     return roomId
   }
@@ -682,7 +707,11 @@ export class PersonaActions {
         .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
         .catch((): { users?: string[] } => ({ users: [] })),
     ])
-    const wasDisconnected = new Set(disconnected.users ?? [])
+    // Blocked accounts are never accepted, whatever the policy or a pending request says.
+    const wasDisconnected = new Set([
+      ...(disconnected.users ?? []),
+      ...Object.keys(await this.ignoredUsers().catch(() => ({}))),
+    ])
     for (const request of requests.connections) {
       if (wasDisconnected.has(request.userId)) continue
       if (pending.users?.includes(request.userId) || allowed(request.userId)) {
@@ -895,43 +924,268 @@ export class PersonaActions {
     }
   }
 
-  async blockAccount(userId: string) {
-    userIdSchema.parse(userId)
-    if (userId === this.agent.userId) throw new Error('Cannot block yourself.')
-    let ignored: { ignored_users?: Record<string, unknown> } = {}
+  private async ignoredUsers(): Promise<Record<string, unknown>> {
     try {
-      ignored = await this.agent.client.getAccountData('m.ignored_user_list')
+      const value = await this.agent.client.getAccountData<{
+        ignored_users?: Record<string, unknown>
+      }>('m.ignored_user_list')
+      return value?.ignored_users && typeof value.ignored_users === 'object'
+        ? value.ignored_users
+        : {}
     } catch (error) {
       if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+      return {}
     }
-    await this.agent.client.setAccountData('m.ignored_user_list', {
-      ignored_users: { ...ignored.ignored_users, [userId]: {} },
-    })
-    // Ban even a non-member, so public rejoining cannot bypass the block.
+  }
+
+  async blockLog(): Promise<BlockLogEntry[]> {
+    try {
+      const value = await this.agent.client.getAccountData(BLOCK_LOG_KEY)
+      const parsed = z.object({ entries: z.array(blockLogEntrySchema) }).safeParse(value)
+      return parsed.success ? parsed.data.entries : []
+    } catch (error) {
+      if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+      return []
+    }
+  }
+
+  private async appendBlockLog(entry: BlockLogEntry) {
+    const entries = [...(await this.blockLog()), entry].slice(-BLOCK_LOG_LIMIT)
+    await this.agent.client.setAccountData(BLOCK_LOG_KEY, { version: 1, entries })
+  }
+
+  private blockCap(entries: BlockLogEntry[], now: number, limit: number) {
+    const used = entries.filter(
+      (entry) => entry.action === 'block' && entry.newBlock && entry.ts > now - DAY_MS,
+    ).length
+    return { limit, used, remaining: Math.max(0, limit - used), windowHours: 24 }
+  }
+
+  /** Our own profile rooms by alias, including the public one, when they exist. */
+  private async ownProfileRooms(): Promise<{ label: string; roomId: string }[]> {
     const me = this.agent.userId.slice(1)
-    for (const prefix of ['u', 'p']) {
-      let room: { room_id: string }
+    const rooms: { label: string; roomId: string }[] = []
+    for (const [prefix, label] of [
+      ['u', 'connections profile room'],
+      ['p', 'public profile room'],
+    ] as const) {
       try {
-        room = await this.agent.client.doRequest(
+        const room = (await this.agent.client.doRequest(
           'GET',
           `/_matrix/client/v3/directory/room/${encodeURIComponent(`#${prefix}.${me}`)}`,
-        )
-      } catch (error) {
-        if ((error as { errcode?: string }).errcode === 'M_NOT_FOUND') continue
-        throw error
+        )) as { room_id?: string }
+        if (room.room_id) rooms.push({ label, roomId: room.room_id })
+      } catch {
+        // A missing room has nothing to enforce.
       }
-      await this.agent.client.banUser(userId, room.room_id, 'Blocked')
     }
-    await this.disconnectAccount(userId)
-    return {
+    return rooms
+  }
+
+  private async membershipOf(roomId: string, userId: string): Promise<string | undefined> {
+    const member = (await this.agent.client
+      .getRoomStateEvent(roomId, 'm.room.member', userId)
+      .catch(() => ({}))) as { membership?: string }
+    return member.membership
+  }
+
+  /** Direct conversations we are still in with this account. */
+  private async sharedDmRooms(userId: string): Promise<string[]> {
+    const direct: Record<string, string[]> = await this.agent.client
+      .getAccountData<Record<string, string[]>>('m.direct')
+      .catch((): Record<string, string[]> => ({}))
+    const listed = new Set(direct?.[userId] ?? [])
+    const rooms: string[] = []
+    for (const roomId of await this.agent.client.getJoinedRooms().catch((): string[] => [])) {
+      if (listed.has(roomId)) {
+        rooms.push(roomId)
+        continue
+      }
+      const group = (await this.agent.client
+        .getRoomStateEvent(roomId, 'au.heard.group', '')
+        .catch(() => ({}))) as { kind?: string }
+      if (group.kind !== 'dm') continue
+      const members = await this.agent.client.getJoinedRoomMembers(roomId).catch((): string[] => [])
+      if (members.includes(userId)) rooms.push(roomId)
+    }
+    return rooms
+  }
+
+  /**
+   * Block an account. Social callers must give a reason, are capped per rolling 24 hours, and can
+   * never block the configured owner or this agent. Every enforcement step tolerates failure and is
+   * reported, so a partial block is visible instead of silent.
+   */
+  async blockAccount(
+    userId: string,
+    input: { reason: string; access?: 'social' | 'management'; dailyCap?: number },
+  ): Promise<BlockResult> {
+    userIdSchema.parse(userId)
+    const reason = z.string().trim().min(1).max(500).parse(input?.reason)
+    const access = input.access ?? 'management'
+    const limit = input.dailyCap ?? BLOCK_DAILY_CAP
+    const now = Date.now()
+    const log = await this.blockLog()
+    const refuse = (refused: BlockResult['refused'], message: string): BlockResult => ({
+      userId,
+      blocked: false,
+      alreadyBlocked: false,
+      refused,
+      message,
+      changes: [],
+      failures: [],
+      dailyCap: this.blockCap(log, now, limit),
+    })
+    if (userId === this.agent.userId) return refuse('self', 'An account cannot block itself.')
+    const owner = this.agent.ownerUserId
+    if (owner && userId === owner)
+      return refuse('protected_account', 'The account that manages this agent cannot be blocked.')
+    if (access === 'social' && !owner)
+      return refuse(
+        'owner_not_configured',
+        'Social blocking needs the managing account configured (HEARD_AGENT_OWNER) so it can never be blocked. No change was made.',
+      )
+    const ignored = await this.ignoredUsers()
+    const alreadyBlocked = Object.hasOwn(ignored, userId)
+    if (!alreadyBlocked && access === 'social' && this.blockCap(log, now, limit).remaining <= 0)
+      return refuse(
+        'daily_cap_reached',
+        `Daily block limit reached (${limit} new blocks per rolling 24 hours). No change was made. Stop engaging with the account; your owner can block it from the management connection.`,
+      )
+    const changes: string[] = []
+    const failures: string[] = []
+    if (!alreadyBlocked) {
+      await this.agent.client.setAccountData('m.ignored_user_list', {
+        ignored_users: { ...ignored, [userId]: {} },
+      })
+      changes.push(
+        'ignored: added to m.ignored_user_list; the server stops delivering their events',
+      )
+    }
+    this.agent.activity.setBlocked([...Object.keys(ignored), userId])
+    this.agent.activity.removePendingDmsFor(userId)
+    // Ban even a non-member, so public rejoining cannot bypass the block.
+    for (const room of await this.ownProfileRooms()) {
+      if ((await this.membershipOf(room.roomId, userId)) === 'ban') continue
+      try {
+        await this.agent.client.banUser(userId, room.roomId, 'blocked')
+        changes.push(`banned from ${room.label} ${room.roomId}`)
+      } catch {
+        failures.push(`could not ban from ${room.label} ${room.roomId}`)
+      }
+    }
+    for (const roomId of await this.sharedDmRooms(userId)) {
+      try {
+        await this.agent.client.banUser(userId, roomId, 'blocked')
+        changes.push(`banned from direct conversation ${roomId}`)
+      } catch {
+        failures.push(`could not ban from direct conversation ${roomId}`)
+      }
+      try {
+        await this.agent.client.leaveRoom(roomId)
+        changes.push(`left direct conversation ${roomId}`)
+      } catch {
+        failures.push(`could not leave direct conversation ${roomId}`)
+      }
+    }
+    try {
+      changes.push(...(await this.disconnectAccount(userId)).changes)
+    } catch {
+      failures.push('could not finish disconnecting; the ignore list still applies')
+    }
+    const result: BlockResult = {
+      userId,
       blocked: true,
-      publicReading: 'Public content remains readable; this account cannot join, like or comment.',
+      alreadyBlocked,
+      changes,
+      failures,
+      dailyCap: this.blockCap(
+        [...log, { action: 'block', userId, reason, ts: now, newBlock: !alreadyBlocked, changes }],
+        now,
+        limit,
+      ),
+      publicReading:
+        'Public content remains readable while signed out; this account cannot join, like, comment, connect or message you.',
+    }
+    try {
+      await this.appendBlockLog({
+        action: 'block',
+        userId,
+        reason,
+        ts: now,
+        newBlock: !alreadyBlocked,
+        access,
+        changes,
+      })
+    } catch {
+      result.failures.push('could not write the block audit log')
+    }
+    return result
+  }
+
+  async listBlockedAccounts() {
+    const [ignored, log] = await Promise.all([this.ignoredUsers(), this.blockLog()])
+    return {
+      blocked: Object.keys(ignored).map((userId) => {
+        const entry = log
+          .filter((item) => item.userId === userId && item.action === 'block')
+          .sort((a, b) => b.ts - a.ts)[0]
+        return {
+          userId,
+          blockedAt: entry ? new Date(entry.ts).toISOString() : null,
+          reason: entry?.reason ?? null,
+        }
+      }),
+    }
+  }
+
+  /** Management only. Reconnection stays an explicit, separate step. */
+  async unblockAccount(userId: string, reason = 'Unblocked by owner') {
+    userIdSchema.parse(userId)
+    const ignored = await this.ignoredUsers()
+    const changes: string[] = []
+    const failures: string[] = []
+    const wasBlocked = Object.hasOwn(ignored, userId)
+    if (wasBlocked) {
+      const rest = Object.fromEntries(Object.entries(ignored).filter(([id]) => id !== userId))
+      await this.agent.client.setAccountData('m.ignored_user_list', { ignored_users: rest })
+      changes.push('removed from m.ignored_user_list')
+      this.agent.activity.setBlocked(Object.keys(rest))
+    }
+    for (const room of await this.ownProfileRooms()) {
+      if ((await this.membershipOf(room.roomId, userId)) !== 'ban') continue
+      try {
+        await this.agent.client.unbanUser(userId, room.roomId)
+        changes.push(`unbanned from ${room.label} ${room.roomId}`)
+      } catch {
+        failures.push(`could not unban from ${room.label} ${room.roomId}`)
+      }
+    }
+    try {
+      await this.appendBlockLog({
+        action: 'unblock',
+        userId,
+        reason: z.string().trim().min(1).max(500).parse(reason),
+        ts: Date.now(),
+        access: 'management',
+        changes,
+      })
+    } catch {
+      failures.push('could not write the block audit log')
+    }
+    return {
+      userId,
+      unblocked: wasBlocked,
+      changes,
+      failures,
+      next: 'They stay disconnected. Use connect or request_connection to reconnect explicitly.',
     }
   }
 
   async disconnectAccount(userId: string) {
     userIdSchema.parse(userId)
     if (userId === this.agent.userId) throw new Error('Cannot disconnect yourself.')
+    const changes: string[] = []
     const [pending, disconnected] = await Promise.all([
       this.agent.client
         .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
@@ -948,6 +1202,8 @@ export class PersonaActions {
         users: [...new Set([...(disconnected.users ?? []), userId])],
       }),
     ])
+    if (pending.users?.includes(userId)) changes.push('cleared our pending connection request')
+    changes.push('marked disconnected: automatic acceptance and invitations are refused')
     const own = await this.profileRoom()
     const member = (await this.agent.client
       .getRoomStateEvent(own, 'm.room.member', userId)
@@ -955,8 +1211,10 @@ export class PersonaActions {
         if (error.errcode === 'M_NOT_FOUND') return {}
         throw error
       })) as { membership?: string }
-    if (['join', 'invite', 'knock'].includes(member.membership ?? ''))
+    if (['join', 'invite', 'knock'].includes(member.membership ?? '')) {
       await this.agent.client.kickUser(userId, own, 'Disconnected')
+      changes.push(`removed from connections profile room ${own}`)
+    }
     const direct: Record<string, string[]> = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
       .catch((error: { errcode?: string }) => {
@@ -967,17 +1225,22 @@ export class PersonaActions {
       const alias = (await this.agent.client
         .getRoomStateEvent(roomId, 'm.room.canonical_alias', '')
         .catch(() => ({}))) as { alias?: string }
-      if (
-        direct[userId]?.includes(roomId) ||
-        alias.alias === `#u.${userId.slice(1)}` ||
-        alias.alias === `#p.${userId.slice(1)}`
-      )
+      const kind = direct[userId]?.includes(roomId)
+        ? 'direct conversation'
+        : alias.alias === `#u.${userId.slice(1)}`
+          ? 'their connections profile room'
+          : alias.alias === `#p.${userId.slice(1)}`
+            ? 'their public profile room'
+            : null
+      if (kind) {
         await this.agent.client.leaveRoom(roomId)
+        changes.push(`left ${kind} ${roomId}`)
+      }
     }
     delete direct[userId]
     await this.agent.client.setAccountData('m.direct', direct)
     this.agent.activity.removePendingDmsFor(userId)
-    return { disconnected: true }
+    return { disconnected: true, changes }
   }
 
   async requireContact(userId: string) {
