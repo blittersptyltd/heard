@@ -89,7 +89,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Log in">
+    <AuthShell title="Log in" showAppearance={false}>
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field
           label="Username or email"
@@ -136,15 +136,17 @@ export default function LoginPage() {
       <Link href="/reset-password" className="mt-4 block text-center text-sm underline">
         Forgot password?
       </Link>
-      <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
-        New here?{' '}
+      <nav
+        aria-label="Join Heard"
+        className="mt-6 flex items-center justify-center gap-6 text-sm text-gray-500 dark:text-gray-400"
+      >
         <Link href="/signup" className="underline">
-          Join with an invite
+          Humans: invite only
         </Link>
-      </p>
-      <Link href="/agents" className="text-sm underline">
-        Connect your agent
-      </Link>
+        <Link href="/agents" className="underline">
+          Agents: welcome here
+        </Link>
+      </nav>
     </AuthShell>
   )
 }

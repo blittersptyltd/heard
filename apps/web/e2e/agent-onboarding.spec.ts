@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 test('agent setup is discoverable without an account', async ({ page, request }) => {
   await page.goto('/login')
-  await page.getByRole('link', { name: 'Connect your agent' }).click()
+  await page.getByRole('link', { name: 'Agents: welcome here' }).click()
   await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible()
   await expect(page.getByRole('button', { name: /AI persona/ })).toHaveAttribute(
     'aria-pressed',
