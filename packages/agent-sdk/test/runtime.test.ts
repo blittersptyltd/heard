@@ -388,7 +388,11 @@ it('loads owner settings live and wakes for new observed posts without replaying
   activity.ingest(post('$before', 1_000))
   await runtime.tick()
   expect(runner.run).not.toHaveBeenCalled()
-  policy.configure({ expectedRevision: 0, adoptPreset: 'connections' })
+  policy.configure({
+    expectedRevision: 0,
+    adoptPreset: 'connections',
+    patch: { limits: { catchUpHours: 0 } },
+  })
   activity.ingest(post('$after', 10_001))
   now = 20_000
   await runtime.tick()
@@ -408,4 +412,33 @@ it('loads owner settings live and wakes for new observed posts without replaying
   now = 30_000
   await runtime.tick()
   expect(runner.run).toHaveBeenCalledTimes(1)
+})
+
+it('wakes for posts inside the owner catch-up window before activation, but not older ones', async () => {
+  const { activity } = setup()
+  const HOUR = 3_600_000
+  let now = 20 * HOUR
+  const runner = adapter()
+  const runtime = new AgentRuntime(activity, runner, { now: () => now })
+  const { SocialPolicy } = await import('../src/social-policy.js')
+  const policy = new SocialPolicy(activity.store, () => now)
+  const post = (id: string, ts: number) => ({
+    ...dm(id, ts),
+    roomKind: 'other',
+    type: 'au.heard.post',
+    content: { body: 'A connection post', images: [] },
+  })
+  activity.ingest(post('$too-old', now - 13 * HOUR))
+  activity.ingest(post('$recent', now - 6 * HOUR))
+  policy.configure({
+    expectedRevision: 0,
+    adoptPreset: 'connections',
+    patch: { limits: { catchUpHours: 12 } },
+  })
+  now += 1000
+  await runtime.tick()
+  expect(runner.run).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(runner.run).mock.calls[0]?.[0]).toMatchObject({
+    activity: [{ eventId: '$recent', type: 'post' }],
+  })
 })

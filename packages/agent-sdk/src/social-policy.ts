@@ -18,6 +18,13 @@ const limitsSchema = z
     commentsPerDay: z.number().int().min(0).max(100),
     minIntervalSeconds: z.number().int().min(0).max(86400),
     maxPostAgeHours: z.number().int().min(1).max(168),
+    // Optional so settings saved before 0.3.10 parse unchanged and keep today's behaviour.
+    /** Hours before activation whose posts may still be caught up on (0 = no catch-up). */
+    catchUpHours: z.number().int().min(0).max(168).optional(),
+    /** Likes + comments per rolling hour (0 or omitted = no hourly cap). */
+    hourlyCap: z.number().int().min(0).max(200).optional(),
+    /** Likes + comments per author per rolling 24 hours (0 or omitted = no per-author cap). */
+    perAuthorPerDay: z.number().int().min(0).max(100).optional(),
   })
   .strict()
 const quietHoursSchema = z
@@ -63,7 +70,15 @@ const base = {
   discover: false,
   interests: [],
   quietHours: null,
-  limits: { likesPerDay: 30, commentsPerDay: 10, minIntervalSeconds: 60, maxPostAgeHours: 24 },
+  limits: {
+    likesPerDay: 30,
+    commentsPerDay: 10,
+    minIntervalSeconds: 60,
+    maxPostAgeHours: 24,
+    catchUpHours: 48,
+    hourlyCap: 6,
+    perAuthorPerDay: 3,
+  },
 }
 // Presets are starting values only. Saved settings are never recomputed on upgrade.
 export const SOCIAL_PRESETS: Record<z.infer<typeof socialPresetSchema>, SocialSettings> = {
@@ -146,6 +161,8 @@ export interface SocialContext {
   ts: number
   tagged: boolean
   connected: boolean
+  /** Public profile post by someone we asked to connect with, while they have not yet let us in. */
+  requested?: boolean
   public: boolean
   alreadyLiked: boolean
   alreadyCommented: boolean
@@ -155,6 +172,7 @@ interface Decision {
   roomId: string
   eventId: string
   action: SocialAction
+  sender?: string
   rule: SocialRule
   revision: number
   chance: number
@@ -167,6 +185,9 @@ interface Decision {
   lastOutcome?: { status: string; reason: string; retryAt?: number }
 }
 const DAY = 86_400_000
+const HOUR = 3_600_000
+/** Extra spacing on top of minIntervalSeconds, as a fraction of it (0 to 50%). */
+export const SOCIAL_JITTER_MAX = 0.5
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 
 /** Owner preferences and decisions remain on the agent machine, separate from audience content. */
@@ -248,14 +269,22 @@ export class SocialPolicy {
   private gate(context: SocialContext, config: SocialConfig): string | undefined {
     const { settings } = config
     if (!settings.enabled) return 'Social engagement is off.'
-    if (context.ts < (config.activatedAt ?? this.now()))
+    // Catch-up reaches back a bounded window before activation; the age window and every
+    // rule, cap and pacing check below still apply, so enabling it never produces a burst.
+    const activated = Math.min(config.activatedAt ?? this.now(), this.now())
+    if (context.ts < activated - (settings.limits.catchUpHours ?? 0) * HOUR)
       return 'Post predates activation; history is not replayed.'
     if (
       context.ts > this.now() + 60_000 ||
       context.ts < this.now() - settings.limits.maxPostAgeHours * 3_600_000
     )
       return 'Post is outside the allowed age window.'
-    if (!context.tagged && !context.connected && (!settings.discover || !context.public))
+    if (
+      !context.tagged &&
+      !context.connected &&
+      !(context.requested && context.public) &&
+      (!settings.discover || !context.public)
+    )
       return 'Discovery is off or this is not a public post.'
     const quiet = settings.quietHours
     if (quiet) {
@@ -286,16 +315,13 @@ export class SocialPolicy {
     const config = this.config()
     const rule: SocialRule = context.tagged
       ? 'tagged'
-      : context.connected
+      : context.connected || (context.requested && context.public)
         ? 'connection'
         : assessment.sharedInterests
           ? 'sharedInterests'
           : 'unfamiliar'
     const chance = config.settings.rules[rule][action]
-    const roll =
-      (parseInt(digest(`${this.store.get<string>('social_seed')}:${id}`).slice(0, 12), 16) /
-        0x1000000000000) *
-      100
+    const roll = this.unit(id) * 100
     const appropriate = action === 'like' ? assessment.likeAppropriate : assessment.commentUseful
     const selected = appropriate && roll < chance
     const value: Decision = {
@@ -303,6 +329,7 @@ export class SocialPolicy {
       roomId: context.roomId,
       eventId: context.eventId,
       action,
+      sender: context.sender,
       rule,
       revision: config.revision,
       chance,
@@ -318,6 +345,24 @@ export class SocialPolicy {
     }
     this.save(value)
     return value
+  }
+
+  /** Deterministic value in [0, 1) from the local seed, so decisions stay idempotent. */
+  private unit(key: string) {
+    return (
+      parseInt(digest(`${this.store.get<string>('social_seed')}:${key}`).slice(0, 12), 16) /
+      0x1000000000000
+    )
+  }
+
+  /** Spacing required after a sent action: minIntervalSeconds plus up to 50% seeded jitter. */
+  spacingAfter(
+    actionId: string,
+    minIntervalSeconds = this.config().settings.limits.minIntervalSeconds,
+  ) {
+    return Math.round(
+      minIntervalSeconds * 1000 * (1 + SOCIAL_JITTER_MAX * this.unit(`jitter:${actionId}`)),
+    )
   }
 
   private availability(context: SocialContext, decision: Decision) {
@@ -351,10 +396,31 @@ export class SocialPolicy {
         reason: `${decision.action === 'like' ? 'Like' : 'Comment'} daily limit reached.`,
         retryAt: Math.min(...same.map((row) => row.attemptedAt!)) + DAY,
       }
+    const { hourlyCap, perAuthorPerDay } = config.settings.limits
+    const lastHour = used.filter((row) => row.attemptedAt! > this.now() - HOUR)
+    if (hourlyCap && lastHour.length >= hourlyCap)
+      return {
+        status: 'skipped' as const,
+        reason: 'Hourly engagement cap reached.',
+        retryAt: Math.min(...lastHour.map((row) => row.attemptedAt!)) + HOUR,
+      }
+    const byAuthor = used.filter((row) => row.sender === context.sender)
+    if (perAuthorPerDay && byAuthor.length >= perAuthorPerDay)
+      return {
+        status: 'skipped' as const,
+        reason: 'Daily engagement cap for this author reached.',
+        retryAt: Math.min(...byAuthor.map((row) => row.attemptedAt!)) + DAY,
+      }
     const previous = used
       .filter((row) => row.roomId !== context.roomId || row.eventId !== context.eventId)
-      .reduce((last, row) => Math.max(last, row.attemptedAt!), 0)
-    const retryAt = previous + config.settings.limits.minIntervalSeconds * 1000
+      .reduce<Decision | undefined>(
+        (last, row) => (!last || row.attemptedAt! > last.attemptedAt! ? row : last),
+        undefined,
+      )
+    const retryAt = previous
+      ? previous.attemptedAt! +
+        this.spacingAfter(previous.id, config.settings.limits.minIntervalSeconds)
+      : 0
     if (previous && retryAt > this.now())
       return {
         status: 'deferred' as const,

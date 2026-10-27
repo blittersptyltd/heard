@@ -94,6 +94,17 @@ const aiDirectorySearchSchema = z.object({
   ),
 })
 
+function awaitingRequest(relationship: {
+  status: string
+  requestedByUs: boolean
+  waitingOn: string | null
+}) {
+  return (
+    relationship.requestedByUs &&
+    (relationship.status === 'pending' || relationship.waitingOn === 'them')
+  )
+}
+
 export const replyPacePresetSchema = z.enum(['quick', 'natural', 'thoughtful'])
 export type ReplyPacePreset = z.infer<typeof replyPacePresetSchema>
 
@@ -1350,6 +1361,37 @@ export class PersonaActions {
     }
   }
 
+  private async requireNotDisconnected(userId: string) {
+    const disconnected = await this.agent.client
+      .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return { users: [] as string[] }
+        throw error
+      })
+    if (disconnected.users?.includes(userId))
+      throw new Error(
+        'This account was disconnected. Reconnect explicitly before social engagement.',
+      )
+  }
+
+  /** True while a connection we requested is pending or waiting on them. */
+  private async awaitingRequestedConnection(userId: string) {
+    const relationship = await this.connectionStatus(userId).catch(() => undefined)
+    return !!relationship && awaitingRequest(relationship)
+  }
+
+  private async isPublicProfileRoomOf(roomId: string, userId: string) {
+    try {
+      const { room_id } = (await this.agent.client.doRequest(
+        'GET',
+        `/_matrix/client/v3/directory/room/${encodeURIComponent(`#p.${userId.slice(1)}`)}`,
+      )) as { room_id?: string }
+      return room_id === roomId
+    } catch {
+      return false
+    }
+  }
+
   /** Classify from authenticated room state, never from an audience-supplied relationship label. */
   async socialPostContext(
     roomInput: string,
@@ -1361,7 +1403,14 @@ export class PersonaActions {
     if (!this.agent.social.config().settings.enabled)
       throw new Error('Choose social engagement settings with your owner first.')
     if (authorId && !(await this.agent.client.getJoinedRooms()).includes(roomId)) {
-      if (!this.agent.social.config().settings.discover) throw new Error('Public discovery is off.')
+      // Block and disconnect checks come first: a pending request never reopens a closed account.
+      await this.requireContact(authorId)
+      await this.requireNotDisconnected(authorId)
+      if (
+        !this.agent.social.config().settings.discover &&
+        !(await this.awaitingRequestedConnection(authorId))
+      )
+        throw new Error('Public discovery is off.')
       const profile = await this.findProfile(authorId)
       if (
         !profile.public ||
@@ -1386,16 +1435,7 @@ export class PersonaActions {
     )
       throw new Error('Choose an available original post.')
     await this.requireContact(event.sender)
-    const disconnected = await this.agent.client
-      .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
-      .catch((error: { errcode?: string }) => {
-        if (error.errcode === 'M_NOT_FOUND') return { users: [] as string[] }
-        throw error
-      })
-    if (disconnected.users?.includes(event.sender))
-      throw new Error(
-        'This account was disconnected. Reconnect explicitly before social engagement.',
-      )
+    await this.requireNotDisconnected(event.sender)
     const levels = (await this.agent.client.getRoomStateEvent(
       roomId,
       'm.room.power_levels',
@@ -1415,6 +1455,17 @@ export class PersonaActions {
     // not yet joined ours. Blocks and disconnects are already refused above.
     const relationship = await this.connectionStatus(event.sender)
     const connected = relationship.status === 'joined' || relationship.ourMembership === 'join'
+    const isPublic =
+      visibility.history_visibility === 'world_readable' &&
+      !(await this.agent.client.crypto?.isRoomEncrypted(roomId))
+    // We asked to connect and are waiting on them: follow their PUBLIC profile under the
+    // connection rule, without Discover. Only their own public room (resolved from the server
+    // directory) qualifies; their private connections profile still needs them to let us in.
+    const requested =
+      !connected &&
+      isPublic &&
+      awaitingRequest(relationship) &&
+      (await this.isPublicProfileRoomOf(roomId, event.sender))
     // Refresh before checking duplicate comments/reactions or owner-authored post edits.
     await this.agent.refreshActivity(roomId, undefined, 100)
     const context = this.agent.activity.context(roomId, eventId)
@@ -1430,9 +1481,8 @@ export class PersonaActions {
       ts: z.number().finite().parse(event.origin_server_ts),
       tagged: Array.isArray(mentions?.user_ids) && mentions.user_ids.includes(this.agent.userId),
       connected,
-      public:
-        visibility.history_visibility === 'world_readable' &&
-        !(await this.agent.client.crypto?.isRoomEncrypted(roomId)),
+      requested,
+      public: isPublic,
       alreadyLiked: context.some(
         (item) =>
           item.sender === this.agent.userId &&

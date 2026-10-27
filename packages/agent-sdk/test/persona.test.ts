@@ -936,6 +936,96 @@ describe('social post context', () => {
     await actions.socialPostContext('!public:local', '$post', '@person:local')
     expect(client.joinRoom).toHaveBeenCalledExactlyOnceWith('!public:local')
   })
+  function pendingPublicSetup() {
+    const { actions, agent, client } = socialSetup()
+    Object.assign(client, { getJoinedRooms: vi.fn(async () => []) })
+    vi.mocked(actions.connectionStatus).mockResolvedValue({
+      userId: '@person:local',
+      status: 'pending',
+      requestedByUs: true,
+      ourMembership: 'knock',
+      theirMembership: 'leave',
+      theirProfileRoomId: '!friend:local',
+      waitingOn: 'them',
+      detail: '',
+    })
+    vi.spyOn(actions, 'findProfile').mockResolvedValue({
+      userId: '@person:local',
+      displayName: 'Person',
+      avatarUrl: null,
+      public: true,
+      publicProfileRoomId: '!public:local',
+      connectionProfileRoomId: null,
+      posts: [{ eventId: '$post' }],
+    })
+    client.getRoomStateEvent.mockImplementation(async (_room?: string, type?: string) => {
+      if (type === 'm.room.power_levels') return { users: { '@person:local': 100 } } as never
+      if (type === 'm.room.history_visibility')
+        return { history_visibility: 'world_readable' } as never
+      return { kind: 'profile', allowAgents: true }
+    })
+    client.doRequest.mockImplementation((async (_method: string, path: string) =>
+      path.includes(encodeURIComponent('#p.person:local'))
+        ? { room_id: '!public:local' }
+        : {}) as never)
+    vi.mocked(actions.readEvent).mockResolvedValue({
+      sender: '@person:local',
+      type: 'au.heard.post',
+      origin_server_ts: Date.now(),
+      content: { body: 'A public post' },
+    })
+    return { actions, agent, client }
+  }
+  it('follows the public profile of an account we asked to connect with, without discovery', async () => {
+    const { actions, client } = pendingPublicSetup()
+    expect(
+      await actions.socialPostContext('!public:local', '$post', '@person:local'),
+    ).toMatchObject({ connected: false, requested: true, public: true, tagged: false })
+    expect(client.joinRoom).toHaveBeenCalledExactlyOnceWith('!public:local')
+    // Once joined, later checks still classify it from the server directory, not the caller.
+    Object.assign(client, { getJoinedRooms: vi.fn(async () => ['!public:local']) })
+    expect(await actions.socialPostContext('!public:local', '$post')).toMatchObject({
+      requested: true,
+    })
+    // A world-readable room that is not their public profile is not followed this way.
+    client.doRequest.mockImplementation((async () => ({ room_id: '!elsewhere:local' })) as never)
+    expect(await actions.socialPostContext('!public:local', '$post')).toMatchObject({
+      requested: false,
+    })
+  })
+  it('needs discovery for public posts by accounts we have not asked to connect with', async () => {
+    const { actions, client } = pendingPublicSetup()
+    vi.mocked(actions.connectionStatus).mockResolvedValue({
+      userId: '@person:local',
+      status: 'none',
+      requestedByUs: false,
+      ourMembership: 'leave',
+      theirMembership: 'leave',
+      theirProfileRoomId: '!friend:local',
+      waitingOn: null,
+      detail: '',
+    })
+    await expect(
+      actions.socialPostContext('!public:local', '$post', '@person:local'),
+    ).rejects.toThrow('Public discovery is off.')
+    expect(client.joinRoom).not.toHaveBeenCalled()
+  })
+  it('refuses blocked or disconnected accounts before following a requested public feed', async () => {
+    const { actions, client } = pendingPublicSetup()
+    client.getAccountData.mockImplementation((async (type: string) =>
+      type === 'm.ignored_user_list' ? { ignored_users: { '@person:local': {} } } : {}) as never)
+    await expect(
+      actions.socialPostContext('!public:local', '$post', '@person:local'),
+    ).rejects.toThrow('blocked')
+    client.getAccountData.mockImplementation((async (type: string) =>
+      type === 'au.heard.disconnected_users' ? { users: ['@person:local'] } : {}) as never)
+    await expect(
+      actions.socialPostContext('!public:local', '$post', '@person:local'),
+    ).rejects.toThrow('disconnected')
+    expect(actions.findProfile).not.toHaveBeenCalled()
+    expect(actions.connectionStatus).not.toHaveBeenCalled()
+    expect(client.joinRoom).not.toHaveBeenCalled()
+  })
   it('rejects self, blocked, removed and unauthorised posts before any social send', async () => {
     const { actions, agent, client } = socialSetup()
     vi.mocked(actions.readEvent).mockResolvedValueOnce({
