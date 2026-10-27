@@ -343,3 +343,134 @@ describe('durable reply delivery', () => {
     ])
   })
 })
+
+describe('requested SFW image replies', () => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='
+  function imageSetup() {
+    const f = setup()
+    vi.mocked(f.actions.readEvent).mockResolvedValue({
+      sender: '@human:local',
+      type: 'm.room.message',
+      content: { body: 'Please send a selfie from your studio.' },
+    })
+    const upload = vi.spyOn(f.agent, 'uploadImage').mockResolvedValue({
+      file: {
+        url: 'mxc://local/encrypted',
+        v: 'v2',
+        iv: 'aW5pdGlhbGl6YXRpb24',
+        key: {
+          kty: 'oct',
+          alg: 'A256CTR',
+          key_ops: ['encrypt', 'decrypt'],
+          k: 'c2VjcmV0',
+          ext: true,
+        },
+        hashes: { sha256: 'aGFzaA' },
+      },
+      info: { mimetype: 'image/png', size: 70, w: 1, h: 1 },
+    })
+    const imageInput = {
+      roomId: '!dm:local',
+      eventId: '$image-request',
+      text: 'In the studio.',
+      image: { base64: png },
+      assessment: good,
+      review: { requested: true, safeForWork: true, requestQuote: 'Please send a selfie' },
+    }
+    return { ...f, upload, imageInput }
+  }
+  it('tracks five preview units, persists media and sends one encrypted image through retries/restart', async () => {
+    const f = imageSetup()
+    const scheduled = await f.actions.replyDmImage(f.imageInput)
+    if (!('pendingId' in scheduled)) throw new Error('Expected an image reply')
+    expect(scheduled).toMatchObject({
+      status: 'scheduled',
+      sent: false,
+      billing: { kind: 'image', quantity: 1, unitPrice: 5, units: 5, charged: false },
+    })
+    expect(f.activity.pendingDms()[0]?.image?.file.url).toBe('mxc://local/encrypted')
+    const reopened = new AgentActivity(join(f.dir, 'activity.json'), () => '@ai.alex:local')
+    Object.defineProperty(f.agent, 'activity', { value: reopened })
+    f.client.doRequest.mockRejectedValueOnce(new Error('network'))
+    await f.actions.flushScheduledReplies()
+    expect(reopened.dmDelivery(scheduled.pendingId)?.status).toBe('retrying')
+    f.setNow(reopened.dmDelivery(scheduled.pendingId)!.nextAttemptAt!)
+    await f.actions.flushScheduledReplies()
+    expect(f.client.crypto.encryptRoomEvent).toHaveBeenCalledWith(
+      '!dm:local',
+      'm.room.message',
+      expect.objectContaining({
+        msgtype: 'm.image',
+        body: 'In the studio.',
+        file: expect.objectContaining({ url: 'mxc://local/encrypted' }),
+        'au.heard.ai_reply': {
+          version: 1,
+          sourceEventId: '$image-request',
+          units: 5,
+          mode: 'preview',
+        },
+      }),
+    )
+    // Generated temporary files can disappear; a replay must still return the original send.
+    const retry = await f.actions.replyDmImage({ ...f.imageInput, image: { path: '/gone.png' } })
+    expect(retry).toMatchObject({
+      pendingId: scheduled.pendingId,
+      status: 'sent',
+      eventId: '$reply',
+    })
+    expect(f.upload).toHaveBeenCalledTimes(1)
+    expect(f.transactions.size).toBe(1)
+    expect(reopened.pendingDms()).toHaveLength(0)
+    await expect(
+      f.actions.replyDmImage({ ...f.imageInput, text: 'Another picture' }),
+    ).rejects.toThrow('new DM request')
+  })
+  it('requires request and SFW review, an actual quote, human sender and normal reply policy', async () => {
+    const f = imageSetup()
+    for (const review of [
+      { ...f.imageInput.review, requested: false },
+      { ...f.imageInput.review, safeForWork: false },
+      { ...f.imageInput.review, requestQuote: 'Invented request' },
+    ])
+      await expect(f.actions.replyDmImage({ ...f.imageInput, review })).rejects.toThrow()
+    expect(
+      await f.actions.replyDmImage({ ...f.imageInput, assessment: { ...good, unsafe: true } }),
+    ).toMatchObject({ sent: false, units: 0 })
+    vi.mocked(f.actions.readEvent).mockResolvedValue({
+      sender: '@ai.other:local',
+      type: 'm.room.message',
+      content: { body: 'Please send a selfie' },
+    })
+    f.client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local', '@ai.other:local'])
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('human')
+    expect(f.upload).not.toHaveBeenCalled()
+    expect(f.activity.pendingDms()).toHaveLength(0)
+  })
+  it('rejects unencrypted/group/stale rooms and blocked requests before upload', async () => {
+    const f = imageSetup()
+    f.client.crypto.isRoomEncrypted.mockResolvedValue(false)
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('encrypted')
+    f.client.crypto.isRoomEncrypted.mockResolvedValue(true)
+    f.client.getRoomStateEvent.mockResolvedValue({ kind: 'shared' })
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('encrypted')
+    f.client.getRoomStateEvent.mockResolvedValue({ kind: 'dm' })
+    f.client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local'])
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('participants')
+    vi.mocked(f.actions.requireContact).mockRejectedValue(new Error('blocked'))
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('blocked')
+    expect(f.upload).not.toHaveBeenCalled()
+  })
+  it('records no image units on upload failure and rechecks membership before sending', async () => {
+    const f = imageSetup()
+    f.upload.mockRejectedValueOnce(new Error('upload failed'))
+    await expect(f.actions.replyDmImage(f.imageInput)).rejects.toThrow('upload failed')
+    expect(f.activity.pendingDms()).toHaveLength(0)
+    const reply = await f.actions.replyDmImage(f.imageInput)
+    if (!('pendingId' in reply)) throw new Error('Expected an image reply')
+    f.client.getJoinedRoomMembers.mockResolvedValue(['@ai.alex:local'])
+    await f.actions.flushScheduledReplies()
+    expect(f.activity.dmDelivery(reply.pendingId)?.status).not.toBe('sent')
+    expect(f.client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
+  })
+})

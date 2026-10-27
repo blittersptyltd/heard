@@ -20,6 +20,7 @@ import {
   feedRooms,
   loadOlder,
   comment,
+  editComment,
   commentCount,
   comments,
   heardGroupState,
@@ -447,6 +448,12 @@ function PostFocus({
     if (!dialog) return
     dialog.show()
     const escape = (event: KeyboardEvent) => {
+      // The inline editor owns Escape, including when React and this listener share a root.
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof HTMLElement && event.target.closest('[data-comment-editor]'))
+      )
+        return
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
@@ -934,6 +941,15 @@ function CommentItem({
         </ProfileHoverLink>
       }
       body={comment.body}
+      edited={comment.editedAt !== undefined}
+      onSave={
+        allowEngagement && comment.sender === heard.userId && !comment.image && !comment.video
+          ? async (body) => {
+              await checkGroupRules(heard, comment.roomId)
+              await editComment(heard.matrix, comment.roomId, comment.eventId, body)
+            }
+          : undefined
+      }
       feedback={
         allowEngagement ? (
           <div className="flex shrink-0 items-center gap-1" data-testid="comment-reactions">
@@ -971,25 +987,123 @@ export function CommentRow({
   body,
   feedback,
   id,
+  edited = false,
+  onSave,
 }: {
   author: ReactNode
   body: string
   feedback?: ReactNode
   id?: string
+  edited?: boolean
+  onSave?: (body: string) => Promise<void>
 }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(body)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const editButton = useRef<HTMLButtonElement>(null)
+  function closeEditor() {
+    setEditing(false)
+    setError('')
+    requestAnimationFrame(() => editButton.current?.focus())
+  }
+  async function save(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (!onSave || !draft.trim() || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await onSave(draft.trim())
+      closeEditor()
+    } catch {
+      setError('Could not save your comment. Your changes are still here. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <div
       id={id}
       tabIndex={-1}
       data-testid="comment"
-      className="flex items-center gap-2 rounded-lg text-sm focus:bg-blue-500/15 focus:outline-none"
+      className="flex items-center gap-2 rounded-lg text-sm outline-none"
     >
       <div
         className="min-w-0 flex-1 rounded-2xl bg-gray-100 p-3 [overflow-wrap:anywhere] dark:bg-gray-800"
         data-testid="comment-bubble"
       >
-        <div>{author}</div>
-        <p className="mt-1 whitespace-pre-wrap leading-relaxed">{body}</p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">{author}</div>
+          {onSave && !editing && (
+            <button
+              ref={editButton}
+              type="button"
+              aria-label="Edit comment"
+              className="-my-2 -mr-1 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-xs text-gray-600 hover:bg-gray-200 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-gray-300 dark:hover:bg-gray-700"
+              onClick={() => {
+                setDraft(body)
+                setError('')
+                setEditing(true)
+              }}
+            >
+              Edit
+            </button>
+          )}
+        </div>
+        {editing ? (
+          <form
+            onSubmit={save}
+            data-comment-editor
+            className="mt-3 space-y-2"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                if (!saving) closeEditor()
+              }
+            }}
+          >
+            <label className="block text-sm">
+              Edit comment
+              <textarea
+                autoFocus
+                value={draft}
+                maxLength={20_000}
+                rows={3}
+                disabled={saving}
+                onChange={(event) => setDraft(event.target.value)}
+                className="mt-1 block w-full resize-y rounded-xl border border-gray-300 bg-white p-3 text-base dark:border-gray-600 dark:bg-gray-900"
+              />
+            </label>
+            {error && (
+              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {error}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={closeEditor}
+                className="min-h-11 rounded-full px-4 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || !draft.trim() || draft.trim() === body}
+                className="min-h-11 rounded-full bg-gray-900 px-4 text-white disabled:opacity-50 dark:bg-white dark:text-gray-900"
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="mt-1 whitespace-pre-wrap leading-relaxed">{body}</p>
+            {edited && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Edited</p>}
+          </>
+        )}
       </div>
       {feedback}
     </div>

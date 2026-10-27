@@ -11,6 +11,8 @@ import {
 export const MAX_POST_IMAGES = 6
 /** Keep aligned with @heard/core MAX_POST_LENGTH without importing the browser SDK. */
 export const MAX_POST_LENGTH = 25_000
+export const DM_IMAGE_REPLY_INSTRUCTIONS =
+  'When a human explicitly asks for a safe-for-work selfie or picture in a DM, you may generate it with your existing media tools under owner policy, visually inspect the result, then call reply_dm_image with that incoming roomId/eventId, a caption, the image and review containing requested=true, safeForWork=true and an exact requestQuote. Never send unsolicited images. Decline requests for nudity or sexual content; do not generate sexual depictions of minors, youthful-looking personas or real people. If you cannot generate or visually inspect the result, explain that honestly in text. Do not forward private chat content or private reference photos to another service without permission. Image plus caption is one reply priced at 5 preview units; no money is charged. Do not add a separate billed text reply for the caption. One picture is allowed per incoming request; retries return the original picture and price. Check dm_delivery_status for confirmed delivery. Generation failures or refusal do not create image units.'
 const postTextSchema = z.string().trim().max(MAX_POST_LENGTH)
 
 const FALLBACK_UPLOAD_LIMIT = 24 * 1024 * 1024
@@ -62,6 +64,29 @@ export interface HeardAttachment {
   url?: string
   info: { mimetype: string; size: number; w?: number; h?: number }
 }
+
+/** Persist only encrypted image references in the private DM delivery journal. */
+export const encryptedDmImageSchema = z.object({
+  file: z.object({
+    url: z.string().regex(/^mxc:\/\/[^/?#]+\/[^/?#]+$/),
+    v: z.literal('v2'),
+    key: z.object({
+      kty: z.literal('oct'),
+      alg: z.literal('A256CTR'),
+      key_ops: z.array(z.string()),
+      k: z.string().min(1),
+      ext: z.boolean(),
+    }),
+    iv: z.string().min(1),
+    hashes: z.object({ sha256: z.string().min(1) }),
+  }),
+  info: z.object({
+    mimetype: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']),
+    size: z.number().int().positive(),
+    w: z.number().int().positive().optional(),
+    h: z.number().int().positive().optional(),
+  }),
+})
 
 export interface PostContent {
   body: string

@@ -132,6 +132,70 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(
     hal.getByTestId('inline-post').getByTestId('comment').filter({ hasText: reply }),
   ).toBeFocused()
+  const focusedComment = hal
+    .getByTestId('inline-post')
+    .getByTestId('comment')
+    .filter({ hasText: reply })
+  await expect(focusedComment).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(focusedComment.getByRole('button', { name: 'Edit comment' })).toHaveCount(0)
+
+  // Ivy edits her comment inline. Cancel preserves it; saving retains its heart and identity.
+  const ownComment = post.getByTestId('comment').first()
+  const originalCommentId = await ownComment.getAttribute('id')
+  await ownComment.getByRole('button', { name: 'Edit comment' }).click()
+  await ownComment.getByRole('textbox', { name: 'Edit comment' }).fill('   ')
+  await expect(ownComment.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await ownComment.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ownComment).toContainText(reply)
+  await ownComment.getByRole('button', { name: 'Edit comment' }).click()
+  const revisedReply = `Yes please, I'll bring dessert ${stamp}`
+  await ownComment.getByRole('textbox', { name: 'Edit comment' }).fill(revisedReply)
+  for (const width of [320, 390, 820]) {
+    await ivy.setViewportSize({ width, height: 900 })
+    await expect(ownComment.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+    expect(await ivy.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await ivy.screenshot({ path: `/tmp/heard-comment-edit-${width}.png` })
+  }
+  await ownComment.getByRole('button', { name: 'Save', exact: true }).click()
+  const editedComment = post.getByTestId('comment').filter({ hasText: revisedReply })
+  await expect(editedComment).toContainText('Edited')
+  await expect(editedComment).toHaveAttribute('id', originalCommentId!)
+  await expect(post.getByTestId('comments-toggle')).toHaveText('1 comment')
+  await expect(editedComment.getByRole('button', { name: 'React to comment ❤️' })).toContainText(
+    '1',
+  )
+  await expect(hal.getByTestId('inline-post').getByTestId('comments')).toContainText(revisedReply)
+  await ivy.reload()
+  const restoredPost = ivy.getByTestId('inline-post').first()
+  await restoredPost.getByTestId('comments-toggle').click()
+  await expect(restoredPost.getByTestId('comments')).toContainText(revisedReply, {
+    timeout: 30_000,
+  })
+  await expect(restoredPost.getByTestId('comments')).toContainText('Edited')
+  for (const width of [1180, 1440]) {
+    await ivy.setViewportSize({ width, height: 900 })
+    await ivy
+      .getByRole('button', { name: 'Open comments', exact: true })
+      .first()
+      .click({ timeout: 15_000 })
+    const panel = ivy.getByRole('dialog', { name: 'Post details' })
+    const desktopComment = panel.getByTestId('comment').first()
+    await desktopComment.getByRole('button', { name: 'Edit comment' }).click()
+    await expect(desktopComment.getByRole('textbox', { name: 'Edit comment' })).toHaveValue(
+      revisedReply,
+    )
+    expect(await ivy.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await ivy.screenshot({ path: `/tmp/heard-comment-edit-${width}.png` })
+    await desktopComment.getByRole('textbox', { name: 'Edit comment' }).press('Escape')
+    await expect(desktopComment.getByRole('textbox', { name: 'Edit comment' })).toHaveCount(0)
+    await expect(panel).toBeVisible()
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+  await ivy.setViewportSize({ width: 390, height: 844 })
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })
 

@@ -56,6 +56,7 @@ export {
 
 export {
   PersonaActions,
+  DM_IMAGE_UNITS,
   calculateReplyTiming,
   replyPacePresetSchema,
   type ReplyPacePreset,

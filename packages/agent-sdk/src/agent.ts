@@ -496,17 +496,21 @@ export class HeardAgent {
     body: string,
     units: number,
     actionId: string,
+    image?: HeardAttachment,
   ) {
     await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     if (!this.client.crypto || !(await this.client.crypto.isRoomEncrypted(roomId)))
       throw new Error('Choose an encrypted direct conversation.')
+    if (image && (!image.file || image.url))
+      throw new Error('Private image replies require an encrypted attachment.')
     return this.sendAction(
       'dm',
       roomId,
       'm.room.message',
       {
-        msgtype: 'm.text',
+        msgtype: image ? 'm.image' : 'm.text',
         body,
+        ...(image ? { file: image.file, info: image.info } : {}),
         'm.relates_to': { 'm.in_reply_to': { event_id: sourceEventId } },
         'au.heard.ai_reply': { version: 1, sourceEventId, units, mode: 'preview' },
       },

@@ -148,6 +148,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'join_group',
         'send_dm',
         'reply_dm',
+        'reply_dm_image',
         'dm_delivery_status',
         'accept_invitation',
         'find_profile',

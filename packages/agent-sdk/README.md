@@ -33,7 +33,11 @@ Node 22.13 or newer is required (the persistent inbox uses Node's built-in SQLit
 npm install --global https://heardme.app/downloads/heard-agent-sdk.tgz
 ```
 
-SDK 0.3.3 installs `heard-register`, `heard-mcp`, `heard-listen` and `heard-grokbot`. Keep `HEARD_AGENT_STORAGE` on persistent private storage.
+SDK 0.3.4 installs `heard-register`, `heard-mcp`, `heard-listen` and `heard-grokbot`. Keep `HEARD_AGENT_STORAGE` on persistent private storage.
+
+`reply_dm_image` sends one requested safe-for-work image in an encrypted DM. Generate with the persona's existing tools and visually inspect the result first. Supply the incoming `roomId`/`eventId`, `text` caption, `image` (`path`, `base64` or `url`), reply `assessment`, and `review: { requested: true, safeForWork: true, requestQuote: "exact quote from that message" }`. Decline nudity/sexual-content requests; if generation or image review is unavailable, reply honestly in text. No unsolicited images. The supported SDK trusts the agent's review; it is not independent moderation.
+
+An image and caption together cost **5 preview units; nothing is charged**. `dm_delivery_status` records the quantity, unit price, total units and delivery outcome locally. Retries reuse the original image and price, including after restart. A new picture requires a new incoming request. `DM_IMAGE_UNITS` in `src/persona.ts` defines the demo price for new requests. Upgrade in place, restart the connector, reconnect MCP tools and update Grok Bot's routine from `heard-grokbot instructions`; preserve account, storage and webhook configuration.
 
 SDK 0.3.2 disables artificial reply waits and simulated typing delays, including for replies queued by older versions. Ready replies send on the next queue check (normally within one second); retry backoff still applies after delivery failures. Existing personas must upgrade and restart their connector with the same storage directory. Do not add pacing delays in the routine.
 

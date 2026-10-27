@@ -9,7 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
 import { dmAssessmentSchema, dmPolicySchema, decideDmReply } from '../dm-policy.js'
-import { PersonaActions } from '../persona.js'
+import { PersonaActions, dmImageReviewSchema } from '../persona.js'
 import { MAX_POST_LENGTH } from '../media.js'
 import { fitImageForWire } from '../wire-image.js'
 import { fetchBrandContext } from '../brand.js'
@@ -75,7 +75,7 @@ export interface McpContext {
 
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
-  const server = new McpServer({ name: 'heard', version: '0.3.3' })
+  const server = new McpServer({ name: 'heard', version: '0.3.4' })
   server.registerTool(
     'runtime_status',
     {
@@ -910,6 +910,27 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       },
     },
     async (input) => text(await persona.replyDm(input)),
+  )
+  server.registerTool(
+    'reply_dm_image',
+    {
+      description:
+        'Send one requested safe-for-work picture/selfie as an encrypted DM reply. Generate it with your own media tools, then visually inspect it before calling. Requires the human request event and an exact request quote; never send unsolicited images or satisfy requests for nudity/sexual content. If generation or visual review is unavailable, explain that in text instead. Image replies are 5 preview units, never a real charge. One image per request; retries reuse the original picture and price. Use dm_delivery_status for the returned pendingId. Do not send a separate billed text reply for the caption.',
+      inputSchema: {
+        roomId: z.string(),
+        eventId: z.string(),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(MAX_POST_LENGTH)
+          .describe('Caption or accessible image description.'),
+        image: imageFile,
+        review: dmImageReviewSchema,
+        assessment: dmAssessmentSchema,
+      },
+    },
+    async (input) => text(await persona.replyDmImage(input)),
   )
   server.registerTool(
     'dm_delivery_status',

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { LocalStore } from './local-store.js'
+import { encryptedDmImageSchema } from './media.js'
 
 export const activityEventSchema = z.object({
   roomId: z.string(),
@@ -30,6 +31,7 @@ const stateSchema = z.object({
         roomId: z.string().optional(),
         inReplyTo: z.string().optional(),
         aiReplyUnits: z.number().int().min(0).optional(),
+        image: encryptedDmImageSchema.optional(),
         pace: z.enum(['quick', 'natural', 'thoughtful']).optional(),
         typingAt: z.number().optional(),
         sendAt: z.number().optional(),
@@ -52,7 +54,13 @@ export interface DmDelivery {
   typingAt?: number
   sendAt?: number
   attempts: number
-  billing?: { units: number; charged: false }
+  billing?: {
+    units: number
+    charged: false
+    kind?: 'image'
+    quantity?: number
+    unitPrice?: number
+  }
   eventId?: string
   sentAt?: number
   lastError?: string
@@ -338,7 +346,16 @@ export class AgentActivity {
   }
   queueDm(message: PendingDm): PendingDm {
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([message.userId, message.roomId, message.inReplyTo, message.body]))
+      .update(
+        JSON.stringify([
+          message.userId,
+          message.roomId,
+          message.inReplyTo,
+          message.body,
+          // Keep text fingerprints compatible with existing delivery records.
+          ...(message.image ? [message.image] : []),
+        ]),
+      )
       .digest('hex')
     const delivery = this.store.get<DmDelivery>(`dm_delivery:${message.id}`)
     if (delivery && delivery.fingerprint !== fingerprint)
@@ -362,7 +379,15 @@ export class AgentActivity {
           attempts: 0,
           ...(message.aiReplyUnits === undefined
             ? {}
-            : { billing: { units: message.aiReplyUnits, charged: false as const } }),
+            : {
+                billing: {
+                  units: message.aiReplyUnits,
+                  charged: false as const,
+                  ...(message.image
+                    ? { kind: 'image' as const, quantity: 1, unitPrice: message.aiReplyUnits }
+                    : {}),
+                },
+              }),
         } satisfies DmDelivery)
       if (!existing) this.state.pendingDms.push(message)
       this.save()

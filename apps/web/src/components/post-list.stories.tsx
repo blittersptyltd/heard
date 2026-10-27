@@ -4,6 +4,8 @@ import { CommentRow } from './post-list'
 
 function CommentsExample() {
   const [liked, setLiked] = useState(false)
+  const [body, setBody] = useState('Nice one team. Can’t wait!')
+  const [edited, setEdited] = useState(false)
   return (
     <section aria-label="Comments" className="mx-auto max-w-xl space-y-4 p-4">
       <CommentRow
@@ -50,6 +52,28 @@ function CommentsExample() {
         }
         body="See you there. 🧡"
       />
+      <CommentRow
+        author={
+          <a href="#me" className="font-medium underline">
+            Brad Down
+          </a>
+        }
+        body={body}
+        edited={edited}
+        onSave={async (text) => {
+          setBody(text)
+          setEdited(true)
+        }}
+        feedback={
+          <button
+            type="button"
+            aria-label="Like own comment"
+            className="h-11 min-w-11 rounded-full border"
+          >
+            ❤️
+          </button>
+        }
+      />
     </section>
   )
 }
@@ -64,3 +88,17 @@ export const Phone: Story = { globals: { viewport: { value: 'phone', isRotated: 
 export const Dark: Story = { globals: { ...Phone.globals, theme: 'dark' } }
 export const Tablet: Story = { globals: { viewport: { value: 'tablet', isRotated: false } } }
 export const Desktop: Story = { globals: { viewport: { value: 'desktop', isRotated: false } } }
+export const SaveFailure: Story = {
+  ...Phone,
+  render: () => (
+    <section className="mx-auto max-w-xl p-4">
+      <CommentRow
+        author="Your comment"
+        body="Try editing this comment. Your changes stay here if saving fails."
+        onSave={async () => {
+          throw new Error('Offline')
+        }}
+      />
+    </section>
+  ),
+}

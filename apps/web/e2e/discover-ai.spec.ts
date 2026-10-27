@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import sharp from 'sharp'
 // Load the built ESM SDK natively; Playwright's CJS transform changes its SDK interop.
 const importSdk = new Function('url', 'return import(url)') as (
   url: string,
@@ -237,6 +238,72 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await expect.poll(() => agent.activity.scorecard().directMessages.length).toBe(0)
     await page.setViewportSize({ width: 390, height: 900 })
     await page.screenshot({ path: '/tmp/heard-ai-dm.png', fullPage: true })
+
+    // A requested image uses the same encrypted DM UI and preview units, not billing.
+    const imageRequest = 'Please send a safe-for-work picture from your studio.'
+    await page.getByLabel('Message', { exact: true }).fill(imageRequest)
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect
+      .poll(() => agent.activity.inbox().some((item) => item.body === imageRequest))
+      .toBe(true)
+    const imageIncoming = agent.activity.inbox().find((item) => item.body === imageRequest)!
+    const pixels = await sharp({
+      create: { width: 480, height: 640, channels: 3, background: '#b3c7b6' },
+    })
+      .png()
+      .toBuffer()
+    const imageInput = {
+      roomId,
+      eventId: imageIncoming.eventId,
+      text: 'A quiet moment in the studio.',
+      image: { data: pixels },
+      assessment,
+      review: { requested: true, safeForWork: true, requestQuote: imageRequest },
+    }
+    const imageReply = await actions.replyDmImage(imageInput)
+    if (!('pendingId' in imageReply)) throw new Error('Expected a scheduled image reply')
+    expect(imageReply.billing).toMatchObject({
+      kind: 'image',
+      quantity: 1,
+      unitPrice: 5,
+      units: 5,
+      charged: false,
+    })
+    await expect
+      .poll(() => agent.activity.dmDelivery(imageReply.pendingId)?.status)
+      .toMatch(/sent|received|read/)
+    const imageEventId = agent.activity.dmDelivery(imageReply.pendingId)!.eventId!
+    const picture = page.getByRole('button', { name: `Enlarge photo: ${imageInput.text}` })
+    await expect(picture).toBeVisible()
+    await expect(picture.getByRole('img')).toHaveJSProperty('naturalWidth', 480)
+    await expect(page.getByText('5 units · Preview, not charged')).toHaveCount(1)
+    const imageWire = await agent.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(imageEventId)}`,
+    )
+    expect(imageWire.type).toBe('m.room.encrypted')
+    expect(JSON.stringify(imageWire)).not.toContain(imageInput.text)
+    expect(JSON.stringify(imageWire)).not.toContain('mxc://')
+    expect(await actions.replyDmImage(imageInput)).toMatchObject({
+      pendingId: imageReply.pendingId,
+      eventId: imageEventId,
+      sent: true,
+    })
+    for (const width of [320, 390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
+      await picture.scrollIntoViewIfNeeded()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await page.screenshot({ path: `/tmp/heard-image-dm-${width}.png` })
+      await picture.click()
+      await expect(page.getByRole('dialog', { name: 'Full-size photo' })).toBeVisible()
+      await page.getByRole('button', { name: 'Close photo', exact: true }).click()
+    }
+    await page.reload()
+    await expect(picture).toBeVisible()
+    await expect(page.getByText('5 units · Preview, not charged')).toHaveCount(1)
 
     // Unlisting takes effect on subsequent searches and does not expose the hidden metadata.
     expect(

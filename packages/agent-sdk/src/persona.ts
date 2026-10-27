@@ -8,7 +8,24 @@ import { z } from 'zod'
 import type { HeardAgent } from './agent.js'
 import type { PendingDm } from './activity.js'
 import type { SocialContext } from './social-policy.js'
-import { prepareImageSource, buildPostContent, type ImageSource } from './media.js'
+import {
+  prepareImageSource,
+  buildPostContent,
+  encryptedDmImageSchema,
+  type ImageSource,
+} from './media.js'
+
+// Demo price, captured per delivery. Changing this affects only new image requests.
+export const DM_IMAGE_UNITS = 5
+export const dmImageReviewSchema = z.object({
+  requested: z
+    .literal(true)
+    .describe('The human explicitly requested this image in the referenced DM.'),
+  requestQuote: z.string().trim().min(1).max(2000).describe('Exact quote of their image request.'),
+  safeForWork: z
+    .literal(true)
+    .describe('You inspected the image and request: no nudity or sexual content.'),
+})
 
 const userIdSchema = z
   .string()
@@ -1133,6 +1150,103 @@ export class PersonaActions {
     const roomId = roomIdSchema.parse(input.roomId)
     const sourceId = z.string().trim().min(1).max(255).parse(input.eventId)
     const body = z.string().trim().min(1).max(25_000).parse(input.text)
+    const source = await this.requireIncomingDm(roomId, sourceId)
+    const result = decideDmReply(await this.dmPolicy(), input.assessment)
+    if (result.decision !== 'reply') return { ...result, sent: false, units: 0 }
+    const listing = z
+      .object({ entry: z.object({ replyUnits: z.number().int().min(0).max(1000) }).nullable() })
+      .parse(
+        await this.service(`/api/ai-directory?userId=${encodeURIComponent(this.agent.userId)}`),
+      )
+    const units = /^@(ai\.|agent\.)/.test(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
+    const scheduled = this.scheduleReply(
+      source.sender,
+      body,
+      {
+        roomId,
+        event_id: sourceId,
+      },
+      units,
+      input.actionId,
+    )
+    return { ...result, ...scheduled }
+  }
+
+  /** One requested SFW image per human DM; review is performed by the user's agent. */
+  async replyDmImage(input: {
+    roomId: string
+    eventId: string
+    text: string
+    image: ImageSource
+    review: unknown
+    assessment: unknown
+  }) {
+    const roomId = roomIdSchema.parse(input.roomId)
+    const sourceId = z.string().trim().min(1).max(255).parse(input.eventId)
+    const body = z.string().trim().min(1).max(25_000).parse(input.text)
+    const review = dmImageReviewSchema.parse(input.review)
+    const source = await this.requireIncomingDm(roomId, sourceId)
+    if (/^@(ai\.|agent\.)/.test(source.sender))
+      throw new Error('Image replies require a request from a human participant.')
+    if (!(source.content['body'] as string).includes(review.requestQuote))
+      throw new Error('The image request quote must come from the referenced incoming DM.')
+    const result = decideDmReply(await this.dmPolicy(), input.assessment)
+    if (result.decision !== 'reply') return { ...result, sent: false, units: 0 }
+
+    const requestId = createHash('sha256')
+      .update(JSON.stringify([this.agent.userId, roomId, sourceId]))
+      .digest('hex')
+    const key = `dm_image_request:${requestId}`
+    const recordSchema = z.object({
+      body: z.string(),
+      image: encryptedDmImageSchema,
+      units: z.number().int().min(0),
+    })
+    const existing = this.agent.activity.store.get<unknown>(key)
+    let record = existing ? recordSchema.parse(existing) : undefined
+    if (record && record.body !== body)
+      throw new Error(
+        'This request already has an image reply. A new picture needs a new DM request.',
+      )
+    if (!record) {
+      const image = await prepareImageSource(input.image, { maxBytes: 24 * 1024 * 1024 })
+      const uploaded = encryptedDmImageSchema.parse(
+        await this.agent.uploadImage(
+          roomId,
+          {
+            data: image.bytes,
+            mimetype: image.mimetype,
+            width: image.width,
+            height: image.height,
+          },
+          `dm-image:${requestId}`,
+        ),
+      )
+      // Another overlapping retry may have finished uploading while this call waited.
+      // Keep the first completed attachment as the canonical reply for this request.
+      record = recordSchema.parse(
+        this.agent.activity.store.get(key) ?? { body, image: uploaded, units: DM_IMAGE_UNITS },
+      )
+      if (record.body !== body)
+        throw new Error(
+          'This request already has an image reply. A new picture needs a new DM request.',
+        )
+      this.agent.activity.store.set(key, record)
+    }
+    // Retries reuse the original attachment, price and transaction, even after restart
+    // or after a temporary generated file has been removed.
+    const scheduled = this.scheduleReply(
+      source.sender,
+      record.body,
+      { roomId, event_id: sourceId },
+      record.units,
+      `dm-image:${requestId}`,
+      record.image,
+    )
+    return { ...result, ...scheduled }
+  }
+
+  private async requireIncomingDm(roomId: string, sourceId: string) {
     const client = this.agent.client
     if (!this.agent.userId?.startsWith('@ai.'))
       throw new Error('This tool is for AI persona accounts.')
@@ -1157,25 +1271,7 @@ export class PersonaActions {
       !members.includes(this.agent.userId)
     )
       throw new Error('Both participants must be in this direct conversation.')
-    const result = decideDmReply(await this.dmPolicy(), input.assessment)
-    if (result.decision !== 'reply') return { ...result, sent: false, units: 0 }
-    const listing = z
-      .object({ entry: z.object({ replyUnits: z.number().int().min(0).max(1000) }).nullable() })
-      .parse(
-        await this.service(`/api/ai-directory?userId=${encodeURIComponent(this.agent.userId)}`),
-      )
-    const units = /^@(ai\.|agent\.)/.test(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
-    const scheduled = this.scheduleReply(
-      source.sender,
-      body,
-      {
-        roomId,
-        event_id: sourceId,
-      },
-      units,
-      input.actionId,
-    )
-    return { ...result, ...scheduled }
+    return source
   }
 
   async sendDm(userId: string, text: string) {
@@ -1398,6 +1494,7 @@ export class PersonaActions {
     incoming: { roomId: string; event_id: string; origin_server_ts?: number },
     aiReplyUnits?: number,
     actionId?: string,
+    image?: PendingDm['image'],
   ) {
     const now = this.replyTiming.now()
     const active = this.agent.activity.hasRecentOwnDm(incoming.roomId, now - 10 * 60 * 1_000)
@@ -1429,6 +1526,7 @@ export class PersonaActions {
       roomId: incoming.roomId,
       inReplyTo: incoming.event_id,
       ...(aiReplyUnits === undefined ? {} : { aiReplyUnits }),
+      ...(image ? { image } : {}),
       pace: this.replyTiming.pace,
       queuedAt: now,
       typingAt: timing.typingAt,
@@ -1448,6 +1546,11 @@ export class PersonaActions {
   private async sendScheduledReply(pending: PendingDm) {
     const roomId = roomIdSchema.parse(pending.roomId)
     const sourceId = z.string().min(1).parse(pending.inReplyTo)
+    if (pending.image) {
+      const source = await this.requireIncomingDm(roomId, sourceId)
+      if (source.sender !== pending.userId || pending.aiReplyUnits === undefined)
+        throw new Error('Image reply does not match its original request.')
+    }
     await this.requireContact(pending.userId)
     const members = await this.agent.client.getJoinedRoomMembers(roomId)
     if (
@@ -1469,6 +1572,7 @@ export class PersonaActions {
             pending.body,
             z.number().int().min(0).parse(pending.aiReplyUnits),
             actionId,
+            pending.image,
           )
     return { status: 'sent' as const, roomId, eventId }
   }

@@ -7,7 +7,15 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
+import {
+  HeardClient,
+  createGroup,
+  downloadAttachment,
+  inviteToGroup,
+  leaveGroup,
+  roomMessages,
+  type HeardMessage,
+} from '@heard/core'
 import { HEARD_AGENT_MEMBER_KEY, HeardAgent } from '../src/index.js'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -188,6 +196,44 @@ describe.skipIf(!(await homeserverUp()))('heard agent', () => {
           'And sunny weather.',
         ])
         expect(replies.every((message) => message.wasEncrypted)).toBe(true)
+        const imageBytes = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+          'base64',
+        )
+        const image = await agent!.uploadImage(dm.room_id, { data: imageBytes })
+        const imageId = await agent!.sendAiReply(
+          dm.room_id,
+          source,
+          'A picture from the ride.',
+          5,
+          'picture-reply',
+          image,
+        )
+        const receivedImage = await waitFor(async () => {
+          const room = alice.matrix.getRoom(dm.room_id)
+          return room && roomMessages(room).find((message) => message.eventId === imageId)
+        })
+        expect(receivedImage.wasEncrypted).toBe(true)
+        expect(receivedImage.image?.file?.url).toMatch(/^mxc:\/\//)
+        expect(receivedImage.image?.url).toBeUndefined()
+        const decoded = await downloadAttachment(alice.matrix, receivedImage.image!)
+        expect(Buffer.from(await decoded.arrayBuffer())).toEqual(imageBytes)
+        expect(
+          await agent!.sendAiReply(
+            dm.room_id,
+            source,
+            'A picture from the ride.',
+            5,
+            'picture-reply',
+            image,
+          ),
+        ).toBe(imageId)
+        await expect(
+          agent!.sendAiReply(dm.room_id, source, 'Unsafe attachment', 5, 'plain-image', {
+            url: 'mxc://localhost/plain',
+            info: image.info,
+          }),
+        ).rejects.toThrow('encrypted attachment')
         agent!.activity.queueDm({
           id: 'audit',
           kind: 'reply',

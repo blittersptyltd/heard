@@ -8,6 +8,7 @@ import {
   comment,
   commentCount,
   comments,
+  editComment,
   createPost,
   isProfileRoomOf,
   markNotificationsSeen,
@@ -148,6 +149,47 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
       'count me in',
       'great, bring dessert',
     ])
+
+    // Only the author can edit; replacements retain thread identity and feedback.
+    await expect(editComment(alice.matrix, roomId, commentId, 'forged')).rejects.toThrow(
+      'You can only edit your own comments.',
+    )
+    await expect(editComment(bob.matrix, roomId, commentId, '  ')).rejects.toThrow()
+    await expect(editComment(alice.matrix, roomId, postId, 'not a comment')).rejects.toThrow()
+    const originalTs = comments(aliceRoom, postId)[0]!.ts
+    const editId = await editComment(bob.matrix, roomId, commentId, 'count us both in')
+    await waitFor(async () => comments(aliceRoom, postId)[0]?.body === 'count us both in')
+    expect(comments(aliceRoom, postId)[0]).toMatchObject({
+      eventId: commentId,
+      postId,
+      ts: originalTs,
+      wasEncrypted: true,
+    })
+    expect(comments(aliceRoom, postId)[0]?.editedAt).toBeDefined()
+    expect((await alice.matrix.fetchRoomEvent(roomId, editId)).type).toBe(
+      EventType.RoomMessageEncrypted,
+    )
+    expect(commentCount(aliceRoom, postId)).toBe(2)
+    expect(reactions(aliceRoom, commentId, alice.userId)).toContainEqual({
+      key: '😂',
+      count: 1,
+      mine: true,
+    })
+    expect(notifications(alice.matrix).filter((n) => n.eventId === editId)).toHaveLength(0)
+
+    // A malicious client bypassing the helper still cannot replace someone else's words.
+    const forged = await alice.matrix.sendMessage(roomId, {
+      msgtype: 'm.text',
+      body: '* forged',
+      'm.new_content': { msgtype: 'm.text', body: 'forged' },
+      'm.relates_to': { rel_type: 'm.replace', event_id: commentId },
+    } as never)
+    await waitFor(async () => bob.matrix.getRoom(roomId)?.findEventById(forged.event_id))
+    expect(comments(bob.matrix.getRoom(roomId)!, postId)[0]?.body).toBe('count us both in')
+    await bob.matrix.redactEvent(roomId, editId)
+    await waitFor(async () => comments(aliceRoom, postId)[0]?.body === 'count me in')
+    expect(comments(aliceRoom, postId)[0]?.editedAt).toBeUndefined()
+    expect(commentCount(aliceRoom, postId)).toBe(2)
 
     // A tag on a post uses the same structured mention and reaches Activity.
     const taggedPostId = await createPost(

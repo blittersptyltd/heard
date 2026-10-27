@@ -1,20 +1,26 @@
 import {
   EventType,
+  EventStatus,
   MsgType,
   RelationType,
   type MatrixClient,
   type MatrixEvent,
   type Room,
 } from 'matrix-js-sdk'
+import { z } from 'zod'
 import { roomPosts, toHeardPost, type HeardPost } from './posts.js'
 import { feedRooms } from './posts.js'
-import { toHeardMessage } from './timeline.js'
+import { timelineWithPending, toHeardMessage } from './timeline.js'
 import type { HeardMessage } from './client.js'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 
 export interface HeardComment extends HeardMessage {
   postId: string
+  editedAt?: number
 }
+
+const commentTextSchema = z.string().trim().min(1).max(20_000)
+const editedCommentSchema = z.object({ msgtype: z.literal(MsgType.Text), body: commentTextSchema })
 
 export interface ReactionTally {
   key: string
@@ -48,6 +54,45 @@ export async function comment(
   return event_id
 }
 
+/** Replace only our own text comment; reactions and links retain the original ID. */
+export async function editComment(
+  client: MatrixClient,
+  roomId: string,
+  commentId: string,
+  body: string,
+): Promise<string> {
+  const room = client.getRoom(roomId)
+  const original = room?.findEventById(commentId)
+  const content = original?.getOriginalContent()
+  if (
+    !room ||
+    !original ||
+    original.isRedacted() ||
+    original.isDecryptionFailure() ||
+    original.getSender() !== client.getUserId() ||
+    original.getType() !== EventType.RoomMessage ||
+    content?.msgtype !== MsgType.Text ||
+    content?.['m.relates_to']?.rel_type !== RelationType.Thread ||
+    typeof content?.['m.relates_to']?.event_id !== 'string'
+  )
+    throw new Error('You can only edit your own comments.')
+  const text = commentTextSchema.parse(body)
+  const { event_id } = await client.sendMessage(roomId, {
+    msgtype: MsgType.Text,
+    body: `* ${text}`,
+    'm.new_content': {
+      msgtype: MsgType.Text,
+      body: text,
+      'm.relates_to': content['m.relates_to'],
+      ...(original.getContent()['m.mentions']
+        ? { 'm.mentions': original.getContent()['m.mentions'] }
+        : {}),
+    },
+    'm.relates_to': { rel_type: RelationType.Replace, event_id: commentId },
+  } as never)
+  return event_id
+}
+
 function threadReplies(room: Room, postId: string): MatrixEvent[] {
   return (
     room.relations
@@ -58,10 +103,70 @@ function threadReplies(room: Room, postId: string): MatrixEvent[] {
 
 /** Decrypted comments on a post, oldest first. */
 export function comments(room: Room, postId: string): HeardComment[] {
+  const edits = [...timelineWithPending(room), ...(room.getThread(postId)?.events ?? [])].filter(
+    (event) => event.getOriginalContent()['m.relates_to']?.rel_type === RelationType.Replace,
+  )
   return threadReplies(room, postId)
     .map((event) => {
-      const message = toHeardMessage(event)
-      return message ? { ...message, postId } : null
+      if (event.isRedacted() || event.isDecryptionFailure()) return null
+      const original = event.getOriginalContent()
+      if (
+        event.getType() !== EventType.RoomMessage ||
+        typeof original.body !== 'string' ||
+        original['m.relates_to']?.rel_type !== RelationType.Thread
+      )
+        return null
+      if (original.msgtype !== MsgType.Text) {
+        const message = toHeardMessage(event)
+        return message ? { ...message, postId } : null
+      }
+      let body = original.body
+      let editedAt: number | undefined
+      let editId = ''
+      const related =
+        room.relations
+          .getChildEventsForEvent(event.getId()!, RelationType.Replace, EventType.RoomMessage)
+          ?.getRelations() ?? []
+      const bundled = event.replacingEvent()
+      for (const edit of [...edits, ...related, ...(bundled ? [bundled] : [])]) {
+        const raw = edit.getOriginalContent()
+        if (
+          edit.isRedacted() ||
+          edit.isDecryptionFailure() ||
+          edit.isBeingDecrypted() ||
+          edit.status === EventStatus.NOT_SENT ||
+          edit.status === EventStatus.CANCELLED ||
+          edit.getType() !== EventType.RoomMessage ||
+          edit.getSender() !== event.getSender() ||
+          raw['m.relates_to']?.rel_type !== RelationType.Replace ||
+          raw['m.relates_to']?.event_id !== event.getId() ||
+          (event.isEncrypted() && !edit.isEncrypted()) ||
+          edit.getTs() < event.getTs()
+        )
+          continue
+        const parsed = editedCommentSchema.safeParse(raw['m.new_content'])
+        if (!parsed.success) continue
+        const id = edit.getId() ?? ''
+        if (
+          editedAt === undefined ||
+          edit.getTs() > editedAt ||
+          (edit.getTs() === editedAt && id > editId)
+        ) {
+          body = parsed.data.body
+          editedAt = edit.getTs()
+          editId = id
+        }
+      }
+      return {
+        roomId: room.roomId,
+        eventId: event.getId() ?? '',
+        sender: event.getSender() ?? '',
+        body,
+        wasEncrypted: event.isEncrypted(),
+        ts: event.getTs(),
+        postId,
+        ...(editedAt === undefined ? {} : { editedAt }),
+      } satisfies HeardComment
     })
     .filter((c): c is HeardComment => c !== null)
     .sort((a, b) => a.ts - b.ts)
@@ -188,6 +293,8 @@ export function notifications(client: MatrixClient): HeardNotification[] {
     for (const event of room.getLiveTimeline().getEvents()) {
       const sender = event.getSender() ?? ''
       if (sender === me || event.isRedacted() || event.isDecryptionFailure()) continue
+      // An edit updates its original comment; it is not another activity item.
+      if (event.getOriginalContent()['m.relates_to']?.rel_type === RelationType.Replace) continue
       const relation = event.getRelation()
       const eventId = event.getId() ?? ''
       if (
