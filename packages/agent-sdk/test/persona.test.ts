@@ -470,6 +470,8 @@ describe('persona permissions', () => {
       ourMembership: 'knock',
       theirMembership: 'leave',
       theirProfileRoomId: '!private:local',
+      waitingOn: null,
+      detail: '',
     })
 
     await expect(actions.connectByHandle('tilly.ai_hargreaves')).resolves.toMatchObject({
@@ -694,6 +696,43 @@ describe('retry-safe connections', () => {
     expect(await actions.acceptConnection('@person:local')).toMatchObject({ joined: true })
     expect(client.inviteUser).toHaveBeenCalledWith('@person:local', '!own:local')
   })
+  it('does not record an accepted incoming request as one we made', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'requireContact').mockResolvedValue()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.getRoomStateEvent.mockResolvedValue({ membership: 'knock' } as never)
+    client.getAccountData.mockResolvedValue({ users: ['@person:local', '@other:local'] } as never)
+    vi.spyOn(actions, 'requestConnection').mockResolvedValue({
+      roomId: '!their:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    await actions.acceptConnection('@person:local')
+    expect(client.setAccountData).toHaveBeenCalledWith('au.heard.connection_requests', {
+      users: ['@other:local'],
+    })
+  })
+  it('says who a half-finished connection is waiting on', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'requireContact').mockResolvedValue()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.doRequest.mockResolvedValue({ room_id: '!their:local' })
+    client.getAccountData.mockResolvedValue({ users: [] } as never)
+    client.getRoomStateEvent.mockImplementation((async (room: string) =>
+      room === '!their:local' ? { membership: 'join' } : { membership: 'invite' }) as never)
+    expect(await actions.connectionStatus('@person:local')).toMatchObject({
+      status: 'accepted',
+      requestedByUs: false,
+      waitingOn: 'them',
+      detail: expect.stringContaining('Waiting on their side'),
+    })
+    client.getRoomStateEvent.mockImplementation((async () => ({ membership: 'join' })) as never)
+    expect(await actions.connectionStatus('@person:local')).toMatchObject({
+      status: 'joined',
+      waitingOn: null,
+    })
+  })
   it('joins an existing invitation instead of knocking again', async () => {
     const { actions, client } = setup()
     client.doRequest.mockResolvedValue({ room_id: '!their:local' })
@@ -774,6 +813,8 @@ describe('social post context', () => {
       ourMembership: 'join',
       theirMembership: 'join',
       theirProfileRoomId: '!friend:local',
+      waitingOn: null,
+      detail: '',
     })
     client.getRoomStateEvent.mockImplementation(async (_room?: string, type?: string) => {
       if (type === 'm.room.power_levels') return { users: { '@person:local': 100 } } as never
@@ -798,6 +839,35 @@ describe('social post context', () => {
       connected: true,
       public: false,
       sender: '@person:local',
+    })
+  })
+  it('treats an author who let us into their connections profile as connected before they join ours', async () => {
+    const { actions } = socialSetup()
+    vi.mocked(actions.connectionStatus).mockResolvedValue({
+      userId: '@person:local',
+      status: 'accepted',
+      requestedByUs: false,
+      ourMembership: 'join',
+      theirMembership: 'invite',
+      theirProfileRoomId: '!friend:local',
+      waitingOn: 'them',
+      detail: '',
+    })
+    expect(await actions.socialPostContext('!friend:local', '$post')).toMatchObject({
+      connected: true,
+    })
+    vi.mocked(actions.connectionStatus).mockResolvedValue({
+      userId: '@person:local',
+      status: 'pending',
+      requestedByUs: true,
+      ourMembership: 'knock',
+      theirMembership: 'leave',
+      theirProfileRoomId: '!friend:local',
+      waitingOn: 'them',
+      detail: '',
+    })
+    expect(await actions.socialPostContext('!friend:local', '$post')).toMatchObject({
+      connected: false,
     })
   })
   it('only joins the verified public profile and post when discovery is enabled', async () => {

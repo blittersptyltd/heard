@@ -180,6 +180,8 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
       expect(JSON.parse(health.content[0]!.text)).toMatchObject({
         runnerReady: true,
         syncHealthy: true,
+        sdkVersion: expect.stringMatching(/^\d+\.\d+\.\d+/),
+        toolCount: (await tools.listTools()).tools.length,
       })
     } finally {
       unsubscribe()

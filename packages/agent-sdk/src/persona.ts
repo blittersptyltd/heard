@@ -743,6 +743,14 @@ export class PersonaActions {
           : ours === 'knock' || theirs === 'knock' || pending.users?.includes(userId)
             ? 'pending'
             : 'none'
+    const waitingOn =
+      status === 'joined' || status === 'none'
+        ? null
+        : ours === 'invite'
+          ? 'us'
+          : theirs === 'invite' || ours === 'knock' || theirs === 'knock' || status === 'pending'
+            ? 'them'
+            : null
     return {
       userId,
       status,
@@ -750,6 +758,15 @@ export class PersonaActions {
       ourMembership: ours,
       theirMembership: theirs,
       theirProfileRoomId: theirRoomId,
+      waitingOn,
+      detail:
+        status === 'joined'
+          ? 'Fully connected: both profile rooms are joined.'
+          : waitingOn === 'them'
+            ? 'Waiting on their side: they have not yet joined your connections profile. You are in theirs, so you can see and engage with their posts under your connection rules.'
+            : waitingOn === 'us'
+              ? 'Waiting on us: accept their invitation to complete the connection.'
+              : 'No connection.',
     }
   }
 
@@ -1026,7 +1043,18 @@ export class PersonaActions {
     }
     if (member.membership !== 'invite' && member.membership !== 'join')
       await this.agent.client.inviteUser(userId, roomId)
-    return this.requestConnection(userId)
+    const result = await this.requestConnection(userId)
+    // Joining their room completes our side. Do not leave them listed as a request we made.
+    if (result.joined) {
+      const pending = await this.agent.client
+        .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
+        .catch((): { users?: string[] } => ({ users: [] }))
+      if (pending.users?.includes(userId))
+        await this.agent.client.setAccountData('au.heard.connection_requests', {
+          users: pending.users.filter((id) => id !== userId),
+        })
+    }
+    return result
   }
 
   async dmPolicy(input?: unknown) {
@@ -1105,7 +1133,10 @@ export class PersonaActions {
       'm.room.history_visibility',
       '',
     )) as { history_visibility?: string }
-    const connected = (await this.connectionStatus(event.sender)).status === 'joined'
+    // Being let into their knock-only connections profile means they approved us, even if they have
+    // not yet joined ours. Blocks and disconnects are already refused above.
+    const relationship = await this.connectionStatus(event.sender)
+    const connected = relationship.status === 'joined' || relationship.ourMembership === 'join'
     // Refresh before checking duplicate comments/reactions or owner-authored post edits.
     await this.agent.refreshActivity(roomId, undefined, 100)
     const context = this.agent.activity.context(roomId, eventId)

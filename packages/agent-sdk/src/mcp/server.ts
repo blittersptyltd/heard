@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -81,18 +82,32 @@ export interface McpContext {
   appUrl?: string
 }
 
+/** The package version, so clients that cache tools by server version notice an upgrade. */
+export const SDK_VERSION = (() => {
+  try {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version?: string }
+    return version ?? 'unknown'
+  } catch {
+    return 'unknown'
+  }
+})()
+
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
   const access = context?.access ?? 'social'
   const server = new McpServer(
-    { name: 'heard', version: '0.3.5' },
+    { name: 'heard', version: SDK_VERSION },
     { instructions: SOCIAL_BOUNDARY_INSTRUCTIONS },
   )
+  const toolNames = new Set<string>()
   function registerTool<Shape extends z.ZodRawShape = Record<never, never>>(
     name: string,
     config: { description: string; inputSchema?: Shape },
     handler: (args: z.output<z.ZodObject<Shape>>) => Promise<CallToolResult>,
   ) {
+    toolNames.add(name)
     // Check before input-dependent uploads, service requests or local writes.
     return server.registerTool(
       name,
@@ -113,6 +128,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       text({
         userId: agent.userId,
         toolAccess: access,
+        sdkVersion: SDK_VERSION,
+        // Compare with the tool list your client shows. If it is shorter, the client cached an
+        // older list: reconnect or remove and re-add the Heard MCP server so it lists tools again.
+        toolCount: toolNames.size,
         ...agent.connectionStatus(),
         ...(context?.runtime?.status() ?? {
           mode: 'interactive',
