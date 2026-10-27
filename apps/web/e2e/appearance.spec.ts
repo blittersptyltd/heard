@@ -20,19 +20,21 @@ test('manual appearance overrides the device and persists across navigation and 
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/login')
+  await page.goto('/signup')
   await page.getByRole('radio', { name: 'Dark', exact: true }).check()
   await expectTheme(page, 'dark')
-  await expect(page.getByLabel('Username or email')).not.toHaveCSS(
+  await expect(page.getByLabel('Username', { exact: true })).not.toHaveCSS(
     'background-color',
     'rgb(255, 255, 255)',
   )
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked()
   await expectTheme(page, 'dark')
-  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await page.getByRole('link', { name: 'Log in', exact: true }).click()
   await expectTheme(page, 'dark')
+  await expect(page.getByRole('group', { name: 'Appearance' })).toHaveCount(0)
   await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/signup')
   await page.getByRole('radio', { name: 'Light', exact: true }).check()
   await expectTheme(page, 'light')
   await page.reload()
@@ -42,13 +44,13 @@ test('manual appearance overrides the device and persists across navigation and 
 
 test('Auto follows device changes and selections sync between tabs', async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/login')
+  await page.goto('/signup')
   await expect(page.getByRole('radio', { name: 'Auto', exact: true })).toBeChecked()
   await expectTheme(page, 'light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expectTheme(page, 'dark')
   const other = await context.newPage()
-  await other.goto('/login')
+  await other.goto('/signup')
   await other.getByRole('radio', { name: 'Light', exact: true }).check()
   await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked()
   await expectTheme(page, 'light')
@@ -69,7 +71,7 @@ test('appearance remains usable when browser storage is blocked', async ({ page 
     })
   })
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/login')
+  await page.goto('/signup')
   await page.getByRole('radio', { name: 'Dark', exact: true }).check()
   await expectTheme(page, 'dark')
   await page.getByRole('radio', { name: 'Auto', exact: true }).check()
