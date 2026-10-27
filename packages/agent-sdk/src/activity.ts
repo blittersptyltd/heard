@@ -62,11 +62,12 @@ export interface InboxActivity {
   id: string
   roomId: string
   eventId: string
+  sourceType?: string
   postId?: string
   roomKind?: 'dm' | 'other'
   target?: { eventId: string; sender: string; body: unknown }
   images?: { roomId: string; eventId: string; imageIndex: number }[]
-  type: 'reaction' | 'dm' | 'comment' | 'mention'
+  type: 'reaction' | 'dm' | 'comment' | 'mention' | 'post'
   sender: string
   ts: number
   body: unknown
@@ -226,7 +227,7 @@ export class AgentActivity {
           : e
       })
   }
-  inbox(limit = 50, unreadOnly = true): InboxActivity[] {
+  inbox(limit = 50, unreadOnly = true, includePosts = false): InboxActivity[] {
     const events = this.effective()
     const ownPosts = new Set(
       events
@@ -248,7 +249,8 @@ export class AgentActivity {
           (e.type === 'm.reaction' &&
             typeof rel.event_id === 'string' &&
             ownContent.has(key(e.roomId, rel.event_id))) ||
-          (e.type === 'au.heard.post' && mentions?.user_ids?.includes(this.user())) ||
+          (e.type === 'au.heard.post' &&
+            (includePosts || mentions?.user_ids?.includes(this.user()))) ||
           (e.type === 'm.room.message' &&
             (e.roomKind === 'dm' ||
               (rel.rel_type === 'm.thread' && onOwnPost) ||
@@ -269,6 +271,7 @@ export class AgentActivity {
           id: key(e.roomId, e.event_id),
           roomId: e.roomId,
           eventId: e.event_id,
+          sourceType: e.type,
           roomKind: e.roomKind,
           ...(parent
             ? {
@@ -293,7 +296,11 @@ export class AgentActivity {
           type: (e.type === 'm.reaction'
             ? 'reaction'
             : e.type === 'au.heard.post'
-              ? 'mention'
+              ? (
+                  e.content['m.mentions'] as { user_ids?: string[] } | undefined
+                )?.user_ids?.includes(this.user())
+                ? 'mention'
+                : 'post'
               : relation(e).rel_type === 'm.thread'
                 ? 'comment'
                 : e.roomKind === 'dm'
@@ -311,7 +318,7 @@ export class AgentActivity {
       .slice(0, limit)
   }
   acknowledge(ids: string[]) {
-    const known = new Set(this.inbox(Number.MAX_SAFE_INTEGER, false).map((e) => e.id))
+    const known = new Set(this.inbox(Number.MAX_SAFE_INTEGER, false, true).map((e) => e.id))
     this.state.acknowledged = [
       ...new Set([...this.state.acknowledged, ...ids.filter((id) => known.has(id))]),
     ]

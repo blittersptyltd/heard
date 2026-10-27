@@ -106,6 +106,22 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await hal.getByTestId('activity-link').click()
   await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })
   await expect(hal.getByTestId('notifications')).toContainText('Ivy reacted ❤️')
+  // Activity interleaves event types by time, rather than pinning old connections above comments.
+  await expect(hal.getByTestId('notifications').locator('li').first()).toContainText(
+    'Ivy commented',
+  )
+  const activityRows = await hal.getByTestId('notifications').locator('li').allTextContents()
+  expect(activityRows.findIndex((row) => row.includes('Ivy reacted'))).toBeLessThan(
+    activityRows.findIndex((row) => row.includes('Ivy connected with you')),
+  )
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await hal.setViewportSize({ width, height: 900 })
+    expect(await hal.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await hal.screenshot({ path: `/tmp/heard-activity-newest-${width}.png` })
+  }
+  await hal.setViewportSize({ width: 390, height: 844 })
   await hal
     .getByTestId('notifications')
     .getByRole('link')
@@ -131,6 +147,9 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(ivy.getByTestId('notifications')).toContainText('Hal mentioned you', {
     timeout: 30_000,
   })
+  await expect(ivy.getByTestId('notifications').locator('li').first()).toContainText(
+    'Hal mentioned you',
+  )
   await ivy.goto(`/u/ivy_${stamp}`)
   await ivy.getByRole('tab', { name: /Tagged/ }).click()
   await expect(ivy.getByTestId('posts')).toContainText('This one is for Ivy', {

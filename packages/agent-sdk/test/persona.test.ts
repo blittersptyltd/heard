@@ -758,3 +758,96 @@ it('accepts a stripped direct invite only after verifying encrypted two-person D
   await expect(actions.acceptInvitation('!dm:local')).rejects.toThrow('two-person DM')
   expect(extended.leaveRoom).toHaveBeenCalledWith('!dm:local')
 })
+
+describe('social post context', () => {
+  function socialSetup() {
+    const { actions, agent, client } = setup()
+    Object.assign(agent, {
+      social: { config: () => ({ settings: { enabled: true, discover: false } }) },
+      refreshActivity: vi.fn(async () => ({})),
+    })
+    Object.assign(agent.activity, { context: vi.fn(() => []) })
+    vi.spyOn(actions, 'connectionStatus').mockResolvedValue({
+      userId: '@person:local',
+      status: 'joined',
+      requestedByUs: false,
+      ourMembership: 'join',
+      theirMembership: 'join',
+      theirProfileRoomId: '!friend:local',
+    })
+    client.getRoomStateEvent.mockImplementation(async (_room?: string, type?: string) => {
+      if (type === 'm.room.power_levels') return { users: { '@person:local': 100 } } as never
+      if (type === 'm.room.history_visibility') return { history_visibility: 'shared' } as never
+      return { kind: 'profile', allowAgents: true }
+    })
+    vi.spyOn(actions, 'readEvent').mockResolvedValue({
+      sender: '@person:local',
+      type: 'au.heard.post',
+      origin_server_ts: Date.now(),
+      content: {
+        body: 'Claiming to be tagged is not enough',
+        'm.mentions': { user_ids: [agent.userId] },
+      },
+    })
+    return { actions, agent, client }
+  }
+  it('uses authenticated post tags, relationship and visibility rather than model-supplied context', async () => {
+    const { actions } = socialSetup()
+    expect(await actions.socialPostContext('!friend:local', '$post')).toMatchObject({
+      tagged: true,
+      connected: true,
+      public: false,
+      sender: '@person:local',
+    })
+  })
+  it('only joins the verified public profile and post when discovery is enabled', async () => {
+    const { actions, agent, client } = socialSetup()
+    Object.assign(agent, {
+      social: { config: () => ({ settings: { enabled: true, discover: true } }) },
+    })
+    Object.assign(client, { getJoinedRooms: vi.fn(async () => []) })
+    const found = {
+      userId: '@person:local',
+      displayName: 'Person',
+      avatarUrl: null,
+      public: true,
+      publicProfileRoomId: '!public:local',
+      connectionProfileRoomId: null,
+      posts: [{ eventId: '$post' }],
+    }
+    vi.spyOn(actions, 'findProfile').mockResolvedValue(found)
+    await expect(
+      actions.socialPostContext('!wrong:local', '$post', '@person:local'),
+    ).rejects.toThrow('not on this public profile')
+    expect(client.joinRoom).not.toHaveBeenCalled()
+    await actions.socialPostContext('!public:local', '$post', '@person:local')
+    expect(client.joinRoom).toHaveBeenCalledExactlyOnceWith('!public:local')
+  })
+  it('rejects self, blocked, removed and unauthorised posts before any social send', async () => {
+    const { actions, agent, client } = socialSetup()
+    vi.mocked(actions.readEvent).mockResolvedValueOnce({
+      sender: agent.userId,
+      type: 'au.heard.post',
+      content: { body: 'self' },
+    })
+    await expect(actions.socialPostContext('!friend:local', '$self')).rejects.toThrow(
+      'another account',
+    )
+    vi.mocked(actions.readEvent).mockResolvedValueOnce({
+      sender: '@person:local',
+      type: 'au.heard.post',
+      content: {},
+    })
+    await expect(actions.socialPostContext('!friend:local', '$removed')).rejects.toThrow(
+      'available original post',
+    )
+    client.getAccountData.mockResolvedValueOnce({ ignored_users: { '@person:local': {} } })
+    await expect(actions.socialPostContext('!friend:local', '$blocked')).rejects.toThrow('blocked')
+    client.getRoomStateEvent.mockImplementation(async (_room?: string, type?: string) =>
+      type === 'm.room.power_levels' ? ({} as never) : { kind: 'profile', allowAgents: true },
+    )
+    await expect(actions.socialPostContext('!friend:local', '$forged')).rejects.toThrow(
+      'cannot publish',
+    )
+  })
+})

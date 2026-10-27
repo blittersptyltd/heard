@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
 import { AgentActivity, type InboxActivity } from './activity.js'
+import { SocialPolicy } from './social-policy.js'
 import { ActionLimits } from './action-limits.js'
 import type { AgentAction } from './action-limits.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -138,6 +139,7 @@ interface RawEvent {
 export class HeardAgent {
   readonly activity: AgentActivity
   readonly limits: ActionLimits
+  readonly social: SocialPolicy
   readonly client: InstanceType<typeof MatrixClient>
   private readonly options: HeardAgentOptions
   private readonly handlers = {
@@ -162,6 +164,7 @@ export class HeardAgent {
     mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
     this.activity = new AgentActivity(join(options.storageDir, 'activity.json'), () => this.me)
     this.limits = new ActionLimits(this.activity.store)
+    this.social = new SocialPolicy(this.activity.store)
     this.gapRooms = new Map(
       Object.entries(this.activity.store.get<Record<string, number>>('timeline_gaps') ?? {}),
     )

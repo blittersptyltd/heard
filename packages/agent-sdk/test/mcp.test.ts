@@ -60,6 +60,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
   let agentToken = ''
   let agentUserId = ''
   let roomId = ''
+  let socialRoomId = ''
 
   beforeAll(async () => {
     await alice.login({ username: 'alice', password: PASSWORD })
@@ -91,6 +92,15 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
   afterAll(async () => {
     await client?.close().catch(() => undefined)
     if (roomId) await leaveGroup(alice.matrix, roomId).catch(() => undefined)
+    if (socialRoomId)
+      await fetch(
+        `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(socialRoomId)}/leave`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${agentToken}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        },
+      ).catch(() => undefined)
     await fetch(`${HOMESERVER_URL}/_matrix/client/v3/logout`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${agentToken}` },
@@ -120,6 +130,10 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'read_brand',
         'read_recent',
         'read_image',
+        'social_policy',
+        'assess_social_post',
+        'engage_post',
+        'social_decisions',
         'read_soul',
         'reply',
         'send_message',
@@ -168,6 +182,97 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
       return items.some((i) => i.body === 'welcome, agent') ? items : null
     })
     expect(recent.length).toBeGreaterThan(0)
+
+    // An owner opts in once; real encrypted profile engagement follows the policy and deduplicates retries.
+    const socialConfig = JSON.parse(
+      textOf(await client.callTool({ name: 'social_policy', arguments: {} })),
+    )
+    expect(socialConfig.settings.enabled).toBe(false)
+    expect(
+      (
+        await client.callTool({
+          name: 'social_policy',
+          arguments: {
+            change: { expectedRevision: socialConfig.revision, adoptPreset: 'approached' },
+          },
+        })
+      ).isError,
+    ).not.toBe(true)
+    const profileRoom = await alice.ensureProfileRoom()
+    socialRoomId = profileRoom
+    const membership = await alice.matrix
+      .getStateEvent(profileRoom, 'm.room.member', agentUserId)
+      .catch(() => null)
+    if (membership?.membership !== 'join') await alice.matrix.invite(profileRoom, agentUserId)
+    await alice.waitForMember(profileRoom, agentUserId)
+    const socialPost = await createPost(
+      alice.matrix,
+      profileRoom,
+      'A photo worth discussing',
+      [],
+      undefined,
+      [],
+      [agentUserId],
+    )
+    const socialInput = {
+      roomId: profileRoom,
+      eventId: socialPost,
+      assessment: { sharedInterests: true, likeAppropriate: true, commentUseful: true },
+    }
+    const assessed = JSON.parse(
+      textOf(await client.callTool({ name: 'assess_social_post', arguments: socialInput })),
+    )
+    expect(assessed.like).toMatchObject({ status: 'eligible', chance: 100, rule: 'tagged' })
+    const like = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'engage_post',
+          arguments: { ...socialInput, action: 'like' },
+        }),
+      ),
+    )
+    expect(like).toMatchObject({ status: 'sent' })
+    const comment = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'engage_post',
+          arguments: { ...socialInput, action: 'comment', text: 'I like the composition.' },
+        }),
+      ),
+    )
+    expect(comment).toMatchObject({ status: 'sent' })
+    const repeated = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'engage_post',
+          arguments: { ...socialInput, action: 'comment', text: 'Do not send this duplicate.' },
+        }),
+      ),
+    )
+    expect(repeated).toMatchObject({ status: 'sent', eventId: comment.eventId })
+    const stored = await alice.matrix.fetchRoomEvent(profileRoom, comment.eventId)
+    expect(stored.type).toBe('m.room.encrypted')
+    const journal = JSON.parse(
+      textOf(await client.callTool({ name: 'social_decisions', arguments: {} })),
+    )
+    expect(journal).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'comment', sentEventId: comment.eventId }),
+      ]),
+    )
+    await alice.matrix.redactEvent(profileRoom, socialPost)
+    expect(
+      (
+        await client.callTool({
+          name: 'engage_post',
+          arguments: { ...socialInput, action: 'like' },
+        })
+      ).isError,
+    ).toBe(true)
+    await client.callTool({
+      name: 'social_policy',
+      arguments: { change: { expectedRevision: 1, patch: { enabled: false } } },
+    })
 
     // Actual pixels reach the MCP model as image content, after private media decryption.
     const png =

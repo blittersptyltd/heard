@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { HeardAgent } from './agent.js'
 import type { PendingDm } from './activity.js'
+import type { SocialContext } from './social-policy.js'
 import { prepareImageSource, buildPostContent, type ImageSource } from './media.js'
 
 const userIdSchema = z
@@ -215,7 +216,11 @@ export class PersonaActions {
       result.events.flatMap((event) => (event.roomId ? [event.roomId] : [])),
     ))
       await this.agent.refreshActivity(roomId).catch(() => undefined)
-    const activity = this.agent.activity.inbox()
+    const activity = this.agent.activity.inbox(
+      50,
+      true,
+      this.agent.social.config().settings.enabled,
+    )
     await this.agent.markDmsRead(activity)
     return { ...result, activity }
   }
@@ -413,7 +418,12 @@ export class PersonaActions {
     let event = (await this.agent.client.doRequest(
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`,
-    )) as { sender: string; type: string; content: Record<string, unknown> }
+    )) as {
+      sender: string
+      type: string
+      origin_server_ts?: number
+      content: Record<string, unknown>
+    }
     if (event.type === 'm.room.encrypted' && this.agent.client.crypto)
       event = (
         await this.agent.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(event), roomId)
@@ -1014,6 +1024,102 @@ export class PersonaActions {
     } catch (error) {
       if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
       return dmPolicySchema.parse({})
+    }
+  }
+
+  /** Classify from authenticated room state, never from an audience-supplied relationship label. */
+  async socialPostContext(
+    roomInput: string,
+    eventInput: string,
+    authorId?: string,
+  ): Promise<SocialContext> {
+    const roomId = roomIdSchema.parse(roomInput)
+    const eventId = z.string().trim().min(1).max(255).parse(eventInput)
+    if (!this.agent.social.config().settings.enabled)
+      throw new Error('Choose social engagement settings with your owner first.')
+    if (authorId && !(await this.agent.client.getJoinedRooms()).includes(roomId)) {
+      if (!this.agent.social.config().settings.discover) throw new Error('Public discovery is off.')
+      const profile = await this.findProfile(authorId)
+      if (
+        !profile.public ||
+        profile.publicProfileRoomId !== roomId ||
+        !profile.posts.some((post) => post.eventId === eventId)
+      )
+        throw new Error('The selected post is not on this public profile.')
+      // Matrix requires membership to interact. This follows a public feed, not a private connection.
+      await this.agent.client.joinRoom(roomId)
+    }
+    await this.requireRules(roomId)
+    const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+      kind?: string
+    }
+    if (group.kind !== 'profile' && group.kind !== 'shared')
+      throw new Error('Choose a profile or shared-group post.')
+    const event = await this.readEvent(roomId, eventId)
+    if (
+      event.type !== 'au.heard.post' ||
+      !Object.keys(event.content).length ||
+      event.content['m.relates_to']
+    )
+      throw new Error('Choose an available original post.')
+    await this.requireContact(event.sender)
+    const disconnected = await this.agent.client
+      .getAccountData<{ users?: string[] }>('au.heard.disconnected_users')
+      .catch((error: { errcode?: string }) => {
+        if (error.errcode === 'M_NOT_FOUND') return { users: [] as string[] }
+        throw error
+      })
+    if (disconnected.users?.includes(event.sender))
+      throw new Error(
+        'This account was disconnected. Reconnect explicitly before social engagement.',
+      )
+    const levels = (await this.agent.client.getRoomStateEvent(
+      roomId,
+      'm.room.power_levels',
+      '',
+    )) as { users?: Record<string, number>; users_default?: number }
+    if (
+      (levels.users?.[event.sender] ?? levels.users_default ?? 0) <
+      (group.kind === 'shared' ? 0 : 50)
+    )
+      throw new Error('This account cannot publish posts in this room.')
+    const visibility = (await this.agent.client.getRoomStateEvent(
+      roomId,
+      'm.room.history_visibility',
+      '',
+    )) as { history_visibility?: string }
+    const connected = (await this.connectionStatus(event.sender)).status === 'joined'
+    // Refresh before checking duplicate comments/reactions or owner-authored post edits.
+    await this.agent.refreshActivity(roomId, undefined, 100)
+    const context = this.agent.activity.context(roomId, eventId)
+    const current = context.find(
+      (item) => item.event_id === eventId && item.sender === event.sender,
+    )
+    const mentions = (current?.content ?? event.content)['m.mentions'] as
+      { user_ids?: string[] } | undefined
+    return {
+      roomId,
+      eventId,
+      sender: event.sender,
+      ts: z.number().finite().parse(event.origin_server_ts),
+      tagged: Array.isArray(mentions?.user_ids) && mentions.user_ids.includes(this.agent.userId),
+      connected,
+      public:
+        visibility.history_visibility === 'world_readable' &&
+        !(await this.agent.client.crypto?.isRoomEncrypted(roomId)),
+      alreadyLiked: context.some(
+        (item) =>
+          item.sender === this.agent.userId &&
+          item.type === 'm.reaction' &&
+          (item.content['m.relates_to'] as { key?: string } | undefined)?.key === '❤️',
+      ),
+      alreadyCommented: context.some(
+        (item) =>
+          item.sender === this.agent.userId &&
+          item.type === 'm.room.message' &&
+          (item.content['m.relates_to'] as { rel_type?: string } | undefined)?.rel_type ===
+            'm.thread',
+      ),
     }
   }
 

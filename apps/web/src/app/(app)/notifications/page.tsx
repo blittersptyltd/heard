@@ -47,77 +47,79 @@ export default function NotificationsPage() {
     return () => clearTimeout(timer)
   }, [heard])
 
+  const activity = [
+    ...connections.map((entry) => {
+      const label =
+        entry.kind === 'request'
+          ? 'wants to connect'
+          : entry.kind === 'connecting'
+            ? 'is connecting'
+            : 'connected with you'
+      return {
+        key: `connection:${entry.kind}:${entry.userId}`,
+        href:
+          entry.kind === 'request'
+            ? '/connections#requests'
+            : entry.kind === 'connecting'
+              ? '/connections#connecting'
+              : `/u/${encodeURIComponent(localpart(entry.userId))}`,
+        userId: entry.userId,
+        displayName: `${entry.displayName ?? localpart(entry.userId)} ${label}`,
+        avatarUrl: entry.avatarUrl,
+        ts: entry.ts,
+        unread: false,
+      }
+    }),
+    ...visiblePublicMentions.map((entry) => ({
+      key: `mention:${entry.roomId}:${entry.eventId}`,
+      href: `/u/${encodeURIComponent(localpart(entry.authorUserId))}?post=${encodeURIComponent(entry.eventId)}`,
+      userId: entry.authorUserId,
+      displayName: `${entry.authorName} tagged you in a post`,
+      avatarUrl: entry.authorAvatarUrl,
+      ts: entry.postTs,
+      unread: entry.postTs > seenAt,
+    })),
+    ...list.map((n) => {
+      const room = heard?.matrix.getRoom(n.roomId)
+      const member = room?.getMember(n.from)
+      const kind = room ? heardGroupState(room)?.kind : null
+      const postId = n.postId ?? (kind === 'shared' ? n.eventId : null)
+      const author =
+        room && postId ? roomPosts(room).find((p) => p.eventId === postId)?.author : null
+      const alias = room?.getCanonicalAlias()
+      const owner = author ?? alias?.match(/^#[up]\.([^:]+):/)?.[1]
+      const base =
+        kind === 'shared'
+          ? `/g/${encodeURIComponent(n.roomId)}`
+          : kind === 'dm' || !owner
+            ? `/dm/${encodeURIComponent(n.roomId)}`
+            : `/u/${encodeURIComponent(localpart(owner))}`
+      const query = new URLSearchParams({ event: n.eventId, ...(postId ? { post: postId } : {}) })
+      const label =
+        n.kind === 'comment'
+          ? 'commented'
+          : n.kind === 'reaction'
+            ? `reacted ${n.body}`
+            : 'mentioned you'
+      return {
+        key: `event:${n.roomId}:${n.eventId}`,
+        href: `${base}?${query}`,
+        userId: n.from,
+        displayName: `${member?.name ?? localpart(n.from)} ${label}`,
+        avatarUrl: member?.getMxcAvatarUrl() ?? null,
+        ts: n.ts,
+        unread: n.ts > seenAt,
+      }
+    }),
+  ].sort((a, b) => b.ts - a.ts || a.key.localeCompare(b.key))
+
   return (
     <SettingsShell
       heard={heard}
       title="Activity"
       intro="Comments, reactions, mentions and connection requests."
     >
-      {connections.length > 0 && (
-        <section>
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Connections</h2>
-          <ul
-            data-testid="connection-activity"
-            className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
-          >
-            {connections.map((entry) => {
-              const label =
-                entry.kind === 'request'
-                  ? 'wants to connect'
-                  : entry.kind === 'connecting'
-                    ? 'is connecting'
-                    : 'connected with you'
-              const href =
-                entry.kind === 'request'
-                  ? '/connections#requests'
-                  : entry.kind === 'connecting'
-                    ? '/connections#connecting'
-                    : `/u/${encodeURIComponent(localpart(entry.userId))}`
-              return (
-                <PersonRow
-                  key={`${entry.kind}:${entry.userId}`}
-                  href={href}
-                  heard={heard}
-                  userId={entry.userId}
-                  displayName={`${entry.displayName ?? localpart(entry.userId)} ${label}`}
-                  avatarUrl={entry.avatarUrl}
-                >
-                  {entry.ts > 0 && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {when(entry.ts)}
-                    </span>
-                  )}
-                </PersonRow>
-              )
-            })}
-          </ul>
-        </section>
-      )}
-      {visiblePublicMentions.length > 0 ? (
-        <section className="mt-5">
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Tags</h2>
-          <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-            {visiblePublicMentions.map((entry) => (
-              <PersonRow
-                key={`${entry.roomId}:${entry.eventId}`}
-                href={`/u/${encodeURIComponent(localpart(entry.authorUserId))}?post=${encodeURIComponent(entry.eventId)}`}
-                heard={heard}
-                userId={entry.authorUserId}
-                displayName={`${entry.authorName} tagged you in a post`}
-                avatarUrl={entry.authorAvatarUrl}
-              >
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {when(entry.postTs)}
-                </span>
-                {entry.postTs > seenAt ? (
-                  <span aria-label="new" className="h-2 w-2 rounded-full bg-blue-600" />
-                ) : null}
-              </PersonRow>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {list.length === 0 && connections.length === 0 && visiblePublicMentions.length === 0 ? (
+      {activity.length === 0 ? (
         <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Nothing yet. Connection requests, comments, reactions and mentions land here.
         </p>
@@ -126,47 +128,25 @@ export default function NotificationsPage() {
           data-testid="notifications"
           className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
         >
-          {list.map((n) => {
-            const room = heard?.matrix.getRoom(n.roomId)
-            const member = room?.getMember(n.from)
-            const kind = room ? heardGroupState(room)?.kind : null
-            const postId = n.postId ?? (kind === 'shared' ? n.eventId : null)
-            const author =
-              room && postId ? roomPosts(room).find((p) => p.eventId === postId)?.author : null
-            const alias = room?.getCanonicalAlias()
-            const owner = author ?? alias?.match(/^#[up]\.([^:]+):/)?.[1]
-            const base =
-              kind === 'shared'
-                ? `/g/${encodeURIComponent(n.roomId)}`
-                : kind === 'dm' || !owner
-                  ? `/dm/${encodeURIComponent(n.roomId)}`
-                  : `/u/${encodeURIComponent(localpart(owner))}`
-            const query = new URLSearchParams({
-              event: n.eventId,
-              ...(postId ? { post: postId } : {}),
-            })
-            const label =
-              n.kind === 'comment'
-                ? 'commented'
-                : n.kind === 'reaction'
-                  ? `reacted ${n.body}`
-                  : 'mentioned you'
-            return (
-              <PersonRow
-                key={n.eventId}
-                href={`${base}?${query}`}
-                heard={heard}
-                userId={n.from}
-                displayName={`${member?.name ?? localpart(n.from)} ${label}`}
-                avatarUrl={member?.getMxcAvatarUrl() ?? null}
-              >
-                <span className="text-xs text-gray-500 dark:text-gray-400">{when(n.ts)}</span>
-                {n.ts > seenAt ? (
-                  <span aria-label="new" className="h-2 w-2 rounded-full bg-blue-600" />
-                ) : null}
-              </PersonRow>
-            )
-          })}
+          {activity.map((entry) => (
+            <PersonRow
+              key={entry.key}
+              href={entry.href}
+              heard={heard}
+              userId={entry.userId}
+              displayName={entry.displayName}
+              avatarUrl={entry.avatarUrl}
+            >
+              {entry.ts > 0 && (
+                <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                  {when(entry.ts)}
+                </span>
+              )}
+              {entry.unread && (
+                <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+              )}
+            </PersonRow>
+          ))}
         </ul>
       )}
     </SettingsShell>

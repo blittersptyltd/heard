@@ -369,3 +369,41 @@ it('includes DM heart feedback on the next conversation turn without waking for 
     }),
   )
 })
+
+it('loads owner settings live and wakes for new observed posts without replaying history or rerunning a handled post', async () => {
+  const { activity } = setup()
+  let now = 10_000
+  const runner = adapter()
+  const runtime = new AgentRuntime(activity, runner, { now: () => now })
+  const { SocialPolicy } = await import('../src/social-policy.js')
+  const policy = new SocialPolicy(activity.store, () => now)
+  const post = (id: string, ts: number) => ({
+    ...dm(id, ts),
+    roomKind: 'other',
+    type: 'au.heard.post',
+    content: { body: 'A new photo', images: [] },
+  })
+  activity.ingest(post('$before', 1_000))
+  await runtime.tick()
+  expect(runner.run).not.toHaveBeenCalled()
+  policy.configure({ expectedRevision: 0, adoptPreset: 'connections' })
+  activity.ingest(post('$after', 10_001))
+  now = 20_000
+  await runtime.tick()
+  expect(runner.run).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(runner.run).mock.calls[0]?.[0]).toMatchObject({
+    socialPolicy: { revision: 1, settings: { enabled: true } },
+    activity: [{ eventId: '$after', type: 'post' }],
+  })
+  await runtime.tick()
+  expect(runner.run).toHaveBeenCalledTimes(1)
+  policy.configure({ expectedRevision: 1, patch: { enabled: false } })
+  activity.ingest(post('$paused', 20_001))
+  activity.ingest({
+    ...post('$paused-tag', 20_002),
+    content: { body: 'Tag while paused', 'm.mentions': { user_ids: ['@ai.kirra:local'] } },
+  })
+  now = 30_000
+  await runtime.tick()
+  expect(runner.run).toHaveBeenCalledTimes(1)
+})

@@ -73,7 +73,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
 
   await ann.getByTestId('activity-link').click()
   const requestActivity = ann
-    .getByTestId('connection-activity')
+    .getByTestId('notifications')
     .getByRole('link')
     .filter({ hasText: 'Ben wants to connect' })
   await expect(requestActivity).toBeVisible({ timeout: 30_000 })
@@ -97,7 +97,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     `/u/ben_${stamp}`,
   )
   await ann.goto('/notifications')
-  await expect(ann.getByTestId('connection-activity')).toContainText('Ben connected with you', {
+  await expect(ann.getByTestId('notifications')).toContainText('Ben connected with you', {
     timeout: 30_000,
   })
   await ann.goto('/connections')
@@ -130,7 +130,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     `/u/ann_${stamp}`,
   )
   const secret = `hello from ben ${stamp}`
-  await ben.getByLabel('Message').fill(secret)
+  await ben.getByRole('textbox', { name: 'Message', exact: true }).fill(secret)
   await ben.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages')).toContainText(secret)
   const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
@@ -162,7 +162,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   })
   const reply = `hi ben ${stamp}`
   await ben.goto('/home')
-  await ann.getByLabel('Message').fill(reply)
+  await ann.getByRole('textbox', { name: 'Message', exact: true }).fill(reply)
   await ann.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages-badge')).toHaveText('1', { timeout: 30_000 })
   await ben.getByTestId('messages-link').click()

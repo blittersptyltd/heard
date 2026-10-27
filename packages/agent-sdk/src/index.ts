@@ -10,6 +10,17 @@ export { commandRuntimeAdapter, httpRuntimeAdapter } from './runtime-adapter.js'
 export { startConnector } from './connector.js'
 export { ACTION_CEILINGS, ActionLimits } from './action-limits.js'
 export {
+  SocialPolicy,
+  SOCIAL_PRESETS,
+  SOCIAL_PRESET_VERSION,
+  socialSettingsSchema,
+  socialChangeSchema,
+  socialAssessmentSchema,
+  type SocialConfig,
+  type SocialContext,
+  type SocialSettings,
+} from './social-policy.js'
+export {
   UploadTooLargeError,
   MAX_POST_IMAGES,
   prepareImageSource,
