@@ -208,6 +208,13 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await expect(
       replyBubble.getByRole('button', { name: 'Unlike message', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true')
+    await replyBubble.getByTestId('like-count').click()
+    const people = page.getByRole('region', { name: 'Liked by', exact: true })
+    await expect(people.getByRole('link')).toHaveCount(1)
+    await expect(
+      replyBubble.getByRole('button', { name: 'Unlike message', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await people.getByRole('button', { name: 'Close likes' }).click()
     await expect.poll(() => agent.activity.scorecard().directMessages.length).toBe(1)
     const feedback = agent.activity
       .inbox(50, false)

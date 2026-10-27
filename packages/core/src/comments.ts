@@ -16,6 +16,7 @@ import { HEARD_POST_EVENT_TYPE } from './constants.js'
 
 export interface HeardComment extends HeardMessage {
   postId: string
+  mentions?: string[]
   editedAt?: number
 }
 
@@ -23,6 +24,7 @@ const commentTextSchema = z.string().trim().min(1).max(20_000)
 const editedCommentSchema = z.object({ msgtype: z.literal(MsgType.Text), body: commentTextSchema })
 
 export interface ReactionTally {
+  userIds: string[]
   key: string
   count: number
   /** True when this user reacted with this key. */
@@ -121,6 +123,7 @@ export function comments(room: Room, postId: string): HeardComment[] {
         return message ? { ...message, postId } : null
       }
       let body = original.body
+      const mentions = z.array(z.string()).safeParse(original['m.mentions']?.user_ids)
       let editedAt: number | undefined
       let editId = ''
       const related =
@@ -165,6 +168,7 @@ export function comments(room: Room, postId: string): HeardComment[] {
         wasEncrypted: event.isEncrypted(),
         ts: event.getTs(),
         postId,
+        mentions: mentions.success ? mentions.data : [],
         ...(editedAt === undefined ? {} : { editedAt }),
       } satisfies HeardComment
     })
@@ -218,7 +222,10 @@ export function reactions(room: Room, postId: string, me: string | null): Reacti
   return sorted
     .map(([key, events]) => {
       const live = [...events].filter((e) => !e.isRedacted())
-      return { key, count: live.length, mine: live.some((e) => e.getSender() === me) }
+      const userIds = [
+        ...new Set(live.map((event) => event.getSender()).filter((id): id is string => !!id)),
+      ]
+      return { key, count: userIds.length, mine: me !== null && userIds.includes(me), userIds }
     })
     .filter((t) => t.count > 0)
 }

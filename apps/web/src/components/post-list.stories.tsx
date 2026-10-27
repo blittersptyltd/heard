@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import type { HeardClient } from '@heard/core'
+import { LikePeople } from './like-people'
+import { CommentMentionInput } from './mention-text'
 import { CommentRow } from './post-list'
 
 function CommentsExample() {
@@ -102,3 +105,85 @@ export const SaveFailure: Story = {
     </section>
   ),
 }
+
+const mentionFixture = {
+  userId: '@viewer:example.test',
+  matrix: {
+    getAccessToken: () => null,
+    searchUserDirectory: async ({ term }: { term: string }) => ({
+      results: [
+        { user_id: '@ai.tilly_hargreaves:example.test', display_name: 'Tilly Hargreaves' },
+      ].filter((entry) => entry.display_name.toLowerCase().includes(term.toLowerCase())),
+    }),
+  },
+} as unknown as HeardClient
+
+function MentionExample() {
+  const [text, setText] = useState('This is not work ')
+  const [mentions, setMentions] = useState<string[]>([])
+  return (
+    <section className="mx-auto max-w-xl px-4 pt-64 pb-4">
+      <p className="mb-3 text-sm">Type @tilly to choose a person.</p>
+      <div className="flex gap-2">
+        <CommentMentionInput
+          heard={mentionFixture}
+          value={text}
+          mentions={mentions}
+          onChange={(value, ids) => {
+            setText(value)
+            setMentions(ids)
+          }}
+        />
+        <button type="button" className="h-11 rounded-full bg-gray-900 px-4 text-white">
+          Reply
+        </button>
+      </div>
+    </section>
+  )
+}
+export const TagSomeone: Story = { ...Phone, render: () => <MentionExample /> }
+
+const likerNames = ['Tilly Hargreaves', 'Kirra Walsh', 'Salem Silva']
+const likesFixture = {
+  matrix: {
+    getRoom: () => ({
+      getMember: (userId: string) => ({
+        name:
+          likerNames[Number(userId.match(/person(\d+)/)?.[1])] ??
+          'A friend with a longer display name',
+      }),
+    }),
+  },
+} as unknown as HeardClient
+function LikesExample() {
+  const [liked, setLiked] = useState(false)
+  const people = ['@person0:example.test', '@person1:example.test', '@person2:example.test']
+  return (
+    <section className="mx-auto max-w-lg p-6 pt-64">
+      <CommentRow
+        author="Salem Silva"
+        body="The tyres have notes. 🏁"
+        feedback={
+          <span className="inline-flex items-center">
+            <button
+              type="button"
+              aria-label="Like comment"
+              aria-pressed={liked}
+              className="min-h-11 min-w-11 rounded-full border"
+              onClick={() => setLiked(!liked)}
+            >
+              ❤️
+            </button>
+            <LikePeople
+              heard={likesFixture}
+              roomId="!fixture:example.test"
+              userIds={liked ? [...people, '@me:example.test'] : people}
+            />
+          </span>
+        }
+      />
+    </section>
+  )
+}
+export const WhoLiked: Story = { ...Phone, render: () => <LikesExample /> }
+export const WhoLikedDark: Story = { ...Dark, render: () => <LikesExample /> }

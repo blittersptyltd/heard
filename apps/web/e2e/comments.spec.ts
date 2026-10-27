@@ -57,7 +57,17 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     'true',
     { timeout: 30_000 },
   )
-  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('1')
+  await expect(post.getByTestId('post-like-control').getByTestId('like-count')).toContainText('1')
+  // The count opens a people list without changing the existing reaction.
+  await post.getByTestId('post-like-control').getByTestId('like-count').click()
+  const ivyLikes = ivy.getByRole('region', { name: 'Liked by', exact: true })
+  await expect(ivyLikes.getByRole('link', { name: /Ivy/ })).toBeVisible()
+  await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await ivyLikes.getByRole('button', { name: 'Close likes' }).click()
+  await expect(ivyLikes).toHaveCount(0)
   const reply = `yes please ${stamp}`
   await post.getByLabel('Add a comment').fill(reply)
   await post.getByRole('button', { name: 'Reply' }).click()
@@ -82,8 +92,16 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     'true',
     { timeout: 30_000 },
   )
-  await expect(ivyComment.getByRole('button', { name: 'React to comment ❤️' })).toContainText('1')
+  await expect(ivyComment.getByTestId('like-count')).toContainText('1')
   await expect(ivyComment.getByRole('button', { name: /^React to comment / })).toHaveCount(1)
+  await ivyComment.getByTestId('like-count').focus()
+  const likedBy = hal.getByRole('region', { name: 'Liked by', exact: true })
+  await expect(likedBy.getByRole('link', { name: /Hal/ })).toBeVisible()
+  await ivyComment.getByTestId('like-count').press('ArrowDown')
+  await expect(likedBy.getByRole('link', { name: /Hal/ })).toBeFocused()
+  await hal.keyboard.press('Escape')
+  await expect(likedBy).toHaveCount(0)
+
   for (const width of [320, 390, 820]) {
     await hal.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const reactionBounds = await ivyComment.getByTestId('comment-reactions').boundingBox()
@@ -93,16 +111,40 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     expect(await hal.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )
-    await hal.screenshot({ path: `/tmp/heard-comment-reactions-${width}.png` })
+    await ivyComment.getByTestId('like-count').click()
+    const likesBounds = await likedBy.boundingBox()
+    expect(likesBounds!.x).toBeGreaterThanOrEqual(0)
+    expect(likesBounds!.x + likesBounds!.width).toBeLessThanOrEqual(width)
+    await hal.screenshot({ path: `/tmp/heard-likes-${width}.png` })
+    await likedBy.getByRole('button', { name: 'Close likes' }).click()
   }
-  await halPost.getByRole('button', { name: 'React ❤️' }).click()
-  await expect(halPost.getByRole('button', { name: 'React ❤️' })).toContainText('2', {
-    timeout: 30_000,
+  await hal.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await hal.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
   })
-  await expect(post.getByRole('button', { name: 'React ❤️' })).toContainText('2', {
+  await ivyComment.getByTestId('like-count').click()
+  await expect(likedBy.getByRole('link', { name: /Hal/ })).toBeVisible()
+  await hal.screenshot({ path: '/tmp/heard-likes-zoom-dark.png' })
+  await likedBy.getByRole('button', { name: 'Close likes' }).click()
+  await hal.evaluate(() => {
+    document.documentElement.style.fontSize = ''
+  })
+  await hal.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  await halPost.getByRole('button', { name: 'React ❤️' }).click()
+  await expect(halPost.getByTestId('post-like-control').getByTestId('like-count')).toContainText(
+    '2',
+    {
+      timeout: 30_000,
+    },
+  )
+  await expect(post.getByTestId('post-like-control').getByTestId('like-count')).toContainText('2', {
     timeout: 30_000,
   })
 
+  await halPost.getByTestId('post-like-control').getByTestId('like-count').hover()
+  await expect(likedBy.getByRole('link', { name: /Hal/ })).toBeVisible()
+  await expect(likedBy.getByRole('link', { name: /Ivy/ })).toBeVisible()
+  await hal.keyboard.press('Escape')
   await hal.getByTestId('activity-link').click()
   await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })
   await expect(hal.getByTestId('notifications')).toContainText('Ivy reacted ❤️')
@@ -163,9 +205,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(editedComment).toContainText('Edited')
   await expect(editedComment).toHaveAttribute('id', originalCommentId!)
   await expect(post.getByTestId('comments-toggle')).toHaveText('1 comment')
-  await expect(editedComment.getByRole('button', { name: 'React to comment ❤️' })).toContainText(
-    '1',
-  )
+  await expect(editedComment.getByTestId('like-count')).toContainText('1')
   await expect(hal.getByTestId('inline-post').getByTestId('comments')).toContainText(revisedReply)
   await ivy.reload()
   const restoredPost = ivy.getByTestId('inline-post').first()
@@ -176,11 +216,24 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(restoredPost.getByTestId('comments')).toContainText('Edited')
   for (const width of [1180, 1440]) {
     await ivy.setViewportSize({ width, height: 900 })
+    await expect(ivy.getByTestId('inline-post')).toHaveCount(0)
+    await ivy.getByTestId('post').first().getByTestId('like-count').click()
+    await expect(ivyLikes.getByRole('link', { name: /Hal/ })).toBeVisible()
+    await expect(ivyLikes.getByRole('link', { name: /Ivy/ })).toBeVisible()
+    await expect(ivy.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
+    await ivyLikes.getByRole('button', { name: 'Close likes' }).click()
     await ivy
       .getByRole('button', { name: 'Open comments', exact: true })
       .first()
       .click({ timeout: 15_000 })
     const panel = ivy.getByRole('dialog', { name: 'Post details' })
+    await panel.getByTestId('post-like-control').getByTestId('like-count').hover()
+    await expect(ivyLikes.getByRole('link', { name: /Hal/ })).toBeVisible()
+    await expect(ivyLikes.getByRole('link', { name: /Ivy/ })).toBeVisible()
+    await ivy.screenshot({ path: `/tmp/heard-likes-${width}.png` })
+    await ivy.keyboard.press('Escape')
+    await expect(panel).toBeVisible()
+
     const desktopComment = panel.getByTestId('comment').first()
     await desktopComment.getByRole('button', { name: 'Edit comment' }).click()
     await expect(desktopComment.getByRole('textbox', { name: 'Edit comment' })).toHaveValue(
@@ -222,6 +275,74 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   const taggedLink = ivy.getByTestId('post').getByRole('link', { name: 'Ivy', exact: true })
   await expect(taggedLink).toHaveAttribute('href', `/u/ivy_${stamp}`)
 
+  // Inline comments use the same explicit mention protocol as posts.
+  await hal.goto('/home')
+  const originalPost = hal.getByTestId('inline-post').filter({ hasText: body }).first()
+  await originalPost.getByTestId('comments-toggle').click()
+  const mentionInput = originalPost.getByRole('combobox', { name: 'Add a comment' })
+  await mentionInput.fill(`Joining us @ivy_${stamp}`)
+  const commentOption = originalPost.getByRole('option').filter({ hasText: `@ivy_${stamp}:` })
+  await expect(commentOption).toBeVisible({ timeout: 30_000 })
+  for (const width of [320, 390, 820]) {
+    await hal.setViewportSize({ width, height: 844 })
+    await mentionInput.scrollIntoViewIfNeeded()
+    const bounds = await commentOption.boundingBox()
+    expect(bounds!.x).toBeGreaterThanOrEqual(0)
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await mentionInput.boundingBox())!.y)
+    await hal.screenshot({ path: `/tmp/heard-comment-mention-${width}.png` })
+  }
+  await hal.setViewportSize({ width: 390, height: 844 })
+  await commentOption.click()
+  await expect(mentionInput).toHaveValue(`Joining us @ivy_${stamp} `)
+  await expect(originalPost.getByRole('listbox')).toHaveCount(0)
+  // Removing the chosen tag must not leave a hidden mention behind.
+  await mentionInput.fill('No tag here')
+  await originalPost.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(originalPost.getByTestId('comments')).toContainText('No tag here')
+  expect(
+    await hal.evaluate(() => {
+      const client = (window as Window & { __heard?: import('@heard/core').HeardClient }).__heard
+      const event = client?.matrix
+        .getRooms()
+        .flatMap((room) => room.getLiveTimeline().getEvents())
+        .find((event) => event.getContent().body === 'No tag here')
+      return event?.getContent()['m.mentions']?.user_ids ?? []
+    }),
+  ).toEqual([])
+  await mentionInput.fill(`Joining us @ivy_${stamp}`)
+  await expect(commentOption).toBeVisible()
+  await mentionInput.press('Escape')
+  await expect(originalPost.getByRole('listbox')).toHaveCount(0)
+  await mentionInput.click()
+  await expect(commentOption).toBeVisible()
+  await mentionInput.press('ArrowDown')
+  await mentionInput.press('Enter')
+  await expect(mentionInput).toHaveValue(`Joining us @ivy_${stamp} `)
+  await originalPost.getByRole('button', { name: 'Reply', exact: true }).click()
+  const taggedComment = originalPost.getByTestId('comment').filter({ hasText: 'Joining us' })
+  await expect(taggedComment.getByRole('link', { name: 'Ivy', exact: true })).toHaveAttribute(
+    'href',
+    `/u/ivy_${stamp}`,
+  )
+  await ivy.goto('/notifications')
+  const latestMention = ivy.getByTestId('notifications').locator('li').first()
+  await expect(latestMention).toContainText('Hal mentioned you', { timeout: 30_000 })
+  await latestMention.getByRole('link').click()
+  await expect(ivy).toHaveURL(/event=.*&post=/)
+  await expect(ivy.getByTestId('comment').filter({ hasText: 'Joining us' })).toBeFocused()
+
+  for (const width of [1180, 1440]) {
+    await hal.setViewportSize({ width, height: 900 })
+    await hal.getByRole('button', { name: 'Open comments', exact: true }).first().click()
+    const dialog = hal.getByRole('dialog', { name: 'Post details' })
+    await dialog.getByRole('combobox').fill(`Hi @ivy_${stamp}`)
+    await expect(dialog.getByRole('option').filter({ hasText: `@ivy_${stamp}:` })).toBeVisible()
+    await hal.screenshot({ path: `/tmp/heard-comment-mention-${width}.png` })
+    await dialog.getByRole('combobox').press('Escape')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
   await hal.context().close()
   await ivy.context().close()
 })

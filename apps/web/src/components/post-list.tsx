@@ -40,7 +40,8 @@ import { PostComposer } from '@/components/post-composer'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
-import { MentionText } from '@/components/mention-text'
+import { MentionText, CommentMentionInput, activeMentionIds } from '@/components/mention-text'
+import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
 
 export function when(ts: number): string {
@@ -224,14 +225,17 @@ function PostTile({
             onOpen={onOpen}
           />
         ) : (
-          <button
-            type="button"
-            className={`${photo ? 'post-tile photo-tile' : 'post-tile text-tile'} ${home ? 'desktop-post' : ''}`}
-            aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
-            aria-expanded={selected}
-            aria-controls={selected ? 'post-focus' : undefined}
-            onClick={(event) => onOpen(event.currentTarget)}
+          <div
+            className={`${photo ? 'post-tile photo-tile' : 'post-tile text-tile'} ${selected ? 'outline-2 outline-indigo-500' : ''}`}
           >
+            <button
+              type="button"
+              className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
+              aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+              aria-expanded={selected}
+              aria-controls={selected ? 'post-focus' : undefined}
+              onClick={(event) => onOpen(event.currentTarget)}
+            />
             {photo ? (
               <div className="tile-photo" data-testid="post-images">
                 <AttachmentImage heard={heard} attachment={photo} />
@@ -258,11 +262,18 @@ function PostTile({
             <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
               <span>{post.body}</span>
             </span>
-            <span className="tile-footer">
-              <span>{tallies.map((t) => `${t.key} ${t.count}`).join(' ') || '♡'}</span>
+            <span className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
+              <span className="pointer-events-auto relative inline-flex items-center">
+                ❤️
+                <LikePeople
+                  heard={heard}
+                  roomId={post.roomId}
+                  userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
+                />
+              </span>
               <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
             </span>
-          </button>
+          </div>
         )}
       </div>
     </li>
@@ -393,29 +404,32 @@ function FeedPost({
         }
       </PostLinkPreview>
       <div className="mobile-post-actions">
-        {allowEngagement ? (
-          <button
-            aria-label="React ❤️"
-            aria-pressed={heart?.mine ?? false}
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true)
-              setError('')
-              try {
-                await checkGroupRules(heard, post.roomId)
-                await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
-              } catch {
-                setError('Could not react. Try again.')
-              } finally {
-                setBusy(false)
-              }
-            }}
-          >
-            ❤️ {heart?.count || ''}
-          </button>
-        ) : (
-          <span>❤️ {heart?.count || ''}</span>
-        )}
+        <span className="inline-flex items-center">
+          {allowEngagement ? (
+            <button
+              aria-label="React ❤️"
+              aria-pressed={heart?.mine ?? false}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  await checkGroupRules(heard, post.roomId)
+                  await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
+                } catch {
+                  setError('Could not react. Try again.')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              ❤️
+            </button>
+          ) : (
+            <span>❤️</span>
+          )}
+          <LikePeople heard={heard} roomId={post.roomId} userIds={heart?.userIds ?? []} />
+        </span>
         <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
           {count === 1 ? '1 comment' : `${count} comments`}
         </button>
@@ -603,6 +617,7 @@ function PostItem({
   const [engagementError, setEngagementError] = useState('')
   const canRemove = canDeletePost(heard.matrix, post)
   const [text, setText] = useState('')
+  const [mentions, setMentions] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const count = room ? commentCount(room, post.eventId) : 0
@@ -657,7 +672,8 @@ function PostItem({
     setEngagementError('')
     try {
       await checkGroupRules(heard, post.roomId)
-      await comment(heard.matrix, post.roomId, post.eventId, body)
+      await comment(heard.matrix, post.roomId, post.eventId, body, activeMentionIds(body, mentions))
+      setMentions([])
       setText('')
     } catch {
       setEngagementError('Could not add your comment. Try again.')
@@ -807,30 +823,36 @@ function PostItem({
 
       <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
         {!allowEngagement && (
-          <span aria-label={`${tallies.find((item) => item.key === '❤️')?.count ?? 0} likes`}>
-            ❤️ {tallies.find((item) => item.key === '❤️')?.count || ''}
+          <span className="inline-flex items-center">
+            ❤️
+            <LikePeople
+              heard={heard}
+              roomId={post.roomId}
+              userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
+            />
           </span>
         )}
         {allowEngagement &&
           QUICK_REACTIONS.map((key) => {
             const tally = tallies.find((t) => t.key === key)
             return (
-              <button
-                key={key}
-                type="button"
-                aria-label={`React ${key}`}
-                aria-pressed={tally?.mine ?? false}
-                disabled={busy === key}
-                onClick={() => onReact(key)}
-                className={`h-11 min-w-11 rounded-full border px-3 text-sm ${
-                  tally?.mine
-                    ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                    : 'border-gray-300 dark:border-gray-700'
-                }`}
-              >
-                {key}
-                {tally ? <span className="ml-1">{tally.count}</span> : null}
-              </button>
+              <span key={key} data-testid="post-like-control" className="inline-flex items-center">
+                <button
+                  type="button"
+                  aria-label={`React ${key}`}
+                  aria-pressed={tally?.mine ?? false}
+                  disabled={busy === key}
+                  onClick={() => onReact(key)}
+                  className={`h-11 min-w-11 rounded-full border px-3 text-sm ${
+                    tally?.mine
+                      ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                      : 'border-gray-300 dark:border-gray-700'
+                  }`}
+                >
+                  {key}
+                </button>
+                <LikePeople heard={heard} roomId={post.roomId} userIds={tally?.userIds ?? []} />
+              </span>
             )
           })}
         {post.author !== heard.userId ? (
@@ -878,13 +900,15 @@ function PostItem({
           ))}
           {allowEngagement ? (
             <form onSubmit={onComment} className="flex gap-2">
-              <input
-                aria-label="Add a comment"
+              <CommentMentionInput
+                heard={heard}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Add a comment"
-                autoComplete="off"
-                className="h-11 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+                mentions={mentions}
+                disabled={busy === 'comment'}
+                onChange={(value, ids) => {
+                  setText(value)
+                  setMentions(ids)
+                }}
               />
               <button
                 type="submit"
@@ -941,6 +965,9 @@ function CommentItem({
         </ProfileHoverLink>
       }
       body={comment.body}
+      renderedBody={
+        <MentionText heard={heard} body={comment.body} mentions={comment.mentions ?? []} />
+      }
       edited={comment.editedAt !== undefined}
       onSave={
         allowEngagement && comment.sender === heard.userId && !comment.image && !comment.video
@@ -956,22 +983,27 @@ function CommentItem({
             {QUICK_REACTIONS.map((key) => {
               const tally = tallies.find((item) => item.key === key)
               return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={`React to comment ${key}`}
-                  aria-pressed={tally?.mine ?? false}
-                  disabled={busy === key}
-                  onClick={() => onReact(key)}
-                  className={`h-11 min-w-11 rounded-full border px-2 text-sm ${
-                    tally?.mine
-                      ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                      : 'border-gray-300 dark:border-gray-700'
-                  }`}
-                >
-                  {key}
-                  {tally ? <span className="ml-1">{tally.count}</span> : null}
-                </button>
+                <span key={key} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    aria-label={`React to comment ${key}`}
+                    aria-pressed={tally?.mine ?? false}
+                    disabled={busy === key}
+                    onClick={() => onReact(key)}
+                    className={`h-11 min-w-11 rounded-full border px-2 text-sm ${
+                      tally?.mine
+                        ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                        : 'border-gray-300 dark:border-gray-700'
+                    }`}
+                  >
+                    {key}
+                  </button>
+                  <LikePeople
+                    heard={heard}
+                    roomId={comment.roomId}
+                    userIds={tally?.userIds ?? []}
+                  />
+                </span>
               )
             })}
           </div>
@@ -985,6 +1017,7 @@ function CommentItem({
 export function CommentRow({
   author,
   body,
+  renderedBody,
   feedback,
   id,
   edited = false,
@@ -992,6 +1025,7 @@ export function CommentRow({
 }: {
   author: ReactNode
   body: string
+  renderedBody?: ReactNode
   feedback?: ReactNode
   id?: string
   edited?: boolean
@@ -1100,7 +1134,7 @@ export function CommentRow({
           </form>
         ) : (
           <>
-            <p className="mt-1 whitespace-pre-wrap leading-relaxed">{body}</p>
+            <p className="mt-1 whitespace-pre-wrap leading-relaxed">{renderedBody ?? body}</p>
             {edited && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Edited</p>}
           </>
         )}

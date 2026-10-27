@@ -22,6 +22,7 @@ import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoViewer } from '@/components/post-images'
 import { PhotoPicker } from '@/components/photo-picker'
+import { LikePeople } from '@/components/like-people'
 import { AgentBadge } from '@/components/agent-badge'
 
 type DmMessageStatus = 'sent' | 'received' | 'read'
@@ -214,6 +215,7 @@ export function RoomChat({
                 !m.eventId.startsWith('~') &&
                 (m.sender !== me || heart.count > 0) ? (
                   <DmLikeButton
+                    people={<LikePeople heard={heard} roomId={roomId} userIds={heart.userIds} />}
                     count={heart.count}
                     liked={heart.mine}
                     readOnly={m.sender === me}
@@ -383,42 +385,48 @@ export function ChatMessageRow({
 
 /** Shared with Storybook so mobile feedback uses the production control. */
 export function DmLikeButton({
+  people,
   count,
   liked,
   readOnly = false,
   disabled = false,
   onClick,
 }: {
+  people?: ReactNode
   count: number
   liked: boolean
   readOnly?: boolean
   disabled?: boolean
   onClick: () => void
 }) {
-  if (readOnly) return count ? <span aria-label={`${count} message likes`}>❤️ {count}</span> : null
+  if (readOnly)
+    return count ? <span className="inline-flex items-center">❤️ {people ?? count}</span> : null
   return (
-    <button
-      type="button"
-      data-testid="dm-like"
-      aria-label={liked ? 'Unlike message' : 'Like message'}
-      aria-pressed={liked}
-      disabled={disabled}
-      onClick={onClick}
-      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-    >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        width="18"
-        height="18"
-        fill={liked ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth="1.7"
-        className={liked ? 'text-rose-500' : 'opacity-60'}
+    <span className="inline-flex items-center">
+      <button
+        type="button"
+        data-testid="dm-like"
+        aria-label={liked ? 'Unlike message' : 'Like message'}
+        aria-pressed={liked}
+        disabled={disabled}
+        onClick={onClick}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
       >
-        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />
-      </svg>
-      {count > 0 && <span>{count}</span>}
-    </button>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill={liked ? 'currentColor' : 'none'}
+          stroke="currentColor"
+          strokeWidth="1.7"
+          className={liked ? 'text-rose-500' : 'opacity-60'}
+        >
+          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />
+        </svg>
+        {!people && count > 0 && <span>{count}</span>}
+      </button>
+      {people}
+    </span>
   )
 }

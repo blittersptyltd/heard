@@ -40,7 +40,7 @@ export function dmLikes(room: Room, eventId: string, me: string | null) {
   const target = events.find((event) => event.getId() === eventId)
   const latest = new Map<string, boolean>()
   if (!target || target.isRedacted() || target.getType() !== EventType.RoomMessage)
-    return { count: 0, mine: false }
+    return { count: 0, mine: false, userIds: [] as string[] }
   for (const event of events.slice().sort((a, b) => a.getTs() - b.getTs())) {
     if (
       event.getType() !== HEARD_DM_LIKE_EVENT_TYPE ||
@@ -59,8 +59,10 @@ export function dmLikes(room: Room, eventId: string, me: string | null) {
     )
       latest.set(sender, parsed.data.liked)
   }
+  const userIds = [...latest].filter(([, liked]) => liked).map(([sender]) => sender)
   return {
-    count: [...latest.values()].filter(Boolean).length,
+    userIds,
+    count: userIds.length,
     mine: me ? latest.get(me) === true : false,
   }
 }

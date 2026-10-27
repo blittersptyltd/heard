@@ -131,6 +131,11 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
         (t) => t.key === '❤️' && t.count === 2 && t.mine,
       ),
     )
+    expect(
+      reactions(aliceRoom, postId, alice.userId)
+        .find((t) => t.key === '❤️')
+        ?.userIds.sort(),
+    ).toEqual([alice.userId, bob.userId].sort())
     await toggleReaction(bob.matrix, roomId, postId, '❤️')
     await waitFor(async () =>
       reactions(aliceRoom, postId, alice.userId).some(
@@ -145,6 +150,10 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
         (n) => n.kind === 'mention' && n.postId === postId && n.from === alice.userId,
       ),
     )
+    expect(
+      comments(bob.matrix.getRoom(roomId)!, postId).find((c) => c.body === 'great, bring dessert')
+        ?.mentions,
+    ).toEqual([bob.userId])
     expect(comments(bob.matrix.getRoom(roomId)!, postId).map((c) => c.body)).toEqual([
       'count me in',
       'great, bring dessert',
@@ -172,6 +181,7 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
     expect(commentCount(aliceRoom, postId)).toBe(2)
     expect(reactions(aliceRoom, commentId, alice.userId)).toContainEqual({
       key: '😂',
+      userIds: [alice.userId],
       count: 1,
       mine: true,
     })
