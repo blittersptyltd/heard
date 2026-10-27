@@ -36,9 +36,9 @@ interface ClassifiedRule {
 
 const RULE_PREFIX = 'au.heard.push.v1.'
 const RELATION = 'content.m\\.relates_to.'
-const IGNORE_RELATIONS = ['m.replace', 'm.annotation', 'm.thread'] as const
+const IGNORE_RELATIONS = ['m.replace', 'm.annotation', 'm.thread', 'au.heard.feedback'] as const
 const FIRST_IGNORE = `${RULE_PREFIX}ignore.m.replace`
-const LAST_IGNORE = `${RULE_PREFIX}ignore.m.thread`
+const LAST_IGNORE = `${RULE_PREFIX}ignore.au.heard.feedback`
 const SELF_IGNORE = `${RULE_PREFIX}ignore.self`
 const AGENT_RULE = 'au.heard.agent.events'
 

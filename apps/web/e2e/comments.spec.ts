@@ -20,6 +20,7 @@ async function join(page: Page, username: string, name: string): Promise<void> {
 async function person(browser: Browser, username: string, name: string): Promise<Page> {
   const context = await browser.newContext()
   const page = await context.newPage()
+  await page.setViewportSize({ width: 390, height: 844 })
   await join(page, username, name)
   return page
 }
@@ -47,12 +48,9 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
 
   // Ivy reacts and comments on Hal's post from his profile.
   await expect(ivy.getByTestId('posts')).toContainText(body, { timeout: 30_000 })
-  await ivy
-    .getByTestId('post')
-    .first()
-    .getByRole('button', { name: 'Read post', exact: true })
-    .press('Enter')
-  const post = ivy.getByTestId('focused-post')
+  const post = ivy.getByTestId('inline-post').first()
+  await post.getByTestId('comments-toggle').click()
+  await expect(ivy.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
   await post.getByRole('button', { name: 'React ❤️' }).click()
   await expect(post.getByRole('button', { name: 'React ❤️' })).toHaveAttribute(
     'aria-pressed',
@@ -69,8 +67,8 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   // Hal sees the badge, the activity, the comment and the tally, and reacts too.
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveText('2', { timeout: 30_000 })
-  await hal.getByTestId('post').first().locator('.mobile-post-copy').click()
-  const halPost = hal.getByTestId('focused-post')
+  const halPost = hal.getByTestId('inline-post').first()
+  await halPost.getByTestId('comments-toggle').click()
   await expect(halPost.getByTestId('comments-toggle')).toHaveText('1 comment', { timeout: 30_000 })
   await expect(halPost.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
   const ivyCommentAuthor = halPost.getByRole('link', { name: 'Ivy', exact: true })
@@ -86,7 +84,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   )
   await expect(ivyComment.getByRole('button', { name: 'React to comment ❤️' })).toContainText('1')
   await expect(ivyComment.getByRole('button', { name: /^React to comment / })).toHaveCount(1)
-  for (const width of [390, 820, 1180, 1440]) {
+  for (const width of [320, 390, 820]) {
     await hal.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const reactionBounds = await ivyComment.getByTestId('comment-reactions').boundingBox()
     expect(reactionBounds).not.toBeNull()
@@ -105,7 +103,6 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     timeout: 30_000,
   })
 
-  await hal.getByRole('button', { name: 'Close', exact: true }).click()
   await hal.getByTestId('activity-link').click()
   await expect(hal.getByTestId('notifications')).toContainText('Ivy commented', { timeout: 30_000 })
   await expect(hal.getByTestId('notifications')).toContainText('Ivy reacted ❤️')
@@ -115,9 +112,9 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     .filter({ hasText: 'Ivy commented' })
     .click()
   await expect(hal).toHaveURL(/\/u\/.*[?]event=.*&post=/)
-  await expect(hal.getByTestId('focused-post').getByTestId('comments')).toContainText(reply)
+  await expect(hal.getByTestId('inline-post').getByTestId('comments')).toContainText(reply)
   await expect(
-    hal.getByTestId('focused-post').getByTestId('comment').filter({ hasText: reply }),
+    hal.getByTestId('inline-post').getByTestId('comment').filter({ hasText: reply }),
   ).toBeFocused()
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })

@@ -17,6 +17,7 @@ export function PostImages({
   zoomable?: boolean
 }) {
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
+  const gesture = useRef({ x: 0, y: 0, moved: false })
   const close = useCallback(() => setZoomed(null), [])
   if (images.length === 0) return null
   const several = images.length > 1
@@ -39,7 +40,22 @@ export function PostImages({
               type="button"
               aria-label={`Enlarge photo ${i + 1}`}
               className="block h-full w-full cursor-zoom-in"
-              onClick={() => setZoomed(image)}
+              onPointerDown={(event) => {
+                gesture.current = { x: event.clientX, y: event.clientY, moved: false }
+              }}
+              onPointerMove={(event) => {
+                if (
+                  Math.hypot(event.clientX - gesture.current.x, event.clientY - gesture.current.y) >
+                  8
+                )
+                  gesture.current.moved = true
+              }}
+              onPointerCancel={() => {
+                gesture.current.moved = true
+              }}
+              onClick={(event) => {
+                if (event.detail === 0 || !gesture.current.moved) setZoomed(image)
+              }}
             >
               {photo}
             </button>
@@ -108,7 +124,7 @@ export function PhotoViewerDialog({
       aria-label={label}
       className="photo-viewer"
       onKeyDown={(event) => {
-        // Escape closes only the photo, leaving the underlying post panel open.
+        // Escape closes only this viewer and restores focus to its photo.
         event.stopPropagation()
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -125,8 +141,14 @@ export function PhotoViewerDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <button type="button" autoFocus onClick={onClose} className="photo-viewer-close">
-        Close photo
+      <button
+        type="button"
+        autoFocus
+        aria-label="Close photo"
+        onClick={onClose}
+        className="photo-viewer-close"
+      >
+        <span aria-hidden="true">✕</span> Close
       </button>
       <div className="photo-viewer-image">{children}</div>
     </dialog>

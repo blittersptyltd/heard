@@ -41,28 +41,19 @@ describe('voluntary DM decisions', () => {
     expect(() => decideDmReply({}, { ...good, friendliness: 2 })).toThrow()
   })
 })
-describe('reply pacing', () => {
-  it('keeps natural first replies within 10–120 seconds and active replies within 5–15', () => {
-    expect(
-      calculateReplyTiming({ active: false, responseLength: 20, now: 1_000, random: 0 }),
-    ).toMatchObject({ waitMs: 10_000, typingAt: 11_000 })
-    expect(
-      calculateReplyTiming({ active: false, responseLength: 20, now: 1_000, random: 1 }),
-    ).toMatchObject({ waitMs: 120_000, typingAt: 121_000 })
-    expect(calculateReplyTiming({ active: true, responseLength: 20, random: 0 }).waitMs).toBe(5_000)
-    expect(calculateReplyTiming({ active: true, responseLength: 20, random: 1 }).waitMs).toBe(
-      15_000,
-    )
-  })
-
-  it('scales typing with response length and caps long replies', () => {
-    const short = calculateReplyTiming({ active: true, responseLength: 5, random: 0 })
-    const medium = calculateReplyTiming({ active: true, responseLength: 140, random: 0 })
-    const long = calculateReplyTiming({ active: true, responseLength: 25_000, random: 0 })
-    expect(short.typingDurationMs).toBe(1_200)
-    expect(medium.typingDurationMs).toBe(10_000)
-    expect(long.typingDurationMs).toBe(18_000)
-  })
+describe('reply pacing disabled', () => {
+  it.each(['quick', 'natural', 'thoughtful'] as const)(
+    'adds no waiting or typing delay with the %s preset',
+    (pace) => {
+      for (const active of [false, true]) {
+        for (const responseLength of [5, 140, 25_000]) {
+          expect(
+            calculateReplyTiming({ active, responseLength, pace, now: 1_000, random: 1 }),
+          ).toEqual({ waitMs: 0, typingDurationMs: 0, typingAt: 1_000, sendAt: 1_000 })
+        }
+      }
+    },
+  )
 })
 const directories: string[] = []
 afterEach(() => {
@@ -131,24 +122,18 @@ function setup() {
   }
 }
 describe('reply-only preview metering', () => {
-  it('returns promptly, then types and sends encrypted units from the durable queue', async () => {
-    const { actions, client, input, activity, setNow } = setup()
+  it('returns promptly, then sends encrypted units on the first queue check without advancing time', async () => {
+    const { actions, client, input, activity } = setup()
     await expect(actions.replyDm(input)).resolves.toMatchObject({
       decision: 'reply',
       scheduled: true,
       sent: false,
       billing: { units: 3, charged: false },
-      typingAt: 11_000,
+      typingAt: 1_000,
     })
     expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
     expect(activity.pendingDms()).toHaveLength(1)
 
-    setNow(11_000)
-    await actions.flushScheduledReplies()
-    expect(client.setTyping).toHaveBeenCalledWith('!dm:local', true, expect.any(Number))
-    expect(client.crypto.encryptRoomEvent).not.toHaveBeenCalled()
-
-    setNow(activity.pendingDms()[0]!.sendAt as number)
     await expect(actions.flushScheduledReplies()).resolves.toEqual([
       { pendingId: activity.pendingDms()[0]!.id, status: 'sent', eventId: '$reply' },
     ])
@@ -165,6 +150,7 @@ describe('reply-only preview metering', () => {
       null,
       { ciphertext: 'secret' },
     )
+    expect(client.setTyping).not.toHaveBeenCalledWith('!dm:local', true, expect.anything())
     expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
     expect(activity.pendingDms()).toEqual([])
   })
@@ -204,10 +190,11 @@ describe('reply-only preview metering', () => {
 
 describe('durable reply delivery', () => {
   async function deliver(f: ReturnType<typeof setup>) {
-    const pending = f.activity.pendingDms()
-    f.setNow(Math.max(...pending.map((item) => item.typingAt!)))
-    await f.actions.flushScheduledReplies()
-    f.setNow(Math.max(...f.activity.pendingDms().map((item) => item.sendAt!)))
+    const retryAt = Math.max(
+      0,
+      ...f.activity.pendingDms().map((item) => f.activity.dmDelivery(item.id)?.nextAttemptAt ?? 0),
+    )
+    if (retryAt) f.setNow(retryAt)
     return f.actions.flushScheduledReplies()
   }
 
@@ -228,6 +215,27 @@ describe('durable reply delivery', () => {
     ).toHaveLength(2)
     expect(f.agent.limits.status().dm?.remaining).toBe(98)
   })
+
+  it.each([false, true])(
+    'sends old paced replies immediately (typing started: %s)',
+    async (started) => {
+      const f = setup()
+      const result = (await f.actions.replyDm(f.input)) as { pendingId: string }
+      f.activity.updatePendingDm(result.pendingId, {
+        typingAt: 121_000,
+        sendAt: 139_000,
+        typingDurationMs: 18_000,
+        ...(started ? { typingStartedAt: 500 } : {}),
+      })
+      const reopened = new AgentActivity(join(f.dir, 'activity.json'), () => '@ai.alex:local')
+      Object.defineProperty(f.agent, 'activity', { value: reopened })
+      expect(await f.actions.flushScheduledReplies()).toEqual([
+        { pendingId: result.pendingId, status: 'sent', eventId: '$reply' },
+      ])
+      expect(reopened.pendingDms()).toEqual([])
+      expect(f.client.setTyping).not.toHaveBeenCalledWith('!dm:local', true, expect.anything())
+    },
+  )
 
   it('reuses one reply through repeated scheduling, send retry and storage reopen', async () => {
     const f = setup()
@@ -271,6 +279,8 @@ describe('durable reply delivery', () => {
       status: 'retrying',
     })
     expect(JSON.stringify(f.activity.dmDelivery(result.pendingId))).not.toContain('secret-bearing')
+    expect(await f.actions.flushScheduledReplies()).toEqual([])
+    expect(f.client.doRequest).toHaveBeenCalledTimes(1)
     await deliver(f)
     expect(f.activity.dmDelivery(result.pendingId)).toMatchObject({
       attempts: 2,
@@ -321,15 +331,15 @@ describe('durable reply delivery', () => {
     expect(reopened.dmDelivery('unknown')).toBeNull()
   })
 
-  it('does not lose the next reply when one typing attempt fails', async () => {
+  it('does not lose the next reply when one send attempt fails', async () => {
     const f = setup()
     await f.actions.replyDm(f.input)
     await f.actions.replyDm({ ...f.input, text: 'Second' })
-    f.client.setTyping.mockRejectedValueOnce(new Error('temporary network failure'))
+    f.client.doRequest.mockRejectedValueOnce(new Error('temporary network failure'))
     f.setNow(11000)
     expect((await f.actions.flushScheduledReplies()).map((item) => item.status)).toEqual([
       'retrying',
-      'typing',
+      'sent',
     ])
   })
 })

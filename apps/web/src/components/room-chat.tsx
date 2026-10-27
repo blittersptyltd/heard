@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   UploadTooLargeError,
   loadOlder,
+  dmLikes,
+  toggleDmLike,
   roomMessages,
   sendImage,
   sendVideo,
@@ -67,6 +69,7 @@ export function RoomChat({
   )
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [liking, setLiking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const bottom = useRef<HTMLLIElement>(null)
@@ -132,6 +135,20 @@ export function RoomChat({
     } else bottom.current?.scrollIntoView({ block: 'end' })
   }, [messages.length])
 
+  async function like(eventId: string): Promise<void> {
+    if (liking) return
+    setLiking(eventId)
+    setError(null)
+    try {
+      await toggleDmLike(heard.matrix, roomId, eventId)
+      setStatusVersion((version) => version + 1)
+    } catch {
+      setError('Could not update your like. Try again.')
+    } finally {
+      setLiking(null)
+    }
+  }
+
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault()
     const body = text.trim()
@@ -181,21 +198,30 @@ export function RoomChat({
     <>
       <ol data-testid="messages" className="chat-messages">
         {messages.map((m) => {
+          const heart = room && partnerId ? dmLikes(room, m.eventId, me) : null
           const status =
             partnerId && m.eventId === latestOutgoingId && room
               ? dmMessageStatus(heard, roomId, m.eventId)
               : null
           return (
-            <li
+            <ChatMessageRow
               key={m.eventId}
               id={`message-${m.eventId}`}
-              tabIndex={-1}
-              data-sender={m.sender === me ? 'me' : 'them'}
-              className={`chat-message rounded-2xl px-4 py-2 text-base ${
-                m.sender === me
-                  ? 'self-end bg-gray-900 text-white dark:bg-white dark:text-gray-900'
-                  : 'self-start bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
-              }`}
+              mine={m.sender === me}
+              feedback={
+                heart &&
+                m.wasEncrypted &&
+                !m.eventId.startsWith('~') &&
+                (m.sender !== me || heart.count > 0) ? (
+                  <DmLikeButton
+                    count={heart.count}
+                    liked={heart.mine}
+                    readOnly={m.sender === me}
+                    disabled={liking !== null}
+                    onClick={() => void like(m.eventId)}
+                  />
+                ) : null
+              }
             >
               {showSender && m.sender !== me ? (
                 <span className="block text-xs text-gray-500 dark:text-gray-400">
@@ -225,7 +251,7 @@ export function RoomChat({
                   charged
                 </span>
               )}
-              <span className="mt-1 flex items-center justify-end gap-2 text-xs opacity-70">
+              <span className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">
                 <time
                   data-testid="message-time"
                   dateTime={new Date(m.ts).toISOString()}
@@ -239,7 +265,7 @@ export function RoomChat({
                   </span>
                 ) : null}
               </span>
-            </li>
+            </ChatMessageRow>
           )
         })}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
@@ -319,5 +345,80 @@ export function ChatComposer({
         Send
       </button>
     </form>
+  )
+}
+
+/** Keep feedback beside the bubble without adding height to the message footer. */
+export function ChatMessageRow({
+  children,
+  feedback,
+  mine,
+  id,
+}: {
+  children: ReactNode
+  feedback?: ReactNode
+  mine: boolean
+  id?: string
+}) {
+  return (
+    <li
+      id={id}
+      tabIndex={-1}
+      data-sender={mine ? 'me' : 'them'}
+      className={`chat-message-row ${feedback ? 'has-feedback' : ''} ${mine ? 'self-end' : 'self-start'}`}
+    >
+      <div
+        className={`chat-message rounded-2xl px-4 py-2 text-base ${
+          mine
+            ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+            : 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
+        }`}
+      >
+        {children}
+      </div>
+      {feedback && <div className="chat-message-feedback">{feedback}</div>}
+    </li>
+  )
+}
+
+/** Shared with Storybook so mobile feedback uses the production control. */
+export function DmLikeButton({
+  count,
+  liked,
+  readOnly = false,
+  disabled = false,
+  onClick,
+}: {
+  count: number
+  liked: boolean
+  readOnly?: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  if (readOnly) return count ? <span aria-label={`${count} message likes`}>❤️ {count}</span> : null
+  return (
+    <button
+      type="button"
+      data-testid="dm-like"
+      aria-label={liked ? 'Unlike message' : 'Like message'}
+      aria-pressed={liked}
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width="18"
+        height="18"
+        fill={liked ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.7"
+        className={liked ? 'text-rose-500' : 'opacity-60'}
+      >
+        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />
+      </svg>
+      {count > 0 && <span>{count}</span>}
+    </button>
   )
 }

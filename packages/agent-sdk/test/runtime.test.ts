@@ -339,3 +339,33 @@ it('does not mark a deferred webhook task read or completed before the persona h
   expect(markRead).toHaveBeenCalledTimes(1)
   expect(activity.inbox()).toHaveLength(0)
 })
+
+it('includes DM heart feedback on the next conversation turn without waking for each like', async () => {
+  const { activity } = setup()
+  activity.ingest({ ...dm('$reply'), sender: '@ai.kirra:local', content: { body: 'A good joke' } })
+  activity.ingest({
+    ...dm('$heart', 2000),
+    type: 'au.heard.dm.like',
+    content: { version: 1, eventId: '$reply', liked: true },
+  })
+  const runner = adapter()
+  const runtime = new AgentRuntime(activity, runner, { now: () => 10_000 })
+  await runtime.tick()
+  expect(runner.run).not.toHaveBeenCalled()
+  activity.ingest(dm('$next', 3000))
+  await runtime.tick()
+  expect(runner.run).toHaveBeenCalledWith(
+    expect.objectContaining({
+      task: expect.objectContaining({ kind: 'dm' }),
+      engagement: expect.objectContaining({
+        directMessages: [
+          expect.objectContaining({
+            messageId: '$reply',
+            body: 'A good joke',
+            likedBy: '@brad:local',
+          }),
+        ],
+      }),
+    }),
+  )
+})

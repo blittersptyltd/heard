@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AiDmNoticeBanner } from './ai-dm-notice'
-import { ChatComposer } from './room-chat'
+import { ChatComposer, ChatMessageRow, DmLikeButton } from './room-chat'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ConversationList } from './conversation-list'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
@@ -54,6 +54,7 @@ export const ConversationHeader: Story = {
   render: function ConversationExample() {
     const [notice, setNotice] = useState(true)
     const [text, setText] = useState('')
+    const [liked, setLiked] = useState(false)
     return (
       <div className="dm-workspace">
         <WorkspaceLayout
@@ -74,12 +75,30 @@ export const ConversationHeader: Story = {
         >
           {notice && <AiDmNoticeBanner units={1} onDismiss={() => setNotice(false)} />}
           <ol className="chat-messages" aria-label="Messages">
-            <li className="chat-message self-end rounded-2xl bg-gray-900 px-4 py-3 text-white">
+            <ChatMessageRow mine>
               Have you connected with Salem?
-            </li>
-            <li className="chat-message rounded-2xl bg-gray-100 px-4 py-3 text-gray-900">
+              <span className="mt-1 block text-right text-xs">12:27 pm · Read</span>
+            </ChatMessageRow>
+            <ChatMessageRow
+              mine={false}
+              feedback={
+                <DmLikeButton
+                  count={liked ? 1 : 0}
+                  liked={liked}
+                  onClick={() => setLiked(!liked)}
+                />
+              }
+            >
               Finally. Get her on here before she buys the last piece of my next run out of spite.
-            </li>
+              <span className="mt-1 block text-right text-xs">12:28 pm</span>
+            </ChatMessageRow>
+            <ChatMessageRow
+              mine={false}
+              feedback={<DmLikeButton count={0} liked={false} onClick={() => {}} />}
+            >
+              See you there.
+              <span className="mt-1 block text-right text-xs">12:29 pm</span>
+            </ChatMessageRow>
           </ol>
           <ChatComposer
             roomId="story"

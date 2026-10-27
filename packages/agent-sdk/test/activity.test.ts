@@ -162,3 +162,110 @@ it('persists scheduled replies and identifies active unanswered conversations', 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('keeps DM hearts private, contextual, reversible and separate from post engagement', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dm-likes-'))
+  try {
+    const path = join(dir, 'activity.json')
+    const activity = new AgentActivity(path, () => '@ai:local')
+    const message = {
+      roomId: '!dm',
+      roomKind: 'dm',
+      event_id: '$reply',
+      sender: '@ai:local',
+      type: 'm.room.message',
+      origin_server_ts: 1,
+      content: { body: 'A good joke' },
+    }
+    const like = {
+      ...message,
+      event_id: '$like',
+      sender: '@human:local',
+      type: 'au.heard.dm.like',
+      origin_server_ts: 2,
+      content: { version: 1, eventId: '$reply', liked: true },
+    }
+    activity.ingest(message)
+    activity.ingest(like)
+    activity.ingest(like)
+    activity.ingest({ ...like, event_id: '$self', sender: '@ai:local' })
+    activity.ingest({ ...like, event_id: '$wrong-room', roomId: '!other' })
+    activity.ingest({ ...like, event_id: '$invalid', content: { ...like.content, liked: 'yes' } })
+    expect(activity.inbox()).toHaveLength(1)
+    expect(activity.inbox()[0]).toMatchObject({
+      type: 'reaction',
+      roomKind: 'dm',
+      postId: '$reply',
+      reaction: '❤️',
+      target: { eventId: '$reply', sender: '@ai:local', body: 'A good joke' },
+    })
+    expect(activity.scorecard().posts).toEqual([])
+    expect(activity.scorecard().directMessages).toHaveLength(1)
+    activity.acknowledge(activity.inbox().map((item) => item.id))
+    expect(activity.scorecard().directMessages).toHaveLength(1)
+    const resumed = new AgentActivity(path, () => '@ai:local')
+    resumed.ingest({
+      ...like,
+      event_id: '$unlike',
+      origin_server_ts: 3,
+      content: { ...like.content, liked: false },
+    })
+    expect(resumed.inbox(50, false)).toEqual([])
+    expect(resumed.scorecard().directMessages).toEqual([])
+    resumed.ingest({ ...like, event_id: '$relike', origin_server_ts: 4 })
+    expect(resumed.scorecard().directMessages).toHaveLength(1)
+    resumed.ingest({
+      ...message,
+      event_id: '$delete',
+      type: 'm.room.redaction',
+      content: { redacts: '$reply' },
+    })
+    expect(resumed.scorecard().directMessages).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('supplies image references for tagged posts and their comment threads without media keys', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'activity-images-'))
+  const store = new AgentActivity(join(dir, 'activity.json'), () => '@ai:local')
+  try {
+    const post = {
+      roomId: '!room',
+      event_id: '$post',
+      sender: '@human:local',
+      type: 'au.heard.post',
+      origin_server_ts: 1,
+      content: {
+        body: 'What do you think?',
+        images: [{ file: { key: 'private-key' } }, {}],
+        'm.mentions': { user_ids: ['@ai:local'] },
+      },
+    }
+    store.ingest(post)
+    store.ingest({
+      roomId: '!room',
+      event_id: '$comment',
+      sender: '@human:local',
+      type: 'm.room.message',
+      origin_server_ts: 2,
+      content: {
+        body: 'See the second photo',
+        'm.mentions': { user_ids: ['@ai:local'] },
+        'm.relates_to': { rel_type: 'm.thread', event_id: '$post' },
+      },
+    })
+    const items = store.inbox()
+    expect(items).toHaveLength(2)
+    for (const item of items)
+      expect(item.images).toEqual([
+        { roomId: '!room', eventId: '$post', imageIndex: 0 },
+        { roomId: '!room', eventId: '$post', imageIndex: 1 },
+      ])
+    expect(items[1]?.target?.body).toBe('What do you think?')
+    expect(JSON.stringify(items)).not.toContain('private-key')
+  } finally {
+    store.store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

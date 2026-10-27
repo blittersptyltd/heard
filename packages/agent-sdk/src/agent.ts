@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
 import { AgentActivity, type InboxActivity } from './activity.js'
 import { ActionLimits } from './action-limits.js'
@@ -9,6 +10,7 @@ import { PersonaActions, type ReplyPacePreset } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
 import {
   attachmentFromContent,
+  readAttachedImage,
   buildPostContent,
   uploadPostImage,
   type HeardAttachment,
@@ -618,6 +620,50 @@ export class HeardAgent {
     })
   }
 
+  /** Retrieve pixels only after Matrix authorizes access to their parent event. */
+  async readImage(roomId: string, eventId: string, imageIndex = 0, saveLocally = false) {
+    // Never fall back to cached media when access has been revoked or the event was removed.
+    let event = (await this.client.getEvent(roomId, eventId)) as RawEvent
+    const encryptedEvent = event.type === 'm.room.encrypted'
+    if (encryptedEvent) {
+      if (!this.client.crypto)
+        throw new Error('heard: image event cannot be decrypted on this device')
+      event = (await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(event), roomId))
+        .raw as RawEvent
+    }
+    if (event.type !== HEARD_POST_EVENT_TYPE && event.type !== 'm.room.message')
+      throw new Error('heard: event is not a post or image message')
+    if (!Object.keys(event.content).length) throw new Error('heard: image event was removed')
+    // The synced journal folds edits by the original author, including removed/replaced images.
+    const current = this.activity
+      .context(roomId, eventId)
+      .find((item) => item.event_id === eventId && item.sender === event.sender)
+    const content = current?.content ?? event.content
+    const image = await readAttachedImage({
+      content,
+      imageIndex,
+      encryptedEvent,
+      homeserverUrl: this.options.homeserverUrl,
+      accessToken: this.options.accessToken,
+    })
+    let path: string | undefined
+    if (saveLocally) {
+      const directory = resolve(this.options.storageDir, 'viewed-images')
+      await mkdir(directory, { recursive: true, mode: 0o700 })
+      const name = createHash('sha256').update(image.bytes).digest('hex')
+      path = join(directory, `${name}.${image.mimetype.split('/')[1]}`)
+      await writeFile(path, image.bytes, { mode: 0o600 })
+    }
+    return {
+      ...image,
+      roomId,
+      eventId,
+      imageIndex,
+      caption: content.body,
+      ...(path ? { path } : {}),
+    }
+  }
+
   /** Recent messages and posts in a room, oldest first, decrypted where possible. */
   async history(roomId: string, limit = 30): Promise<(AgentMessage | AgentPost)[]> {
     const res = (await this.client.doRequest(
@@ -650,7 +696,7 @@ export class HeardAgent {
   ): Promise<'dm' | 'other' | undefined> {
     if (event.type === 'm.room.encrypted') return
     let roomKind: 'dm' | 'other' = 'other'
-    if (event.type === 'm.room.message') {
+    if (event.type === 'm.room.message' || event.type === 'au.heard.dm.like') {
       try {
         const state = (await this.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
           kind?: string
@@ -665,7 +711,13 @@ export class HeardAgent {
     try {
       if (roomKind === 'dm' && event.type === 'm.room.message' && event.sender !== this.me)
         await this.markDmReceived(roomId, event.event_id).catch(() => undefined)
-      const rel = event.content['m.relates_to'] as { event_id?: string } | undefined
+      const rel =
+        event.type === 'au.heard.dm.like'
+          ? {
+              event_id:
+                typeof event.content.eventId === 'string' ? event.content.eventId : undefined,
+            }
+          : (event.content['m.relates_to'] as { event_id?: string } | undefined)
       if (
         rel?.event_id &&
         !this.activity.context(roomId, rel.event_id).some((e) => e.event_id === rel.event_id)
@@ -675,7 +727,7 @@ export class HeardAgent {
           parent = (
             await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(parent), roomId)
           ).raw as RawEvent
-        this.activity.ingest({ ...parent, roomId })
+        this.activity.ingest({ ...parent, roomId, roomKind })
       }
     } catch {
       // Keep Matrix sync running; callers can explicitly refresh history after a transient failure.

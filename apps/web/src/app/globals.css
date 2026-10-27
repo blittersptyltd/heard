@@ -399,7 +399,7 @@ body {
     height: 100%;
     overflow-y: auto;
     overscroll-behavior-y: contain;
-    scroll-snap-type: y mandatory;
+    scroll-snap-type: none;
     container-type: size;
     scrollbar-width: none;
   }
@@ -407,17 +407,21 @@ body {
     display: block;
   }
   .home-presentation .post-grid > li {
-    height: 100cqh;
+    height: auto;
     padding-bottom: 12px;
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
   }
   .profile-shell .home-presentation .post-grid > .leading-tile,
   .group-shell .home-presentation .post-grid > .leading-tile {
     height: auto;
   }
   .home-presentation .masonry-content {
-    height: 100%;
+    height: auto;
+  }
+  .post-grid:has([data-testid='inline-post']) {
+    display: block;
+  }
+  .post-grid > li:has([data-testid='inline-post']) {
+    padding-bottom: 12px;
   }
   .home-controls {
     height: 100%;
@@ -711,7 +715,7 @@ body {
   height: 100dvh;
   max-width: none;
   max-height: none;
-  padding: 4rem 1.5rem;
+  padding: calc(4rem + env(safe-area-inset-top)) 1rem calc(4rem + env(safe-area-inset-bottom));
   border: 0;
   background: rgb(0 0 0 / 92%);
   color: white;
@@ -732,15 +736,16 @@ body {
 .photo-viewer-image [data-testid='attachment-loading'] {
   width: auto;
   height: auto;
-  max-width: calc(100vw - 3rem);
-  max-height: calc(100dvh - 8rem);
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   object-fit: contain;
   cursor: default;
 }
 .photo-viewer-close {
-  position: absolute;
-  top: 1rem;
-  right: 1.5rem;
+  position: fixed;
+  z-index: 2;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  right: calc(0.75rem + env(safe-area-inset-right));
   min-height: 44px;
   padding: 0.5rem 1rem;
   border: 1px solid #ffffff80;
@@ -1010,13 +1015,29 @@ body {
   min-height: 0;
   overflow-y: auto;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 1rem;
   padding: 1rem 0.25rem;
   overscroll-behavior: contain;
 }
-.chat-message {
+.chat-message-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   flex-shrink: 0;
   max-width: min(85%, 38rem);
+}
+.chat-message-row.has-feedback {
+  max-width: min(100%, 41.25rem);
+}
+.chat-message-feedback {
+  display: flex;
+  flex: 0 0 2.75rem;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+.chat-message {
+  min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

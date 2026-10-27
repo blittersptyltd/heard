@@ -15,7 +15,7 @@ import {
 import { z } from 'zod'
 import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
-import { roomMessages } from './timeline.js'
+import { roomMessages, timelineWithPending } from './timeline.js'
 
 export const DIRECT_ACCOUNT_DATA = EventType.Direct
 export const HEARD_DM_RECEIVED_EVENT_TYPE = 'au.heard.dm.received'
@@ -26,6 +26,77 @@ const receivedAcknowledgementSchema = z.object({
   version: z.literal(1),
   eventId: z.string().min(1).max(255),
 })
+
+export const HEARD_DM_LIKE_EVENT_TYPE = 'au.heard.dm.like'
+const dmLikeSchema = z.object({
+  version: z.literal(1),
+  eventId: z.string().min(1).max(255),
+  liked: z.boolean(),
+})
+
+/** Private feedback: the target and heart stay inside the encrypted payload. */
+export function dmLikes(room: Room, eventId: string, me: string | null) {
+  const events = timelineWithPending(room)
+  const target = events.find((event) => event.getId() === eventId)
+  const latest = new Map<string, boolean>()
+  if (!target || target.isRedacted() || target.getType() !== EventType.RoomMessage)
+    return { count: 0, mine: false }
+  for (const event of events.slice().sort((a, b) => a.getTs() - b.getTs())) {
+    if (
+      event.getType() !== HEARD_DM_LIKE_EVENT_TYPE ||
+      event.isRedacted() ||
+      !event.isEncrypted() ||
+      event.isDecryptionFailure()
+    )
+      continue
+    const sender = event.getSender()
+    const parsed = dmLikeSchema.safeParse(event.getContent())
+    if (
+      sender &&
+      sender !== target.getSender() &&
+      parsed.success &&
+      parsed.data.eventId === eventId
+    )
+      latest.set(sender, parsed.data.liked)
+  }
+  return {
+    count: [...latest.values()].filter(Boolean).length,
+    mine: me ? latest.get(me) === true : false,
+  }
+}
+
+export async function toggleDmLike(client: MatrixClient, roomId: string, eventId: string) {
+  const room = client.getRoom(roomId)
+  if (
+    !room ||
+    heardGroupState(room)?.kind !== 'dm' ||
+    !room.hasEncryptionStateEvent() ||
+    room.getMyMembership() !== KnownMembership.Join
+  )
+    throw new Error('Likes require an encrypted direct conversation.')
+  const message = roomMessages(room).find((item) => item.eventId === eventId)
+  if (
+    !message ||
+    !message.wasEncrypted ||
+    message.sender === client.getUserId() ||
+    eventId.startsWith('~')
+  )
+    throw new Error('Choose a received message to like.')
+  const content = dmLikeSchema.parse({
+    version: 1,
+    eventId,
+    liked: !dmLikes(room, eventId, client.getUserId()).mine,
+  })
+  return client.sendEvent(
+    roomId,
+    HEARD_DM_LIKE_EVENT_TYPE as never,
+    {
+      ...content,
+      // Only a generic routing hint is public; the message ID and like state stay encrypted.
+      'm.relates_to': { rel_type: 'au.heard.feedback' },
+    } as never,
+  )
+}
 
 export type DmDeliveryStatus = 'sent' | 'received' | 'read'
 

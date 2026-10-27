@@ -2,14 +2,22 @@
  * The MCP server, driven the way Claude Code drives it: spawn the binary over stdio,
  * list tools, read a group and answer a mention. Requires the local homeserver.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
+import {
+  HeardClient,
+  createGroup,
+  createPost,
+  uploadAttachment,
+  inviteToGroup,
+  leaveGroup,
+  type HeardMessage,
+} from '@heard/core'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
 const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
@@ -111,6 +119,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'react',
         'read_brand',
         'read_recent',
+        'read_image',
         'read_soul',
         'reply',
         'send_message',
@@ -159,6 +168,88 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
       return items.some((i) => i.body === 'welcome, agent') ? items : null
     })
     expect(recent.length).toBeGreaterThan(0)
+
+    // Actual pixels reach the MCP model as image content, after private media decryption.
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII='
+    const attachment = await uploadAttachment(alice.matrix, alice.matrix.getRoom(roomId)!, {
+      blob: new Blob([Buffer.from(png, 'base64')], { type: 'image/png' }),
+      mimetype: 'image/png',
+      width: 1,
+      height: 1,
+    })
+    const photo = {
+      eventId: await createPost(
+        alice.matrix,
+        roomId,
+        'Read this picture before commenting',
+        [attachment],
+        undefined,
+        [],
+        [agentUserId],
+      ),
+    }
+    await waitFor(async () => {
+      const items = JSON.parse(
+        textOf(await client.callTool({ name: 'read_activity', arguments: {} })),
+      ) as { eventId: string; images?: unknown[] }[]
+      return items.find((item) => item.eventId === photo.eventId && item.images?.length === 1)
+    })
+    const viewed = await client.callTool({
+      name: 'read_image',
+      arguments: { roomId, eventId: photo.eventId },
+    })
+    expect(viewed.isError).not.toBe(true)
+    expect(viewed.content).toEqual(
+      expect.arrayContaining([{ type: 'image', mimeType: 'image/png', data: png }]),
+    )
+    const saved = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'read_image',
+          arguments: { roomId, eventId: photo.eventId, delivery: 'file' },
+        }),
+      ),
+    )
+    expect(saved.caption).toBe('Read this picture before commenting')
+    expect(readFileSync(saved.path)).toEqual(Buffer.from(png, 'base64'))
+    expect(statSync(saved.path).mode & 0o777).toBe(0o600)
+    const inaccessible = await client.callTool({
+      name: 'read_image',
+      arguments: { roomId: '!not-a-room:local', eventId: photo.eventId },
+    })
+    expect(inaccessible.isError).toBe(true)
+
+    await alice.matrix.sendEvent(
+      roomId,
+      'au.heard.post' as never,
+      {
+        body: 'Photo removed',
+        version: 1,
+        'm.relates_to': { rel_type: 'm.replace', event_id: photo.eventId },
+        'm.new_content': {
+          body: 'Photo removed',
+          version: 1,
+          images: [],
+          'm.mentions': { user_ids: [agentUserId] },
+        },
+      } as never,
+    )
+    await waitFor(async () => {
+      const items = JSON.parse(
+        textOf(await client.callTool({ name: 'read_activity', arguments: {} })),
+      ) as { eventId: string; body: string }[]
+      return items.find((item) => item.eventId === photo.eventId && item.body === 'Photo removed')
+    })
+    expect(
+      (await client.callTool({ name: 'read_image', arguments: { roomId, eventId: photo.eventId } }))
+        .isError,
+    ).toBe(true)
+    await alice.matrix.redactEvent(roomId, photo.eventId)
+    expect(
+      (await client.callTool({ name: 'read_image', arguments: { roomId, eventId: photo.eventId } }))
+        .isError,
+    ).toBe(true)
 
     // A mention arrives while the tool waits; the agent replies through send_message; alice decrypts it.
     const replies: HeardMessage[] = []

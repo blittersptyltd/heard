@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { encryptAttachment, type IEncryptedFile } from 'matrix-encrypt-attachment'
+import {
+  decryptAttachment,
+  encryptAttachment,
+  type IEncryptedFile,
+} from 'matrix-encrypt-attachment'
 
 /** How many images one post may carry. Matches the web composer. */
 export const MAX_POST_IMAGES = 6
@@ -236,6 +240,73 @@ export function attachmentFromContent(value: unknown): HeardAttachment | null {
       ...(typeof info['w'] === 'number' ? { w: info['w'] } : {}),
       ...(typeof info['h'] === 'number' ? { h: info['h'] } : {}),
     },
+  }
+}
+
+/** Fetch one authorized event attachment; credentials never go to attachment-supplied URLs. */
+export async function readAttachedImage(input: {
+  content: Record<string, unknown>
+  imageIndex: number
+  encryptedEvent: boolean
+  homeserverUrl: string
+  accessToken: string
+  fetch?: typeof fetch
+  maxBytes?: number
+}): Promise<PreparedImage & { imageCount: number }> {
+  const index = z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_POST_IMAGES - 1)
+    .parse(input.imageIndex)
+  const images = Array.isArray(input.content.images)
+    ? input.content.images.slice(0, MAX_POST_IMAGES)
+    : input.content.msgtype === 'm.image'
+      ? [input.content]
+      : []
+  const attachment = attachmentFromContent(images[index])
+  if (!attachment)
+    throw new Error('heard: no image at this index; use the post or image-message event ID')
+  if (input.encryptedEvent && !attachment.file)
+    throw new Error('heard: private image is missing its encryption information')
+  const mxc = z
+    .string()
+    .regex(/^mxc:\/\/[^/?#]+\/[^/?#]+$/)
+    .parse(attachment.file?.url ?? attachment.url)
+  const [server, mediaId] = mxc.slice(6).split('/')
+  const maxBytes = input.maxBytes ?? FALLBACK_UPLOAD_LIMIT
+  if (attachment.info.size > maxBytes) throw new Error('heard: image exceeds the download limit')
+  const base = new URL(input.homeserverUrl)
+  if (!['https:', 'http:'].includes(base.protocol)) throw new Error('heard: invalid homeserver URL')
+  const url = new URL(
+    `/_matrix/client/v1/media/download/${encodeURIComponent(server!)}/${encodeURIComponent(mediaId!)}`,
+    base,
+  )
+  const response = await (input.fetch ?? fetch)(url, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!response.ok) throw new Error(`heard: image download failed (${response.status})`)
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel()
+    throw new Error('heard: image exceeds the download limit')
+  }
+  let bytes = await readBodyLimited(response, maxBytes)
+  if (attachment.file) {
+    const buffer = Uint8Array.from(bytes).buffer
+    bytes = Buffer.from(await decryptAttachment(buffer, attachment.file))
+  }
+  const mimetype = sniffMime(bytes)
+  if (!mimetype) throw new Error('heard: attachment is not a supported image')
+  const measured = measureImage(bytes, mimetype)
+  if (measured && measured.w * measured.h > 24_000_000)
+    throw new Error('heard: image exceeds the 24 megapixel viewing limit')
+  return {
+    bytes,
+    mimetype,
+    imageCount: images.length,
+    ...(measured ? { width: measured.w, height: measured.h } : {}),
   }
 }
 

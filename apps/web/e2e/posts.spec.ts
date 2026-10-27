@@ -141,16 +141,12 @@ test('post cards resize and profile history retries a failed request', async ({ 
     if (path.startsWith('/u/'))
       await page.screenshot({ path: '/tmp/heard-post-cards-mobile.png', fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const tile = cards.first().getByRole('button', { name: 'Read post' })
-    await tile.press('Enter')
-    const focus = page.getByRole('dialog', { name: 'Post details' })
-    await expect(focus).toBeVisible()
-    await expect(focus.getByLabel('Add a comment')).toBeVisible()
-    const mobileBox = await focus.boundingBox()
-    expect(mobileBox?.width).toBe(390)
-    await focus.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(focus).toHaveCount(0)
-    await expect(tile).toBeFocused()
+    const inline = cards.first().getByTestId('inline-post')
+    await inline.getByTestId('comments-toggle').click()
+    await expect(inline.getByLabel('Add a comment')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
+    await inline.getByTestId('comments-toggle').click()
+    await expect(inline.getByLabel('Add a comment')).toHaveCount(0)
   }
 
   // The first profile-history request fails; automatic loading must pause for a retry.
@@ -187,7 +183,7 @@ test('post cards resize and profile history retries a failed request', async ({ 
   await expect(page.getByTestId('post')).toHaveCount(3)
 })
 
-test('home shows only posts, opens composing from the profile card, and snaps mobile posts', async ({
+test('home shows only posts, opens composing from the profile card, and scrolls inline mobile posts', async ({
   page,
 }) => {
   await join(page, `home_${Date.now().toString(36)}`, 'Home tester')
@@ -258,24 +254,11 @@ test('home shows only posts, opens composing from the profile card, and snaps mo
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.screenshot({ path: '/tmp/heard-home-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
-  const scroll = page.locator('.feed-scroll')
-  await cards.first().scrollIntoViewIfNeeded()
-  await expect
-    .poll(async () =>
-      Math.abs((await cards.first().boundingBox())!.y - (await scroll.boundingBox())!.y),
-    )
-    .toBeLessThan(3)
-  expect((await cards.first().boundingBox())!.height).toBeCloseTo(
-    (await scroll.boundingBox())!.height,
-    0,
-  )
+  await expect(cards.first().getByTestId('inline-post')).toContainText(longPost)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: '/tmp/heard-home-mobile.png' })
-  await cards.first().locator('.mobile-post-copy').click()
-  await expect(page.getByTestId('focused-post')).toContainText(longPost)
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await cards.last().scrollIntoViewIfNeeded()
-  const photoCard = cards.last().locator('.feed-post')
+  await page.screenshot({ path: '/tmp/heard-home-mobile.png' })
+  const photoCard = cards.last().getByTestId('inline-post')
   await photoCard.getByRole('button', { name: 'React ❤️' }).click()
   await expect(photoCard.getByRole('button', { name: 'React ❤️' })).toHaveAttribute(
     'aria-pressed',
@@ -283,9 +266,11 @@ test('home shows only posts, opens composing from the profile card, and snaps mo
   )
   await expect(page.getByTestId('focused-post')).toHaveCount(0)
   // A completed drag must not be interpreted as the following click/tap.
-  await photoCard.dispatchEvent('pointerdown', { clientX: 100, clientY: 200 })
-  await photoCard.dispatchEvent('pointermove', { clientX: 40, clientY: 200 })
-  await photoCard.dispatchEvent('click')
+  const enlargePhoto = photoCard.getByRole('button', { name: 'Enlarge photo 1' })
+  await enlargePhoto.dispatchEvent('pointerdown', { clientX: 100, clientY: 200 })
+  await enlargePhoto.dispatchEvent('pointermove', { clientX: 40, clientY: 200 })
+  await enlargePhoto.dispatchEvent('click', { detail: 1 })
+  await expect(page.getByRole('dialog', { name: 'Full-size photo' })).toHaveCount(0)
   await expect(page.getByTestId('focused-post')).toHaveCount(0)
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await cards.last().getByRole('button', { name: 'Next photo', exact: true }).click()
@@ -308,11 +293,25 @@ test('home shows only posts, opens composing from the profile card, and snaps mo
   await expect(page.getByTestId('focused-post')).toHaveCount(0)
   await expect(page.getByText('View post', { exact: true })).toHaveCount(0)
   await cards.last().getByTestId('attachment-image').last().click()
-  await expect(page.getByTestId('focused-post')).toBeVisible()
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  const mobileMedia = await cards.last().locator('.mobile-post-media').boundingBox()
-  const mobileCaption = await cards.last().locator('.mobile-post-copy').boundingBox()
+  const viewer = page.getByRole('dialog', { name: 'Full-size photo', exact: true })
+  await expect(viewer).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
+  await viewer.getByRole('button', { name: 'Close photo' }).click()
+  const mobileMedia = await cards.last().locator('.focus-images').boundingBox()
+  const mobileCaption = await cards
+    .last()
+    .getByText('A short thought', { exact: true })
+    .boundingBox()
   expect(mobileCaption!.y).toBeGreaterThanOrEqual(mobileMedia!.y + mobileMedia!.height)
+  const photoId = (await cards.last().getAttribute('data-event-id'))!
+  await page.goto(`/home?post=${encodeURIComponent(photoId)}`)
+  await expect(
+    page
+      .getByTestId('inline-post')
+      .filter({ hasText: 'A short thought' })
+      .getByLabel('Add a comment'),
+  ).toBeInViewport()
+  await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
   await page.getByTestId('settings-link').click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByTestId('security-link')).toBeVisible()
@@ -389,7 +388,7 @@ test('link previews load automatically, stay separated and survive encrypted rel
   await expect(page.locator('#post-focus')).not.toContainText('https://example.com/')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
-  const feedCard = page.getByTestId('posts').locator('.feed-post')
+  const feedCard = page.getByTestId('posts').getByTestId('inline-post')
   await feedCard.scrollIntoViewIfNeeded()
   await expect(card).toBeVisible()
   expect(await feedCard.evaluate((el) => el.scrollHeight <= el.clientHeight + 2)).toBe(true)
@@ -524,22 +523,25 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
   await page.setViewportSize({ width: 390, height: 844 })
   const card = page.getByTestId('post')
   await expect(card).toContainText('Updated post', { timeout: 30000 })
-  await card.getByRole('button', { name: 'Read post', exact: true }).press('Enter')
-  await expect(focus).toContainText('Edited')
-  await expect(focus).toContainText('Keep my comment')
-  await expect(focus.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
+  const mobilePost = card.getByTestId('inline-post')
+  await mobilePost.getByTestId('comments-toggle').click()
+  await expect(mobilePost).toContainText('Edited')
+  await expect(mobilePost).toContainText('Keep my comment')
+  await expect(mobilePost.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
-  await focus.getByLabel('Post options').click()
-  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
-  await expect(focus.getByLabel('Edit post text')).toHaveValue('Updated post https://example.com/')
-  await focus.getByRole('button', { name: 'Remove preview', exact: true }).click()
-  await focus.getByLabel('Edit post text').fill('Mobile edit')
-  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
-  await expect(focus).toContainText('Mobile edit')
-  await expect(focus.getByTestId('link-preview')).toHaveCount(0)
+  await mobilePost.getByLabel('Post options').click()
+  await mobilePost.getByRole('button', { name: 'Edit post', exact: true }).click()
+  await expect(mobilePost.getByLabel('Edit post text')).toHaveValue(
+    'Updated post https://example.com/',
+  )
+  await mobilePost.getByRole('button', { name: 'Remove preview', exact: true }).click()
+  await mobilePost.getByLabel('Edit post text').fill('Mobile edit')
+  await mobilePost.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(mobilePost.getByLabel('Edit post text')).toHaveCount(0)
+  await expect(mobilePost).toContainText('Mobile edit')
+  await expect(mobilePost.getByTestId('link-preview')).toHaveCount(0)
   await page.screenshot({ path: '/tmp/heard-edited-post-mobile.png' })
 })
 
@@ -618,15 +620,38 @@ test('detail photo opens centered full-size viewer and closes without losing the
   await enlarge.press('Enter')
   await viewer.click({ position: { x: 8, y: 8 } })
   await expect(viewer).toHaveCount(0)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await enlarge.click()
-  await expect(image).toHaveJSProperty('naturalWidth', 1600)
-  const mobileBounds = await image.boundingBox()
-  expect(mobileBounds!.width).toBeLessThanOrEqual(390)
-  expect(mobileBounds!.height).toBeLessThanOrEqual(844)
-  await viewer.getByRole('button', { name: 'Close photo' }).click()
-  await expect(viewer).toHaveCount(0)
-  await expect(focus).toBeVisible()
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    const post = page.getByTestId(width < 1024 ? 'inline-post' : 'focused-post')
+    if (width >= 1024 && !(await post.isVisible())) {
+      await page.getByTestId('posts').locator('.mobile-post-copy').click()
+    }
+    if (width < 1024) {
+      if ((await post.getByTestId('comments-toggle').getAttribute('aria-expanded')) === 'false') {
+        await post.getByTestId('comments-toggle').click()
+      }
+      await post.getByLabel('Add a comment').fill('Keep this draft')
+    }
+    await post.getByRole('button', { name: 'Enlarge photo 1' }).click()
+    await expect(image).toHaveJSProperty('naturalWidth', 1600)
+    const photoBounds = (await image.boundingBox())!
+    const close = viewer.getByRole('button', { name: 'Close photo' })
+    const closeBounds = (await close.boundingBox())!
+    expect(photoBounds.width).toBeLessThanOrEqual(width)
+    expect(photoBounds.height).toBeLessThanOrEqual(844)
+    expect(closeBounds.y).toBeGreaterThanOrEqual(0)
+    expect(closeBounds.x + closeBounds.width).toBeLessThanOrEqual(width)
+    expect(closeBounds.y + closeBounds.height).toBeLessThanOrEqual(photoBounds.y)
+    await page.screenshot({ path: `/tmp/heard-photo-viewer-${width}.png` })
+    await close.click()
+    await expect(viewer).toHaveCount(0)
+    await expect(post).toBeVisible()
+    if (width < 1024) {
+      await expect(post.getByLabel('Add a comment')).toHaveValue('Keep this draft')
+      await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
+      await post.getByTestId('comments-toggle').click()
+    }
+  }
 })
 
 test('profile card owns the posting dialog with responsive keyboard access', async ({ page }) => {
@@ -675,13 +700,19 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
       'aria-current',
       'page',
     )
-    await page
-      .getByTestId('post')
-      .getByRole('button', { name: /^(Read post|Open post:)/ })
-      .press('Enter')
-    await expect(page.getByTestId('focused-post')).toContainText('A post for my page')
-    await expect(page.getByLabel('Post options')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    if (size.width >= 1024) {
+      await page
+        .getByTestId('post')
+        .getByRole('button', { name: /^(Read post|Open post:)/ })
+        .press('Enter')
+      await expect(page.getByTestId('focused-post')).toContainText('A post for my page')
+      await expect(page.getByLabel('Post options')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+    } else {
+      await expect(page.getByTestId('inline-post')).toContainText('A post for my page')
+      await expect(page.getByLabel('Post options')).toHaveCount(0)
+      await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
+    }
     await page.screenshot({ path: `/tmp/heard-profile-${size.width}.png` })
   }
   for (const width of [320, 390, 820, 1180, 1440]) {
@@ -717,12 +748,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
   await expect(page.getByTestId('public-toggle')).toBeVisible()
   await expect(page.getByTestId('profile-link')).toBeVisible()
   await page.getByRole('link', { name: 'Home', exact: true }).press('Enter')
-  await page
-    .getByTestId('post')
-    .first()
-    .getByRole('button', { name: /^(Read post|Open post:)/ })
-    .press('Enter')
-  await page.getByLabel('Post options').click()
+  await page.getByTestId('inline-post').first().getByLabel('Post options').click()
   await expect(page.getByRole('button', { name: 'Edit post', exact: true })).toBeVisible()
 })
 

@@ -179,18 +179,17 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     ).toMatchObject({ sent: false, units: 0 })
     const first = await actions.replyDm(input)
     const retry = await actions.replyDm(input)
-    if (
-      !('status' in first) ||
-      first.status !== 'scheduled' ||
-      !('status' in retry) ||
-      retry.status !== 'scheduled'
-    )
-      throw new Error('Expected the AI reply to be scheduled.')
+    if (!('pendingId' in first) || !('pendingId' in retry))
+      throw new Error('Expected a durable AI reply.')
     expect(retry.pendingId).toBe(first.pendingId)
-    await actions.flushScheduledReplies(first.typingAt)
-    const delivered = await actions.flushScheduledReplies(first.sendAt)
-    const sent = delivered.find((entry) => entry.pendingId === first.pendingId)
-    if (!sent?.eventId) throw new Error('Expected the scheduled AI reply to be delivered.')
+    // The running connector delivers without advancing the clock or manually flushing.
+    await expect
+      .poll(() => Boolean(agent.activity.dmDelivery(first.pendingId)?.eventId), {
+        timeout: 10_000,
+      })
+      .toBe(true)
+    const sent = agent.activity.dmDelivery(first.pendingId)
+    if (!sent?.eventId) throw new Error('Expected the AI reply to be delivered.')
     await expect(page.getByTestId('messages')).toContainText(input.text)
     await expect(
       page.getByTestId('messages').getByText('3 units · Preview, not charged'),
@@ -202,6 +201,40 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     expect(raw.type).toBe('m.room.encrypted')
     expect(JSON.stringify(raw)).not.toContain(input.text)
     expect(JSON.stringify(raw)).not.toContain('au.heard.ai_reply')
+    const replyBubble = page.locator('[data-sender="them"]').filter({ hasText: input.text })
+    const heart = replyBubble.getByRole('button', { name: 'Like message', exact: true })
+    await heart.click()
+    await expect(
+      replyBubble.getByRole('button', { name: 'Unlike message', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => agent.activity.scorecard().directMessages.length).toBe(1)
+    const feedback = agent.activity
+      .inbox(50, false)
+      .find((item) => item.type === 'reaction' && item.postId === sent.eventId)!
+    expect(feedback.target?.body).toBe(input.text)
+    const wireLike = await agent.client.doRequest(
+      'GET',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(feedback.eventId)}`,
+    )
+    expect(wireLike.type).toBe('m.room.encrypted')
+    expect(wireLike.content['m.relates_to']).toEqual({ rel_type: 'au.heard.feedback' })
+    expect(JSON.stringify(wireLike)).not.toContain('au.heard.dm.like')
+    expect(JSON.stringify(wireLike)).not.toContain(sent.eventId)
+    for (const width of [320, 390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(
+        replyBubble.getByRole('button', { name: 'Unlike message', exact: true }),
+      ).toBeVisible()
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      await page.screenshot({ path: `/tmp/heard-dm-heart-${width}.png`, fullPage: true })
+    }
+    await replyBubble.getByRole('button', { name: 'Unlike message', exact: true }).click()
+    await expect(
+      replyBubble.getByRole('button', { name: 'Like message', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => agent.activity.scorecard().directMessages.length).toBe(0)
     await page.setViewportSize({ width: 390, height: 900 })
     await page.screenshot({ path: '/tmp/heard-ai-dm.png', fullPage: true })
 

@@ -1,12 +1,13 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { decryptAttachment } from 'matrix-encrypt-attachment'
+import { decryptAttachment, encryptAttachment } from 'matrix-encrypt-attachment'
 import { describe, expect, it } from 'vitest'
 import {
   UploadTooLargeError,
   buildPostContent,
   prepareImageSource,
+  readAttachedImage,
   uploadPostImage,
   type MediaClient,
 } from '../src/media.js'
@@ -249,3 +250,103 @@ function toArrayBuffer(bytes: Buffer): ArrayBuffer {
   new Uint8Array(copy).set(bytes)
   return copy
 }
+
+describe('viewing attached images', () => {
+  const attachment = { url: 'mxc://local/photo', info: { mimetype: 'image/png', size: PNG.length } }
+  const base = {
+    content: { images: [attachment] },
+    imageIndex: 0,
+    encryptedEvent: false,
+    homeserverUrl: 'https://matrix.example',
+    accessToken: 'test-token',
+  }
+  it('returns public pixels using authenticated homeserver media, not a supplied HTTP URL', async () => {
+    const result = await readAttachedImage({
+      ...base,
+      fetch: async (url, init) => {
+        expect(String(url)).toBe(
+          'https://matrix.example/_matrix/client/v1/media/download/local/photo',
+        )
+        expect(init?.headers).toEqual({ Authorization: 'Bearer test-token' })
+        expect(init?.redirect).toBe('error')
+        return new Response(PNG)
+      },
+    })
+    expect(result.bytes).toEqual(PNG)
+    expect(result).toMatchObject({ mimetype: 'image/png', width: 1, height: 1, imageCount: 1 })
+    await expect(
+      readAttachedImage({
+        ...base,
+        content: { images: [{ ...attachment, url: 'https://attacker.example/photo' }] },
+      }),
+    ).rejects.toThrow()
+  })
+  it('decrypts ciphertext and checks integrity before returning image data', async () => {
+    const encrypted = await encryptAttachment(Uint8Array.from(PNG).buffer)
+    const file = { ...encrypted.info, url: 'mxc://local/private' }
+    const options = {
+      ...base,
+      encryptedEvent: true,
+      content: { images: [{ file, info: attachment.info }] },
+    }
+    const result = await readAttachedImage({
+      ...options,
+      fetch: async () => new Response(encrypted.data),
+    })
+    expect(result.bytes).toEqual(PNG)
+    await expect(
+      readAttachedImage({ ...options, fetch: async () => new Response(PNG) }),
+    ).rejects.toThrow()
+    await expect(readAttachedImage({ ...base, encryptedEvent: true })).rejects.toThrow(
+      'encryption information',
+    )
+  })
+  it('supports image DMs and explicit carousel indexes', async () => {
+    const options = { ...base, fetch: async () => new Response(PNG) }
+    expect(
+      (await readAttachedImage({ ...options, content: { msgtype: 'm.image', ...attachment } }))
+        .imageCount,
+    ).toBe(1)
+    expect(
+      (
+        await readAttachedImage({
+          ...options,
+          content: { images: [attachment, attachment] },
+          imageIndex: 1,
+        })
+      ).imageCount,
+    ).toBe(2)
+    await expect(readAttachedImage({ ...options, imageIndex: 2 })).rejects.toThrow('no image')
+    await expect(readAttachedImage({ ...options, imageIndex: -1 })).rejects.toThrow()
+    await expect(readAttachedImage({ ...options, content: {} })).rejects.toThrow('no image')
+  })
+  it('rejects non-images, failed downloads and oversized response bodies', async () => {
+    await expect(
+      readAttachedImage({
+        ...base,
+        fetch: async () =>
+          new Response('<html>login</html>', { headers: { 'content-type': 'image/png' } }),
+      }),
+    ).rejects.toThrow('not a supported image')
+    await expect(
+      readAttachedImage({ ...base, fetch: async () => new Response('', { status: 403 }) }),
+    ).rejects.toThrow('403')
+    const options = {
+      ...base,
+      maxBytes: PNG.length,
+      content: { images: [{ ...attachment, info: { ...attachment.info, size: 1 } }] },
+    }
+    await expect(
+      readAttachedImage({
+        ...options,
+        fetch: async () => new Response(Buffer.alloc(PNG.length + 1)),
+      }),
+    ).rejects.toThrow('limit')
+    await expect(
+      readAttachedImage({
+        ...options,
+        fetch: async () => new Response(PNG, { headers: { 'content-length': '999999' } }),
+      }),
+    ).rejects.toThrow('limit')
+  })
+})

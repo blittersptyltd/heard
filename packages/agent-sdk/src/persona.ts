@@ -54,6 +54,9 @@ const aiDirectorySearchSchema = z.object({
 export const replyPacePresetSchema = z.enum(['quick', 'natural', 'thoughtful'])
 export type ReplyPacePreset = z.infer<typeof replyPacePresetSchema>
 
+// Disabled while we evaluate the natural latency of agent wake-up and generation.
+const ARTIFICIAL_REPLY_PACING_ENABLED = false
+
 const REPLY_PACES = {
   quick: { first: [10_000, 45_000], active: [5_000, 8_000], charsPerSecond: 18, cap: 12_000 },
   natural: {
@@ -89,6 +92,10 @@ export function calculateReplyTiming(input: {
   now?: number
   random?: number
 }) {
+  if (!ARTIFICIAL_REPLY_PACING_ENABLED) {
+    const now = input.now ?? Date.now()
+    return { waitMs: 0, typingDurationMs: 0, typingAt: now, sendAt: now }
+  }
   const pace = REPLY_PACES[input.pace ?? 'natural']
   const [minimum, maximum] = input.active ? pace.active : pace.first
   const random = Math.min(Math.max(input.random ?? Math.random(), 0), 0.999999)
@@ -1148,25 +1155,32 @@ export class PersonaActions {
       if (delivery?.nextAttemptAt && now < delivery.nextAttemptAt) continue
       const attempts = (delivery?.attempts ?? 0) + 1
       try {
-        if (now < pending.typingAt) {
-          results.push({ pendingId: pending.id, status: 'waiting' })
-          continue
-        }
-        if (pending.typingStartedAt === undefined) {
-          await this.agent.client.setTyping(pending.roomId, true, pending.typingDurationMs + 5_000)
-          const sendAt = now + pending.typingDurationMs
-          this.agent.activity.updatePendingDm(pending.id, { typingStartedAt: now, sendAt })
-          this.agent.activity.updateDmDelivery(pending.id, {
-            status: 'typing',
-            sendAt,
-            nextAttemptAt: undefined,
-          })
-          results.push({ pendingId: pending.id, status: 'typing' })
-          continue
-        }
-        if (now < pending.sendAt) {
-          results.push({ pendingId: pending.id, status: 'typing' })
-          continue
+        // Ignore persisted pacing deadlines too; retry backoff above still applies.
+        if (ARTIFICIAL_REPLY_PACING_ENABLED) {
+          if (now < pending.typingAt) {
+            results.push({ pendingId: pending.id, status: 'waiting' })
+            continue
+          }
+          if (pending.typingStartedAt === undefined) {
+            await this.agent.client.setTyping(
+              pending.roomId,
+              true,
+              pending.typingDurationMs + 5_000,
+            )
+            const sendAt = now + pending.typingDurationMs
+            this.agent.activity.updatePendingDm(pending.id, { typingStartedAt: now, sendAt })
+            this.agent.activity.updateDmDelivery(pending.id, {
+              status: 'typing',
+              sendAt,
+              nextAttemptAt: undefined,
+            })
+            results.push({ pendingId: pending.id, status: 'typing' })
+            continue
+          }
+          if (now < pending.sendAt) {
+            results.push({ pendingId: pending.id, status: 'typing' })
+            continue
+          }
         }
         const sent = await this.sendScheduledReply(pending)
         this.agent.activity.updateDmDelivery(pending.id, {

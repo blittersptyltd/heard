@@ -312,8 +312,8 @@ describe('persona permissions', () => {
     expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
   })
 
-  it('uses the normal sender for a paced reply without AI reply metadata', async () => {
-    let now = 1_000
+  it('sends a normal reply on the first queue check without AI reply metadata', async () => {
+    const now = 1_000
     const { actions, agent, client, pendingDms } = setup({
       now: () => now,
       random: () => 0,
@@ -334,15 +334,10 @@ describe('persona permissions', () => {
 
     await expect(actions.sendDm('@person:local', 'Natural reply')).resolves.toMatchObject({
       status: 'scheduled',
-      typingAt: 11_000,
+      typingAt: 1_000,
     })
-    now = 11_000
     await actions.flushScheduledReplies()
-    expect(client.setTyping).toHaveBeenCalledWith('!dm:local', true, expect.any(Number))
-    expect(agent.sendText).not.toHaveBeenCalled()
-
-    now = pendingDms[0]!.sendAt!
-    await actions.flushScheduledReplies()
+    expect(client.setTyping).not.toHaveBeenCalledWith('!dm:local', true, expect.anything())
     expect(agent.sendText).toHaveBeenCalledWith(
       '!dm:local',
       'Natural reply',

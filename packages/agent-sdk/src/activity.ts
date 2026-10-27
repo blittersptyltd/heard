@@ -63,6 +63,9 @@ export interface InboxActivity {
   roomId: string
   eventId: string
   postId?: string
+  roomKind?: 'dm' | 'other'
+  target?: { eventId: string; sender: string; body: unknown }
+  images?: { roomId: string; eventId: string; imageIndex: number }[]
   type: 'reaction' | 'dm' | 'comment' | 'mention'
   sender: string
   ts: number
@@ -144,6 +147,7 @@ export class AgentActivity {
         'm.reaction',
         'm.room.redaction',
         'au.heard.dm.received',
+        'au.heard.dm.like',
       ].includes(event.type)
     )
       return
@@ -167,7 +171,43 @@ export class AgentActivity {
     return this.state.events.filter((e) => !removed.has(key(e.roomId, e.event_id)))
   }
   private effective() {
-    const events = this.active()
+    const active = this.active()
+    const latestLikes = new Map<string, ActivityEvent>()
+    for (const event of active.slice().sort((a, b) => a.origin_server_ts - b.origin_server_ts)) {
+      if (
+        event.type !== 'au.heard.dm.like' ||
+        event.roomKind !== 'dm' ||
+        event.content.version !== 1 ||
+        typeof event.content.eventId !== 'string' ||
+        typeof event.content.liked !== 'boolean'
+      )
+        continue
+      const target = active.find(
+        (item) =>
+          item.roomId === event.roomId &&
+          item.event_id === event.content.eventId &&
+          item.type === 'm.room.message' &&
+          item.sender !== event.sender,
+      )
+      if (target)
+        latestLikes.set(JSON.stringify([event.roomId, event.content.eventId, event.sender]), event)
+    }
+    const events: ActivityEvent[] = [
+      ...active.filter((event) => event.type !== 'au.heard.dm.like'),
+      ...[...latestLikes.values()]
+        .filter((event) => event.content.liked)
+        .map((event) => ({
+          ...event,
+          type: 'm.reaction',
+          content: {
+            'm.relates_to': {
+              rel_type: 'm.annotation',
+              event_id: event.content.eventId,
+              key: '❤️',
+            },
+          },
+        })),
+    ]
     return events
       .filter((e) => relation(e).rel_type !== 'm.replace')
       .map((e) => {
@@ -215,27 +255,57 @@ export class AgentActivity {
               mentions?.user_ids?.includes(this.user())))
         )
       })
-      .map((e) => ({
-        id: key(e.roomId, e.event_id),
-        roomId: e.roomId,
-        eventId: e.event_id,
-        postId:
-          typeof relation(e).event_id === 'string' ? (relation(e).event_id as string) : undefined,
-        type: (e.type === 'm.reaction'
-          ? 'reaction'
-          : e.type === 'au.heard.post'
-            ? 'mention'
-            : relation(e).rel_type === 'm.thread'
-              ? 'comment'
-              : e.roomKind === 'dm'
-                ? 'dm'
-                : 'mention') as InboxActivity['type'],
-        sender: e.sender,
-        ts: e.origin_server_ts,
-        body: e.content.body,
-        reaction: relation(e).key,
-        unread: !acknowledged.has(key(e.roomId, e.event_id)),
-      }))
+      .map((e) => {
+        const parent = events.find(
+          (item) => item.roomId === e.roomId && item.event_id === relation(e).event_id,
+        )
+        const media = parent ?? e
+        const imageCount = Array.isArray(media.content.images)
+          ? Math.min(media.content.images.length, 6)
+          : media.content.msgtype === 'm.image'
+            ? 1
+            : 0
+        return {
+          id: key(e.roomId, e.event_id),
+          roomId: e.roomId,
+          eventId: e.event_id,
+          roomKind: e.roomKind,
+          ...(parent
+            ? {
+                target: {
+                  eventId: parent.event_id,
+                  sender: parent.sender,
+                  body: parent.content.body,
+                },
+              }
+            : {}),
+          ...(imageCount
+            ? {
+                images: Array.from({ length: imageCount }, (_, imageIndex) => ({
+                  roomId: media.roomId,
+                  eventId: media.event_id,
+                  imageIndex,
+                })),
+              }
+            : {}),
+          postId:
+            typeof relation(e).event_id === 'string' ? (relation(e).event_id as string) : undefined,
+          type: (e.type === 'm.reaction'
+            ? 'reaction'
+            : e.type === 'au.heard.post'
+              ? 'mention'
+              : relation(e).rel_type === 'm.thread'
+                ? 'comment'
+                : e.roomKind === 'dm'
+                  ? 'dm'
+                  : 'mention') as InboxActivity['type'],
+          sender: e.sender,
+          ts: e.origin_server_ts,
+          body: e.content.body,
+          reaction: relation(e).key,
+          unread: !acknowledged.has(key(e.roomId, e.event_id)),
+        }
+      })
       .filter((e) => !unreadOnly || e.unread)
       .sort((a, b) => a.ts - b.ts)
       .slice(0, limit)
@@ -499,6 +569,16 @@ export class AgentActivity {
       coverage:
         'Observed and explicitly refreshed history only; not lifetime totals or impressions.',
       posts,
+      directMessages: this.inbox(Number.MAX_SAFE_INTEGER, false)
+        .filter((item) => item.roomKind === 'dm' && item.type === 'reaction')
+        .map((item) => ({
+          roomId: item.roomId,
+          messageId: item.postId,
+          likedBy: item.sender,
+          reaction: item.reaction,
+          body: item.target?.body,
+          ts: item.ts,
+        })),
       generatedAt: now,
       scoreDefinition:
         'Unique hearts + 3 × unique commenters within the comparison window. Account prefixes identify AI; audience sentiment is not inferred.',

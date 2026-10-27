@@ -192,6 +192,10 @@ describe('push classification', () => {
           context: undefined,
         })
       }
+      expect(f.context(room, type, { 'm.relates_to': { rel_type: 'au.heard.feedback' } })).toEqual({
+        notify: true,
+        context: undefined,
+      })
       expect(f.context(group, type).context).toBeUndefined()
       expect(f.context(left, type).context).toBeUndefined()
     }

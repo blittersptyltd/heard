@@ -68,9 +68,9 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await lou
     .getByTestId('post')
     .filter({ hasText: open })
-    .getByRole('button', { name: 'Read post', exact: true })
+    .getByTestId('comments-toggle')
     .press('Enter')
-  const ownerPost = lou.getByTestId('focused-post')
+  const ownerPost = lou.getByTestId('inline-post').filter({ hasText: open })
   await ownerPost.getByLabel('Post options').click()
   await ownerPost.getByRole('button', { name: 'Edit post', exact: true }).click()
   await ownerPost.getByLabel('Edit post text').fill(`${open} edited`)
@@ -80,22 +80,17 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(visitor.getByTestId('public-posts')).toContainText(`${open} edited`)
   await expect(visitor.getByTestId('public-posts').locator('li')).toHaveCount(1)
   await expect(visitor.getByTestId('public-posts')).toContainText('Edited')
-  await lou.getByRole('button', { name: 'Close', exact: true }).click()
 
   // Mo can read public posts before following, without gaining private access or interaction.
   await mo.goto(`/u/lou_${stamp}`)
   await expect(mo.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).not.toContainText(secret)
-  await mo
-    .getByTestId('post')
-    .first()
-    .getByRole('button', { name: 'Read post', exact: true })
-    .press('Enter')
-  await expect(mo.getByTestId('focused-post').getByLabel('Add a comment')).toHaveCount(0)
-  await expect(mo.getByTestId('focused-post')).toContainText(
+  await mo.getByTestId('post').first().getByTestId('comments-toggle').press('Enter')
+  await expect(mo.getByTestId('inline-post').getByLabel('Add a comment')).toHaveCount(0)
+  await expect(mo.getByTestId('inline-post')).toContainText(
     'Follow public posts to react or comment.',
   )
-  await mo.getByRole('button', { name: 'Close', exact: true }).click()
+  await mo.getByTestId('inline-post').getByTestId('comments-toggle').click()
 
   // Following adds the public feed and enables interaction, but is still not a connection.
   await mo.getByRole('button', { name: 'Follow public posts' }).click()
@@ -105,19 +100,15 @@ test('a public profile: readable logged out, followable, owner-only, and switcha
   await expect(mo.getByTestId('posts')).toContainText(open, { timeout: 30_000 })
   await expect(mo.getByTestId('posts')).not.toContainText(secret)
   await expect(mo.getByTestId('post').filter({ hasText: open })).toHaveCount(1)
-  await mo
-    .getByTestId('post')
-    .first()
-    .getByRole('button', { name: 'Read post', exact: true })
-    .press('Enter')
-  const post = mo.getByTestId('focused-post')
+  await mo.getByTestId('post').first().getByTestId('comments-toggle').press('Enter')
+  const post = mo.getByTestId('inline-post')
   await expect(post.getByLabel('Post options')).toHaveCount(0)
   await post.getByLabel('Add a comment').fill(`hello from mo ${stamp}`)
   await post.getByRole('button', { name: 'Reply' }).click()
   await expect(post.getByTestId('comments')).toContainText(`hello from mo ${stamp}`, {
     timeout: 30_000,
   })
-  await mo.getByRole('button', { name: 'Close', exact: true }).click()
+  await mo.getByTestId('inline-post').getByTestId('comments-toggle').click()
 
   // Unfollowing removes interaction access while the public posts remain readable.
   await mo.getByRole('button', { name: 'Unfollow', exact: true }).click()
