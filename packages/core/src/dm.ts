@@ -84,24 +84,28 @@ export function dms(client: MatrixClient): Room[] {
 
 /** Decrypted incoming DM messages after this account's latest read receipt. */
 export function unreadDmCount(client: MatrixClient): number {
+  return dms(client).reduce((count, room) => count + unreadDmRoomCount(client, room), 0)
+}
+
+/** Shared unread source for inbox rows and the navigation total. */
+export function unreadDmRoomCount(client: MatrixClient, room: Room): number {
   const userId = client.getUserId()
-  if (!userId) return 0
-  return dms(client).reduce(
-    (count, room) =>
-      count +
-      roomMessages(room).filter((message) => {
-        if (message.sender === userId) return false
-        const receipt = room.getReadReceiptForUserId(userId, true, ReceiptType.Read)
-        const localReceiptId = localReadReceipts.get(client)?.get(room.roomId)
-        return ![receipt?.eventId, localReceiptId].some(
-          (receiptId) =>
-            receiptId === message.eventId ||
-            (receiptId !== undefined &&
-              room.compareEventOrdering(message.eventId, receiptId) === -1),
-        )
-      }).length,
-    0,
+  if (
+    !userId ||
+    room.getMyMembership() !== KnownMembership.Join ||
+    heardGroupState(room)?.kind !== 'dm'
   )
+    return 0
+  const receipt = room.getReadReceiptForUserId(userId, true, ReceiptType.Read)
+  const localReceiptId = localReadReceipts.get(client)?.get(room.roomId)
+  return roomMessages(room).filter((message) => {
+    if (message.sender === userId) return false
+    return ![receipt?.eventId, localReceiptId].some(
+      (receiptId) =>
+        receiptId === message.eventId ||
+        (receiptId !== undefined && room.compareEventOrdering(message.eventId, receiptId) === -1),
+    )
+  }).length
 }
 
 /** The other person in a DM room. */

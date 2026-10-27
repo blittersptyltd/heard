@@ -5,6 +5,7 @@ export interface ConversationItem {
   name: string
   preview: string
   href: string
+  unreadCount?: number
 }
 
 /** Same conversation rows in the inbox and its responsive stories. */
@@ -24,11 +25,22 @@ export function ConversationList({ items }: { items: ConversationItem[] }) {
               {item.name.replace(/^@/, '').charAt(0).toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{item.name}</span>
+              <span className={`block truncate ${item.unreadCount ? 'font-bold' : 'font-medium'}`}>
+                {item.name}
+              </span>
               <span className="mt-1 block truncate text-sm text-gray-500 dark:text-gray-400">
                 {item.preview}
               </span>
             </span>
+            {!!item.unreadCount && (
+              <span
+                data-testid="conversation-unread"
+                aria-label={`${item.unreadCount} unread ${item.unreadCount === 1 ? 'message' : 'messages'}`}
+                className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white"
+              >
+                {item.unreadCount > 99 ? '99+' : item.unreadCount}
+              </span>
+            )}
             <span aria-hidden="true">→</span>
           </Link>
         </li>

@@ -52,4 +52,15 @@ test('push categories default to DMs and persist across reload at mobile and des
     page.getByRole('alert').filter({ hasText: 'Could not update notifications' }),
   ).toBeVisible()
   await expect(page.getByTestId('push-dms')).not.toBeChecked()
+  // A remembered opt-in is not proof the browser still has a subscription.
+  await page.addInitScript(() => {
+    // Headless mobile Chromium denies notification permission; simulate an
+    // existing opt-in, while using its real empty PushManager subscription.
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+  })
+  await page.evaluate(() => localStorage.setItem('heard.pushkey', 'expired-device-registration'))
+  await page.reload()
+  await expect(page.getByTestId('notifications-toggle')).toHaveText('Turn on')
+  await expect(page.getByText('Off for this device.', { exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('heard.pushkey'))).toBeNull()
 })

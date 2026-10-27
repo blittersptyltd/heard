@@ -166,6 +166,16 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ann.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages-badge')).toHaveText('1', { timeout: 30_000 })
   await ben.getByTestId('messages-link').click()
+  await expect(ben.getByTestId('conversation-unread')).toHaveText('1')
+  await expect(ben.getByTestId('conversation-unread')).toHaveAttribute(
+    'aria-label',
+    '1 unread message',
+  )
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await ben.setViewportSize({ width, height: 900 })
+    await expect(ben.getByTestId('conversation-unread')).toBeVisible()
+    expect(await ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
   await ben
     .getByTestId('dms')
     .getByRole('link', { name: new RegExp(`Ann ${reply}`) })
@@ -173,6 +183,10 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ben.getByTestId('messages')).toContainText(reply, { timeout: 30_000 })
   await expect(ben.getByTestId('messages-badge')).toHaveCount(0, { timeout: 30_000 })
   await expect(ben.getByTestId('message-time')).toHaveCount(2)
+  const conversationUrl = ben.url()
+  await ben.getByTestId('messages-link').click()
+  await expect(ben.getByTestId('conversation-unread')).toHaveCount(0)
+  await ben.goto(conversationUrl)
 
   // The composer remains inside the viewport at phone, tablet and desktop sizes.
   for (const width of [320, 390, 820, 1180, 1440]) {

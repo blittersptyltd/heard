@@ -92,6 +92,20 @@ test('older engines without frame callbacks still generate a poster', async ({ p
   await expectBluePoster(page.getByRole('img', { name: 'Video preview' }))
 })
 
+test('a suppressed frame callback cannot stall an otherwise decoded preview', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Hidden/paused decoders may seek successfully without a compositor callback.
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', {
+      value: () => 1,
+    })
+    Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', {
+      value: () => {},
+    })
+  })
+  await page.goto('/iframe.html?id=heard-attachment-video--public-without-poster&viewMode=story')
+  await expectBluePoster(page.getByRole('img', { name: 'Video preview' }))
+})
+
 test('poster remains usable with dark theme, reduced motion and keyboard navigation', async ({
   page,
 }, info) => {
@@ -125,3 +139,47 @@ test('no-thumbnail videos are decoded only after their card becomes visible', as
   await card.scrollIntoViewIfNeeded()
   await expectBluePoster(card.getByRole('img', { name: 'Video preview' }))
 })
+
+for (const story of ['mobile-feed', 'mobile-feed-unavailable']) {
+  test(`${story}: video space keeps the caption and actions at the bottom of the phone card`, async ({
+    page,
+  }, info) => {
+    await page.goto(`/iframe.html?id=heard-attachment-video--${story}&viewMode=story`)
+    if (story === 'mobile-feed')
+      await expectBluePoster(page.getByRole('img', { name: 'Video preview' }))
+    else await expect(page.getByText('Preview unavailable')).toBeVisible()
+    for (const width of [320, 390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      const card = page.getByRole('article', { name: 'Post by Video creator' })
+      await expect(card).toBeVisible()
+      const bounds = await card.boundingBox()
+      const actions = await card.locator('.mobile-post-actions').boundingBox()
+      expect(bounds!.y + bounds!.height - actions!.y - actions!.height).toBeLessThan(4)
+      const media = await card.getByTestId('attachment-video').boundingBox()
+      expect(media!.y + media!.height).toBeLessThanOrEqual(actions!.y)
+      if (width < 1024) expect(media!.height).toBeGreaterThan(bounds!.height * 0.5)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await page.screenshot({ path: info.outputPath(`feed-${width}.png`) })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Play video' }).click()
+    await expect(page.getByLabel('Video player')).toBeVisible()
+    if (story === 'mobile-feed')
+      await expect
+        .poll(() =>
+          page.getByLabel('Video player').evaluate((v) => (v as HTMLVideoElement).currentTime),
+        )
+        .toBeGreaterThan(0)
+    else {
+      const alert = page.getByRole('alert')
+      await expect(alert).toContainText('This browser cannot play')
+      const alertBounds = await alert.boundingBox()
+      const mediaBounds = await page.getByTestId('attachment-video').boundingBox()
+      expect(alertBounds!.y + alertBounds!.height).toBeLessThanOrEqual(
+        mediaBounds!.y + mediaBounds!.height + 1,
+      )
+    }
+  })
+}

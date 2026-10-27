@@ -28,8 +28,9 @@ export function isVideoFile(file: Pick<File, 'type' | 'name'>): boolean {
   return videoMimeType(file).startsWith('video/')
 }
 
-/** Wait for a media event and, when seeking, the decoded frame handed to the compositor.
- * `seeked` alone can precede a drawable frame in WebKit. Event APIs need a Promise bridge.
+/** Prefer a compositor frame after seeking, but don't require a callback from a hidden decoder.
+ * `seeked` plus current-frame data and two paints is the bounded fallback.
+ * Event APIs need a Promise bridge.
  */
 function waitForVideo(
   video: HTMLVideoElement,
@@ -40,6 +41,7 @@ function waitForVideo(
   return new Promise((resolve, reject) => {
     let frame: number | undefined
     let animation: number | undefined
+    let fallback: ReturnType<typeof setTimeout> | undefined
     let eventReady = false
     let frameReady = event !== 'seeked'
     function cleanup() {
@@ -48,6 +50,7 @@ function waitForVideo(
       signal.removeEventListener('abort', aborted)
       if (frame !== undefined) video.cancelVideoFrameCallback(frame)
       if (animation !== undefined) cancelAnimationFrame(animation)
+      clearTimeout(fallback)
     }
     function finish(error?: unknown) {
       cleanup()
@@ -59,16 +62,27 @@ function waitForVideo(
     }
     function ready() {
       eventReady = true
-      if (event === 'seeked' && !video.requestVideoFrameCallback) {
-        // Older engines have no frame callback. Give their compositor two paints.
-        animation = requestAnimationFrame(() => {
-          animation = requestAnimationFrame(() => {
-            frameReady = true
-            check()
-          })
-        })
+      if (event === 'seeked' && !frameReady) {
+        // Some mobile engines expose rVFC but suppress it for paused/hidden videos.
+        // Wait for drawable data, not for an optional compositor notification forever.
+        fallback = setTimeout(
+          paint,
+          typeof video.requestVideoFrameCallback === 'function' ? 250 : 0,
+        )
       }
       check()
+    }
+    function paint() {
+      animation = requestAnimationFrame(() => {
+        if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+          paint()
+          return
+        }
+        animation = requestAnimationFrame(() => {
+          frameReady = true
+          check()
+        })
+      })
     }
     function failed() {
       finish(new VideoInputError('This browser cannot play that video. Try an MP4 export.'))

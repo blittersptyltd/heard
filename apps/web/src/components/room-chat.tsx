@@ -264,31 +264,60 @@ export function RoomChat({
           {partnerTyping ? `${partnerName ?? 'They'} is replying…` : '\u00a0'}
         </p>
       ) : null}
-      <form aria-label="Compose" onSubmit={send} className="chat-composer">
-        <PhotoPicker
-          id={`chat-photo-${roomId}`}
-          testId="chat-photo-input"
-          video
-          multiple
-          disabled={sending}
-          onPick={sendPhotos}
-        />
-        <input
-          aria-label="Message"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Message"
-          autoComplete="off"
-          className="h-12 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
-        />
-        <button
-          type="submit"
-          disabled={sending || !text.trim()}
-          className="h-12 rounded-full bg-gray-900 px-5 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
-        >
-          Send
-        </button>
-      </form>
+      <ChatComposer
+        roomId={roomId}
+        text={text}
+        sending={sending}
+        onChange={setText}
+        onSubmit={send}
+        onPick={sendPhotos}
+      />
     </>
+  )
+}
+
+/** Shared composer for conversations and their responsive Storybook examples. */
+export function ChatComposer({
+  roomId,
+  text,
+  sending,
+  onChange,
+  onSubmit,
+  onPick,
+}: {
+  roomId: string
+  text: string
+  sending: boolean
+  onChange: (text: string) => void
+  onSubmit: (event: FormEvent) => void
+  onPick: (files: File[]) => void
+}) {
+  return (
+    <form aria-label="Compose" onSubmit={onSubmit} className="chat-composer">
+      <input
+        aria-label="Message"
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Message"
+        autoComplete="off"
+        className="h-12 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
+      />
+      <PhotoPicker
+        id={`chat-photo-${roomId}`}
+        testId="chat-photo-input"
+        video
+        compact
+        multiple
+        disabled={sending}
+        onPick={onPick}
+      />
+      <button
+        type="submit"
+        disabled={sending || !text.trim()}
+        className="h-12 rounded-full bg-gray-900 px-5 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+      >
+        Send
+      </button>
+    </form>
   )
 }

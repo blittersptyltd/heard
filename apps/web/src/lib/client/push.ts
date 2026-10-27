@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { disablePush, enablePush, syncPushRules, watchRooms, type HeardClient } from '@heard/core'
 import { pushPreferencesSchema, type PushPreferences } from '../push-preferences'
 
@@ -13,7 +14,7 @@ export function pushState(): PushState {
   )
     return 'unsupported'
   if (Notification.permission === 'denied') return 'denied'
-  return localStorage.getItem(KEY) ? 'on' : 'off'
+  return Notification.permission === 'granted' && localStorage.getItem(KEY) ? 'on' : 'off'
 }
 
 /**
@@ -34,6 +35,16 @@ export async function enableNotifications(heard: HeardClient): Promise<PushState
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     }))
+  await registerSubscription(heard, subscription)
+  return 'on'
+}
+
+const subscriptionResult = z.object({ pushkey: z.string().min(1), gatewayUrl: z.string().url() })
+
+async function registerSubscription(
+  heard: HeardClient,
+  subscription: PushSubscription,
+): Promise<void> {
   const json = subscription.toJSON()
   const res = await fetch('/api/push/subscribe', {
     method: 'POST',
@@ -44,14 +55,47 @@ export async function enableNotifications(heard: HeardClient): Promise<PushState
     body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
   })
   if (!res.ok) throw new Error(`subscribe_${res.status}`)
-  const { pushkey, gatewayUrl } = (await res.json()) as { pushkey: string; gatewayUrl: string }
+  if (!res.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Invalid subscription response.')
+  const { pushkey, gatewayUrl } = subscriptionResult.parse(await res.json())
   await syncPushRules(heard.matrix)
   await enablePush(heard.matrix, { pushkey, gatewayUrl, deviceName: 'heard web' })
   localStorage.setItem(KEY, pushkey)
-  return 'on'
+}
+
+const restorations = new WeakMap<HeardClient, { checkedAt: number; pending: Promise<PushState> }>()
+
+/** Reconcile opted-in devices without prompting or creating a new browser subscription. */
+export async function restoreNotifications(heard: HeardClient): Promise<PushState> {
+  const state = pushState()
+  if (state !== 'on') return state
+  const previous = restorations.get(heard)
+  if (previous && Date.now() - previous.checkedAt < 5 * 60_000) return previous.pending
+  const pending = (async (): Promise<PushState> => {
+    const registration = await navigator.serviceWorker.register('/sw.js')
+    const subscription = await registration.pushManager.getSubscription()
+    if (!subscription) {
+      localStorage.removeItem(KEY)
+      return 'off'
+    }
+    // The browser can retain a subscription after the gateway or Matrix pusher
+    // lost it. Upserting repairs both, using the same endpoint and account.
+    await registerSubscription(heard, subscription)
+    return 'on'
+  })()
+  restorations.set(heard, { checkedAt: Date.now(), pending })
+  try {
+    return await pending
+  } catch (error) {
+    restorations.delete(heard)
+    throw error
+  }
 }
 
 export async function disableNotifications(heard: HeardClient): Promise<void> {
+  // Let an in-flight repair finish before removing its registrations.
+  await restorations.get(heard)?.pending.catch(() => undefined)
+  restorations.delete(heard)
   const pushkey = localStorage.getItem(KEY)
   if (pushkey) {
     await disablePush(heard.matrix, pushkey).catch(() => undefined)
@@ -95,17 +139,13 @@ export function watchNotificationRooms(heard: HeardClient): void {
   watched.add(heard)
   let pending = false
   let running = false
-  let workerUpdated = false
   const run = async () => {
     if (running || !heard.isStarted) return
     running = true
     try {
       // Refresh previously installed workers so existing devices stop generic alerts.
       await syncPushRules(heard.matrix)
-      if (!workerUpdated && localStorage.getItem(KEY) && 'serviceWorker' in navigator) {
-        await navigator.serviceWorker.register('/sw.js')
-        workerUpdated = true
-      }
+      await restoreNotifications(heard)
     } catch {
       // Transient sync failures retry; the gateway drops unclassified events.
     } finally {
@@ -121,6 +161,9 @@ export function watchNotificationRooms(heard: HeardClient): void {
     }, 500)
   }
   watchRooms(heard.matrix, schedule)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') schedule()
+  })
   window.setInterval(schedule, 30_000)
   schedule()
 }

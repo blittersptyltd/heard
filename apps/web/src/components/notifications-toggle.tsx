@@ -6,7 +6,7 @@ import {
   disableNotifications,
   enableNotifications,
   notificationPreferences,
-  pushState,
+  restoreNotifications,
   type PushState,
 } from '@/lib/client/push'
 import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from '@/lib/push-preferences'
@@ -39,13 +39,17 @@ export function NotificationSettings({
         <div className="min-w-0 flex-1 basis-48">
           <h2 className="font-medium">Push notifications</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {state === 'unsupported'
-              ? 'On iPhone, add heard to your home screen, then open it from there to turn on notifications.'
-              : state === 'denied'
-                ? 'Blocked. Allow notifications in your browser or phone settings.'
-                : state === 'on'
-                  ? 'On for this device.'
-                  : 'Off for this device.'}
+            {loading
+              ? 'Checking notifications…'
+              : unavailable
+                ? 'Could not verify notifications on this device.'
+                : state === 'unsupported'
+                  ? 'On iPhone, add heard to your home screen, then open it from there to turn on notifications.'
+                  : state === 'denied'
+                    ? 'Blocked. Allow notifications in your browser or phone settings.'
+                    : state === 'on'
+                      ? 'On for this device.'
+                      : 'Off for this device.'}
           </p>
         </div>
         {state !== 'unsupported' && state !== 'denied' && (
@@ -113,19 +117,22 @@ export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
   useEffect(() => {
     let active = true
     async function load() {
-      setState(pushState())
       if (!heard) return
       setLoading(true)
       setLoaded(false)
       setError(null)
       try {
-        const prefs = await notificationPreferences(heard)
+        const [prefs, deviceState] = await Promise.all([
+          notificationPreferences(heard),
+          restoreNotifications(heard),
+        ])
         if (active) {
+          setState(deviceState)
           setPreferences(prefs)
           setLoaded(true)
         }
       } catch {
-        if (active) setError('Could not load notification preferences. Try again.')
+        if (active) setError('Could not check notifications. Try again.')
       } finally {
         if (active) setLoading(false)
       }

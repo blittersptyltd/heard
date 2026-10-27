@@ -347,9 +347,13 @@ function FeedPost({
           <PostImages heard={heard} images={post.images} />
         </div>
       )}
-      {post.videos?.map((video) => (
-        <AttachmentVideo key={video.file?.url ?? video.url} heard={heard} attachment={video} />
-      ))}
+      {!!post.videos?.length && (
+        <div className="mobile-post-media mobile-post-videos">
+          {post.videos.map((video) => (
+            <AttachmentVideo key={video.file?.url ?? video.url} heard={heard} attachment={video} />
+          ))}
+        </div>
+      )}
       <PostLinkPreview
         key={`${post.eventId}:${post.editedAt ?? 0}`}
         heard={heard}

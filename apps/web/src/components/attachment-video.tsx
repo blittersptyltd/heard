@@ -142,11 +142,10 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
           )}
           {!poster && !source.thumbnail && (
             <span
-              className="flex min-h-40 items-end justify-center bg-neutral-800 p-3 pb-12 text-sm text-white/80"
+              data-testid="video-preview-placeholder"
+              className="flex min-h-40 max-h-[65dvh] items-end justify-center bg-neutral-800 p-3 pb-12 text-sm text-white/80"
               style={{
-                aspectRatio:
-                  source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : '16 / 9',
-                maxHeight: '65dvh',
+                aspectRatio: `var(--video-preview-ratio, ${source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : '16 / 9'})`,
               }}
             >
               {previewFailed ? 'Preview unavailable' : 'Preparing preview…'}

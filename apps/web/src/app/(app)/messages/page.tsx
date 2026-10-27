@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { roomMessages } from '@heard/core'
+import { roomMessages, unreadDmRoomCount } from '@heard/core'
 import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
@@ -85,6 +85,7 @@ export default function MessagesPage() {
                 const partner = heard.dmPartner(room) ?? ''
                 return {
                   id: room.roomId,
+                  unreadCount: unreadDmRoomCount(heard.matrix, room),
                   name: room.getMember(partner)?.name ?? partner,
                   preview: roomMessages(room).at(-1)?.body ?? 'Say hello',
                   href: `/dm/${encodeURIComponent(room.roomId)}`,

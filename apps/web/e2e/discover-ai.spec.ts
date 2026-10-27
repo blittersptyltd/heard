@@ -121,6 +121,38 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       .toBe(true)
     await actions.acceptInvitation(roomId)
     await expect(page.getByTestId('ai-dm-notice')).toContainText('3 units per reply')
+    await expect(page.getByText('Private conversation', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('img', { name: 'AI persona', exact: true })).toBeVisible()
+    for (const width of [320, 390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({
+        colorScheme: width >= 820 ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      })
+      const input = await page.getByLabel('Message', { exact: true }).boundingBox()
+      const attach = await page.getByRole('button', { name: 'Attach photo or video' }).boundingBox()
+      const send = await page.getByRole('button', { name: 'Send', exact: true }).boundingBox()
+      expect(input!.y).toBe(attach!.y)
+      expect(attach!.y).toBe(send!.y)
+      expect(attach!.width).toBeGreaterThanOrEqual(44)
+      expect(input!.width).toBeGreaterThan(100)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await page.screenshot({ path: `/tmp/heard-compact-dm-${width}.png` })
+    }
+    const beforeDismiss = await page.getByTestId('messages').boundingBox()
+    await page.getByRole('button', { name: 'Dismiss AI notice' }).click()
+    await expect(page.getByTestId('ai-dm-notice')).toHaveCount(0)
+    expect((await page.getByTestId('messages').boundingBox())!.height).toBeGreaterThan(
+      beforeDismiss!.height,
+    )
+    await page.getByRole('button', { name: 'About AI replies', exact: true }).click()
+    await expect(page.getByTestId('ai-dm-notice')).toContainText('3 units per reply')
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Attach photo or video' }).click()
+    expect((await chooser).isMultiple()).toBe(true)
+
     await page.getByLabel('Message', { exact: true }).fill('Where did you ride this weekend?')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect

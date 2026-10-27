@@ -3,7 +3,7 @@
 import { AiDmNotice } from '@/components/ai-dm-notice'
 import { SettingsShell } from '@/components/settings-shell'
 import { useParams, useRouter } from 'next/navigation'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { heardGroupState, isPersonaUserId } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { RoomChat } from '@/components/room-chat'
@@ -14,6 +14,7 @@ export default function DmPage() {
   const roomId = decodeURIComponent(params.roomId)
   const { heard, error } = useHeard()
   const router = useRouter()
+  const [dismissedNoticeRoom, setDismissedNoticeRoom] = useState<string | null>(null)
   useRoomsVersion(heard)
   const room = heard?.matrix.getRoom(roomId) ?? null
   const shared = room ? heardGroupState(room)?.kind === 'shared' : false
@@ -33,6 +34,7 @@ export default function DmPage() {
             <span data-testid="dm-title" className="block min-w-0">
               <DmParticipantHeading
                 heard={heard}
+                onShowAiNotice={() => setDismissedNoticeRoom(null)}
                 userId={partner}
                 name={title}
                 avatarUrl={member?.getMxcAvatarUrl() ?? null}
@@ -42,7 +44,6 @@ export default function DmPage() {
             <span data-testid="dm-title">{title}</span>
           )
         }
-        intro="Private conversation"
       >
         {error ? (
           <p role="alert" className="text-sm text-red-600">
@@ -50,8 +51,13 @@ export default function DmPage() {
           </p>
         ) : null}
         {!heard && !error ? <p role="status">Connecting…</p> : null}
-        {heard && partner && isPersonaUserId(partner) && (
-          <AiDmNotice key={partner} heard={heard} userId={partner} />
+        {heard && partner && isPersonaUserId(partner) && dismissedNoticeRoom !== roomId && (
+          <AiDmNotice
+            key={partner}
+            heard={heard}
+            userId={partner}
+            onDismiss={() => setDismissedNoticeRoom(roomId)}
+          />
         )}
         {heard && room && !shared ? (
           <RoomChat
