@@ -89,7 +89,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Log in" showAppearance={false}>
+    <AuthShell title="Log in">
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
         <Field
           label="Username or email"

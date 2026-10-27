@@ -1,7 +1,6 @@
 'use client'
 
 import { HeardMark } from '@/components/heard-mark'
-import { AppearanceSelector } from '@/components/appearance'
 
 /** Shared mobile-first form primitives for the auth screens. */
 
@@ -9,15 +8,12 @@ export function AuthShell({
   title,
   intro,
   leading,
-  showAppearance = true,
   children,
 }: {
   title: string
   intro?: string
   /** Optional control above the mark, such as Back on an edit screen. */
   leading?: React.ReactNode
-  /** The light/dark switcher lives in Settings; screens like login can hide it. */
-  showAppearance?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -27,11 +23,6 @@ export function AuthShell({
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
       {children}
-      {showAppearance ? (
-        <div className="mt-8">
-          <AppearanceSelector compact />
-        </div>
-      ) : null}
     </main>
   )
 }
