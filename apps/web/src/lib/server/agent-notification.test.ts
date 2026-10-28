@@ -46,8 +46,71 @@ describe('agent notification metadata', () => {
         relation: { relType: 'm.replace', inReplyTo: false },
       }).reason,
     ).toBe('edit')
-    // event_id_only pushers (SDK agents today) carry no type: the server only knows "activity".
+    // event_id_only pushers (SDK 0.3.11 and opted-out agents) carry no type: only "activity".
     expect(notificationReason('@ai.k:h', {})).toEqual({ reason: 'activity', encrypted: null })
     expect(notificationMetadata(undefined, null)).toEqual({})
+  })
+
+  // Shapes below match what Tuwunel sends to a standard-format pusher (verified in
+  // packages/core/test/push.test.ts against a real homeserver).
+  const ME = '@ai.kirra:heardme.app'
+  const megolm = (relates?: Record<string, unknown>) => ({
+    algorithm: 'm.megolm.v1.aes-sha2',
+    ciphertext: 'AwgAEpABprivate',
+    session_id: 'session',
+    device_id: 'DEVICE',
+    ...(relates ? { 'm.relates_to': relates } : {}),
+  })
+  const classify = (type: string, content: unknown, extra: Record<string, unknown> = {}) =>
+    notificationReason(ME, { type, ...extra, ...notificationMetadata(type, content) })
+
+  it('encrypted rooms: classifies only the cleartext relation, never a mention', () => {
+    expect(classify('m.room.encrypted', megolm())).toEqual({ reason: 'activity', encrypted: true })
+    expect(
+      classify('m.room.encrypted', megolm({ rel_type: 'm.thread', event_id: '$post' })),
+    ).toEqual({ reason: 'thread', encrypted: true })
+    expect(
+      classify('m.room.encrypted', megolm({ 'm.in_reply_to': { event_id: '$mine' } })).reason,
+    ).toBe('reply')
+    expect(
+      classify('m.room.encrypted', megolm({ rel_type: 'm.replace', event_id: '$mine' })).reason,
+    ).toBe('edit')
+    expect(
+      classify(
+        'm.room.encrypted',
+        megolm({ rel_type: 'm.annotation', event_id: '$mine', key: '❤️' }),
+      ).reason,
+    ).toBe('reaction')
+    // A mention can only be confirmed by the connector after it decrypts the event.
+    expect(
+      classify('m.room.encrypted', { ...megolm(), 'm.mentions': { user_ids: [ME] } }).reason,
+    ).toBe('activity')
+  })
+
+  it('unencrypted rooms and member events: mentions, likes and invites', () => {
+    expect(classify('m.room.message', { body: 'hi', 'm.mentions': { user_ids: [ME] } })).toEqual({
+      reason: 'mention',
+      encrypted: false,
+    })
+    expect(
+      classify('m.reaction', {
+        'm.relates_to': { rel_type: 'm.annotation', event_id: '$post', key: '❤️' },
+      }).reason,
+    ).toBe('reaction')
+    expect(classify('m.room.member', { membership: 'invite' }, { user_is_target: true })).toEqual({
+      reason: 'invite',
+      encrypted: false,
+    })
+    expect(
+      classify('m.room.member', { membership: 'leave' }, { user_is_target: true }).reason,
+    ).toBe('activity')
+    expect(
+      classify('m.room.member', { membership: 'invite' }, { user_is_target: false }).reason,
+    ).toBe('activity')
+    expect(
+      notificationMetadata('m.room.member', { membership: 'invite', displayname: 'Kirra' }),
+    ).toEqual({
+      membership: 'invite',
+    })
   })
 })

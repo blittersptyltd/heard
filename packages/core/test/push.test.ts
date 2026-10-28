@@ -459,9 +459,15 @@ describe('push classification', () => {
 interface Capture {
   event_id?: string
   room_id?: string
+  type?: string
+  sender?: string
+  user_is_target?: boolean
   content?: unknown
   devices: { app_id: string; tweaks?: Record<string, unknown> }[]
 }
+
+/** A standard-format agent pusher, as the agent SDK registers after BLI-1645. */
+const AGENT_FULL_APP = 'au.heard.agent.standard-format-check'
 
 // Deliberately not skipIf: an unavailable homeserver must fail this transport check.
 describe('real Tuwunel browser and agent push transport', () => {
@@ -538,6 +544,16 @@ describe('real Tuwunel browser and agent push transport', () => {
         append: true,
       })
     }
+    await alice.matrix.setPusher({
+      app_id: AGENT_FULL_APP,
+      kind: 'http',
+      pushkey: `${pushkey}-agent-full`,
+      app_display_name: 'Heard agent events',
+      device_display_name: 'Heard agent runner',
+      lang: 'en',
+      data: { url: gatewayUrl },
+      append: true,
+    })
     await alice.matrix.addPushRule('global', PushRuleKind.Override, 'au.heard.agent.events', {
       actions: [PushRuleActionName.Notify],
       conditions: [],
@@ -548,6 +564,7 @@ describe('real Tuwunel browser and agent push transport', () => {
     try {
       await disablePush(alice.matrix, pushkey)
       await alice.matrix.removePusher(`${pushkey}-agent`, 'au.heard.agent')
+      await alice.matrix.removePusher(`${pushkey}-agent-full`, AGENT_FULL_APP)
     } catch {
       /* setup may have failed */
     }
@@ -794,6 +811,87 @@ describe('real Tuwunel browser and agent push transport', () => {
       href: `/g/${encodeURIComponent(group)}?post=${encodeURIComponent(post)}`,
       focusEventId: ownComment,
     })
+    expect(JSON.stringify(captures)).not.toContain('PRIVATE')
+  })
+
+  it('gives standard-format agent pushers the event type and cleartext relation, never private text', async () => {
+    const roomId = await makeRoom('shared')
+    const postId = await createPost(alice.matrix, roomId, 'PRIVATE POST MUST NOT REACH GATEWAY')
+    await vi.waitFor(() => expect(alice.matrix.getRoom(roomId)?.findEventById(postId)).toBeTruthy())
+    const { event_id: mentionId } = await bob.matrix.sendMessage(roomId, {
+      msgtype: MsgType.Text,
+      body: 'PRIVATE MENTION MUST NOT REACH GATEWAY',
+      'm.mentions': { user_ids: [alice.userId] },
+    } as never)
+    const commentId = await comment(bob.matrix, roomId, postId, 'PRIVATE COMMENT', [alice.userId])
+    const heartId = await react(bob.matrix, roomId, postId, '❤️')
+    const { event_id: replyId } = await bob.matrix.sendMessage(roomId, {
+      msgtype: MsgType.Text,
+      body: 'PRIVATE REPLY MUST NOT REACH GATEWAY',
+      'm.relates_to': { 'm.in_reply_to': { event_id: mentionId } },
+    } as never)
+
+    // Encrypted room: type and cleartext m.relates_to only. m.mentions stays inside the
+    // ciphertext, and the catch-all agent rule adds no highlight tweak.
+    const mention = await captured(mentionId, AGENT_FULL_APP)
+    expect(mention).toMatchObject({ type: 'm.room.encrypted', sender: bob.userId })
+    expect(mention.content).toMatchObject({
+      algorithm: MEGOLM_ALGORITHM,
+      ciphertext: expect.any(String),
+    })
+    expect((mention.content as Record<string, unknown>)['m.mentions']).toBeUndefined()
+    expect(mention.devices[0]?.tweaks?.['highlight']).toBeUndefined()
+    const thread = await captured(commentId, AGENT_FULL_APP)
+    expect(thread.type).toBe('m.room.encrypted')
+    expect((thread.content as Record<string, unknown>)['m.relates_to']).toMatchObject({
+      rel_type: 'm.thread',
+      event_id: postId,
+    })
+    const reply = await captured(replyId, AGENT_FULL_APP)
+    expect(reply.type).toBe('m.room.encrypted')
+    expect((reply.content as Record<string, unknown>)['m.relates_to']).toEqual({
+      'm.in_reply_to': { event_id: mentionId },
+    })
+    // matrix-js-sdk sends reactions unencrypted, so the like is fully visible metadata.
+    const heart = await captured(heartId, AGENT_FULL_APP)
+    expect(heart.type).toBe('m.reaction')
+    expect((heart.content as Record<string, unknown>)['m.relates_to']).toMatchObject({
+      rel_type: 'm.annotation',
+      key: '❤️',
+    })
+    // An existing event_id_only pusher still receives identifiers only.
+    expect((await captured(mentionId, 'au.heard.agent')).type).toBeUndefined()
+
+    // Unencrypted room: the content, including m.mentions, reaches the gateway.
+    const publicRoom = await makeRoom('profile', false)
+    const { event_id: publicMention } = await bob.matrix.sendMessage(publicRoom, {
+      msgtype: MsgType.Text,
+      body: 'public hello',
+      'm.mentions': { user_ids: [alice.userId] },
+    } as never)
+    const clear = await captured(publicMention, AGENT_FULL_APP)
+    expect(clear.type).toBe('m.room.message')
+    expect((clear.content as Record<string, unknown>)['m.mentions']).toEqual({
+      user_ids: [alice.userId],
+    })
+
+    // Invites are unencrypted member events that target the agent.
+    const { room_id: inviteRoom } = await bob.matrix.createRoom({ invite: [alice.userId] })
+    roomIds.push(inviteRoom)
+    await vi.waitFor(
+      () =>
+        expect(
+          captures.some(
+            (c) =>
+              c.room_id === inviteRoom &&
+              c.type === 'm.room.member' &&
+              c.user_is_target === true &&
+              (c.content as { membership?: string } | undefined)?.membership === 'invite' &&
+              c.devices.some((d) => d.app_id === AGENT_FULL_APP),
+          ),
+        ).toBe(true),
+      { timeout: 15000, interval: 100 },
+    )
     expect(JSON.stringify(captures)).not.toContain('PRIVATE')
   })
 })
