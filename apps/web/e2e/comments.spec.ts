@@ -252,7 +252,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await hal.goto('/home')
   await expect(hal.getByTestId('activity-badge')).toHaveCount(0, { timeout: 30_000 })
 
-  // A selected @ tag links to the profile, appears in Activity and has a Tagged view on their profile.
+  // A selected @ tag links to the profile, appears in Activity and on their Home feed.
   if (!(await hal.getByLabel('Share something').isVisible())) await openProfileComposer(hal)
   const taggedBody = `This one is for @ivy_${stamp}`
   await hal.getByLabel('Share something').fill(taggedBody)
@@ -267,16 +267,18 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(ivy.getByTestId('notifications').locator('li').first()).toContainText(
     'Hal mentioned you',
   )
-  // Your own profile card has no Posts/Tagged tabs; they stay on other people's profiles.
+  // Profile cards have no Posts/Tagged tabs; a Tagged view returns with feed controls (BLI-1705).
   await ivy.goto(`/u/ivy_${stamp}`)
   await expect(ivy.getByTestId('profile-tile').getByTestId('create-post')).toBeVisible()
   await expect(ivy.getByRole('tablist', { name: 'Profile posts' })).toHaveCount(0)
   await hal.goto(`/u/ivy_${stamp}`)
-  await hal.getByRole('tab', { name: /Tagged/ }).click()
-  await expect(hal.getByTestId('posts')).toContainText('This one is for Ivy', {
-    timeout: 30_000,
-  })
-  const taggedLink = hal.getByTestId('post').getByRole('link', { name: 'Ivy', exact: true })
+  await expect(hal.getByTestId('profile-tile')).toBeVisible()
+  await expect(hal.getByRole('tablist', { name: 'Profile posts' })).toHaveCount(0)
+  // The tagged post reaches Ivy's Home feed with a link to her profile.
+  await ivy.goto('/home')
+  const taggedPost = ivy.getByTestId('inline-post').filter({ hasText: 'This one is for Ivy' })
+  await expect(taggedPost).toBeVisible({ timeout: 30_000 })
+  const taggedLink = taggedPost.getByRole('link', { name: 'Ivy', exact: true })
   await expect(taggedLink).toHaveAttribute('href', `/u/ivy_${stamp}`)
 
   // Inline comments use the same explicit mention protocol as posts.
