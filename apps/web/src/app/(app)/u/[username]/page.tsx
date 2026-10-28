@@ -467,7 +467,8 @@ export default function ProfilePage() {
                 posts={displayedPosts}
                 showAuthor={activeView === 'tagged'}
                 presentation="home"
-                allowEdit={false}
+                // You post from your own profile card, so you can edit and delete your posts here too.
+                allowEdit={relation === 'self'}
                 allowEngagement={
                   activeView === 'posts' &&
                   !blockedBy &&
