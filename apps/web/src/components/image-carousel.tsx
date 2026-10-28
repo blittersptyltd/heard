@@ -1,6 +1,6 @@
 'use client'
 
-import { Children, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Children, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 /** Which slide is in view. `clientWidth` is one slide. */
 export function indexFromScroll(scrollLeft: number, clientWidth: number, count: number): number {
@@ -13,10 +13,31 @@ export function indexFromScroll(scrollLeft: number, clientWidth: number, count: 
  * One photo, full width. Two or more: a horizontal snap carousel with dots,
  * a counter, and previous/next controls. Swipe still works on touch.
  */
-export function ImageCarousel({ children }: { children: ReactNode }) {
+export function ImageCarousel({
+  children,
+  show,
+}: {
+  children: ReactNode
+  /** Jump to this slide when the object changes, e.g. the photo a full-screen viewer closed on. */
+  show?: { index: number }
+}) {
   const slides = Children.toArray(children).filter(Boolean)
   const scroller = useRef<HTMLDivElement>(null)
   const [index, setIndex] = useState(0)
+  const count = slides.length
+  const [synced, setSynced] = useState(show)
+  if (show !== synced) {
+    // Adjust during render (not in an effect) when asked to show another slide.
+    setSynced(show)
+    if (show && count > 1) setIndex(Math.max(0, Math.min(count - 1, show.index)))
+  }
+
+  useEffect(() => {
+    if (!show || count <= 1) return
+    const clamped = Math.max(0, Math.min(count - 1, show.index))
+    const el = scroller.current
+    if (el && el.clientWidth > 0) el.scrollTo({ left: clamped * el.clientWidth, behavior: 'auto' })
+  }, [show, count])
 
   if (slides.length === 0) return null
   if (slides.length === 1) {
