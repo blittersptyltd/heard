@@ -177,6 +177,16 @@ async function matrixGet(path: string, range?: string): Promise<Response> {
   })
 }
 
+/** A user's Matrix profile avatar (mxc URL), or null when unset or unreadable. */
+export async function loadProfileAvatar(userId: string): Promise<string | null> {
+  const response = await matrixGet(
+    `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/avatar_url`,
+  )
+  if (!response.ok) return null
+  const url = ((await response.json().catch(() => ({}))) as { avatar_url?: unknown }).avatar_url
+  return typeof url === 'string' && url.startsWith('mxc://') ? url : null
+}
+
 /**
  * Reads a public profile the way any authenticated non-member may: alias, state and
  * the owner's posts. Returns null when the profile is not public (or does not exist).
