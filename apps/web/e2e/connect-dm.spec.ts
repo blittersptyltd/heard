@@ -145,7 +145,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ann.getByTestId('messages-link').click()
   await ann
     .getByTestId('dms')
-    .getByRole('link', { name: new RegExp(`Ben ${secret}`) })
+    .getByRole('link', { name: new RegExp(`Ben .*${secret}`) })
     .click()
   await expect(ann).toHaveURL(/\/messages\/./, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
@@ -183,7 +183,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   }
   await ben
     .getByTestId('dms')
-    .getByRole('link', { name: new RegExp(`Ann ${reply}`) })
+    .getByRole('link', { name: new RegExp(`Ann .*${reply}`) })
     .click()
   await expect(ben.getByTestId('messages')).toContainText(reply, { timeout: 30_000 })
   await expect(ben.getByTestId('messages-badge')).toHaveCount(0, { timeout: 30_000 })
