@@ -123,17 +123,22 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   // Ben is joined automatically and can now message.
   await expect(ben.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
   await ben.getByRole('button', { name: 'Message' }).click()
-  await expect(ben).toHaveURL(/\/dm\//, { timeout: 30_000 })
+  await expect(ben).toHaveURL(/\/messages\/./, { timeout: 30_000 })
   await expect(ben.getByTestId('dm-title')).toContainText('Ann')
-  await expect(ben.getByRole('link', { name: "View Ann's profile" })).toHaveAttribute(
-    'href',
-    `/u/ann_${stamp}`,
-  )
+  // Phone: the header opens Ann's profile panel as a history entry; closing returns to the chat.
+  await ben.getByRole('button', { name: "Show Ann's profile" }).click()
+  await expect(ben).toHaveURL(/\?panel=profile$/)
+  await expect(
+    ben.getByTestId('profile-panel').getByRole('link', { name: 'View profile' }),
+  ).toHaveAttribute('href', `/u/ann_${stamp}`)
+  await ben.getByRole('button', { name: 'Close profile' }).click()
+  await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
+  await expect(ben).not.toHaveURL(/panel=profile/)
   const secret = `hello from ben ${stamp}`
   await ben.getByRole('textbox', { name: 'Message', exact: true }).fill(secret)
   await ben.getByRole('button', { name: 'Send' }).click()
   await expect(ben.getByTestId('messages')).toContainText(secret)
-  const roomId = decodeURIComponent(ben.url().split('/dm/')[1] ?? '')
+  const roomId = decodeURIComponent(ben.url().split('/messages/')[1]?.split('?')[0] ?? '')
 
   // Ann accepts the conversation and reads the message, decrypted.
   await ann.goto('/home')
@@ -142,7 +147,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     .getByTestId('dms')
     .getByRole('link', { name: new RegExp(`Ben ${secret}`) })
     .click()
-  await expect(ann).toHaveURL(/\/dm\//, { timeout: 30_000 })
+  await expect(ann).toHaveURL(/\/messages\/./, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
   await expect(ben.getByTestId('dm-message-status')).toHaveText('Read', { timeout: 30_000 })
   await ann.evaluate(async (id) => {
@@ -231,7 +236,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.goto(link)
   await ben.getByRole('button', { name: 'Message' }).click()
   await expect(ben).toHaveURL(
-    new RegExp(`/dm/${encodeURIComponent(roomId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
+    new RegExp(`/messages/${encodeURIComponent(roomId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
     { timeout: 30_000 },
   )
 

@@ -92,7 +92,9 @@ export function AppHeader({
         <Link
           href="/messages"
           data-testid="messages-link"
-          aria-current={path === '/messages' || path?.startsWith('/dm/') ? 'page' : undefined}
+          aria-current={
+            path?.startsWith('/messages') || path?.startsWith('/dm/') ? 'page' : undefined
+          }
         >
           Messages{' '}
           {messageNotices > 0 && (

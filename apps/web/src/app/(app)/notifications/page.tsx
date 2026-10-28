@@ -103,7 +103,7 @@ export default function NotificationsPage() {
         kind === 'shared'
           ? `/g/${encodeURIComponent(n.roomId)}`
           : kind === 'dm' || !owner
-            ? `/dm/${encodeURIComponent(n.roomId)}`
+            ? `/messages/${encodeURIComponent(n.roomId)}`
             : `/u/${encodeURIComponent(localpart(owner))}`
       const query = new URLSearchParams({ event: n.eventId, ...(postId ? { post: postId } : {}) })
       const label =

@@ -19,7 +19,7 @@ export default function OpenRoomPage() {
     const kind = heardGroupState(room)?.kind
     router.replace(
       kind === 'dm'
-        ? `/dm/${encodeURIComponent(roomId)}`
+        ? `/messages/${encodeURIComponent(roomId)}`
         : kind === 'shared'
           ? `/g/${encodeURIComponent(roomId)}`
           : '/home',

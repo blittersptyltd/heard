@@ -1197,3 +1197,227 @@ body {
     font-size: 1.65rem;
   }
 }
+
+/*
+ * Messages (BLI-1696): conversation list beside the chat, profile on the right.
+ * Phone < 768px: one screen at a time. Tablet 768–1199px: list + chat, profile drawer.
+ * Desktop >= 1200px: list + chat + profile column. The main navigation stays in the header.
+ */
+.messenger-shell {
+  --workspace-width: 90rem;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 1rem calc(5rem + env(safe-area-inset-bottom));
+}
+.messenger-shell > .app-header {
+  width: 100%;
+  max-width: var(--workspace-width);
+  margin-inline: auto;
+}
+.messenger-grid {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--workspace-width);
+  margin-inline: auto;
+}
+.messenger-list {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.messenger-list-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+.messenger-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.messenger-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border: 1px solid var(--workspace-border);
+  border-radius: 1rem;
+  padding: 0.75rem 1rem;
+}
+.conversation-row[aria-current='page'] {
+  background: #6366f11f;
+  box-shadow: inset 3px 0 0 #6366f1;
+}
+.messenger-thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+  touch-action: pan-y;
+}
+.messenger-thread-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 4rem;
+  border-bottom: 1px solid var(--workspace-border);
+  padding: 0.5rem 0;
+}
+.messenger-thread-header h1,
+.messenger-thread-header [data-testid='dm-title'] {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.messenger-thread-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding-top: 0.5rem;
+}
+.messenger-back,
+.messenger-panel-toggle {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+}
+.messenger-back:hover,
+.messenger-panel-toggle:hover {
+  background: #8881;
+}
+.messenger-panel-toggle {
+  display: none;
+}
+.messenger-panel-toggle[aria-expanded='true'] {
+  background: #6366f11f;
+}
+.messenger-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  text-align: center;
+}
+.messenger-shell[data-view='list'] .messenger-thread,
+.messenger-shell[data-view='chat'] .messenger-list {
+  display: none;
+}
+/* Phone: the profile covers the chat, sliding in from the right. */
+.messenger-panel {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--background);
+  padding: 0.5rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  animation: messenger-panel-in 180ms ease-out;
+  touch-action: pan-y;
+}
+.messenger-panel-backdrop {
+  display: none;
+}
+.messenger-panel-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.messenger-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+  border-bottom: 1px solid var(--workspace-border);
+}
+@keyframes messenger-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .messenger-panel {
+    animation: none;
+  }
+}
+@media (min-width: 768px) {
+  .messenger-shell {
+    padding-inline: 2rem;
+  }
+  .messenger-grid {
+    display: grid;
+    grid-template-columns: 20rem minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .messenger-list {
+    border-right: 1px solid var(--workspace-border);
+    padding-right: 1rem;
+  }
+  .messenger-shell[data-view] .messenger-thread,
+  .messenger-shell[data-view] .messenger-list {
+    display: flex;
+  }
+  .messenger-shell[data-view] .messenger-list {
+    display: block;
+  }
+  .messenger-back {
+    display: none;
+  }
+  .messenger-panel-toggle {
+    display: inline-flex;
+  }
+  /* Tablet: the profile is a drawer over the chat. */
+  .messenger-panel {
+    inset: 0 0 0 auto;
+    width: min(22rem, 90vw);
+    border-left: 1px solid var(--workspace-border);
+    box-shadow: -1rem 0 2rem #0002;
+    padding-bottom: 1rem;
+  }
+  .messenger-panel-backdrop {
+    display: block;
+    position: fixed;
+    z-index: 39;
+    inset: 0;
+    background: #0003;
+  }
+}
+@media (min-width: 1024px) {
+  .messenger-shell {
+    padding-bottom: 1rem;
+  }
+}
+@media (min-width: 1200px) {
+  .messenger-grid:has(> .messenger-panel) {
+    grid-template-columns: 20rem minmax(28rem, 1fr) 21rem;
+  }
+  /* Desktop: the profile is a third column, not an overlay. */
+  .messenger-panel {
+    position: static;
+    width: auto;
+    box-shadow: none;
+    animation: none;
+    padding: 0 0 1rem 1.5rem;
+    min-height: 0;
+  }
+  .messenger-panel-backdrop {
+    display: none;
+  }
+}

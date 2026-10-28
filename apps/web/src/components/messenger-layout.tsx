@@ -1,0 +1,87 @@
+import type { ReactNode } from 'react'
+
+/**
+ * Messages frame: the app header (main navigation) on top, then the conversation list beside
+ * the selected conversation. Pages render the thread `<main>` and, when open, the profile
+ * `<aside>` as children so the three landmarks are siblings. On phones only one screen shows:
+ * the list at /messages, the chat at /messages/[roomId].
+ */
+export function MessengerLayout({
+  header,
+  list,
+  view,
+  children,
+}: {
+  header: ReactNode
+  list: ReactNode
+  view: 'list' | 'chat'
+  children: ReactNode
+}) {
+  return (
+    <div className="messenger-shell" data-view={view}>
+      <a href="#workspace-content" className="workspace-skip">
+        Skip to content
+      </a>
+      {header}
+      <div className="messenger-grid">
+        <nav aria-label="Conversations" className="messenger-list" data-testid="messenger-list">
+          {list}
+        </nav>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** The middle column: a conversation, or the empty "Select a conversation" state. */
+export function MessengerThread({ header, children }: { header?: ReactNode; children: ReactNode }) {
+  return (
+    <main id="workspace-content" tabIndex={-1} className="messenger-thread">
+      {header ? <header className="messenger-thread-header">{header}</header> : null}
+      <div className="messenger-thread-body">{children}</div>
+    </main>
+  )
+}
+
+export function MessengerEmpty() {
+  return (
+    <MessengerThread>
+      <div className="messenger-empty" data-testid="messenger-empty">
+        <p className="text-lg font-medium">Select a conversation</p>
+        <p className="text-sm text-gray-500">Choose someone on the left to read and reply.</p>
+      </div>
+    </MessengerThread>
+  )
+}
+
+/**
+ * The profile column (desktop), drawer (tablet) or full-screen panel (phone). The heading
+ * takes focus when it opens so screen readers land on it.
+ */
+export function MessengerPanel({
+  id,
+  open,
+  onClose,
+  children,
+}: {
+  id: string
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
+  if (!open) return null
+  return (
+    <>
+      <button
+        type="button"
+        aria-hidden="true"
+        tabIndex={-1}
+        className="messenger-panel-backdrop"
+        onClick={onClose}
+      />
+      <aside id={id} aria-label="Profile" className="messenger-panel" data-testid="profile-panel">
+        {children}
+      </aside>
+    </>
+  )
+}

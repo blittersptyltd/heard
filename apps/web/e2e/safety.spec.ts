@@ -40,7 +40,7 @@ test('block, ban and report', async ({ browser, request }) => {
   await sam.getByRole('button', { name: 'Accept' }).click()
   await expect(tia.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
   await tia.getByRole('button', { name: 'Message' }).click()
-  await expect(tia).toHaveURL(/\/dm\//, { timeout: 30_000 })
+  await expect(tia).toHaveURL(/\/messages\/./, { timeout: 30_000 })
   await tia.getByLabel('Message').fill('hello sam')
   await tia.getByRole('button', { name: 'Send' }).click()
 

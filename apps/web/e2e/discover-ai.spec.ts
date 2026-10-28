@@ -113,8 +113,8 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await actions.acceptConnection(humanId)
     await expect(page.getByTestId('relation')).toHaveText(/You are connected/, { timeout: 30_000 })
     await page.getByRole('button', { name: 'Message', exact: true }).click()
-    await expect(page).toHaveURL(/\/dm\//)
-    const roomId = decodeURIComponent(page.url().split('/dm/')[1]!)
+    await expect(page).toHaveURL(/\/messages\/./)
+    const roomId = decodeURIComponent(page.url().split('/messages/')[1]!.split('?')[0]!)
     await expect
       .poll(async () =>
         (await actions.requests()).invitations.some((entry) => entry.roomId === roomId),

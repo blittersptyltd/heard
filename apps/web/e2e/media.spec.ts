@@ -113,7 +113,7 @@ for (const clip of [
       .jpeg()
       .toBuffer()
     await kim.getByRole('button', { name: 'Message' }).click()
-    await expect(kim).toHaveURL(/\/dm\//, { timeout: 30_000 })
+    await expect(kim).toHaveURL(/\/messages\/./, { timeout: 30_000 })
     await kim
       .getByTestId('chat-photo-input')
       .setInputFiles({ name: 'chat.jpg', mimeType: 'image/jpeg', buffer: chatPhoto })
@@ -123,7 +123,7 @@ for (const clip of [
     await jo.goto('/home')
     await jo.getByTestId('messages-link').click()
     await jo.getByRole('button', { name: 'Accept' }).click()
-    await expect(jo).toHaveURL(/\/dm\//, { timeout: 30_000 })
+    await expect(jo).toHaveURL(/\/messages\/./, { timeout: 30_000 })
     await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
       timeout: 30_000,
     })

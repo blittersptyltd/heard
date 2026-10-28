@@ -17,9 +17,12 @@ export interface ConversationItem {
 export function ConversationList({
   items,
   heard = null,
+  selectedId = null,
 }: {
   items: ConversationItem[]
   heard?: HeardClient | null
+  /** The open conversation, highlighted beside the chat on tablet and desktop. */
+  selectedId?: string | null
 }) {
   return items.length ? (
     <ul data-testid="dms" className="divide-y divide-gray-200 dark:divide-gray-800">
@@ -27,7 +30,8 @@ export function ConversationList({
         <li key={item.id}>
           <Link
             href={item.href}
-            className="flex min-h-20 items-center gap-4 rounded-xl px-3 py-4 hover:bg-gray-500/10 focus-visible:outline-2"
+            aria-current={item.id === selectedId ? 'page' : undefined}
+            className="conversation-row flex min-h-20 items-center gap-4 rounded-xl px-3 py-4 hover:bg-gray-500/10 focus-visible:outline-2"
           >
             <span aria-hidden="true" className="shrink-0">
               <Avatar
