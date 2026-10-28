@@ -122,7 +122,8 @@ for (const clip of [
     })
     await jo.goto('/home')
     await jo.getByTestId('messages-link').click()
-    await jo.getByRole('button', { name: 'Accept' }).click()
+    // Connected people's DM invites are accepted automatically (acceptConnectedDmInvites).
+    await jo.getByTestId('dms').getByRole('link', { name: /Kim/ }).click()
     await expect(jo).toHaveURL(/\/messages\/./, { timeout: 30_000 })
     await expect(jo.getByTestId('messages').getByTestId('attachment-image')).toHaveCount(1, {
       timeout: 30_000,
