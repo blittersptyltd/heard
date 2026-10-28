@@ -311,6 +311,45 @@ body {
 .home-action {
   border-bottom: 1px solid #d9d4cc;
 }
+/* Compact shared-group card: name and main action up top, details behind "About this group". */
+.group-header {
+  padding: 1.25rem;
+}
+.group-header-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.group-header-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #d9d4cc;
+  padding-top: 0.5rem;
+  font-size: 0.875rem;
+  color: #6b7280;
+}
+.dark .group-header-toggle {
+  border-color: #3f3a33;
+  color: #a8a29e;
+}
+@media (min-width: 640px) {
+  .group-header-row {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .group-header-action {
+    flex-shrink: 0;
+  }
+  .group-header-action [data-testid='create-post'] {
+    width: auto;
+    padding: 0 1.5rem;
+  }
+}
 .home-action summary,
 .home-action-link {
   display: flex;
