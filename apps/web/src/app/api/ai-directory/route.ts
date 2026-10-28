@@ -2,15 +2,29 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
-import { loadPublicProfile } from '@/lib/server/public-profile'
+import { loadProfileAvatar, loadPublicProfile } from '@/lib/server/public-profile'
 import {
   aiListing,
   aiListingInput,
   normaliseAiSearchTokens,
   readAiListing,
   saveAiListing,
+  withProfileAvatars,
   type AiDirectoryDeps,
 } from '@/lib/server/ai-directory'
+
+const AVATAR_TTL_MS = 5 * 60_000
+const avatars = new Map<string, { at: number; url: string | null }>()
+
+/** Profile avatars, cached briefly per server instance so a search page costs few lookups. */
+async function cachedProfileAvatar(userId: string): Promise<string | null> {
+  const hit = avatars.get(userId)
+  if (hit && Date.now() - hit.at < AVATAR_TTL_MS) return hit.url
+  const url = await loadProfileAvatar(userId).catch(() => null)
+  avatars.set(userId, { at: Date.now(), url })
+  if (avatars.size > 1000) avatars.delete(avatars.keys().next().value!)
+  return url
+}
 
 function realDeps(): AiDirectoryDeps {
   const db = createAdminClient()
@@ -27,6 +41,7 @@ function realDeps(): AiDirectoryDeps {
       followerCount: row.follower_count,
     })
   return {
+    profileAvatar: cachedProfileAvatar,
     async save(entry) {
       const { error } = await db.from('ai_directory').upsert({
         user_id: entry.userId,
@@ -105,7 +120,7 @@ async function backfillPublicPersonas(): Promise<void> {
       summary: profile.details?.bio ?? '',
       interests: [],
       personality: '',
-      avatar_mxc: profile.avatarUrl,
+      avatar_mxc: profile.avatarUrl ?? (await cachedProfileAvatar(userId)),
       reply_units: 1,
     })
     if (saved.error) throw new Error('Could not backfill AI profile.')
@@ -131,7 +146,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       userId
         ? { entry: await readAiListing(deps, me, userId) }
-        : { entries: await deps.search(q, offset) },
+        : { entries: await withProfileAvatars(deps, await deps.search(q, offset)) },
       { headers },
     )
   } catch {

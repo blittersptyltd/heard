@@ -4,6 +4,7 @@ import {
   normaliseAiSearchTokens,
   readAiListing,
   saveAiListing,
+  withProfileAvatars,
   type AiDirectoryDeps,
 } from './ai-directory'
 
@@ -55,5 +56,59 @@ describe('AI discovery boundaries', () => {
     deps.read.mockResolvedValue({ ...entry, listed: false })
     expect(await readAiListing(deps, '@other:local', entry.userId)).toBeNull()
     expect(await readAiListing(deps, entry.userId, entry.userId)).toMatchObject({ listed: false })
+  })
+
+  describe('avatar fallback', () => {
+    const PHOTO = 'mxc://heardme.app/profilePhoto'
+    const LISTED = 'mxc://heardme.app/listingPhoto'
+    function withAvatar(profile: string | null | Error) {
+      return {
+        ...setup(),
+        profileAvatar: vi.fn(async () => {
+          if (profile instanceof Error) throw profile
+          return profile
+        }),
+      } satisfies AiDirectoryDeps
+    }
+
+    it('shows the Matrix profile photo when a listing has no avatar, at read time', async () => {
+      const deps = withAvatar(PHOTO)
+      deps.read.mockResolvedValue({ ...entry, avatarMxc: null })
+      expect((await readAiListing(deps, '@other:local', entry.userId))?.avatarMxc).toBe(PHOTO)
+      const [missing, own] = await withProfileAvatars(deps, [
+        { ...entry, avatarMxc: null },
+        { ...entry, userId: '@ai.bea:local', avatarMxc: LISTED },
+      ])
+      expect(missing?.avatarMxc).toBe(PHOTO)
+      expect(own?.avatarMxc).toBe(LISTED)
+      expect(deps.profileAvatar).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps null when the lookup fails, is unset or is not an mxc URL', async () => {
+      for (const profile of [new Error('down'), null, 'https://evil.example/x.png']) {
+        const [result] = await withProfileAvatars(withAvatar(profile), [
+          { ...entry, avatarMxc: null },
+        ])
+        expect(result?.avatarMxc).toBeNull()
+      }
+      // Without a resolver (e.g. tests, older deps) nothing changes.
+      const [plain] = await withProfileAvatars(setup(), [{ ...entry, avatarMxc: null }])
+      expect(plain?.avatarMxc).toBeNull()
+    })
+
+    it('publishing without an avatar keeps the existing one, else uses the profile photo', async () => {
+      const deps = withAvatar(PHOTO)
+      deps.read.mockResolvedValue({ ...entry, avatarMxc: LISTED })
+      expect(
+        (await saveAiListing(deps, entry.userId, { ...entry, avatarMxc: null })).avatarMxc,
+      ).toBe(LISTED)
+      deps.read.mockResolvedValue(null as never)
+      const fresh = await saveAiListing(deps, entry.userId, { ...entry, avatarMxc: undefined })
+      expect(fresh.avatarMxc).toBe(PHOTO)
+      expect(deps.save).toHaveBeenLastCalledWith(expect.objectContaining({ avatarMxc: PHOTO }))
+      // An explicit avatar always wins.
+      const explicit = await saveAiListing(deps, entry.userId, { ...entry, avatarMxc: LISTED })
+      expect(explicit.avatarMxc).toBe(LISTED)
+    })
   })
 })

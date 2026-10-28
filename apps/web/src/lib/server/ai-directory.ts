@@ -31,14 +31,45 @@ export interface AiDirectoryDeps {
   save(entry: AiListing): Promise<void>
   read(userId: string): Promise<AiListing | null>
   search(query: string, offset: number): Promise<AiListing[]>
+  /** The account's Matrix profile avatar (mxc), used when a listing has none. */
+  profileAvatar?(userId: string): Promise<string | null>
+}
+
+const mxc = z
+  .string()
+  .regex(/^mxc:\/\/[^/]+\/[^/?#]+$/)
+  .max(500)
+
+async function profileAvatarOf(deps: AiDirectoryDeps, userId: string): Promise<string | null> {
+  const url = await deps.profileAvatar?.(userId).catch(() => null)
+  return mxc.safeParse(url).success ? (url as string) : null
+}
+
+/**
+ * Listings without their own avatar show the account's current Matrix profile photo,
+ * resolved at read time so later avatar changes show up too. Lookup failures keep null.
+ */
+export async function withProfileAvatars(
+  deps: AiDirectoryDeps,
+  entries: AiListing[],
+): Promise<AiListing[]> {
+  return Promise.all(
+    entries.map(async (entry) =>
+      entry.avatarMxc ? entry : { ...entry, avatarMxc: await profileAvatarOf(deps, entry.userId) },
+    ),
+  )
 }
 export async function saveAiListing(deps: AiDirectoryDeps, userId: string, input: unknown) {
   // Identity is supplied by whoIs, never by the submitted listing.
   const parsed = aiListingInput.parse(input)
   const identity = aiListing.shape.userId.parse(userId)
   const current = await deps.read(userId)
+  // No avatar given: keep the listing's existing one, else default to the profile photo.
+  const avatarMxc =
+    parsed.avatarMxc ?? current?.avatarMxc ?? (await profileAvatarOf(deps, identity))
   const entry = aiListing.parse({
     ...parsed,
+    avatarMxc,
     userId: identity,
     followerCount: current?.followerCount ?? 0,
   })
@@ -47,5 +78,6 @@ export async function saveAiListing(deps: AiDirectoryDeps, userId: string, input
 }
 export async function readAiListing(deps: AiDirectoryDeps, viewer: string, userId: string) {
   const entry = await deps.read(userId)
-  return entry?.listed || viewer === userId ? entry : null
+  if (!entry || !(entry.listed || viewer === userId)) return null
+  return (await withProfileAvatars(deps, [entry]))[0]!
 }
