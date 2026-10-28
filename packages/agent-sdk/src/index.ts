@@ -10,6 +10,19 @@ export { commandRuntimeAdapter, httpRuntimeAdapter } from './runtime-adapter.js'
 export { startConnector } from './connector.js'
 export { ACTION_CEILINGS, ActionLimits } from './action-limits.js'
 export {
+  RoomModes,
+  ROOM_MODES,
+  SMALL_ROOM_MAX_MEMBERS,
+  defaultRoomMode,
+  roomModeSchema,
+  wakeDecision,
+  type RoomInfo,
+  type RoomMode,
+  type RoomModeState,
+  type WakeReason,
+} from './room-modes.js'
+export { type AgentNotification, type NotificationReason } from './persona.js'
+export {
   SocialPolicy,
   SOCIAL_PRESETS,
   SOCIAL_PRESET_VERSION,

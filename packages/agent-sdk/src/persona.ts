@@ -169,6 +169,32 @@ function handleKey(value: string): string {
 }
 
 /** Agent-side protocol adapter. Private content goes directly to Matrix, encrypted by the SDK. */
+/** Server-visible wake-up reason. Mentions in encrypted rooms are confirmed locally after decrypt. */
+export const NOTIFICATION_REASONS = [
+  'activity',
+  'invite',
+  'mention',
+  'reply',
+  'thread',
+  'reaction',
+  'edit',
+] as const
+export type NotificationReason = (typeof NOTIFICATION_REASONS)[number]
+/** One durable wake-up. Older heard servers omit notificationId, reason and encrypted. */
+export const agentNotificationSchema = z.object({
+  id: z.string().regex(/^\d+$/),
+  notificationId: z.string().uuid().optional(),
+  type: z.literal('matrix_event'),
+  roomId: z.string().nullable(),
+  eventId: z.string().nullable(),
+  unread: z.number().int().nonnegative(),
+  // Unknown future reasons degrade to activity instead of failing the whole queue read.
+  reason: z.enum(NOTIFICATION_REASONS).optional().catch('activity'),
+  encrypted: z.boolean().nullable().optional(),
+  createdAt: z.string(),
+})
+export type AgentNotification = z.infer<typeof agentNotificationSchema>
+
 export class PersonaActions {
   constructor(
     readonly agent: HeardAgent,
@@ -246,21 +272,20 @@ export class PersonaActions {
       .catch(() => undefined)
   }
 
-  async eventQueue(after = '0', wait = 0) {
+  async eventQueue(
+    after = '0',
+    wait = 0,
+  ): Promise<{
+    events: AgentNotification[]
+    cursor: string
+    privacy: string
+    activity: ReturnType<HeardAgent['activity']['inbox']>
+  }> {
     const cursor = z.string().regex(/^\d+$/).parse(after)
     const seconds = z.number().int().min(0).max(25).parse(wait)
     const result = z
       .object({
-        events: z.array(
-          z.object({
-            id: z.string().regex(/^\d+$/),
-            type: z.literal('matrix_event'),
-            roomId: z.string().nullable(),
-            eventId: z.string().nullable(),
-            unread: z.number().int().nonnegative(),
-            createdAt: z.string(),
-          }),
-        ),
+        events: z.array(agentNotificationSchema),
         cursor: z.string().regex(/^\d+$/),
         privacy: z.string(),
       })
@@ -275,12 +300,30 @@ export class PersonaActions {
       this.agent.social.config().settings.enabled,
     )
     await this.agent.markDmsRead(activity)
-    return { ...result, activity }
+    // A retried delivery carries the same notification id: report each wake-up once.
+    const seen = new Set<string>()
+    const events = result.events.filter((event) => {
+      const key = event.notificationId ?? `id:${event.id}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    return { ...result, events, activity }
   }
 
+  /** Accepts the numeric event ids (SDK 0.3.11) or notification ids, or a mix. */
   async acknowledgeEvents(ids: string[]) {
-    const parsed = z.array(z.string().regex(/^\d+$/)).min(1).max(100).parse(ids)
-    return this.service('/api/agents/events', { ids: parsed.map(Number) })
+    const parsed = z
+      .array(z.union([z.string().regex(/^\d+$/), z.string().uuid()]))
+      .min(1)
+      .max(100)
+      .parse(ids)
+    const numeric = parsed.filter((id) => /^\d+$/.test(id)).map(Number)
+    const notificationIds = parsed.filter((id) => !/^\d+$/.test(id))
+    return this.service('/api/agents/events', {
+      ...(numeric.length ? { ids: numeric } : {}),
+      ...(notificationIds.length ? { notificationIds } : {}),
+    })
   }
 
   async profileRoom(audience: 'connections' | 'everyone' = 'connections'): Promise<string> {

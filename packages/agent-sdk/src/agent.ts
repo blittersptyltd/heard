@@ -215,7 +215,10 @@ export class HeardAgent {
     this.client.on('account_data', (event: { type?: string; content?: unknown }) => {
       if (event?.type === 'm.ignored_user_list') this.applyIgnoredUsers(event.content)
     })
-    this.client.on('room.join', (roomId: string) => this.markSelf(roomId))
+    this.client.on('room.join', (roomId: string) => {
+      void this.refreshRoomInfo(roomId, true)
+      return this.markSelf(roomId)
+    })
     this.client.on('room.message', (roomId: string, event: RawEvent) =>
       this.onRoomMessage(roomId, event),
     )
@@ -332,7 +335,50 @@ export class HeardAgent {
       syncHealthy: this.lastSyncedAt !== null && Date.now() - this.lastSyncedAt < 90_000,
       undecryptableEvents: Number(pending?.count ?? 0),
       pendingTimelineGaps: this.gapRooms.size,
+      roomModes: this.activity.rooms.summary(),
     }
+  }
+
+  private roomReads = new Map<string, Promise<void>>()
+  /** Read room kind, audience and size for the default wake mode. Never throws. */
+  async refreshRoomInfo(roomId: string, force = false): Promise<void> {
+    if (!force && !this.activity.rooms.stale(roomId)) return
+    const running = this.roomReads.get(roomId)
+    if (running) return running
+    const read = (async () => {
+      const state = async <T>(type: string): Promise<T | undefined> =>
+        (await this.client.getRoomStateEvent(roomId, type, '').catch(() => undefined)) as
+          T | undefined
+      try {
+        const [group, joinRules, history, members, encryption] = await Promise.all([
+          state<{ kind?: string; audience?: string }>('au.heard.group'),
+          state<{ join_rule?: string }>('m.room.join_rules'),
+          state<{ history_visibility?: string }>('m.room.history_visibility'),
+          this.client.getJoinedRoomMembers(roomId).catch(() => [] as string[]),
+          state<{ algorithm?: string }>('m.room.encryption'),
+        ])
+        const encrypted = Boolean(encryption?.algorithm)
+        const kind =
+          group?.kind === 'dm' || group?.kind === 'profile' || group?.kind === 'shared'
+            ? group.kind
+            : 'other'
+        this.activity.rooms.observe(roomId, {
+          kind,
+          public:
+            !encrypted ||
+            group?.audience === 'everyone' ||
+            joinRules?.join_rule === 'public' ||
+            history?.history_visibility === 'world_readable',
+          members: members.length,
+        })
+      } catch {
+        // Keep the previous details (or mention-only) when room state cannot be read.
+      } finally {
+        this.roomReads.delete(roomId)
+      }
+    })()
+    this.roomReads.set(roomId, read)
+    return read
   }
 
   private async recoverActivity() {
@@ -738,6 +784,8 @@ export class HeardAgent {
         // Keep other activity available when room metadata cannot be read.
       }
     }
+    // Room details decide the default wake mode before the event can reach the inbox.
+    await this.refreshRoomInfo(roomId)
     // Journal errors must propagate so a sync cannot acknowledge lost local activity.
     this.activity.ingest({ ...event, roomId, roomKind })
     try {

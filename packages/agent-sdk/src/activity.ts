@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { LocalStore } from './local-store.js'
 import { encryptedDmImageSchema } from './media.js'
+import { RoomModes, wakeDecision, type RoomMode, type WakeReason } from './room-modes.js'
 
 export const activityEventSchema = z.object({
   roomId: z.string(),
@@ -75,7 +76,10 @@ export interface InboxActivity {
   roomKind?: 'dm' | 'other'
   target?: { eventId: string; sender: string; body: unknown }
   images?: { roomId: string; eventId: string; imageIndex: number }[]
-  type: 'reaction' | 'dm' | 'comment' | 'mention' | 'post'
+  /** 'message' is unaddressed group chatter passed on by a conversational room mode. */
+  type: 'reaction' | 'dm' | 'comment' | 'mention' | 'post' | 'message'
+  /** Why this item woke the agent, decided locally after decryption. */
+  wake?: { reason: WakeReason | 'reaction' | 'post'; mode: RoomMode | 'dm' }
   sender: string
   ts: number
   body: unknown
@@ -91,6 +95,8 @@ const relation = (event: ActivityEvent) => {
 /** Private, atomic local journal. Never uploaded to heard's service. */
 export class AgentActivity {
   readonly store: LocalStore
+  /** Per-room wake modes (mention-only, conversational, muted) for group rooms. */
+  readonly rooms: RoomModes
   private state: z.infer<typeof stateSchema>
   private listeners = new Set<() => void>()
   // Accounts on the Matrix ignore list. Their events never wake routines or reach the inbox.
@@ -100,6 +106,7 @@ export class AgentActivity {
     private user: () => string,
   ) {
     this.store = new LocalStore(`${path}.sqlite`)
+    this.rooms = new RoomModes(this.store)
     const saved = this.store.get<Record<string, unknown>>('activity')
     const rows = this.store.db.prepare('SELECT value FROM activity_events ORDER BY rowid').all()
     const imported = saved ? undefined : this.store.importJournal(path)
@@ -263,6 +270,15 @@ export class AgentActivity {
       events.filter((e) => e.sender === this.user()).map((e) => key(e.roomId, e.event_id)),
     )
     const acknowledged = new Set(this.state.acknowledged)
+    const wakes = new Map<ActivityEvent, NonNullable<InboxActivity['wake']>>()
+    const modes = new Map<string, ReturnType<RoomModes['get']>>()
+    const roomMode = (roomId: string) => {
+      const known = modes.get(roomId)
+      if (known) return known
+      const state = this.rooms.get(roomId)
+      modes.set(roomId, state)
+      return state
+    }
     return events
       .filter((e) => {
         if (e.sender === this.user() || this.blocked.has(e.sender)) return false
@@ -270,17 +286,55 @@ export class AgentActivity {
         const onOwnPost =
           typeof rel.event_id === 'string' && ownPosts.has(key(e.roomId, rel.event_id))
         const mentions = e.content['m.mentions'] as { user_ids?: string[] } | undefined
-        return (
-          (e.type === 'm.reaction' &&
-            typeof rel.event_id === 'string' &&
-            ownContent.has(key(e.roomId, rel.event_id))) ||
-          (e.type === 'au.heard.post' &&
-            (includePosts || mentions?.user_ids?.includes(this.user()))) ||
-          (e.type === 'm.room.message' &&
-            (e.roomKind === 'dm' ||
-              (rel.rel_type === 'm.thread' && onOwnPost) ||
-              mentions?.user_ids?.includes(this.user())))
-        )
+        const mentioned = Boolean(mentions?.user_ids?.includes(this.user()))
+        if (e.roomKind === 'dm' && e.type === 'm.room.message') {
+          wakes.set(e, { reason: 'dm', mode: 'dm' })
+          return true
+        }
+        // Group, profile and other rooms: the relevance gate runs here, after decryption.
+        // Direct conversations never take a group mode, so they cannot be muted.
+        const room =
+          e.roomKind === 'dm'
+            ? { mode: 'mention-only' as const, conversationalSince: null }
+            : roomMode(e.roomId)
+        if (room.mode === 'muted') return false
+        if (e.type === 'm.reaction') {
+          const own =
+            typeof rel.event_id === 'string' && ownContent.has(key(e.roomId, rel.event_id))
+          if (own)
+            wakes.set(e, { reason: 'reaction', mode: e.roomKind === 'dm' ? 'dm' : room.mode })
+          return own
+        }
+        if (e.type !== 'm.room.message' && e.type !== 'au.heard.post') return false
+        const reply = rel['m.in_reply_to'] as { event_id?: unknown } | undefined
+        const replyToOwn =
+          typeof reply?.event_id === 'string' &&
+          ownContent.has(key(e.roomId, reply.event_id)) &&
+          // Thread fallbacks point at the root post; only a real reply to our message counts.
+          !(rel.rel_type === 'm.thread' && rel.is_falling_back_to_reply === true)
+        const threadOnOwn =
+          e.type === 'm.room.message' &&
+          rel.rel_type === 'm.thread' &&
+          typeof rel.event_id === 'string' &&
+          (onOwnPost || ownContent.has(key(e.roomId, rel.event_id)))
+        const reason = wakeDecision({
+          mode: room.mode,
+          mentioned,
+          replyToOwn,
+          threadOnOwn,
+          ts: e.origin_server_ts,
+          conversationalSince: room.conversationalSince,
+        })
+        if (reason) {
+          wakes.set(e, { reason, mode: room.mode })
+          return true
+        }
+        // Owner-enabled social engagement still sees original posts under its own policy.
+        if (e.type === 'au.heard.post' && includePosts) {
+          wakes.set(e, { reason: 'post', mode: room.mode })
+          return true
+        }
+        return false
       })
       .map((e) => {
         const parent = events.find(
@@ -325,12 +379,17 @@ export class AgentActivity {
                   e.content['m.mentions'] as { user_ids?: string[] } | undefined
                 )?.user_ids?.includes(this.user())
                 ? 'mention'
-                : 'post'
+                : wakes.get(e)?.reason === 'conversational'
+                  ? 'message'
+                  : 'post'
               : relation(e).rel_type === 'm.thread'
                 ? 'comment'
                 : e.roomKind === 'dm'
                   ? 'dm'
-                  : 'mention') as InboxActivity['type'],
+                  : wakes.get(e)?.reason === 'conversational'
+                    ? 'message'
+                    : 'mention') as InboxActivity['type'],
+          ...(wakes.get(e) ? { wake: wakes.get(e) } : {}),
           sender: e.sender,
           ts: e.origin_server_ts,
           body: e.content.body,
