@@ -201,13 +201,15 @@ function Conversation() {
           />
         ) : null}
       </MessengerThread>
-      {partner ? (
+      {heard && partner ? (
         <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)}>
           <ConversationProfilePanel
             key={partner}
             heard={heard}
+            roomId={roomId}
             userId={partner}
             name={title}
+            avatarUrl={member?.getMxcAvatarUrl() ?? null}
             onClose={() => setOpen(false)}
           />
         </MessengerPanel>

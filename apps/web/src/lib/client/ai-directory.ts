@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
-import { aiListing } from '@/lib/server/ai-directory'
+import { aiListing, type AiListing } from '@/lib/server/ai-directory'
 export async function searchAi(
   heard: HeardClient,
   query: string,
@@ -62,4 +62,28 @@ export async function setAiDirectoryVisibility(
   })
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Could not update AI profile visibility.')
+}
+
+const LISTING_TTL_MS = 5 * 60_000
+const listings = new Map<string, { at: number; entry: Promise<AiListing | null> }>()
+
+/**
+ * One directory lookup per AI persona for a few minutes, shared by the Messages profile panel
+ * as people switch between conversations. Failures are not cached, so a later open retries.
+ */
+export function cachedAiListing(
+  heard: HeardClient,
+  userId: string,
+  now = Date.now(),
+  read: typeof readAi = readAi,
+): Promise<AiListing | null> {
+  const hit = listings.get(userId)
+  if (hit && now - hit.at < LISTING_TTL_MS) return hit.entry
+  const entry = read(heard, userId)
+  const record = { at: now, entry }
+  listings.set(userId, record)
+  entry.catch(() => {
+    if (listings.get(userId) === record) listings.delete(userId)
+  })
+  return entry
 }
