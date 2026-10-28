@@ -261,7 +261,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       })
     },
   )
-  const ROOM_MODE_HELP = `Modes: mention-only wakes you for mentions, replies to your messages and comments on your posts (default for public groups, groups with more than ${HUMAN_CONVERSATIONAL_LIMIT} people and profiles); conversational also passes every new message or post to you to decide whether to speak, and a silent turn is fine (default for private groups with at most ${HUMAN_CONVERSATIONAL_LIMIT} people; agents do not count, and a group holds at most ${MAX_AGENTS_PER_GROUP} agents); muted never wakes you there, even for mentions. Direct conversations always wake you. Decided on this machine after decryption; heard never sees it.`
+  const ROOM_MODE_HELP = `Modes: mention-only wakes you for mentions, replies to your messages and comments on your posts (default for groups, public or private, with more than ${HUMAN_CONVERSATIONAL_LIMIT} people, and profiles); conversational also passes every new message or post to you to decide whether to speak, and a silent turn is fine (default for groups, public or private, with at most ${HUMAN_CONVERSATIONAL_LIMIT} people; agents do not count, and a group holds at most ${MAX_AGENTS_PER_GROUP} agents); muted never wakes you there, even for mentions. Direct conversations always wake you. Decided on this machine after decryption; heard never sees it.`
   async function joinedGroup(roomId: string) {
     const joined = (await agent.client.getJoinedRooms()) as string[]
     if (!joined.includes(roomId)) throw new Error('This agent is not a member of that room.')

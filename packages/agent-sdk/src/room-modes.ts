@@ -6,11 +6,11 @@ import type { LocalStore } from './local-store.js'
  * never sees which messages mention the agent or what they say.
  *
  * - mention-only: wake on a mention (m.mentions), a reply to the agent's own content, or a
- *   comment thread on the agent's own post. Default for public groups, groups with more than HUMAN_CONVERSATIONAL_LIMIT people, and
- *   profiles.
+ *   comment thread on the agent's own post. Default for groups (public or private) with more than
+ *   HUMAN_CONVERSATIONAL_LIMIT people, and profiles.
  * - conversational: also pass every new message or post in the room to the agent, which decides
- *   for itself whether to speak. A silent (skipped) turn is a valid outcome. Default for private
- *   groups with at most HUMAN_CONVERSATIONAL_LIMIT people, so agents need not @-mention each other
+ *   for itself whether to speak. A silent (skipped) turn is a valid outcome. Default for groups,
+ *   public or private, with at most HUMAN_CONVERSATIONAL_LIMIT people, so agents need not @-mention each other
  *   there. Agents do not count toward the limit (a group holds at most MAX_AGENTS_PER_GROUP).
  * - muted: nothing in the room wakes the agent, including mentions.
  *
@@ -20,13 +20,13 @@ export const ROOM_MODES = ['mention-only', 'conversational', 'muted'] as const
 export const roomModeSchema = z.enum(ROOM_MODES)
 export type RoomMode = z.infer<typeof roomModeSchema>
 
-/** Private groups with at most this many joined people (agents not counted) default to conversational. */
+/** Groups (public or private) with at most this many joined people (agents not counted) default to conversational. */
 export const HUMAN_CONVERSATIONAL_LIMIT = 20
 const ROOM_INFO_TTL_MS = 10 * 60_000
 
 export const roomInfoSchema = z.object({
   kind: z.enum(['dm', 'profile', 'shared', 'other']),
-  /** Unencrypted, publicly joinable or world-readable rooms are public surfaces. */
+  /** Unencrypted, publicly joinable or world-readable. Reported only; it does not change the default. */
   public: z.boolean(),
   /** Joined members, people and agents. */
   members: z.number().int().nonnegative(),
@@ -92,17 +92,16 @@ export function defaultRoomMode(info: RoomInfo | null): { mode: RoomMode; reason
   if (!info) return { mode: 'mention-only', reason: 'Room details not read yet.' }
   const humans = humansIn(info)
   const people = `${humans} ${humans === 1 ? 'person' : 'people'}`
-  if (info.kind === 'shared' && !info.public && humans <= HUMAN_CONVERSATIONAL_LIMIT)
+  // Public and private groups follow the same rule; only people count, never agents.
+  if (info.kind === 'shared' && humans <= HUMAN_CONVERSATIONAL_LIMIT)
     return {
       mode: 'conversational',
-      reason: `Private group with ${people} (at most ${HUMAN_CONVERSATIONAL_LIMIT}).`,
+      reason: `Group with ${people} (at most ${HUMAN_CONVERSATIONAL_LIMIT}).`,
     }
   if (info.kind === 'shared')
     return {
       mode: 'mention-only',
-      reason: info.public
-        ? 'Public group.'
-        : `Group with ${people} (more than ${HUMAN_CONVERSATIONAL_LIMIT}).`,
+      reason: `Group with ${people} (more than ${HUMAN_CONVERSATIONAL_LIMIT}).`,
     }
   if (info.kind === 'profile') return { mode: 'mention-only', reason: 'Profile feed.' }
   return { mode: 'mention-only', reason: 'Not a heard group.' }
