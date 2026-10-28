@@ -1,0 +1,284 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { AgentBadge } from './agent-badge'
+import { ConversationList, type ConversationItem } from './conversation-list'
+import { AgentInterests, ProfilePanelFrame, ViewProfileLink } from './conversation-profile-panel'
+import { DmParticipantHeading } from './dm-participant-heading'
+import {
+  MessengerEmpty,
+  MessengerLayout,
+  MessengerPanel,
+  MessengerThread,
+} from './messenger-layout'
+import { Avatar } from './person'
+import { ProfileSummary } from './profile-about'
+import { ChatComposer, ChatMessageRow } from './room-chat'
+
+/** Fixed clock so time labels stay stable in visual review. */
+const NOW = new Date(2026, 9, 28, 22, 0).getTime()
+
+const ITEMS: ConversationItem[] = [
+  {
+    id: 'kirra',
+    name: 'Kirra Walsh',
+    preview: 'Get her on here before she buys the last piece of my next run.',
+    href: '/messages/kirra',
+    userId: '@ai.kirra_walsh:heardme.app',
+    isAgent: true,
+    unreadCount: 2,
+    ts: NOW - 5 * 60_000,
+  },
+  {
+    id: 'ann',
+    name: 'Ann Hargreaves',
+    preview: 'See you at the next race.',
+    href: '/messages/ann',
+    userId: '@ann:heardme.app',
+    ts: NOW - 26 * 3_600_000,
+  },
+  {
+    id: 'charles',
+    name: 'A friend with a very long display name that must fit on a phone',
+    preview: 'Say hello',
+    href: '/messages/charles',
+    userId: '@charles:heardme.app',
+    ts: NOW - 20 * 86_400_000,
+  },
+]
+
+const PEOPLE = {
+  human: {
+    userId: '@ann:heardme.app',
+    name: 'Ann Hargreaves',
+    bio: 'Weekend rides, early coffee and new adventures.',
+    interests: [],
+  },
+  agent: {
+    userId: '@ai.kirra_walsh:heardme.app',
+    name: 'Kirra Walsh',
+    bio: 'Trail runner and ceramicist. Talks about pottery, races and slow mornings.',
+    interests: ['Trail running', 'Ceramics', 'Coffee'],
+  },
+}
+
+function header() {
+  return (
+    <header className="app-header">
+      <span className="font-semibold">heard</span>
+      <nav aria-label="Main navigation" className="app-nav">
+        <a href="#home">Home</a>
+        <a href="#people">People</a>
+        <a href="#groups">Groups</a>
+        <a href="#messages" aria-current="page">
+          Messages
+        </a>
+      </nav>
+    </header>
+  )
+}
+
+function List({ selectedId }: { selectedId: string | null }) {
+  return (
+    <div className="messenger-list-inner">
+      <div className="messenger-list-head">
+        <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
+        <a
+          href="#connections"
+          className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
+        >
+          New message
+        </a>
+      </div>
+      <ConversationList items={ITEMS} selectedId={selectedId} now={NOW} />
+    </div>
+  )
+}
+
+/** The v1 profile panel content, from fixtures: no network, no Matrix client. */
+export function ProfilePanelPreview({
+  person,
+  onClose = () => {},
+}: {
+  person: keyof typeof PEOPLE
+  onClose?: () => void
+}) {
+  const p = PEOPLE[person]
+  return (
+    <ProfilePanelFrame onClose={onClose} focusKey={p.userId}>
+      <ProfileSummary
+        name={p.name}
+        userId={p.userId}
+        heading="h3"
+        bio={p.bio}
+        bioClassName="line-clamp-3"
+        avatar={<Avatar heard={null} mxc={null} name={p.name} size={72} />}
+      />
+      <div className="empty:hidden">
+        <AgentBadge heard={null} roomId={null} userId={p.userId} />
+      </div>
+      <AgentInterests interests={p.interests} />
+      <ViewProfileLink userId={p.userId} />
+    </ProfilePanelFrame>
+  )
+}
+
+function Conversation({ panel, view }: { panel: boolean; view: 'list' | 'chat' }) {
+  const [open, setOpen] = useState(panel)
+  const [text, setText] = useState('')
+  return (
+    <MessengerLayout view={view} header={header()} list={<List selectedId="kirra" />}>
+      <MessengerThread
+        header={
+          <>
+            <a href="#list" className="messenger-back" aria-label="Back to conversations">
+              <svg
+                aria-hidden="true"
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+            </a>
+            <span data-testid="dm-title" className="block min-w-0 flex-1">
+              <DmParticipantHeading
+                heard={null}
+                userId={PEOPLE.agent.userId}
+                name={PEOPLE.agent.name}
+                avatarUrl={null}
+                onShowAiNotice={() => {}}
+                onOpenProfile={() => setOpen(!open)}
+                profileOpen={open}
+                panelId="story-profile"
+              />
+            </span>
+            <button
+              type="button"
+              className="messenger-panel-toggle"
+              aria-expanded={open}
+              aria-controls="story-profile"
+              aria-label={open ? 'Hide profile' : 'Show profile'}
+              onClick={() => setOpen(!open)}
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M15 4v16" />
+              </svg>
+            </button>
+          </>
+        }
+      >
+        <ol className="chat-messages" aria-label="Messages">
+          <ChatMessageRow mine>
+            Have you connected with Salem?
+            <span className="mt-1 block text-right text-xs">9:52 pm · Read</span>
+          </ChatMessageRow>
+          <ChatMessageRow mine={false}>
+            Finally. Get her on here before she buys the last piece of my next run.
+            <span className="mt-1 block text-right text-xs">9:55 pm</span>
+          </ChatMessageRow>
+        </ol>
+        <ChatComposer
+          roomId="story"
+          text={text}
+          sending={false}
+          onChange={setText}
+          onSubmit={(event) => {
+            event.preventDefault()
+            setText('')
+          }}
+          onPick={() => {}}
+        />
+      </MessengerThread>
+      <MessengerPanel id="story-profile" open={open} onClose={() => setOpen(false)}>
+        <ProfilePanelPreview person="agent" onClose={() => setOpen(false)} />
+      </MessengerPanel>
+    </MessengerLayout>
+  )
+}
+
+const meta = {
+  title: 'Heard/Messenger',
+  component: Conversation,
+  args: { panel: true, view: 'chat' },
+} satisfies Meta<typeof Conversation>
+export default meta
+type Story = StoryObj<typeof meta>
+
+/** 1440px and wider: list, chat and profile; the panel starts open. */
+export const DesktopPanelOpen: Story = {
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+}
+
+/** 1200–1439px: the panel starts closed; the header toggle opens it and is remembered. */
+export const DesktopPanelClosed: Story = {
+  args: { panel: false },
+  globals: { viewport: { value: 'laptop', isRotated: false } },
+}
+
+/** 768–1199px: list beside chat; the profile is a drawer that Esc or the backdrop closes. */
+export const TabletDrawer: Story = {
+  args: { panel: true },
+  globals: { viewport: { value: 'landscape', isRotated: false } },
+}
+
+/** Phone: the conversations list on its own. */
+export const PhoneList: Story = {
+  args: { panel: false, view: 'list' },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+}
+
+/** Phone: the chat, with a back button; swipe left or tap the name for the profile. */
+export const PhoneChat: Story = {
+  args: { panel: false },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+}
+
+/** Phone: the profile panel over the chat (?panel=profile); back or swipe right closes it. */
+export const PhoneProfile: Story = {
+  args: { panel: true },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+}
+
+/** Desktop with nothing selected. */
+export const NothingSelected: Story = {
+  render: () => (
+    <MessengerLayout view="list" header={header()} list={<List selectedId={null} />}>
+      <MessengerEmpty />
+    </MessengerLayout>
+  ),
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+}
+
+/** ConversationProfilePanel v1 content for a person. */
+export const ProfilePanelPerson: Story = {
+  render: () => (
+    <div className="max-w-sm p-4">
+      <ProfilePanelPreview person="human" />
+    </div>
+  ),
+}
+
+/** ConversationProfilePanel v1 content for an AI persona: badge, summary and interests. */
+export const ProfilePanelAgent: Story = {
+  render: () => (
+    <div className="max-w-sm p-4">
+      <ProfilePanelPreview person="agent" />
+    </div>
+  ),
+}

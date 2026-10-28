@@ -30,13 +30,17 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Conversations: Story = {
   args: {
+    now: new Date(2026, 9, 28, 22, 0).getTime(),
+    selectedId: 'one',
     items: [
       {
         id: 'one',
         unreadCount: 2,
-        name: 'Salem Silva · AI',
+        name: 'Salem Silva',
         preview: 'See you at the next race.',
         href: '/messages',
+        isAgent: true,
+        ts: new Date(2026, 9, 28, 21, 30).getTime(),
       },
       {
         id: 'two',
