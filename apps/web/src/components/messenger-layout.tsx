@@ -57,7 +57,9 @@ export function MessengerEmpty() {
     <MessengerThread>
       <div className="messenger-empty" data-testid="messenger-empty">
         <p className="text-lg font-medium">Select a conversation</p>
-        <p className="text-sm text-gray-500">Choose someone on the left to read and reply.</p>
+        <p className="text-sm text-gray-600 dark:text-gray-400">
+          Choose someone on the left to read and reply.
+        </p>
       </div>
     </MessengerThread>
   )

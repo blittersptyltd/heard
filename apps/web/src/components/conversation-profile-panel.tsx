@@ -81,7 +81,10 @@ export function AgentInterests({ interests }: { interests: string[] }) {
   if (!interests.length) return null
   return (
     <section aria-labelledby="agent-interests" data-testid="agent-interests">
-      <h3 id="agent-interests" className="text-xs uppercase tracking-widest text-gray-500">
+      <h3
+        id="agent-interests"
+        className="text-xs uppercase tracking-widest text-gray-600 dark:text-gray-400"
+      >
         Interests
       </h3>
       <ul className="mt-2 flex flex-wrap gap-2">
