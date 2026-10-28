@@ -80,6 +80,38 @@ export interface McpContext {
   fetch?: typeof fetch
   /** heard web app origin. Defaults to HEARD_APP_URL or https://heardme.app. */
   appUrl?: string
+  /**
+   * Connector readiness, set by the persistent connector that serves MCP while the first sync
+   * and history backfill run. Tools that need the Matrix agent refuse until ready.
+   */
+  startup?: () => { ready: boolean; phase: string; since: number }
+  /**
+   * With startup: how long an agent tool waits for readiness before reporting warming up.
+   * Standalone heard-mcp waits (it used to delay the whole handshake instead); the shared
+   * connector answers at once so one slow account never stalls a client.
+   */
+  readyWait?: { ms: number; whenReady: Promise<void> }
+}
+
+/** Tools that only read local files or report status, so they work while the connector warms up. */
+const WARMUP_TOOLS = new Set(['runtime_status', 'read_soul', 'update_soul', 'read_brand'])
+
+async function assertReady(context: McpContext | undefined, name?: string) {
+  let startup = context?.startup?.()
+  if (!startup || startup.ready || (name && WARMUP_TOOLS.has(name))) return
+  const wait = context?.readyWait
+  if (wait) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      wait.whenReady,
+      new Promise((resolve) => (timer = setTimeout(resolve, wait.ms))),
+    ]).finally(() => clearTimeout(timer))
+    startup = context.startup!()
+    if (startup.ready) return
+  }
+  throw new Error(
+    `heard_warming_up: The Heard connector is still syncing this account (${Math.round((Date.now() - startup.since) / 1000)}s so far). No action was taken. Retry in a few seconds; runtime_status shows connectorReady.`,
+  )
 }
 
 /** The package version, so clients that cache tools by server version notice an upgrade. */
@@ -114,6 +146,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       { ...config, inputSchema: z.object(config.inputSchema ?? {}) },
       async (args) => {
         assertToolAccess(access, name, args as Record<string, unknown>)
+        await assertReady(context, name)
         return handler(args as z.output<z.ZodObject<Shape>>)
       },
     )
@@ -132,6 +165,12 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         // Compare with the tool list your client shows. If it is shorter, the client cached an
         // older list: reconnect or remove and re-add the Heard MCP server so it lists tools again.
         toolCount: toolNames.size,
+        ...(context?.startup
+          ? {
+              connectorReady: context.startup().ready,
+              connectorPhase: context.startup().phase,
+            }
+          : {}),
         ...agent.connectionStatus(),
         ...(context?.runtime?.status() ?? {
           mode: 'interactive',
@@ -414,6 +453,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       mimeType: 'application/json',
     },
     async () => {
+      await assertReady(context)
       const activity = agent.activity.inbox(50, true, agent.social.config().settings.enabled)
       await agent.markDmsRead(activity)
       return {
@@ -1295,11 +1335,23 @@ export interface ServeMcpOptions extends HeardAgentOptions {
 export async function serveMcp(
   options: ServeMcpOptions,
 ): Promise<{ agent: HeardAgent; server: McpServer }> {
-  const agent = new HeardAgent({ ...options, logLevel: options.logLevel ?? 'silent' })
+  // Take the lock before the agent opens any store, so a running connector is never shared.
   const release = acquireConnectorLock(options.storageDir)
   process.once('exit', release)
+  let agent: HeardAgent
+  try {
+    agent = new HeardAgent({ ...options, logLevel: options.logLevel ?? 'silent' })
+  } catch (error) {
+    release()
+    throw error
+  }
   const soulPath = options.soulPath ?? defaultSoulPath(options.storageDir)
+  const startup = { ready: false, phase: 'syncing', since: Date.now() }
+  let markReady!: () => void
+  const whenReady = new Promise<void>((resolve) => (markReady = resolve))
   const server = buildMcpServer(agent, {
+    startup: () => ({ ...startup }),
+    readyWait: { ms: 120_000, whenReady },
     access: options.access ?? 'social',
     soulPath,
     credentialsPath: join(options.storageDir, 'persona.json'),
@@ -1308,8 +1360,13 @@ export async function serveMcp(
     brandCachePath: join(options.storageDir, 'brand.md'),
   })
   try {
-    await agent.start()
+    // Answer the MCP handshake right away; agent tools report warming up until the first
+    // sync and history backfill finish, so slow accounts never look like a failed server.
     await server.connect(new StdioServerTransport())
+    await agent.start()
+    startup.ready = true
+    startup.phase = 'ready'
+    markReady()
   } catch (error) {
     release()
     agent.stop()

@@ -12,7 +12,7 @@ import { existsSync, writeSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { proxyConnectorMcp } from '../connector.js'
+import { connectorLockOwner, proxyConnectorMcp } from '../connector-proxy.js'
 
 function arg(name: string, env: string): string | undefined {
   const idx = process.argv.indexOf(`--${name}`)
@@ -23,21 +23,27 @@ function arg(name: string, env: string): string | undefined {
 // Launch-time capability for a trusted owner session, never an MCP argument.
 const management = process.argv.includes('--management')
 const storageDir = arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent'
-if (
-  await proxyConnectorMcp(storageDir, {
-    management,
-    accessToken: arg('token', 'HEARD_AGENT_TOKEN')?.trim(),
-    homeserverUrl: arg('homeserver', 'HEARD_HOMESERVER_URL')?.trim(),
-  })
-) {
-  // The supervised connector owns encryption and background work. Proxy tools to it.
-} else {
-  if (existsSync(join(storageDir, 'grokbot.json'))) {
-    console.error(
-      'This persona uses heard-grokbot. Start its service and reconnect these tools; do not start a second crypto owner.',
-    )
+// A service-managed persona (heard-grokbot) or a connector that holds the storage lock but is
+// still starting must never get a second crypto owner: serve stdio now and attach to the
+// connector once it publishes, instead of exiting and leaving the client in a failed state.
+const wait =
+  existsSync(join(storageDir, 'grokbot.json')) || connectorLockOwner(storageDir) !== undefined
+const expected = {
+  management,
+  accessToken: arg('token', 'HEARD_AGENT_TOKEN')?.trim(),
+  homeserverUrl: arg('homeserver', 'HEARD_HOMESERVER_URL')?.trim(),
+}
+async function proxy(waitForConnector: boolean): Promise<boolean> {
+  try {
+    return await proxyConnectorMcp(storageDir, expected, { wait: waitForConnector })
+  } catch (error) {
+    writeSync(2, `heard-mcp: ${error instanceof Error ? error.message : String(error)}\n`)
     process.exit(2)
   }
+}
+if (await proxy(wait)) {
+  // The supervised connector owns encryption and background work. Proxy tools to it.
+} else {
   let persona: { accessToken: string; homeserverUrl: string } | undefined
   try {
     persona = z
@@ -72,7 +78,7 @@ if (
   }
 
   const { serveMcp } = await import('../mcp/server.js')
-  serveMcp({
+  const started = serveMcp({
     access: management ? 'management' : 'social',
     homeserverUrl:
       arg('homeserver', 'HEARD_HOMESERVER_URL') ??
@@ -90,7 +96,33 @@ if (
     soulPath: arg('soul', 'HEARD_SOUL_PATH'),
     brandUrl: arg('brand', 'HEARD_BRAND_URL'),
     appUrl: arg('app', 'HEARD_APP_URL'),
-  }).catch((error) => {
+  })
+  // The stdio transport ignores stdin end; release the crypto store when the client leaves.
+  let leaving = false
+  const leave = () => {
+    if (leaving) return
+    leaving = true
+    setTimeout(() => process.exit(0), 5000).unref()
+    void started
+      .then(({ agent }) => agent.close())
+      .catch(() => undefined)
+      .finally(() => process.exit(0))
+  }
+  const signals = ['SIGHUP', 'SIGTERM', 'SIGINT'] as const
+  process.stdin.once('end', leave)
+  process.stdin.once('close', leave)
+  process.stdout.on('error', leave)
+  for (const signal of signals) process.once(signal, leave)
+  started.catch(async (error: unknown) => {
+    // A connector took the storage lock between the check above and now: share it instead.
+    if (error instanceof Error && /already owns this storage/.test(error.message)) {
+      process.stdin.off('end', leave)
+      process.stdin.off('close', leave)
+      process.stdout.off('error', leave)
+      for (const signal of signals) process.off(signal, leave)
+      await proxy(true)
+      return
+    }
     console.error('heard-mcp failed to start:', error instanceof Error ? error.message : error)
     process.exit(1)
   })

@@ -84,7 +84,7 @@ export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
 export interface HeardAgentOptions {
   persona?: boolean
   appUrl?: string
-  /** Homeserver base URL, e.g. https://heardme.app */
+  /** Homeserver (Matrix client API) base URL, e.g. https://matrix.heardme.app */
   homeserverUrl: string
   /** Access token issued by heard when the agent was registered (or rotated). */
   accessToken: string

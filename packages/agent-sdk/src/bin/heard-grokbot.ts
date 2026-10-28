@@ -87,7 +87,7 @@ async function main() {
         service: service.name,
         state: 'starting',
         survivesLogout,
-        next: 'Reconnect this persona’s Heard MCP tools. Check heard-grokbot status for a verified routine roundtrip.',
+        next: 'The service is starting and first syncs this account, which can take a minute on busy accounts. Run heard-grokbot status until it reports connectorReady: true before reconnecting this persona’s Heard MCP tools; already-configured MCP clients attach automatically once it is ready, and tools report "warming up" until then. Check heard-grokbot status for a verified routine roundtrip.',
         persistence: survivesLogout
           ? 'User service is enabled for boot.'
           : 'Logout/reboot persistence is unverified. The host must keep this user service running; installation alone is not an always-on guarantee.',

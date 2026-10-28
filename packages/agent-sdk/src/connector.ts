@@ -1,11 +1,8 @@
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
+import { mkdir, rename, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { z } from 'zod'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { buildMcpServer, type ServeMcpOptions } from './mcp/server.js'
 import { HeardAgent } from './agent.js'
 import { AgentRuntime, type RuntimeAdapter } from './runtime.js'
@@ -13,108 +10,74 @@ import { acquireConnectorLock } from './connector-lock.js'
 import { GrokBotRuntime } from './grokbot.js'
 import { defaultSoulPath } from './soul.js'
 
-const connectionSchema = z.object({
-  url: z.string().url(),
-  token: z.string().min(32),
-  pid: z.number().int().positive(),
-  homeserverUrl: z.string().url(),
-  matrixTokenHash: z.string().length(64),
-})
+export {
+  proxyConnectorMcp,
+  readConnection,
+  connectorLockOwner,
+  ConnectorConflictError,
+  type ConnectorConnection,
+  type ConnectorExpectation,
+  type ProxyOptions,
+} from './connector-proxy.js'
 
-/** Stdio compatibility for runners whose MCP tools should use the supervised listener. */
-export async function proxyConnectorMcp(
-  directory: string,
-  expected?: { accessToken?: string; homeserverUrl?: string; management?: boolean },
-): Promise<boolean> {
-  let connection: z.infer<typeof connectionSchema>
-  try {
-    connection = connectionSchema.parse(
-      JSON.parse(
-        await readFile(
-          join(directory, expected?.management ? 'connector-management.json' : 'connector.json'),
-          'utf8',
-        ),
-      ),
-    )
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
+export interface ConnectorLimits {
+  /** Concurrent MCP sessions. At the cap the longest-idle session is evicted. Default 256. */
+  maxSessions?: number
+  /** Close sessions with no open request or stream for this long. Default 30 minutes. */
+  sessionIdleMs?: number
+}
+
+function envNumber(name: string): number | undefined {
+  const value = Number(process.env[name])
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function sendError(res: ServerResponse, status: number, message: string, code = -32000) {
+  if (res.headersSent) {
+    res.end()
+    return
   }
-  const url = new URL(connection.url)
-  if (
-    (expected?.accessToken &&
-      createHash('sha256').update(expected.accessToken).digest('hex') !==
-        connection.matrixTokenHash) ||
-    (expected?.homeserverUrl &&
-      expected.homeserverUrl.replace(/\/$/, '') !== connection.homeserverUrl.replace(/\/$/, ''))
-  )
-    throw new Error(
-      'Configured credentials conflict with the running Heard connector. Use the correct storage directory for this account.',
-    )
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
-    throw new Error('Invalid local connector address.')
-  try {
-    process.kill(connection.pid, 0)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
-    throw error
-  }
-  const local = new StdioServerTransport()
-  const remote = new StreamableHTTPClientTransport(url, {
-    requestInit: { headers: { Authorization: `Bearer ${connection.token}` } },
-  })
-  local.onmessage = (message) => {
-    void remote.send(message).catch(() => process.exit(1))
-  }
-  remote.onmessage = (message) => {
-    void local.send(message).catch(() => process.exit(1))
-  }
-  let closing = false
-  const close = async () => {
-    if (closing) return
-    closing = true
-    await remote.terminateSession().catch(() => undefined)
-    await remote.close()
-  }
-  local.onclose = () => {
-    void close()
-  }
-  process.once('SIGTERM', () => {
-    void close().finally(() => process.exit(0))
-  })
-  process.once('SIGINT', () => {
-    void close().finally(() => process.exit(0))
-  })
-  remote.onclose = () => {
-    void local.close()
-  }
-  local.onerror = remote.onerror = () => {
-    console.error('Heard local connector connection failed.')
-    process.exitCode = 1
-  }
-  await remote.start()
-  await local.start()
-  return true
+  res
+    .writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    .end(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }))
 }
 
 /** Single account daemon: Matrix sync, background tasks and local authenticated MCP. */
 type AdapterFactory = RuntimeAdapter | ((agent: HeardAgent) => RuntimeAdapter)
-export async function startConnector(options: ServeMcpOptions, adapter?: AdapterFactory) {
+export async function startConnector(
+  options: ServeMcpOptions,
+  adapter?: AdapterFactory,
+  limits: ConnectorLimits = {},
+) {
   await mkdir(options.storageDir, { recursive: true, mode: 0o700 })
+  // One crypto-store owner per storage directory, held before anything opens the stores.
   const release = acquireConnectorLock(options.storageDir)
   try {
-    return await startOwnedConnector(options, adapter, release)
+    return await startOwnedConnector(options, adapter, release, limits)
   } catch (error) {
     release()
     throw error
   }
 }
 
+interface Session {
+  transport: StreamableHTTPServerTransport
+  management: boolean
+  close: () => Promise<void>
+  /** Open HTTP requests, including standing SSE streams. */
+  active: number
+  lastActive: number
+}
+
 async function startOwnedConnector(
   options: ServeMcpOptions,
   adapterFactory: AdapterFactory | undefined,
   release: () => void,
+  limits: ConnectorLimits,
 ) {
+  const maxSessions = limits.maxSessions ?? envNumber('HEARD_CONNECTOR_MAX_SESSIONS') ?? 256
+  const sessionIdleMs =
+    limits.sessionIdleMs ?? envNumber('HEARD_CONNECTOR_SESSION_IDLE_MS') ?? 30 * 60_000
   const agent = new HeardAgent(options)
   const adapter = typeof adapterFactory === 'function' ? adapterFactory(agent) : adapterFactory
   const runtime = new AgentRuntime(agent.activity, adapter, {
@@ -122,12 +85,46 @@ async function startOwnedConnector(
   })
   const token = randomBytes(32).toString('base64url')
   const managementToken = randomBytes(32).toString('base64url')
-  const sessions = new Map<
-    string,
-    { transport: StreamableHTTPServerTransport; management: boolean; close: () => Promise<void> }
-  >()
+  const sessions = new Map<string, Session>()
+  // Listening starts before the first sync and history backfill so MCP clients can connect
+  // (initialize, tools/list) while a busy account catches up. Agent tools wait for `ready`.
+  const startup = { ready: false, phase: 'syncing' as 'syncing' | 'ready', since: Date.now() }
   let connectionFile = ''
   let managementFile = ''
+
+  const closeSession = async (id: string) => {
+    const session = sessions.get(id)
+    if (!session) return
+    sessions.delete(id)
+    await session.close().catch(() => undefined)
+  }
+  const evictIdle = () => {
+    let oldest: [string, Session] | undefined
+    for (const entry of sessions)
+      if (entry[1].active === 0 && (!oldest || entry[1].lastActive < oldest[1].lastActive))
+        oldest = entry
+    if (!oldest) return false
+    void closeSession(oldest[0])
+    return true
+  }
+  const track = (session: Session, res: ServerResponse) => {
+    session.active++
+    session.lastActive = Date.now()
+    res.once('close', () => {
+      session.active--
+      session.lastActive = Date.now()
+    })
+  }
+  const sweeper = setInterval(
+    () => {
+      const now = Date.now()
+      for (const [id, session] of sessions)
+        if (session.active === 0 && now - session.lastActive > sessionIdleMs) void closeSession(id)
+    },
+    Math.min(60_000, Math.max(250, Math.floor(sessionIdleMs / 2))),
+  )
+  sweeper.unref()
+
   const server = createServer(async (req, res) => {
     try {
       const received = Buffer.from(req.headers.authorization ?? '')
@@ -138,13 +135,16 @@ async function startOwnedConnector(
         received.length !== expected.length ||
         !timingSafeEqual(received, expected)
       ) {
-        res.writeHead(401).end()
+        sendError(res, 401, 'Unauthorized')
         return
       }
       if (req.url === '/health' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(
           JSON.stringify({
             userId: agent.userId,
+            connectorReady: startup.ready,
+            connectorPhase: startup.phase,
+            sessions: sessions.size,
             ...agent.connectionStatus(),
             ...runtime.status(),
           }),
@@ -152,21 +152,28 @@ async function startOwnedConnector(
         return
       }
       if (req.url !== '/mcp' && !management) {
-        res.writeHead(404).end()
+        sendError(res, 404, 'Not found')
         return
       }
       const session = req.headers['mcp-session-id']
       if (typeof session === 'string') {
         const existing = sessions.get(session)
         if (!existing || existing.management !== management) {
-          res.writeHead(404).end()
+          // Expired, evicted, or from a previous connector process: the client re-initializes.
+          sendError(res, 404, 'Session not found. Initialize a new MCP session.', -32001)
           return
         }
+        track(existing, res)
         await existing.transport.handleRequest(req, res)
         return
       }
-      if (req.method !== 'POST' || sessions.size >= 16) {
-        res.writeHead(400).end()
+      if (req.method !== 'POST') {
+        sendError(res, 400, 'Missing Mcp-Session-Id header. Initialize with POST first.')
+        return
+      }
+      if (sessions.size >= maxSessions && !evictIdle()) {
+        res.setHeader('Retry-After', '5')
+        sendError(res, 503, `All ${maxSessions} MCP sessions are busy. Retry shortly.`)
         return
       }
       const mcp = buildMcpServer(agent, {
@@ -178,29 +185,64 @@ async function startOwnedConnector(
         appUrl: options.appUrl,
         runtime,
         grokBot: adapter instanceof GrokBotRuntime ? adapter : undefined,
+        startup: () => ({ ...startup }),
       })
+      const entry: Session = {
+        transport: undefined as unknown as StreamableHTTPServerTransport,
+        management,
+        close: () => mcp.close(),
+        active: 0,
+        lastActive: Date.now(),
+      }
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, management, close: () => mcp.close() })
+          sessions.set(id, entry)
         },
         onsessionclosed: async (id) => {
-          const session = sessions.get(id)
-          sessions.delete(id)
-          await session?.close()
+          await closeSession(id)
         },
       })
+      entry.transport = transport
+      track(entry, res)
       await mcp.connect(transport)
       await transport.handleRequest(req, res)
       if (!transport.sessionId) await mcp.close()
     } catch {
-      if (!res.headersSent) res.writeHead(503).end()
-      else res.end()
+      sendError(res, 503, 'Connector request failed.')
     }
   })
   server.requestTimeout = 150_000
+
+  const publish = async (path: string, value: unknown) => {
+    // Atomic replace: a proxy never reads a half-written connection file.
+    const temporary = `${path}.${process.pid}.tmp`
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
+    await rename(temporary, path)
+  }
+  const matrixTokenHash = createHash('sha256').update(options.accessToken).digest('hex')
+  let port = 0
+  const publishAll = async () => {
+    connectionFile = join(options.storageDir, 'connector.json')
+    await publish(connectionFile, {
+      url: `http://127.0.0.1:${port}/mcp`,
+      token,
+      pid: process.pid,
+      homeserverUrl: options.homeserverUrl,
+      matrixTokenHash,
+      ready: startup.ready,
+    })
+    managementFile = join(options.storageDir, 'connector-management.json')
+    await publish(managementFile, {
+      url: `http://127.0.0.1:${port}/management/mcp`,
+      token: managementToken,
+      pid: process.pid,
+      homeserverUrl: options.homeserverUrl,
+      matrixTokenHash,
+      ready: startup.ready,
+    })
+  }
   try {
-    await agent.start()
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(0, '127.0.0.1', () => {
@@ -210,37 +252,20 @@ async function startOwnedConnector(
     })
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Connector failed to listen.')
-    connectionFile = join(options.storageDir, 'connector.json')
-    await writeFile(
-      connectionFile,
-      JSON.stringify({
-        url: `http://127.0.0.1:${address.port}/mcp`,
-        token,
-        pid: process.pid,
-        homeserverUrl: options.homeserverUrl,
-        matrixTokenHash: createHash('sha256').update(options.accessToken).digest('hex'),
-      }),
-      { mode: 0o600 },
-    )
-    managementFile = join(options.storageDir, 'connector-management.json')
-    await writeFile(
-      managementFile,
-      JSON.stringify({
-        url: `http://127.0.0.1:${address.port}/management/mcp`,
-        token: managementToken,
-        pid: process.pid,
-        homeserverUrl: options.homeserverUrl,
-        matrixTokenHash: createHash('sha256').update(options.accessToken).digest('hex'),
-      }),
-      { mode: 0o600 },
-    )
+    port = address.port
+    await publishAll()
+    await agent.start()
+    startup.ready = true
+    startup.phase = 'ready'
+    await publishAll()
     runtime.start()
     return {
       agent,
       runtime,
       async stop() {
+        clearInterval(sweeper)
         await runtime.stop()
-        for (const session of sessions.values()) await session.close()
+        for (const id of [...sessions.keys()]) await closeSession(id)
         server.closeAllConnections()
         await new Promise<void>((resolve) => server.close(() => resolve()))
         await agent.close()
@@ -250,11 +275,15 @@ async function startOwnedConnector(
       },
     }
   } catch (error) {
-    await runtime.stop()
-    await agent.close()
-    server.close()
+    clearInterval(sweeper)
+    // Unpublish first so proxies stop routing here while the stores close.
     if (connectionFile) await unlink(connectionFile).catch(() => undefined)
     if (managementFile) await unlink(managementFile).catch(() => undefined)
+    for (const id of [...sessions.keys()]) await closeSession(id)
+    server.closeAllConnections()
+    server.close()
+    await runtime.stop()
+    await agent.close()
     release()
     throw error
   }

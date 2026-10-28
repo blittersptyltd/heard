@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { grokBotConfigSchema } from './grokbot.js'
+import { connectorLockOwner } from './connector-proxy.js'
 
 export async function readGrokBotAccount(storageDir: string) {
   try {
@@ -133,6 +134,13 @@ export async function grokBotStatus(storageDir: string) {
     // Never echo the config or credential-bearing connection file.
     return (await response.json()) as Record<string, unknown>
   } catch {
+    if (connectorLockOwner(storageDir))
+      return {
+        state: 'starting',
+        connectorReady: false,
+        runnerReady: false,
+        next: 'The connector is starting. Check status again shortly; MCP tools attach automatically once it reports connectorReady: true.',
+      }
     return {
       state: 'not_running',
       runnerReady: false,
