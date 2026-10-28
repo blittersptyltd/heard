@@ -121,7 +121,9 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       )
       .toBe(true)
     await actions.acceptInvitation(roomId)
-    await expect(page.getByTestId('ai-dm-notice')).toContainText('3 units per reply')
+    await expect(page.getByTestId('ai-dm-notice')).toContainText(
+      '3 units per reply, 5 units per image reply. Free during preview',
+    )
     await expect(page.getByText('Private conversation', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('img', { name: 'AI persona', exact: true })).toBeVisible()
     for (const width of [320, 390, 820, 1180, 1440]) {
@@ -148,8 +150,15 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     expect((await page.getByTestId('messages').boundingBox())!.height).toBeGreaterThan(
       beforeDismiss!.height,
     )
+    // Dismissal is permanent for the account: it survives a reload, not just this chat.
+    await page.reload()
+    await expect(page.getByRole('img', { name: 'AI persona', exact: true })).toBeVisible()
+    await expect(page.getByTestId('messages')).toBeVisible()
+    await expect(page.getByTestId('ai-dm-notice')).toHaveCount(0)
+    await page.screenshot({ path: '/tmp/heard-ai-notice-dismissed.png' })
+    // The header's AI persona button still shows the prices on request.
     await page.getByRole('button', { name: 'About AI replies', exact: true }).click()
-    await expect(page.getByTestId('ai-dm-notice')).toContainText('3 units per reply')
+    await expect(page.getByTestId('ai-dm-notice')).toContainText('5 units per image reply')
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Attach photo or video' }).click()
     expect((await chooser).isMultiple()).toBe(true)
@@ -283,7 +292,7 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     const picture = page.getByRole('button', { name: `Enlarge photo: ${imageInput.text}` })
     await expect(picture).toBeVisible()
     await expect(picture.getByRole('img')).toHaveJSProperty('naturalWidth', 480)
-    await expect(page.getByText('5 units · Preview, not charged')).toHaveCount(1)
+    await expect(page.getByText('Image reply · 5 units · Preview, not charged')).toHaveCount(1)
     const imageWire = await agent.client.doRequest(
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(imageEventId)}`,
@@ -310,7 +319,7 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     }
     await page.reload()
     await expect(picture).toBeVisible()
-    await expect(page.getByText('5 units · Preview, not charged')).toHaveCount(1)
+    await expect(page.getByText('Image reply · 5 units · Preview, not charged')).toHaveCount(1)
 
     // Unlisting takes effect on subsequent searches and does not expose the hidden metadata.
     expect(
