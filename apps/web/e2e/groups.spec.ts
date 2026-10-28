@@ -148,11 +148,15 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
 
   // Creator updates rules; a member must accept the new version before posting.
+  // Rules live in the collapsed "About this group" section.
+  await cara.getByTestId('group-about-toggle').click()
   await cara.getByText('Edit group rules', { exact: true }).click()
   await cara.getByLabel('Rules (optional)').fill('Be kind. Keep family photos private. No spam.')
   await cara.getByRole('button', { name: 'Save rules' }).click()
   await dan.reload()
   await expect(dan.getByLabel('Share something')).toHaveCount(0)
+  await expect(dan.getByTestId('rules-prompt')).toBeVisible()
+  await dan.getByRole('button', { name: 'Review rules' }).click()
   await expect(
     dan.getByText('Be kind. Keep family photos private. No spam.', { exact: true }),
   ).toBeVisible()

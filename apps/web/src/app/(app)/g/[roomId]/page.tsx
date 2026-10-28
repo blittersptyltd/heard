@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { acceptGroupHistory, roomPosts, watchRoom, loadOlder, type HeardPost } from '@heard/core'
@@ -12,6 +11,7 @@ import { PostList } from '@/components/post-list'
 import { PostComposer } from '@/components/post-composer'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { GroupRulesPanel } from '@/components/group-rules'
+import { GroupHeader } from '@/components/group-header'
 
 export default function GroupPage() {
   const params = useParams<{ roomId: string }>()
@@ -24,6 +24,7 @@ export default function GroupPage() {
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const room = heard?.matrix.getRoom(roomId) ?? null
   const membership = room?.getMyMembership()
   useEffect(() => {
@@ -67,6 +68,17 @@ export default function GroupPage() {
     }
   }, [heard, room, roomId, membership])
   void version
+  /** The rules live in the collapsed About section; this opens it when they need accepting. */
+  function rulesPrompt(text: string) {
+    return (
+      <p data-testid="rules-prompt" className="text-sm">
+        {text}{' '}
+        <button type="button" onClick={() => setAboutOpen(true)} className="min-h-11 underline">
+          Review rules
+        </button>
+      </p>
+    )
+  }
   async function acceptInvite() {
     if (!heard) return
     setBusy(true)
@@ -95,54 +107,44 @@ export default function GroupPage() {
             roomIds={[roomId]}
             presentation="home"
             leading={
-              <section className="home-controls" aria-label="Group information">
-                <p className="text-xs uppercase tracking-widest text-gray-500">Shared group</p>
-                <h1 data-testid="group-title" className="mt-2 text-2xl font-semibold">
-                  {room?.name ?? 'Group'}
-                </h1>
-                <p className="mt-2 text-sm text-gray-500">
-                  A private feed for everyone in this group.
-                </p>
-                {membership === 'join' && (
-                  <Link
-                    href={`/g/${encodeURIComponent(roomId)}/members`}
-                    data-testid="members-link"
-                    className="mt-4 block underline"
-                  >
-                    {room?.getJoinedMemberCount()} members
-                  </Link>
-                )}
-                <GroupRulesPanel key={roomId} heard={heard} roomId={roomId} onReady={setReady} />
-                {membership === 'invite' ? (
-                  <div className="mt-4 flex gap-3">
-                    <button
-                      disabled={!ready || busy}
-                      onClick={() => void acceptInvite()}
-                      className="rounded-lg border px-4 py-2 disabled:opacity-50"
-                    >
-                      Join group
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true)
-                        try {
-                          await heard.matrix.leave(roomId)
-                          router.push('/home')
-                        } catch {
-                          setFailure('Could not decline invitation.')
-                          setBusy(false)
-                        }
-                      }}
-                      className="underline"
-                    >
-                      Decline
-                    </button>
-                  </div>
-                ) : (
-                  membership === 'join' &&
-                  (ready ? (
-                    <div className="mt-4">
+              <GroupHeader
+                name={room?.name ?? 'Group'}
+                memberCount={membership === 'join' ? (room?.getJoinedMemberCount() ?? null) : null}
+                membersHref={
+                  membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
+                }
+                open={aboutOpen}
+                onOpenChange={setAboutOpen}
+                action={
+                  membership === 'invite' ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        disabled={!ready || busy}
+                        onClick={() => void acceptInvite()}
+                        className="min-h-11 rounded-full border px-4 disabled:opacity-50"
+                      >
+                        Join group
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true)
+                          try {
+                            await heard.matrix.leave(roomId)
+                            router.push('/home')
+                          } catch {
+                            setFailure('Could not decline invitation.')
+                            setBusy(false)
+                          }
+                        }}
+                        className="min-h-11 underline"
+                      >
+                        Decline
+                      </button>
+                      {!ready ? rulesPrompt('Accept the group rules to join.') : null}
+                    </div>
+                  ) : membership === 'join' ? (
+                    ready ? (
                       <CreatePostDialog
                         key={roomId}
                         context={`${room?.name ?? 'Group'} · Group members`}
@@ -155,12 +157,25 @@ export default function GroupPage() {
                           />
                         )}
                       </CreatePostDialog>
-                    </div>
-                  ) : (
-                    <p className="mt-4 text-sm">Accept the current rules before posting.</p>
-                  ))
-                )}
-              </section>
+                    ) : (
+                      rulesPrompt('Accept the current rules before posting.')
+                    )
+                  ) : null
+                }
+                about={
+                  <>
+                    <p className="mt-1 text-sm text-gray-500">
+                      A private feed for everyone in this group.
+                    </p>
+                    <GroupRulesPanel
+                      key={roomId}
+                      heard={heard}
+                      roomId={roomId}
+                      onReady={setReady}
+                    />
+                  </>
+                }
+              />
             }
           />
         </div>
