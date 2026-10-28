@@ -57,6 +57,26 @@ describe('push ingress', () => {
       log.mockRestore()
     }
   })
+  it('turns event content into relation and mention metadata only', async () => {
+    await POST(
+      request({
+        room_id: '!r',
+        event_id: '$e',
+        type: 'm.room.encrypted',
+        content: {
+          ciphertext: 'encrypted private bytes',
+          'm.relates_to': { rel_type: 'm.thread', event_id: '$root' },
+          'm.mentions': { user_ids: ['@ai.k:h'] },
+        },
+        devices: [{ app_id: 'au.heard.agent', pushkey: 'agent' }],
+      }),
+    )
+    const notification = mocks.agents.mock.calls[0]?.[1].notification
+    expect(notification.content).toBeUndefined()
+    expect(notification.relation).toEqual({ relType: 'm.thread', inReplyTo: false })
+    expect(notification.mentions).toBeUndefined()
+    expect(JSON.stringify(notification)).not.toContain('encrypted private bytes')
+  })
   it('rejects malformed devices before invoking delivery', async () => {
     expect((await POST(request({ devices: [{ pushkey: 12 }] }))).status).toBe(400)
     expect(mocks.web).not.toHaveBeenCalled()

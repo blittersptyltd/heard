@@ -13,6 +13,16 @@ export interface MatrixNotification {
     room_id?: string
     event_id?: string
     counts?: { unread?: number; missed_calls?: number }
+    /** Matrix event type: m.room.encrypted for private rooms. Not content. */
+    type?: string
+    user_is_target?: boolean
+    /**
+     * Routing metadata derived at ingress, then the content is discarded: the cleartext
+     * relation (Matrix keeps m.relates_to outside the ciphertext) and, for unencrypted
+     * events only, the m.mentions user ids. Never message text.
+     */
+    relation?: { relType?: string; inReplyTo: boolean }
+    mentions?: string[]
     devices: {
       app_id: string
       pushkey: string
