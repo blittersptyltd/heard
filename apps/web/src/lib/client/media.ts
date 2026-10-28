@@ -2,10 +2,15 @@
 
 import { useEffect, useState } from 'react'
 import type { HeardClient } from '@heard/core'
+import { createMediaCache } from '@/lib/client/media-cache'
+
+/** One fetch per image and size, shared by every component showing it. */
+const sharedMedia = createMediaCache()
 
 /**
  * Resolves an mxc:// URL to an object URL through the authenticated media API.
  * Servers may refuse unauthenticated media, so <img src> cannot point at mxc directly.
+ * Components showing the same image share a single request and object URL.
  */
 export function useMediaUrl(
   heard: HeardClient | null,
@@ -15,7 +20,6 @@ export function useMediaUrl(
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!heard || !mxc) return
-    let objectUrl: string | null = null
     let cancelled = false
     const http = heard.matrix.mxcUrlToHttp(
       mxc,
@@ -27,17 +31,20 @@ export function useMediaUrl(
       true,
     )
     if (!http) return
-    fetch(http, { headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` } })
-      .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => {
-        if (!blob || cancelled) return
-        objectUrl = URL.createObjectURL(blob)
-        setUrl(objectUrl)
+    const key = `${size ?? 'full'}|${http}`
+    const token = heard.matrix.getAccessToken() ?? ''
+    void sharedMedia
+      .acquire(key, () =>
+        fetch(http, { headers: { Authorization: `Bearer ${token}` } }).then((res) =>
+          res.ok ? res.blob() : null,
+        ),
+      )
+      .then((objectUrl) => {
+        if (!cancelled && objectUrl) setUrl(objectUrl)
       })
-      .catch(() => undefined)
     return () => {
       cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      sharedMedia.release(key)
     }
   }, [heard, mxc, size])
   return url

@@ -929,6 +929,32 @@ function PostItem({
   )
 }
 
+/** A commenter's small avatar and name. The avatar is decorative: the name sits beside it. */
+export function CommentAuthor({
+  heard,
+  userId,
+  name,
+  avatarMxc,
+}: {
+  heard: HeardClient
+  userId: string
+  name: string
+  avatarMxc: string | null
+}) {
+  return (
+    <span data-testid="comment-author" className="inline-flex min-w-0 items-center gap-2">
+      <Avatar heard={heard} mxc={avatarMxc} name={name} size={24} />
+      <ProfileHoverLink
+        heard={heard}
+        userId={userId}
+        className="min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
+      >
+        {name}
+      </ProfileHoverLink>
+    </span>
+  )
+}
+
 function CommentItem({
   heard,
   comment,
@@ -941,6 +967,8 @@ function CommentItem({
   const room = heard.matrix.getRoom(comment.roomId)
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, comment.eventId, heard.userId) : []
+  // Name and avatar come from room member state, so no profile request per comment.
+  const member = room?.getMember(comment.sender)
 
   async function onReact(key: string): Promise<void> {
     setBusy(key)
@@ -956,13 +984,12 @@ function CommentItem({
     <CommentRow
       id={`comment-${comment.eventId}`}
       author={
-        <ProfileHoverLink
+        <CommentAuthor
           heard={heard}
           userId={comment.sender}
-          className="font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
-        >
-          {room?.getMember(comment.sender)?.name ?? localpart(comment.sender)}
-        </ProfileHoverLink>
+          name={member?.name ?? localpart(comment.sender)}
+          avatarMxc={member?.getMxcAvatarUrl() ?? null}
+        />
       }
       body={comment.body}
       renderedBody={
