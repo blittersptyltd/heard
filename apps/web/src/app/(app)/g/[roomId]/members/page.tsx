@@ -10,6 +10,7 @@ import {
   agentsIn,
   banFromGroup,
   bannedFromGroup,
+  connections,
   unbanFromGroup,
   acceptGroupRequest,
   declineGroupRequest,
@@ -18,8 +19,9 @@ import {
   groupJoinRequests,
   groupLinkAlias,
   groupMembers,
-  inviteAgent,
   inviteToGroup,
+  isAgentUserId,
+  isPersonaUserId,
   leaveGroup,
   removeGroupMember,
   renameGroup,
@@ -32,6 +34,11 @@ import {
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { directoryRequest } from '@/lib/client/group-directory'
+import {
+  invitableAgents as listInvitableAgents,
+  inviteErrorMessage,
+  resolveInviteTarget,
+} from '@/lib/client/group-invite'
 import { GroupDirectorySettings } from '@/components/group-directory-settings'
 import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
@@ -57,7 +64,7 @@ export default function GroupMembersPage() {
     if (!heard) return
     agentsApi
       .list(heard)
-      .then((r) => setMyAgents(r.agents.filter((a) => !a.revokedAt)))
+      .then((r) => setMyAgents(r.agents))
       .catch(() => setMyAgents([]))
   }, [heard])
 
@@ -81,10 +88,16 @@ export default function GroupMembersPage() {
     ? `${window.location.origin}/g/join/${encodeURIComponent(alias.slice(1).split(':')[0] ?? '')}`
     : null
   const inRoom = new Set(members.map((m) => m.userId))
-  const invitableAgents = myAgents.filter((a) => !inRoom.has(a.userId))
+  const myConnections = connections(heard.matrix)
+  const invitableAgents = listInvitableAgents(myAgents, myConnections, inRoom)
   const agentsFull = agentsIn(room).length >= MAX_AGENTS_PER_GROUP
 
-  async function run(key: string, action: () => Promise<unknown>, done?: string): Promise<void> {
+  async function run(
+    key: string,
+    action: () => Promise<unknown>,
+    done?: string,
+    explain?: (err: unknown) => string | null,
+  ): Promise<void> {
     setBusy(key)
     setNotice(null)
     try {
@@ -92,11 +105,12 @@ export default function GroupMembersPage() {
       if (done) setNotice(done)
     } catch (err) {
       setNotice(
-        err instanceof AgentsNotAllowedError
-          ? 'This group does not allow agents.'
-          : err instanceof AgentLimitError
-            ? `This group already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`
-            : 'That did not work. Try again.',
+        explain?.(err) ??
+          (err instanceof AgentsNotAllowedError
+            ? 'This group does not allow agents.'
+            : err instanceof AgentLimitError
+              ? `This group already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`
+              : 'That did not work. Try again.'),
       )
     } finally {
       setBusy(null)
@@ -124,15 +138,29 @@ export default function GroupMembersPage() {
     setName(null)
   }
 
+  /** Agents go through the group's agent switch and cap; everyone gets the shared history. */
+  async function inviteMember(userId: string): Promise<void> {
+    if (isAgentUserId(userId) && !allowsAgents) throw new AgentsNotAllowedError()
+    await inviteToGroup(heard!.matrix, roomId, userId)
+  }
+
+  function invitedNotice(userId: string, name: string): string {
+    return isPersonaUserId(userId)
+      ? `Invited ${name}. They join once they accept the group rules.`
+      : `Invited ${name}`
+  }
+
   async function onInvite(event: FormEvent): Promise<void> {
     event.preventDefault()
     const id = inviteId.trim()
     if (!id) return
-    const userId = id.startsWith('@') ? id : `@${id}:${me.split(':')[1]}`
+    const userId = resolveInviteTarget(id, me, [...myConnections, ...invitableAgents])
+    if (!userId) return
     await run(
       'invite',
-      () => inviteToGroup(heard!.matrix, roomId, userId),
-      `Invited ${handleOf(userId)}`,
+      () => inviteMember(userId),
+      invitedNotice(userId, handleOf(userId)),
+      (err) => inviteErrorMessage(err, userId),
     )
     setInviteId('')
   }
@@ -291,8 +319,9 @@ export default function GroupMembersPage() {
                   onClick={() =>
                     run(
                       a.userId,
-                      () => inviteAgent(heard.matrix, roomId, a.userId),
-                      `Invited ${a.displayName}`,
+                      () => inviteMember(a.userId),
+                      invitedNotice(a.userId, a.displayName),
+                      (err) => inviteErrorMessage(err, a.userId),
                     )
                   }
                   className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
@@ -304,7 +333,7 @@ export default function GroupMembersPage() {
           </ul>
         ) : allowsAgents && !agentsFull ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Your agents can join here.{' '}
+            Agents you own or are connected to appear here.{' '}
             <Link href="/settings/agents" className="underline">
               Manage agents
             </Link>
