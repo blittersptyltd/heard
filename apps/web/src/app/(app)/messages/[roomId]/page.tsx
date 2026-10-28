@@ -20,6 +20,7 @@ import {
   profilePanelOpen,
   type PanelPreference,
 } from '@/lib/client/messenger'
+import { useSwipe } from '@/lib/client/swipe'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 
 const PANEL_ID = 'conversation-profile'
@@ -104,6 +105,20 @@ function Conversation() {
     return () => window.removeEventListener('keydown', onKey)
   }, [overlay, setOpen])
 
+  // Phones: swipe left on the chat for the profile, right on the profile to go back.
+  const thread = useRef<HTMLElement>(null)
+  const panelBody = useRef<HTMLDivElement>(null)
+  useSwipe(
+    thread,
+    'left',
+    () => {
+      opener.current = document.querySelector<HTMLElement>('[data-testid="dm-participant"]')
+      setOpen(true)
+    },
+    !tablet && !open && !!partner,
+  )
+  useSwipe(panelBody, 'right', () => setOpen(false), !tablet && open)
+
   function toggle(event: React.MouseEvent<HTMLElement>) {
     opener.current = event.currentTarget
     setOpen(!open)
@@ -112,6 +127,7 @@ function Conversation() {
   return (
     <>
       <MessengerThread
+        ref={thread}
         header={
           <>
             <Link href="/messages" className="messenger-back" aria-label="Back to conversations">
@@ -203,15 +219,17 @@ function Conversation() {
       </MessengerThread>
       {heard && partner ? (
         <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)}>
-          <ConversationProfilePanel
-            key={partner}
-            heard={heard}
-            roomId={roomId}
-            userId={partner}
-            name={title}
-            avatarUrl={member?.getMxcAvatarUrl() ?? null}
-            onClose={() => setOpen(false)}
-          />
+          <div ref={panelBody} className="messenger-panel-swipe">
+            <ConversationProfilePanel
+              key={partner}
+              heard={heard}
+              roomId={roomId}
+              userId={partner}
+              name={title}
+              avatarUrl={member?.getMxcAvatarUrl() ?? null}
+              onClose={() => setOpen(false)}
+            />
+          </div>
         </MessengerPanel>
       ) : null}
     </>

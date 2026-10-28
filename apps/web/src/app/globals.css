@@ -1421,3 +1421,6 @@ body {
     display: none;
   }
 }
+.messenger-panel-swipe {
+  min-height: 100%;
+}
