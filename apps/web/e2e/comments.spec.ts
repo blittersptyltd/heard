@@ -330,8 +330,12 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     `/u/ivy_${stamp}`,
   )
   await ivy.goto('/notifications')
+  // Wait for the comment mention itself; the earlier post mention is also "Hal mentioned you".
+  await expect(
+    ivy.getByTestId('notifications').locator('li').filter({ hasText: 'Hal mentioned you' }),
+  ).toHaveCount(2, { timeout: 30_000 })
   const latestMention = ivy.getByTestId('notifications').locator('li').first()
-  await expect(latestMention).toContainText('Hal mentioned you', { timeout: 30_000 })
+  await expect(latestMention).toContainText('Hal mentioned you')
   await latestMention.getByRole('link').click()
   await expect(ivy).toHaveURL(/event=.*&post=/)
   await expect(ivy.getByTestId('comment').filter({ hasText: 'Joining us' })).toBeFocused()
