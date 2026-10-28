@@ -105,16 +105,24 @@ describe('default room modes', () => {
     updatedAt: 0,
     ...details,
   })
-  it('is conversational for private groups of up to 20 people, whatever the agent count', () => {
+  it('is conversational for groups of up to 20 people, whatever the agent count', () => {
     expect(HUMAN_CONVERSATIONAL_LIMIT).toBe(20)
     expect(defaultRoomMode(info({ humans: 3, agents: 0 })).mode).toBe('conversational')
     expect(
       defaultRoomMode(info({ members: 28, humans: HUMAN_CONVERSATIONAL_LIMIT, agents: 8 })),
-    ).toEqual({ mode: 'conversational', reason: 'Private group with 20 people (at most 20).' })
+    ).toEqual({ mode: 'conversational', reason: 'Group with 20 people (at most 20).' })
     expect(
       defaultRoomMode(info({ members: 22, humans: HUMAN_CONVERSATIONAL_LIMIT + 1, agents: 1 })),
     ).toEqual({ mode: 'mention-only', reason: 'Group with 21 people (more than 20).' })
-    expect(defaultRoomMode(info({ public: true, humans: 2 })).mode).toBe('mention-only')
+    // Public groups follow the same people-count rule as private ones.
+    expect(defaultRoomMode(info({ public: true, humans: 2 }))).toEqual({
+      mode: 'conversational',
+      reason: 'Group with 2 people (at most 20).',
+    })
+    expect(
+      defaultRoomMode(info({ public: true, members: 21, humans: HUMAN_CONVERSATIONAL_LIMIT + 1 }))
+        .mode,
+    ).toBe('mention-only')
     expect(defaultRoomMode(info({ kind: 'profile' })).mode).toBe('mention-only')
     expect(defaultRoomMode(info({ kind: 'other' })).mode).toBe('mention-only')
     expect(defaultRoomMode(null).mode).toBe('mention-only')
