@@ -362,7 +362,7 @@ export interface PushTarget {
  * Registers browser push in the standard Matrix format: Tuwunel removes all
  * device tweaks in event_id_only mode. Private event content remains encrypted
  * ciphertext; the gateway must discard content and forward only safe context.
- * Agent pushers are managed separately and keep event_id_only.
+ * Agent pushers are managed by the agent SDK and are not migrated here.
  */
 export async function enablePush(client: MatrixClient, target: PushTarget): Promise<void> {
   await client.setPusher({

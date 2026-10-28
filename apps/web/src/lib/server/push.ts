@@ -23,6 +23,7 @@ export interface MatrixNotification {
      */
     relation?: { relType?: string; inReplyTo: boolean }
     mentions?: string[]
+    membership?: string
     devices: {
       app_id: string
       pushkey: string

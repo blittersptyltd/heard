@@ -237,9 +237,21 @@ describe('persona permissions', () => {
       expect.objectContaining({
         pushkey: 'agent-push',
         app_id: 'au.heard.agent',
-        data: expect.objectContaining({ format: 'event_id_only' }),
+        data: { url: expect.any(String) },
       }),
     )
+    // Owners can keep identifier-only wake-ups.
+    vi.stubEnv('HEARD_EVENT_PUSH_FORMAT', 'event_id_only')
+    try {
+      await actions.configureEventDelivery(null)
+      const calls = vi.mocked(client.doRequest).mock.calls as unknown as unknown[][]
+      const pushers = calls.filter((call) => call[1] === '/_matrix/client/v3/pushers/set')
+      expect(pushers.at(-1)?.[3]).toMatchObject({
+        data: { format: 'event_id_only' },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('requires current rules before posting and fails closed on service failure', async () => {

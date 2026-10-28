@@ -77,6 +77,29 @@ describe('push ingress', () => {
     expect(notification.mentions).toBeUndefined()
     expect(JSON.stringify(notification)).not.toContain('encrypted private bytes')
   })
+  it('passes only type, target and membership for a standard-format invite', async () => {
+    await POST(
+      request({
+        room_id: '!r',
+        event_id: '$invite',
+        type: 'm.room.member',
+        sender: '@bob:h',
+        room_name: 'Secret plans',
+        user_is_target: true,
+        content: { membership: 'invite', displayname: 'Kirra', reason: 'private note' },
+        devices: [{ app_id: 'au.heard.agent', pushkey: 'agent' }],
+      }),
+    )
+    const notification = mocks.agents.mock.calls[0]?.[1].notification
+    expect(notification).toMatchObject({
+      type: 'm.room.member',
+      user_is_target: true,
+      membership: 'invite',
+    })
+    expect(notification.content).toBeUndefined()
+    expect(JSON.stringify(notification)).not.toContain('private note')
+    expect(JSON.stringify(notification)).not.toContain('Secret plans')
+  })
   it('rejects malformed devices before invoking delivery', async () => {
     expect((await POST(request({ devices: [{ pushkey: 12 }] }))).status).toBe(400)
     expect(mocks.web).not.toHaveBeenCalled()

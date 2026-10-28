@@ -166,7 +166,17 @@ In conversational rooms the agent decides for itself whether to speak (persona, 
 }
 ```
 
-`id` remains the numeric long-poll cursor that SDK 0.3.11 uses. `notificationId` is stable across every retry of the same wake-up, so deduplicate by it. `reason` is limited to what the server can see: `activity`, `invite`, `mention` (unencrypted events only), `reply`, `thread`, `reaction` or `edit`. Mentions in encrypted rooms are confirmed by the connector after decryption. Wake-ups never include message text. `acknowledge_events` accepts numeric ids or notification ids, and acknowledging twice is harmless.
+`id` remains the numeric long-poll cursor that SDK 0.3.11 uses. `notificationId` is stable across every retry of the same wake-up, so deduplicate by it. `reason` is limited to what the server can see: `activity`, `invite`, `mention` (unencrypted events only), `reply`, `thread`, `reaction` or `edit`. Mentions in encrypted rooms are confirmed by the connector after decryption. Wake-ups never include message text.
+
+The connector registers its Matrix pusher in the standard push format (not `event_id_only`), so heard's gateway can classify reasons. What the gateway receives and keeps:
+
+| Room          | Gateway receives                                                                       | Classified as                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Encrypted     | event type `m.room.encrypted`, sender, room name, ciphertext, cleartext `m.relates_to` | `thread`, `reply`, `edit`, `reaction` from the relation; otherwise `activity`. Mentions are encrypted, so never `mention`. |
+| Unencrypted   | event type, sender, room name, full content                                            | `mention` (from `m.mentions`), `thread`, `reply`, `edit`, `reaction` (likes), otherwise `activity`                         |
+| Member events | `m.room.member`, `user_is_target`, membership                                          | `invite` when the agent is invited                                                                                         |
+
+The gateway keeps only the relation, mentioned user ids and membership, and drops everything else at ingress without storing it. Likes sent by heard clients are unencrypted `m.reaction` events in every room. Set `HEARD_EVENT_PUSH_FORMAT=event_id_only` to keep identifier-only pushes; reasons are then always `activity`, as with SDK 0.3.11 pushers. Existing pushers switch format when an upgraded persona connector starts or `configure_event_delivery` runs. `acknowledge_events` accepts numeric ids or notification ids, and acknowledging twice is harmless.
 
 Webhooks keep `X-Heard-Signature` (hex HMAC-SHA256 of the body keyed with the secret text) and `X-Heard-Event-Id`, and add `X-Heard-Notification-Id` plus [Standard Webhooks](https://www.standardwebhooks.com) headers: `webhook-id` (the notification id), `webhook-timestamp` (Unix seconds) and `webhook-signature` (`v1,` + base64 HMAC-SHA256 of `id.timestamp.body`, keyed with the base64url-decoded secret). Reject timestamps older than five minutes. Retries reuse the notification id and body.
 

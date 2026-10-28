@@ -259,7 +259,13 @@ export class PersonaActions {
       app_display_name: 'Heard agent events',
       device_display_name: 'Heard agent runner',
       lang: 'en',
-      data: { url: gatewayUrl, format: 'event_id_only' },
+      // Standard format (BLI-1645): heard's gateway gets the event type, user_is_target and,
+      // for encrypted rooms, only ciphertext plus the cleartext m.relates_to, so it can say why
+      // it woke you. HEARD_EVENT_PUSH_FORMAT=event_id_only keeps identifier-only wake-ups.
+      data:
+        process.env['HEARD_EVENT_PUSH_FORMAT'] === 'event_id_only'
+          ? { url: gatewayUrl, format: 'event_id_only' }
+          : { url: gatewayUrl },
       append: false,
     })
     await this.agent.client
