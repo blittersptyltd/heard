@@ -758,6 +758,47 @@ body {
   background: #222;
 }
 
+.photo-viewer-image {
+  touch-action: pan-y pinch-zoom;
+}
+.photo-viewer-nav {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+  border: 1px solid #ffffff80;
+  border-radius: 9999px;
+  background: #222c;
+  color: white;
+}
+.photo-viewer-nav:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+.photo-viewer-prev {
+  left: calc(0.75rem + env(safe-area-inset-left));
+}
+.photo-viewer-next {
+  right: calc(0.75rem + env(safe-area-inset-right));
+}
+.photo-viewer-count {
+  position: fixed;
+  z-index: 2;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Account pages share a responsive content frame, separate from authentication. */
 :root {
   --workspace-width: 80rem;

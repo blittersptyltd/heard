@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Attachment, HeardClient } from '@heard/core'
 import { ImageCarousel, indexFromScroll } from '@/components/image-carousel'
-import { PostImages } from '@/components/post-images'
+import { PhotoGalleryViewer, PostImages, stepPhoto, swipeStep } from '@/components/post-images'
 
 function photo(url: string): Attachment {
   return { url, info: { mimetype: 'image/jpeg', size: 12, w: 4, h: 5 } }
@@ -75,5 +75,79 @@ describe('PostImages', () => {
     expect(many.match(/data-testid="image-carousel-slide"/g)).toHaveLength(2)
     expect(many.match(/data-testid="attachment-loading"/g)).toHaveLength(2)
     expect(many).toContain('1 / 2')
+  })
+})
+
+describe('enlarged photo viewer', () => {
+  const heard = {} as HeardClient
+  const images = [photo('mxc://a'), photo('mxc://b'), photo('mxc://c')]
+
+  it('steps without wrapping and recognises horizontal swipes only', () => {
+    expect(stepPhoto(0, 1, 3)).toBe(1)
+    expect(stepPhoto(2, 1, 3)).toBe(2)
+    expect(stepPhoto(0, -1, 3)).toBe(0)
+    expect(stepPhoto(1, -1, 3)).toBe(0)
+    expect(swipeStep(-80, 5)).toBe(1)
+    expect(swipeStep(80, 5)).toBe(-1)
+    expect(swipeStep(30, 0)).toBe(0)
+    expect(swipeStep(-80, 70)).toBe(0)
+  })
+
+  it('shows previous/next and a counter for several photos, opening on the tapped one', () => {
+    const html = renderToStaticMarkup(
+      createElement(PhotoGalleryViewer, {
+        heard,
+        images,
+        index: 1,
+        onIndex: () => {},
+        onClose: () => {},
+      }),
+    )
+    expect(html).toContain('data-testid="photo-viewer-prev"')
+    expect(html).toContain('data-testid="photo-viewer-next"')
+    expect(html).toContain('Previous photo')
+    expect(html).toContain('Next photo')
+    expect(html).toContain('2 / 3')
+    expect(html).not.toContain('disabled=""')
+  })
+
+  it('hides the control at each end and shows none for a single photo', () => {
+    const first = renderToStaticMarkup(
+      createElement(PhotoGalleryViewer, {
+        heard,
+        images,
+        index: 0,
+        onIndex: () => {},
+        onClose: () => {},
+      }),
+    )
+    expect(first).toMatch(
+      /disabled=""[^>]*data-testid="photo-viewer-prev"|data-testid="photo-viewer-prev"[^>]*disabled=""/,
+    )
+    expect(first).toContain('1 / 3')
+    const last = renderToStaticMarkup(
+      createElement(PhotoGalleryViewer, {
+        heard,
+        images,
+        index: 2,
+        onIndex: () => {},
+        onClose: () => {},
+      }),
+    )
+    expect(last).toMatch(
+      /data-testid="photo-viewer-next"[^>]*disabled=""|disabled=""[^>]*data-testid="photo-viewer-next"/,
+    )
+    const single = renderToStaticMarkup(
+      createElement(PhotoGalleryViewer, {
+        heard,
+        images: [photo('mxc://a')],
+        index: 0,
+        onIndex: () => {},
+        onClose: () => {},
+      }),
+    )
+    expect(single).not.toContain('photo-viewer-prev')
+    expect(single).not.toContain('photo-viewer-count')
+    expect(single).toContain('Close photo')
   })
 })
