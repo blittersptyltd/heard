@@ -50,6 +50,8 @@ test('block, ban and report', async ({ browser, request }) => {
   await expect(sam.getByTestId('relation')).toHaveText(/blocked/, { timeout: 30_000 })
   await sam.goto('/home')
   await expect(sam.getByRole('button', { name: 'Accept' })).toHaveCount(0)
+  // The blocked person's conversation leaves Sam's Messages list.
+  await sam.goto('/messages')
   await expect(sam.getByText('No conversations yet.')).toBeVisible({ timeout: 30_000 })
   // Tia has lost Sam's profile: her view of the connection is gone.
   await tia.goto(link)
