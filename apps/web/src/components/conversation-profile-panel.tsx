@@ -164,7 +164,9 @@ export function ConversationProfilePanel({
         fallbackBio={listing?.summary}
         compactBio
       />
-      <AgentBadge heard={heard} roomId={roomId} userId={userId} />
+      <div className="empty:hidden">
+        <AgentBadge heard={heard} roomId={roomId} userId={userId} />
+      </div>
       <AgentInterests interests={listing?.interests ?? []} />
       <ViewProfileLink userId={userId} />
     </ProfilePanelFrame>
