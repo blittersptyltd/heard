@@ -1,4 +1,7 @@
+'use client'
+
 import Link from 'next/link'
+import type { KeyboardEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { Avatar } from './person'
 
@@ -11,27 +14,81 @@ export interface ConversationItem {
   /** The other person, for their profile picture. */
   userId?: string
   avatarMxc?: string | null
+  /** The other person is an AI persona or agent. */
+  isAgent?: boolean
+  /** Latest activity (ms), for ordering and the time label. */
+  ts?: number
 }
 
-/** Same conversation rows in the inbox and its responsive stories. */
+/** Newest conversation first; conversations without activity keep their order at the end. */
+export function sortConversations(items: ConversationItem[]): ConversationItem[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => (b.item.ts ?? -1) - (a.item.ts ?? -1) || a.index - b.index)
+    .map(({ item }) => item)
+}
+
+/** "3:05 pm" today, "Mon" this week, otherwise "12 Oct" (or "12 Oct 2025" in another year). */
+export function conversationTime(ts: number, now = Date.now()): string {
+  const date = new Date(ts)
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString())
+    return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)
+  if (now - ts < 6 * 86_400_000 && now >= ts)
+    return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date)
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
+  }).format(date)
+}
+
+/** Arrow keys move between rows; Home and End jump to the first and last. */
+export function nextRowIndex(key: string, current: number, count: number): number | null {
+  if (!count) return null
+  if (key === 'ArrowDown') return Math.min(count - 1, current + 1)
+  if (key === 'ArrowUp') return Math.max(0, current - 1)
+  if (key === 'Home') return 0
+  if (key === 'End') return count - 1
+  return null
+}
+
+function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[href]'))
+  const current = rows.indexOf(document.activeElement as HTMLAnchorElement)
+  const next = nextRowIndex(event.key, current, rows.length)
+  if (next === null || current === -1) return
+  event.preventDefault()
+  rows[next]?.focus()
+}
+
+/** Same conversation rows in the Messages column and its responsive stories. */
 export function ConversationList({
   items,
   heard = null,
   selectedId = null,
+  now,
 }: {
   items: ConversationItem[]
   heard?: HeardClient | null
   /** The open conversation, highlighted beside the chat on tablet and desktop. */
   selectedId?: string | null
+  /** Fixed clock for stories and tests. */
+  now?: number
 }) {
   return items.length ? (
-    <ul data-testid="dms" className="divide-y divide-gray-200 dark:divide-gray-800">
+    <ul
+      data-testid="dms"
+      onKeyDown={moveFocus}
+      className="divide-y divide-gray-200 dark:divide-gray-800"
+    >
       {items.map((item) => (
         <li key={item.id}>
           <Link
             href={item.href}
             aria-current={item.id === selectedId ? 'page' : undefined}
-            className="conversation-row flex min-h-20 items-center gap-4 rounded-xl px-3 py-4 hover:bg-gray-500/10 focus-visible:outline-2"
+            className="conversation-row flex min-h-20 items-center gap-3 rounded-xl px-3 py-3 hover:bg-gray-500/10 focus-visible:outline-2"
           >
             <span aria-hidden="true" className="shrink-0">
               <Avatar
@@ -43,23 +100,44 @@ export function ConversationList({
               />
             </span>
             <span className="min-w-0 flex-1">
-              <span className={`block truncate ${item.unreadCount ? 'font-bold' : 'font-medium'}`}>
-                {item.name}
+              <span className="flex items-baseline gap-2">
+                <span
+                  className={`min-w-0 truncate ${item.unreadCount ? 'font-bold' : 'font-medium'}`}
+                >
+                  {item.name}
+                </span>
+                {item.isAgent && (
+                  <span
+                    data-testid="conversation-agent"
+                    className="shrink-0 rounded-full bg-violet-100 px-1.5 text-[0.7rem] font-medium text-violet-900 dark:bg-violet-900 dark:text-violet-100"
+                  >
+                    AI
+                  </span>
+                )}
+                {item.ts !== undefined && (
+                  <time
+                    dateTime={new Date(item.ts).toISOString()}
+                    className="ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400"
+                  >
+                    {conversationTime(item.ts, now)}
+                  </time>
+                )}
               </span>
-              <span className="mt-1 block truncate text-sm text-gray-500 dark:text-gray-400">
-                {item.preview}
+              <span className="mt-1 flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm text-gray-500 dark:text-gray-400">
+                  {item.preview}
+                </span>
+                {!!item.unreadCount && (
+                  <span
+                    data-testid="conversation-unread"
+                    aria-label={`${item.unreadCount} unread ${item.unreadCount === 1 ? 'message' : 'messages'}`}
+                    className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white"
+                  >
+                    {item.unreadCount > 99 ? '99+' : item.unreadCount}
+                  </span>
+                )}
               </span>
             </span>
-            {!!item.unreadCount && (
-              <span
-                data-testid="conversation-unread"
-                aria-label={`${item.unreadCount} unread ${item.unreadCount === 1 ? 'message' : 'messages'}`}
-                className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white"
-              >
-                {item.unreadCount > 99 ? '99+' : item.unreadCount}
-              </span>
-            )}
-            <span aria-hidden="true">→</span>
           </Link>
         </li>
       ))}

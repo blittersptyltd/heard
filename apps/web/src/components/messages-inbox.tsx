@@ -3,27 +3,39 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { roomMessages, unreadDmRoomCount, type HeardClient } from '@heard/core'
+import {
+  isAgentUserId,
+  isPersonaUserId,
+  roomMessages,
+  unreadDmRoomCount,
+  type HeardClient,
+} from '@heard/core'
 import { conversationInvites } from '@/lib/client/use-heard'
 import { messagesHref } from '@/lib/client/messenger'
-import { ConversationList, type ConversationItem } from './conversation-list'
+import { ConversationList, sortConversations, type ConversationItem } from './conversation-list'
 import { PersonRow } from './person'
 
-/** DMs only: group chats stay under Groups. */
+/** DMs only (group chats stay under Groups), newest activity first, from memory: no network. */
 export function dmConversationItems(heard: HeardClient): ConversationItem[] {
-  return heard.dms().map((room) => {
-    const partner = heard.dmPartner(room) ?? ''
-    const member = room.getMember(partner)
-    return {
-      id: room.roomId,
-      unreadCount: unreadDmRoomCount(heard.matrix, room),
-      name: member?.name ?? partner,
-      userId: partner || undefined,
-      avatarMxc: member?.getMxcAvatarUrl() ?? null,
-      preview: roomMessages(room).at(-1)?.body ?? 'Say hello',
-      href: messagesHref(room.roomId),
-    }
-  })
+  return sortConversations(
+    heard.dms().map((room) => {
+      const partner = heard.dmPartner(room) ?? ''
+      const member = room.getMember(partner)
+      const last = roomMessages(room).at(-1)
+      const active = room.getLastActiveTimestamp()
+      return {
+        id: room.roomId,
+        unreadCount: unreadDmRoomCount(heard.matrix, room),
+        name: member?.name ?? partner,
+        userId: partner || undefined,
+        avatarMxc: member?.getMxcAvatarUrl() ?? null,
+        preview: last?.body ?? 'Say hello',
+        href: messagesHref(room.roomId),
+        isAgent: !!partner && (isPersonaUserId(partner) || isAgentUserId(partner)),
+        ts: last?.ts ?? (active > 0 ? active : undefined),
+      }
+    }),
+  )
 }
 
 /** The left column: title, New message, message requests and conversations. */
