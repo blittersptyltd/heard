@@ -25,17 +25,12 @@ import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
 import { Avatar } from '@/components/person'
 import { syncPublicPostMentions } from '@/lib/client/post-mentions'
-import { searchAi } from '@/lib/client/ai-directory'
+import { useMentionSearch } from '@/lib/client/mention-search'
+import { MentionSearchStatus } from '@/components/mention-text'
 
 export interface Audience {
   label: string
   roomId: string
-}
-
-interface MentionOption {
-  userId: string
-  name: string
-  avatarUrl: string | null
 }
 
 /**
@@ -60,7 +55,7 @@ export function PostComposer({
   const [text, setText] = useState(post?.body ?? '')
   const [mentions, setMentions] = useState<string[]>(post?.mentions ?? [])
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
-  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>([])
+  const { options: mentionOptions, status: mentionStatus } = useMentionSearch(heard, mentionQuery)
   const link = firstPostLink(text)
   const [linkPreview, setLinkPreview] = useState<{
     url: string
@@ -96,42 +91,6 @@ export function PostComposer({
     el.style.height = 'auto'
     el.style.height = `${Math.min(320, Math.max(80, el.scrollHeight))}px`
   }, [text])
-  useEffect(() => {
-    if (!mentionQuery) return
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      try {
-        const [result, publicAi] = await Promise.all([
-          heard.matrix.searchUserDirectory({ term: mentionQuery, limit: 8 }),
-          searchAi(heard, mentionQuery, 0).catch(() => []),
-        ])
-        if (cancelled) return
-        const options = [
-          ...result.results.map((entry) => ({
-            userId: entry.user_id,
-            name: entry.display_name?.trim() || localpart(entry.user_id),
-            avatarUrl: entry.avatar_url ?? null,
-          })),
-          ...publicAi.map((entry) => ({
-            userId: entry.userId,
-            name: entry.name,
-            avatarUrl: entry.avatarMxc,
-          })),
-        ]
-        setMentionOptions(
-          [...new Map(options.map((option) => [option.userId, option])).values()]
-            .filter((entry) => entry.userId !== heard.userId)
-            .slice(0, 8),
-        )
-      } catch {
-        if (!cancelled) setMentionOptions([])
-      }
-    }, 180)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [heard, mentionQuery])
   const [existingVideos, setExistingVideos] = useState(post?.videos ?? [])
   const [existingImages, setExistingImages] = useState(post?.images ?? [])
   const [files, setFiles] = useState<File[]>([])
@@ -294,7 +253,7 @@ export function PostComposer({
         maxLength={MAX_POST_LENGTH}
         className="w-full resize-none bg-transparent text-base outline-none"
       />
-      {mentionQuery && mentionOptions.length ? (
+      {mentionQuery ? (
         <div
           role="listbox"
           aria-label="People to tag"
@@ -331,6 +290,7 @@ export function PostComposer({
               </span>
             </button>
           ))}
+          <MentionSearchStatus status={mentionStatus} hasOptions={mentionOptions.length > 0} />
         </div>
       ) : null}
       {text.length >= MAX_POST_LENGTH - 2500 && (

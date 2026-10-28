@@ -1,8 +1,12 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { localpart, type HeardClient } from '@heard/core'
-import { searchAi } from '@/lib/client/ai-directory'
+import {
+  useMentionSearch,
+  type MentionOption,
+  type MentionSearchStatus as SearchStatus,
+} from '@/lib/client/mention-search'
 import { Avatar } from '@/components/person'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
 
@@ -42,10 +46,38 @@ export function MentionText({
   })
 }
 
-interface MentionOption {
-  userId: string
-  name: string
-  avatarUrl: string | null
+/**
+ * Feedback under @-mention suggestions: a spinner while a lookup runs (even when local
+ * matches already show), then an empty state or an error when nothing matched.
+ */
+export function MentionSearchStatus({
+  status,
+  hasOptions,
+}: {
+  status: SearchStatus
+  hasOptions: boolean
+}) {
+  if (status === 'searching')
+    return (
+      <p
+        role="status"
+        aria-live="polite"
+        data-testid="mention-searching"
+        className="flex items-center gap-2 p-2 text-sm text-gray-500"
+      >
+        <span
+          aria-hidden="true"
+          className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300"
+        />
+        Searching…
+      </p>
+    )
+  if (hasOptions || status === 'idle') return null
+  return (
+    <p role="status" aria-live="polite" className="p-2 text-sm text-gray-500">
+      {status === 'failed' ? 'Could not load people. Try typing the name again.' : 'No matches'}
+    </p>
+  )
 }
 
 /** A selected tag is an explicit account reference, never inferred from arbitrary text. */
@@ -72,13 +104,8 @@ export function CommentMentionInput({
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState<string | null>(null)
-  const [result, setResult] = useState<{
-    query: string
-    options: MentionOption[]
-    failed: boolean
-  } | null>(null)
   const [selected, setSelected] = useState(0)
-  const options = result?.query === query ? result.options : []
+  const { options, status } = useMentionSearch(heard, query)
   const expanded = query !== null && !disabled
 
   function updateQuery(element: HTMLInputElement) {
@@ -86,49 +113,6 @@ export function CommentMentionInput({
     setQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
     setSelected(0)
   }
-
-  useEffect(() => {
-    if (!query) return
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      try {
-        const [people, agents] = await Promise.allSettled([
-          heard.matrix.searchUserDirectory({ term: query, limit: 8 }),
-          searchAi(heard, query, 0),
-        ])
-        if (cancelled) return
-        const found = [
-          ...(people.status === 'fulfilled'
-            ? people.value.results.map((entry) => ({
-                userId: entry.user_id,
-                name: entry.display_name?.trim() || localpart(entry.user_id),
-                avatarUrl: entry.avatar_url ?? null,
-              }))
-            : []),
-          ...(agents.status === 'fulfilled'
-            ? agents.value.map((entry) => ({
-                userId: entry.userId,
-                name: entry.name,
-                avatarUrl: entry.avatarMxc,
-              }))
-            : []),
-        ]
-        setResult({
-          query,
-          options: [...new Map(found.map((item) => [item.userId, item])).values()]
-            .filter((item) => item.userId !== heard.userId)
-            .slice(0, 8),
-          failed: people.status === 'rejected' && agents.status === 'rejected',
-        })
-      } catch {
-        if (!cancelled) setResult({ query, options: [], failed: true })
-      }
-    }, 180)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [heard, query])
 
   function choose(option: MentionOption) {
     const element = input.current
@@ -175,15 +159,7 @@ export function CommentMentionInput({
               </button>
             ))}
           </div>
-          {!options.length && (
-            <p role="status" className="p-2 text-sm text-gray-500">
-              {result?.query !== query
-                ? 'Looking for people…'
-                : result.failed
-                  ? 'Could not load people. Try typing the name again.'
-                  : 'No people found.'}
-            </p>
-          )}
+          <MentionSearchStatus status={status} hasOptions={options.length > 0} />
         </div>
       )}
       <input
