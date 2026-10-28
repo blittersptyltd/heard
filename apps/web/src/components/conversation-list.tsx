@@ -117,14 +117,14 @@ export function ConversationList({
                 {item.ts !== undefined && (
                   <time
                     dateTime={new Date(item.ts).toISOString()}
-                    className="ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400"
+                    className="ml-auto shrink-0 text-xs text-gray-600 dark:text-gray-400"
                   >
                     {conversationTime(item.ts, now)}
                   </time>
                 )}
               </span>
               <span className="mt-1 flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm text-gray-500 dark:text-gray-400">
+                <span className="min-w-0 flex-1 truncate text-sm text-gray-600 dark:text-gray-400">
                   {item.preview}
                 </span>
                 {!!item.unreadCount && (
@@ -143,7 +143,7 @@ export function ConversationList({
       ))}
     </ul>
   ) : (
-    <p className="text-sm text-gray-500">
+    <p className="text-sm text-gray-600 dark:text-gray-400">
       No conversations yet. Choose someone from People to say hello.
     </p>
   )

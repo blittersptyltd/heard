@@ -89,7 +89,9 @@ export function MessagesInbox({
           <h2 id="message-requests" className="text-sm font-semibold">
             Message requests
           </h2>
-          <p className="text-xs text-gray-500">Accept a request to open the conversation.</p>
+          <p className="text-xs text-gray-600 dark:text-gray-400">
+            Accept a request to open the conversation.
+          </p>
           <ul className="divide-y divide-gray-200 dark:divide-gray-800">
             {invites.map((room) => {
               const inviter = room.getDMInviter() ?? ''

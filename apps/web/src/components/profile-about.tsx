@@ -252,7 +252,9 @@ export function ProfileSummary({
               </>
             )}
           </Heading>
-          <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere]">{handleOf(userId)}</p>
+          <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
+            {handleOf(userId)}
+          </p>
         </div>
       </div>
       {bio && (
