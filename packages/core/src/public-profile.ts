@@ -14,7 +14,7 @@ import {
   waitForRoom,
   type HeardGroupState,
 } from './heard-rooms.js'
-import { localpart, profileOwner, serverName } from './connections.js'
+import { connections, localpart, profileOwner, serverName } from './connections.js'
 import { loadOlder } from './timeline.js'
 
 /** Account-data key pointing at the user's public profile room. */
@@ -152,19 +152,130 @@ export function findPublicProfileRoom(client: MatrixClient, userId: string): Roo
   return client.getRooms().find((room) => isPublicProfileRoomOf(room, userId)) ?? null
 }
 
-/** Follow a public profile: join its room (required to comment). Returns the room id. */
-export async function followPublic(client: MatrixClient, userId: string): Promise<string> {
+/** People whose public posts we chose to stop following; auto-follow leaves them alone. */
+export const UNFOLLOWED_PUBLIC_ACCOUNT_DATA = 'au.heard.unfollowed_public'
+
+export function unfollowedPublic(client: MatrixClient): Set<string> {
+  const users = client
+    .getAccountData(UNFOLLOWED_PUBLIC_ACCOUNT_DATA as never)
+    ?.getContent<{ users?: unknown }>().users
+  return new Set(
+    Array.isArray(users) ? users.filter((u): u is string => typeof u === 'string') : [],
+  )
+}
+
+async function rememberUnfollowed(
+  client: MatrixClient,
+  userId: string,
+  unfollowed: boolean,
+): Promise<void> {
+  const saved = (await client
+    .getAccountDataFromServer(UNFOLLOWED_PUBLIC_ACCOUNT_DATA as never)
+    .catch(() => null)) as { users?: unknown } | null
+  const users = new Set(
+    Array.isArray(saved?.users)
+      ? saved.users.filter((u): u is string => typeof u === 'string')
+      : [],
+  )
+  if (unfollowed === users.has(userId)) return
+  if (unfollowed) users.add(userId)
+  else users.delete(userId)
+  await client.setAccountData(
+    UNFOLLOWED_PUBLIC_ACCOUNT_DATA as never,
+    { users: [...users] } as never,
+  )
+}
+
+/**
+ * Follow a public profile: join its room (required to comment). Returns the room id.
+ * An explicit follow also clears an earlier unfollow, so auto-follow may resume.
+ */
+export async function followPublic(
+  client: MatrixClient,
+  userId: string,
+  { history = true }: { history?: boolean } = {},
+): Promise<string> {
   const { room_id } = await client.getRoomIdForAlias(publicAliasFor(userId))
   if (client.getRoom(room_id)?.getMyMembership() !== KnownMembership.Join)
     await client.joinRoom(room_id)
-  const room = await waitForRoom(client, room_id)
-  await loadOlder(client, room, 50)
+  if (history) {
+    const room = await waitForRoom(client, room_id)
+    await loadOlder(client, room, 50)
+    await rememberUnfollowed(client, userId, false).catch(() => undefined)
+  }
   return room_id
 }
 
+/** Stop following. Recorded so auto-follow for connections does not follow them again. */
 export async function unfollowPublic(client: MatrixClient, userId: string): Promise<void> {
+  await rememberUnfollowed(client, userId, true)
   const room = findPublicProfileRoom(client, userId)
   if (!room) return
   await client.leave(room.roomId)
   await client.forget(room.roomId).catch(() => undefined)
+}
+
+/** Failed auto-follows (no public profile, private, unreachable) wait this long before a retry. */
+export const AUTO_FOLLOW_RETRY_MS = 30 * 60_000
+/** At most this many joins per run, so a large backfill spreads over several runs. */
+export const AUTO_FOLLOW_PER_RUN = 3
+
+const autoFollowAttempts = new WeakMap<MatrixClient, Map<string, number>>()
+const autoFollowRunning = new WeakSet<MatrixClient>()
+
+export interface AutoFollowDeps {
+  /** Connected user ids. Defaults to connections(client). */
+  connected?: () => string[]
+  /** Joins their public room. Defaults to followPublic without loading history. */
+  follow?: (userId: string) => Promise<unknown>
+  now?: () => number
+}
+
+/**
+ * Being connected implies following someone's public posts. Joins the public profile room
+ * of each connection we do not follow yet. Best-effort and idempotent: never throws, skips
+ * people we unfollowed on purpose, blocked people and rooms already joined, retries a
+ * failure only after AUTO_FOLLOW_RETRY_MS, and joins at most AUTO_FOLLOW_PER_RUN per call.
+ * Call on start and whenever rooms change; that also backfills existing connections.
+ * Resolves with the user ids newly followed.
+ */
+export async function autoFollowConnections(
+  client: MatrixClient,
+  deps: AutoFollowDeps = {},
+): Promise<string[]> {
+  if (autoFollowRunning.has(client)) return []
+  autoFollowRunning.add(client)
+  const now = deps.now ?? Date.now
+  const followed: string[] = []
+  try {
+    const me = client.getUserId()
+    const optedOut = unfollowedPublic(client)
+    const tried = autoFollowAttempts.get(client) ?? new Map<string, number>()
+    autoFollowAttempts.set(client, tried)
+    const connected = deps.connected?.() ?? connections(client).map((c) => c.userId)
+    const follow =
+      deps.follow ?? ((userId: string) => followPublic(client, userId, { history: false }))
+    let budget = AUTO_FOLLOW_PER_RUN
+    for (const userId of new Set(connected)) {
+      if (budget <= 0) break
+      if (!userId || userId === me || optedOut.has(userId) || client.isUserIgnored(userId)) continue
+      if (findPublicProfileRoom(client, userId)?.getMyMembership() === KnownMembership.Join)
+        continue
+      const last = tried.get(userId)
+      if (last !== undefined && now() - last < AUTO_FOLLOW_RETRY_MS) continue
+      tried.set(userId, now())
+      budget--
+      try {
+        await follow(userId)
+        followed.push(userId)
+      } catch {
+        // No public profile, switched off, or they blocked us. The connection is unaffected.
+      }
+    }
+  } catch {
+    // Best-effort by contract.
+  } finally {
+    autoFollowRunning.delete(client)
+  }
+  return followed
 }

@@ -21,7 +21,7 @@ import { createLogger, type LogLevel } from './logger.js'
 import { uploadAttachment, type Attachment } from './attachments.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import { createPost } from './posts.js'
-import { getPublicProfileRoom } from './public-profile.js'
+import { autoFollowConnections, getPublicProfileRoom } from './public-profile.js'
 import {
   acceptConnection,
   acceptPendingProfileInvites,
@@ -327,6 +327,11 @@ export class HeardClient {
 
   acceptPendingProfileInvites(): Promise<string[]> {
     return acceptPendingProfileInvites(this.matrix)
+  }
+
+  /** Follow the public posts of every connection not followed yet. Best-effort; never throws. */
+  autoFollowConnections(): Promise<string[]> {
+    return autoFollowConnections(this.matrix)
   }
 
   // Direct messages -----------------------------------------------------------

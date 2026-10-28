@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import {
   EMPTY_PROFILE_DETAILS,
+  ProfileDetailsKeyMissingError,
   loadProfileDetails,
   watchRoom,
   type HeardClient,
@@ -87,6 +88,10 @@ export function AnimatedAvatar({
   )
 }
 
+export const INTRODUCTION_KEY_MISSING =
+  "This introduction is encrypted and this device doesn't have the key yet."
+const KEY_RETRY_DELAY_MS = 15_000
+
 export function ProfileAbout({
   heard,
   roomId,
@@ -109,8 +114,10 @@ export function ProfileAbout({
   compactBio?: boolean
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
-  const [failed, setFailed] = useState(false)
+  // 'key' = this device lacks the key for the encrypted introduction; 'error' = anything else.
+  const [failed, setFailed] = useState<false | 'key' | 'error'>(false)
   const [retry, setRetry] = useState(0)
+  const [autoRetried, setAutoRetried] = useState(false)
   useEffect(() => {
     if (!roomId) return
     let active = true
@@ -123,8 +130,9 @@ export function ProfileAbout({
           setDetails(value)
           setFailed(false)
         }
-      } catch {
-        if (active && call === sequence) setFailed(true)
+      } catch (error) {
+        if (active && call === sequence)
+          setFailed(error instanceof ProfileDetailsKeyMissingError ? 'key' : 'error')
       }
     }
     void load()
@@ -136,6 +144,15 @@ export function ProfileAbout({
       stop()
     }
   }, [heard, roomId, retry])
+  // A missing key can still arrive (another device, key backup); try once more, quietly.
+  useEffect(() => {
+    if (failed !== 'key' || autoRetried) return
+    const timer = window.setTimeout(() => {
+      setAutoRetried(true)
+      setRetry((value) => value + 1)
+    }, KEY_RETRY_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [failed, autoRetried])
   return (
     <ProfileSummary
       name={name}
@@ -163,13 +180,35 @@ export function ProfileAbout({
           <AttachmentVideo heard={heard} attachment={details.intro} />
         </div>
       )}
-      {failed && (
-        <button type="button" className="text-sm underline" onClick={() => setRetry(retry + 1)}>
-          Retry introduction
-        </button>
-      )}
+      <IntroductionStatus failed={failed} onRetry={() => setRetry(retry + 1)} />
     </ProfileSummary>
   )
+}
+
+/**
+ * Why the introduction is missing. A missing key gets an honest message and no button,
+ * because retrying cannot fetch a key; other failures (network) offer a retry.
+ */
+export function IntroductionStatus({
+  failed,
+  onRetry,
+}: {
+  failed: false | 'key' | 'error'
+  onRetry: () => void
+}) {
+  if (failed === 'key')
+    return (
+      <p data-testid="introduction-key-missing" className="text-sm text-gray-500">
+        {INTRODUCTION_KEY_MISSING}
+      </p>
+    )
+  if (failed === 'error')
+    return (
+      <button type="button" className="text-sm underline" onClick={onRetry}>
+        Retry introduction
+      </button>
+    )
+  return null
 }
 
 /** Shared profile identity for feeds, People and component previews. */
