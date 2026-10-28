@@ -17,6 +17,10 @@ import {
   relationTo,
   roomPosts,
   setProfilePublic,
+  autoFollowConnections,
+  findPublicProfileRoom,
+  unfollowPublic,
+  unfollowedPublic,
 } from '../src/index.js'
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
@@ -82,6 +86,9 @@ describe.skipIf(!(await homeserverUp()))('public profile', () => {
     }
     await alice.matrix.deleteAlias(publicAliasFor(alice.userId)).catch(() => undefined)
     await alice.matrix.setAccountData('au.heard.public_profile_room', {}).catch(() => undefined)
+    await bob.matrix
+      .setAccountData('au.heard.unfollowed_public' as never, {} as never)
+      .catch(() => undefined)
     await Promise.all([alice.logout(), bob.logout(), agent.logout()])
   })
 
@@ -119,6 +126,28 @@ describe.skipIf(!(await homeserverUp()))('public profile', () => {
     await setProfilePublic(alice.matrix, true)
     await waitFor(async () => isProfilePublic(alice.matrix))
     expect(await rawMessages(agent.matrix.getAccessToken()!, roomId)).toBe(200)
+  }, 60_000)
+
+  it('auto-follows a connection, but respects an explicit unfollow until they follow again', async () => {
+    const connected = () => [alice.userId]
+    const joined = () =>
+      findPublicProfileRoom(bob.matrix, alice.userId)?.getMyMembership() === 'join'
+    // Bob follows from the first test; unfollowing is remembered on his account.
+    await unfollowPublic(bob.matrix, alice.userId)
+    await waitFor(async () => !joined() && unfollowedPublic(bob.matrix).has(alice.userId))
+    expect(await autoFollowConnections(bob.matrix, { connected })).toEqual([])
+    expect(joined()).toBe(false)
+
+    // Following again by hand clears the opt-out.
+    await followPublic(bob.matrix, alice.userId)
+    await waitFor(async () => joined() && !unfollowedPublic(bob.matrix).has(alice.userId))
+
+    // Joined already: nothing to do. Left without an opt-out (e.g. on another device): rejoined.
+    expect(await autoFollowConnections(bob.matrix, { connected })).toEqual([])
+    await bob.matrix.leave(roomId)
+    await waitFor(async () => !joined())
+    expect(await autoFollowConnections(bob.matrix, { connected })).toEqual([alice.userId])
+    await waitFor(async () => joined())
   }, 60_000)
 })
 

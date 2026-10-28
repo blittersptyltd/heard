@@ -1,4 +1,11 @@
-import { HeardClient, shareHistoryOnJoin, watchRooms, type HeardSession } from '@heard/core'
+import {
+  HeardClient,
+  isPersonaUserId,
+  shareHistoryOnJoin,
+  watchRooms,
+  type HeardSession,
+} from '@heard/core'
+import { recordAiFollow } from './ai-directory'
 import {
   isVerificationDeferred,
   requestPersistentStorage,
@@ -62,16 +69,26 @@ export function ensureStarted(): Promise<HeardClient | null> {
 function watchProfileInvites(heard: HeardClient): void {
   const run = (): void => {
     if (!heard.isStarted) return
-    void Promise.all([
-      heard.acceptPendingProfileInvites(),
-      heard.acceptConnectedDmInvites(),
-    ]).catch(() => undefined)
+    void Promise.all([heard.acceptPendingProfileInvites(), heard.acceptConnectedDmInvites()])
+      .catch(() => undefined)
+      // Connected means following their public posts too; this also backfills older connections.
+      .then(() => followConnections(heard))
   }
   run()
   watchRooms(heard.matrix, run)
   // Retry a partial handshake even if the final invite arrived during a sync run.
   window.setInterval(run, 15000)
   shareHistoryOnJoin(heard.matrix)
+}
+
+/** Follows connections' public posts and records AI follows. Exported for tests. */
+export async function followConnections(
+  heard: Pick<HeardClient, 'autoFollowConnections'> & Parameters<typeof recordAiFollow>[0],
+): Promise<void> {
+  const followed = await heard.autoFollowConnections()
+  // Same popularity record as the Follow public posts button; best-effort.
+  for (const userId of followed)
+    if (isPersonaUserId(userId)) await recordAiFollow(heard, userId, true).catch(() => undefined)
 }
 
 /**

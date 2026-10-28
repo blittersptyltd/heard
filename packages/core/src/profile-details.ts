@@ -95,6 +95,14 @@ export async function saveProfileDetails(
   await client.sendStateEvent(roomId, PROFILE_DETAILS_POINTER as never, { event_id } as never, '')
 }
 
+/** This device has no key for the encrypted introduction (yet). Retrying alone will not help. */
+export class ProfileDetailsKeyMissingError extends Error {
+  constructor() {
+    super('heard: introduction could not be decrypted')
+    this.name = 'ProfileDetailsKeyMissingError'
+  }
+}
+
 export async function loadProfileDetails(
   client: MatrixClient,
   roomId: string,
@@ -110,7 +118,7 @@ export async function loadProfileDetails(
     room_id: roomId,
   })
   await client.decryptEventIfNeeded(event)
-  if (event.isDecryptionFailure()) throw new Error('heard: introduction could not be decrypted')
+  if (event.isDecryptionFailure()) throw new ProfileDetailsKeyMissingError()
   if (event.getType() !== PROFILE_DETAILS_EVENT || event.getSender() !== profileOwner(room))
     return EMPTY_PROFILE_DETAILS
   if (room.hasEncryptionStateEvent() && !event.isEncrypted()) return EMPTY_PROFILE_DETAILS
