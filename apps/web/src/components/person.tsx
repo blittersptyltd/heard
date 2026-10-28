@@ -4,9 +4,10 @@ import Link from 'next/link'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PhotoViewerDialog } from '@/components/post-images'
+import { cachedProfileInfo } from '@/lib/client/profile-cache'
 
 export function Avatar({
   heard,
@@ -15,16 +16,36 @@ export function Avatar({
   size = 40,
   enlarge = false,
   src: suppliedSrc,
+  userId,
 }: {
   heard: HeardClient | null
   mxc: string | null
   name: string
+  /**
+   * When set and there is no mxc (e.g. the room member event predates their photo), the
+   * picture comes from their Matrix profile, looked up once per user and shared.
+   */
+  userId?: string
   size?: number
   enlarge?: boolean
   /** A public media URL that does not need an authenticated Matrix request. */
   src?: string
 }) {
-  const mediaUrl = useMediaUrl(heard, mxc, size * 2)
+  const [profileMxc, setProfileMxc] = useState<string | null>(null)
+  useEffect(() => {
+    if (mxc || suppliedSrc || !userId || !heard) return
+    let active = true
+    cachedProfileInfo(heard, userId)
+      .then((info) => {
+        if (active) setProfileMxc(info.avatar_url ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [heard, mxc, suppliedSrc, userId])
+  const effectiveMxc = mxc ?? (userId ? profileMxc : null)
+  const mediaUrl = useMediaUrl(heard, effectiveMxc, size * 2)
   const url = suppliedSrc ?? mediaUrl
   const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'
@@ -41,7 +62,7 @@ export function Avatar({
       )}
     </span>
   )
-  if (!enlarge || (!mxc && !suppliedSrc)) return avatar
+  if (!enlarge || (!effectiveMxc && !suppliedSrc)) return avatar
   return (
     <>
       <button
@@ -56,7 +77,7 @@ export function Avatar({
         createPortal(
           <ProfilePhotoViewer
             heard={heard}
-            mxc={mxc}
+            mxc={effectiveMxc}
             src={suppliedSrc}
             name={name}
             onClose={() => setZoomed(false)}
@@ -112,7 +133,7 @@ export function PersonRow({
   const name = displayName ?? userId
   const content = (
     <>
-      <Avatar heard={heard} mxc={avatarUrl} name={name} />
+      <Avatar heard={heard} mxc={avatarUrl} name={name} userId={userId} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">
           {name}

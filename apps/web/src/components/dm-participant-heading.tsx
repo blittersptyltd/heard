@@ -25,7 +25,7 @@ export function DmParticipantHeading({
         className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
         aria-label={`View ${name}'s profile`}
       >
-        <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} />
+        <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
         <span className="truncate">{name}</span>
       </Link>
       {isPersonaUserId(userId) && (
