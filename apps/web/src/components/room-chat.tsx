@@ -24,6 +24,7 @@ import { PhotoViewer } from '@/components/post-images'
 import { PhotoPicker } from '@/components/photo-picker'
 import { LikePeople } from '@/components/like-people'
 import { AgentBadge } from '@/components/agent-badge'
+import { aiReplyUnitsLabel } from '@/lib/client/ai-billing'
 
 type DmMessageStatus = 'sent' | 'received' | 'read'
 type DmStatusClient = Pick<HeardClient, 'dmDeliveryStatus'>
@@ -249,8 +250,7 @@ export function RoomChat({
               )}
               {m.aiReply && (
                 <span className="mt-2 block text-xs opacity-70">
-                  {m.aiReply.units} {m.aiReply.units === 1 ? 'unit' : 'units'} · Preview, not
-                  charged
+                  {aiReplyUnitsLabel(m.aiReply.units, Boolean(m.image))}
                 </span>
               )}
               <span className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">

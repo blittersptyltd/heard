@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { heardGroupState, isPersonaUserId } from '@heard/core'
+import { aiNoticeDismissed, dismissAiNotice, heardGroupState, isPersonaUserId } from '@heard/core'
 import { AiDmNotice } from '@/components/ai-dm-notice'
 import { ConversationProfilePanel } from '@/components/conversation-profile-panel'
 import { DmParticipantHeading } from '@/components/dm-participant-heading'
@@ -48,7 +48,9 @@ function Conversation() {
   const router = useRouter()
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
-  const [dismissedNoticeRoom, setDismissedNoticeRoom] = useState<string | null>(null)
+  // Dismissal is account data, so it holds in every chat and on every device. The header's AI
+  // persona button reopens the notice for the current chat without undoing the dismissal.
+  const [noticeChoice, setNoticeChoice] = useState<{ roomId: string; open: boolean } | null>(null)
   const tablet = useMediaQuery(TABLET_QUERY)
   const desktop = useMediaQuery(DESKTOP_QUERY)
   const wide = useMediaQuery(WIDE_QUERY)
@@ -149,7 +151,7 @@ function Conversation() {
               {partner ? (
                 <DmParticipantHeading
                   heard={heard}
-                  onShowAiNotice={() => setDismissedNoticeRoom(null)}
+                  onShowAiNotice={() => setNoticeChoice({ roomId, open: true })}
                   userId={partner}
                   name={title}
                   avatarUrl={member?.getMxcAvatarUrl() ?? null}
@@ -199,14 +201,24 @@ function Conversation() {
           </p>
         ) : null}
         {!heard && !error ? <p role="status">Connecting…</p> : null}
-        {heard && partner && isPersonaUserId(partner) && dismissedNoticeRoom !== roomId && (
-          <AiDmNotice
-            key={partner}
-            heard={heard}
-            userId={partner}
-            onDismiss={() => setDismissedNoticeRoom(roomId)}
-          />
-        )}
+        {heard &&
+          partner &&
+          isPersonaUserId(partner) &&
+          (noticeChoice?.roomId === roomId
+            ? noticeChoice.open
+            : !aiNoticeDismissed(heard.matrix)) && (
+            <AiDmNotice
+              key={partner}
+              heard={heard}
+              userId={partner}
+              onDismiss={() => {
+                setNoticeChoice({ roomId, open: false })
+                void dismissAiNotice(heard.matrix).catch(() => {
+                  // Hidden for this visit; the next dismissal retries saving it.
+                })
+              }}
+            />
+          )}
         {heard && room && !shared ? (
           <RoomChat
             key={roomId}
