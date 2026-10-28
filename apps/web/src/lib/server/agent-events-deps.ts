@@ -3,10 +3,12 @@ import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import {
-  agentWebhookPayload,
-  signAgentEvent,
+  AGENT_EVENT_COLUMNS,
+  agentEventFromRow,
+  agentWebhookRequest,
   webhookUrl,
   type AgentEventDeps,
+  type AgentWebhookHeaders,
 } from './agent-events'
 import { publicAddress } from './link-preview'
 import { createAdminClient } from './supabase-admin'
@@ -15,8 +17,7 @@ import { decryptSecret } from './secrets'
 export async function postAgentWebhook(
   input: string,
   payload: string,
-  signature: string,
-  eventId: string,
+  signedHeaders: AgentWebhookHeaders,
 ): Promise<'ok' | 'error'> {
   try {
     const url = new URL(webhookUrl(input))
@@ -36,9 +37,8 @@ export async function postAgentWebhook(
           headers: {
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(payload),
-            'User-Agent': 'heard-agent-events/1.0',
-            'X-Heard-Signature': signature,
-            'X-Heard-Event-Id': eventId,
+            'User-Agent': 'heard-agent-events/1.1',
+            ...signedHeaders,
           },
         },
         (response) => {
@@ -87,21 +87,17 @@ export function realAgentEventDeps(): AgentEventDeps {
             room_id: event.roomId,
             event_id: event.eventId,
             unread: event.unread,
+            reason: event.reason,
+            room_encrypted: event.encrypted,
           },
+          // A repeat push for the same Matrix event keeps its notification id and timestamp.
           { onConflict: 'event_key', ignoreDuplicates: false },
         )
-        .select(
-          'id,user_id,room_id,event_id,unread,created_at,attempts,delivered_at,acknowledged_at',
-        )
+        .select(`${AGENT_EVENT_COLUMNS},attempts,delivered_at,acknowledged_at`)
         .single()
       if (error || !data) throw new Error('Could not queue agent event.')
       return {
-        id: Number(data.id),
-        userId: data.user_id as string,
-        roomId: (data.room_id as string | null) ?? null,
-        eventId: (data.event_id as string | null) ?? null,
-        unread: Number(data.unread),
-        createdAt: data.created_at as string,
+        ...agentEventFromRow(data),
         deliverable:
           Number(data.attempts ?? 0) === 0 && !data.delivered_at && !data.acknowledged_at,
       }
@@ -138,7 +134,7 @@ export async function retryAgentEvents(): Promise<number> {
   const now = new Date().toISOString()
   const { data, error } = await db
     .from('agent_events')
-    .select('id,user_id,room_id,event_id,unread,created_at')
+    .select(AGENT_EVENT_COLUMNS)
     .is('delivered_at', null)
     .is('acknowledged_at', null)
     .lte('next_attempt_at', now)
@@ -154,21 +150,13 @@ export async function retryAgentEvents(): Promise<number> {
       .eq('user_id', row.user_id)
       .maybeSingle()
     if (!subscription?.webhook_url || !subscription.webhook_secret) continue
-    const event = {
-      id: Number(row.id),
-      userId: row.user_id as string,
-      roomId: (row.room_id as string | null) ?? null,
-      eventId: (row.event_id as string | null) ?? null,
-      unread: Number(row.unread),
-      createdAt: row.created_at as string,
-    }
-    const payload = agentWebhookPayload(event)
-    const outcome = await postAgentWebhook(
-      subscription.webhook_url as string,
-      payload,
-      signAgentEvent(decryptSecret(subscription.webhook_secret as string), payload),
-      String(event.id),
+    const event = agentEventFromRow(row)
+    // Same notification id and body as the first attempt, so receivers can deduplicate.
+    const { payload, headers } = agentWebhookRequest(
+      event,
+      decryptSecret(subscription.webhook_secret as string),
     )
+    const outcome = await postAgentWebhook(subscription.webhook_url as string, payload, headers)
     if (outcome === 'ok') {
       await deps.markDelivered(event.id)
       delivered += 1

@@ -1,6 +1,17 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { handleAgentNotify, signAgentEvent, webhookUrl, type AgentEventDeps } from './agent-events'
+import {
+  agentEventFromRow,
+  agentWebhookRequest,
+  handleAgentNotify,
+  signAgentEvent,
+  standardWebhookSignature,
+  webhookUrl,
+  type AgentEventDeps,
+} from './agent-events'
+
+const NOTIFICATION_ID = '7d0f6c2e-1b7a-4c55-9a51-2f7f5d2b9e10'
+const SECRET = 'c2VjcmV0LXNpZ25pbmcta2V5LWZvci10ZXN0cy0zMmJ5dGVz'
 
 function setup(outcome: 'ok' | 'error' = 'ok') {
   const deps: AgentEventDeps = {
@@ -9,11 +20,12 @@ function setup(outcome: 'ok' | 'error' = 'ok') {
         pushkey: 'agent-push',
         userId: '@ai.kirra:heardme.app',
         webhookUrl: 'https://agent.example/heard',
-        webhookSecret: 'secret',
+        webhookSecret: SECRET,
       },
     ]),
     enqueue: vi.fn(async (_userId, event) => ({
       id: 42,
+      notificationId: NOTIFICATION_ID,
       userId: '@ai.kirra:heardme.app',
       ...event,
       createdAt: '2026-10-26T07:00:00.000Z',
@@ -43,18 +55,29 @@ describe('agent event delivery', () => {
 
     const payload = JSON.stringify({
       id: '42',
+      notificationId: NOTIFICATION_ID,
       type: 'matrix_event',
       roomId: '!dm:heardme.app',
       eventId: '$event',
       unread: 2,
+      reason: 'activity',
+      encrypted: null,
       createdAt: '2026-10-26T07:00:00.000Z',
     })
-    expect(deps.deliver).toHaveBeenCalledWith(
-      'https://agent.example/heard',
-      payload,
-      `sha256=${createHmac('sha256', 'secret').update(payload).digest('hex')}`,
-      '42',
-    )
+    const [url, body, headers] = vi.mocked(deps.deliver).mock.calls[0]!
+    expect(url).toBe('https://agent.example/heard')
+    expect(body).toBe(payload)
+    expect(headers).toMatchObject({
+      'X-Heard-Signature': `sha256=${createHmac('sha256', SECRET).update(payload).digest('hex')}`,
+      'X-Heard-Event-Id': '42',
+      'X-Heard-Notification-Id': NOTIFICATION_ID,
+      'webhook-id': NOTIFICATION_ID,
+    })
+    // Standard Webhooks: base64 HMAC over id.timestamp.body with the decoded secret.
+    const expected = createHmac('sha256', Buffer.from(SECRET, 'base64url'))
+      .update(`${NOTIFICATION_ID}.${headers['webhook-timestamp']}.${payload}`)
+      .digest('base64')
+    expect(headers['webhook-signature']).toBe(`v1,${expected}`)
     expect(deps.markDelivered).toHaveBeenCalledWith(42)
   })
 
@@ -76,7 +99,7 @@ describe('agent event delivery', () => {
         pushkey: 'agent-push',
         userId: '@ai.kirra:heardme.app',
         webhookUrl: 'https://agent.example/heard',
-        webhookSecret: 'secret',
+        webhookSecret: SECRET,
       },
     ])
     await handleAgentNotify(deps, {
@@ -100,10 +123,13 @@ describe('agent event delivery', () => {
     const deps = setup()
     vi.mocked(deps.enqueue).mockResolvedValue({
       id: 42,
+      notificationId: NOTIFICATION_ID,
       userId: '@ai.kirra:heardme.app',
       roomId: '!dm:heardme.app',
       eventId: '$event',
       unread: 2,
+      reason: 'activity',
+      encrypted: true,
       createdAt: '2026-10-26T07:00:00.000Z',
       deliverable: false,
     })
@@ -129,5 +155,98 @@ describe('agent event delivery', () => {
   ])('rejects unsafe webhook URL %s', (url) => expect(() => webhookUrl(url)).toThrow())
   it('accepts a public HTTPS webhook URL', () => {
     expect(webhookUrl('https://agent.example/heard#fragment')).toBe('https://agent.example/heard')
+  })
+
+  it('records the server-visible reason without any message text', async () => {
+    const deps = setup()
+    await handleAgentNotify(deps, {
+      notification: {
+        room_id: '!group:heardme.app',
+        event_id: '$event',
+        type: 'm.room.encrypted',
+        relation: { relType: 'm.thread', inReplyTo: true },
+        // An encrypted event's mentions are not visible to the server; ignore any claim.
+        mentions: ['@ai.kirra:heardme.app'],
+        devices: [{ app_id: 'au.heard.agent', pushkey: 'agent-push' }],
+      },
+    })
+    expect(deps.enqueue).toHaveBeenCalledWith('@ai.kirra:heardme.app', {
+      roomId: '!group:heardme.app',
+      eventId: '$event',
+      unread: 0,
+      reason: 'thread',
+      encrypted: true,
+    })
+    const [, body] = vi.mocked(deps.deliver).mock.calls[0]!
+    expect(Object.keys(JSON.parse(body)).sort()).toEqual([
+      'createdAt',
+      'encrypted',
+      'eventId',
+      'id',
+      'notificationId',
+      'reason',
+      'roomId',
+      'type',
+      'unread',
+    ])
+  })
+
+  it('confirms mentions only in unencrypted events and flags invites', async () => {
+    const deps = setup()
+    const notify = (notification: Record<string, unknown>) =>
+      handleAgentNotify(deps, {
+        notification: {
+          room_id: '!public:heardme.app',
+          event_id: '$event',
+          devices: [{ app_id: 'au.heard.agent', pushkey: 'agent-push' }],
+          ...notification,
+        },
+      })
+    await notify({ type: 'au.heard.post', mentions: ['@ai.kirra:heardme.app'] })
+    await notify({ type: 'm.room.member', user_is_target: true })
+    await notify({ type: 'm.reaction', relation: { relType: 'm.annotation', inReplyTo: false } })
+    await notify({})
+    expect(
+      vi.mocked(deps.enqueue).mock.calls.map(([, event]) => [event.reason, event.encrypted]),
+    ).toEqual([
+      ['mention', false],
+      ['invite', false],
+      ['reaction', false],
+      ['activity', null],
+    ])
+  })
+
+  it('retries with the same notification id and body, signed for the new attempt time', () => {
+    const event = agentEventFromRow({
+      id: 42,
+      notification_id: NOTIFICATION_ID,
+      user_id: '@ai.kirra:heardme.app',
+      room_id: '!dm:heardme.app',
+      event_id: '$event',
+      unread: 1,
+      reason: 'reply',
+      room_encrypted: true,
+      created_at: '2026-10-26T07:00:00.000Z',
+    })
+    const first = agentWebhookRequest(event, SECRET, Date.parse('2026-10-26T07:00:01Z'))
+    const retry = agentWebhookRequest(event, SECRET, Date.parse('2026-10-26T07:05:00Z'))
+    expect(retry.payload).toBe(first.payload)
+    expect(retry.headers['webhook-id']).toBe(first.headers['webhook-id'])
+    expect(retry.headers['X-Heard-Signature']).toBe(first.headers['X-Heard-Signature'])
+    expect(retry.headers['webhook-timestamp']).toBe(
+      String(Date.parse('2026-10-26T07:05:00Z') / 1000),
+    )
+    expect(retry.headers['webhook-signature']).toBe(
+      standardWebhookSignature(
+        SECRET,
+        NOTIFICATION_ID,
+        Date.parse('2026-10-26T07:05:00Z') / 1000,
+        first.payload,
+      ),
+    )
+  })
+
+  it('maps rows with an unknown reason to activity', () => {
+    expect(agentEventFromRow({ id: 1, reason: 'something-new' }).reason).toBe('activity')
   })
 })
