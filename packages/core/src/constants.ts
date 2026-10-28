@@ -9,3 +9,10 @@ export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
 
 /** The only encryption algorithm heard rooms use. */
 export const MEGOLM_ALGORITHM = 'm.megolm.v1.aes-sha2'
+
+/**
+ * Preview (demo) units for an AI reply that carries an image. Mirrors `DM_IMAGE_UNITS` in
+ * @heard/agent-sdk without importing the Node SDK; a test there keeps the two aligned.
+ * Nothing is charged while billing is in preview.
+ */
+export const AI_IMAGE_REPLY_UNITS = 5
