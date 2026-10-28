@@ -11,7 +11,7 @@ import { buildMcpServer } from '../src/mcp/server.js'
 import { assertToolAccess, type McpAccess } from '../src/social-boundary.js'
 import {
   defaultRoomMode,
-  SMALL_ROOM_MAX_MEMBERS,
+  HUMAN_CONVERSATIONAL_LIMIT,
   wakeDecision,
   type RoomInfo,
 } from '../src/room-modes.js'
@@ -49,8 +49,15 @@ const event = (
   origin_server_ts: options.ts ?? now + 1_000,
   content,
 })
-const small = { kind: 'shared', public: false, members: 4 } as const
-const large = { kind: 'shared', public: false, members: SMALL_ROOM_MAX_MEMBERS + 1 } as const
+// Eight agents never push a group out of conversational; only people count.
+const small = { kind: 'shared', public: false, members: 12, humans: 4, agents: 8 } as const
+const large = {
+  kind: 'shared',
+  public: false,
+  members: HUMAN_CONVERSATIONAL_LIMIT + 3,
+  humans: HUMAN_CONVERSATIONAL_LIMIT + 1,
+  agents: 2,
+} as const
 const ids = (activity: AgentActivity) =>
   activity.inbox(100, true, false).map((item) => item.eventId)
 
@@ -98,14 +105,60 @@ describe('default room modes', () => {
     updatedAt: 0,
     ...details,
   })
-  it('is conversational for small private groups and mention-only elsewhere', () => {
-    expect(defaultRoomMode(info({})).mode).toBe('conversational')
-    expect(defaultRoomMode(info({ members: SMALL_ROOM_MAX_MEMBERS })).mode).toBe('conversational')
-    expect(defaultRoomMode(info({ members: SMALL_ROOM_MAX_MEMBERS + 1 })).mode).toBe('mention-only')
-    expect(defaultRoomMode(info({ public: true })).mode).toBe('mention-only')
+  it('is conversational for private groups of up to 20 people, whatever the agent count', () => {
+    expect(HUMAN_CONVERSATIONAL_LIMIT).toBe(20)
+    expect(defaultRoomMode(info({ humans: 3, agents: 0 })).mode).toBe('conversational')
+    expect(
+      defaultRoomMode(info({ members: 28, humans: HUMAN_CONVERSATIONAL_LIMIT, agents: 8 })),
+    ).toEqual({ mode: 'conversational', reason: 'Private group with 20 people (at most 20).' })
+    expect(
+      defaultRoomMode(info({ members: 22, humans: HUMAN_CONVERSATIONAL_LIMIT + 1, agents: 1 })),
+    ).toEqual({ mode: 'mention-only', reason: 'Group with 21 people (more than 20).' })
+    expect(defaultRoomMode(info({ public: true, humans: 2 })).mode).toBe('mention-only')
     expect(defaultRoomMode(info({ kind: 'profile' })).mode).toBe('mention-only')
     expect(defaultRoomMode(info({ kind: 'other' })).mode).toBe('mention-only')
     expect(defaultRoomMode(null).mode).toBe('mention-only')
+  })
+  it('treats details saved before people were counted as all people', () => {
+    expect(defaultRoomMode(info({ members: 3 })).mode).toBe('conversational')
+    expect(defaultRoomMode(info({ members: HUMAN_CONVERSATIONAL_LIMIT + 1 })).mode).toBe(
+      'mention-only',
+    )
+  })
+  it('counts joined people and agents from room membership', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'heard-room-info-'))
+    dirs.push(directory)
+    const agent = new HeardAgent({
+      homeserverUrl: 'http://127.0.0.1:9',
+      accessToken: 'test-only',
+      storageDir: directory,
+      logLevel: 'silent',
+    })
+    cleanup.push(() => agent.close())
+    const state: Record<string, unknown> = {
+      'au.heard.group': { kind: 'shared', version: 1 },
+      'm.room.join_rules': { join_rule: 'knock' },
+      'm.room.history_visibility': { history_visibility: 'shared' },
+      'm.room.encryption': { algorithm: 'm.megolm.v1.aes-sha2' },
+    }
+    vi.spyOn(agent.client, 'getRoomStateEvent').mockImplementation(async (_room, type) => {
+      if (!(type in state)) throw { errcode: 'M_NOT_FOUND' }
+      return state[type]
+    })
+    const people = Array.from({ length: 21 }, (_, i) => `@person${i}:local`)
+    const agents = ['@ai.kirra:local', '@agent.brad.helper:local', '@ai.other:local']
+    vi.spyOn(agent.client, 'getJoinedRoomMembers').mockResolvedValue([...people, ...agents])
+    await agent.refreshRoomInfo('!g:local', true)
+    expect(agent.activity.rooms.get('!g:local')).toMatchObject({
+      mode: 'mention-only',
+      room: { kind: 'shared', public: false, members: 24, humans: 21, agents: 3 },
+    })
+    vi.mocked(agent.client.getJoinedRoomMembers).mockResolvedValue([...people.slice(1), ...agents])
+    await agent.refreshRoomInfo('!g:local', true)
+    expect(agent.activity.rooms.get('!g:local')).toMatchObject({
+      mode: 'conversational',
+      room: { humans: 20, agents: 3 },
+    })
   })
 })
 

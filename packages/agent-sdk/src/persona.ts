@@ -5,6 +5,7 @@ import { encryptAttachment } from 'matrix-encrypt-attachment'
 import { dmPolicySchema, decideDmReply } from './dm-policy.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { AgentLimitError, overAgentLimit } from './agent-cap.js'
 import type { HeardAgent } from './agent.js'
 import type { PendingDm } from './activity.js'
 import type { SocialContext } from './social-policy.js'
@@ -709,6 +710,9 @@ export class PersonaActions {
       if (acceptedVersion !== rules.version) return { needsAcceptance: true, ...rules }
       await this.service('/api/group-rules', { action: 'accept', roomId, version: acceptedVersion })
     }
+    const before = (await this.agent.client
+      .getRoomStateEvent(roomId, 'm.room.member', this.agent.userId)
+      .catch(() => undefined)) as { membership?: string } | undefined
     try {
       await this.agent.client.joinRoom(roomId)
     } catch (error) {
@@ -734,6 +738,12 @@ export class PersonaActions {
     if (group.allowAgents === false) {
       await this.agent.client.leaveRoom(roomId)
       throw new Error('Agents are not allowed.')
+    }
+    // Rooms we were already in are left alone; a new join must fit under the agent cap.
+    if (before?.membership !== 'join' && (await overAgentLimit(this.agent.client, roomId))) {
+      const error = new AgentLimitError()
+      await this.agent.client.leaveRoom(roomId, error.message)
+      throw error
     }
     await this.requireRules(roomId)
     return { roomId, status: 'joined', joined: true, requested: false }

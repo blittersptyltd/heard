@@ -17,6 +17,7 @@ import {
   type HeardAttachment,
   type ImageSource,
 } from './media.js'
+import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
 import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
 
 // StoreType is a const enum in the native module's types; 0 is Sqlite.
@@ -26,7 +27,6 @@ const {
   MatrixClient,
   SimpleFsStorageProvider,
   RustSdkCryptoStorageProvider,
-  AutojoinRoomsMixin,
   LogService,
   LogLevel,
 } = sdk
@@ -261,7 +261,8 @@ export class HeardAgent {
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
     this.options.persona = this.options.persona || this.me.startsWith('@ai.')
-    if (!this.options.persona) AutojoinRoomsMixin.setupOnClient(this.client)
+    if (!this.options.persona)
+      this.client.on('room.invite', (roomId: string) => void this.autojoin(roomId))
     const profile = (await this.client.getUserProfile(this.me).catch(() => ({}))) as {
       displayname?: string
     }
@@ -341,6 +342,22 @@ export class HeardAgent {
 
   private roomReads = new Map<string, Promise<void>>()
   /** Read room kind, audience and size for the default wake mode. Never throws. */
+  /**
+   * Non-persona agents accept every invitation, then leave a shared group that already held the
+   * maximum number of agents (inviters check first; this covers clients that do not).
+   */
+  private async autojoin(roomId: string): Promise<void> {
+    try {
+      await this.client.joinRoom(roomId)
+      if (await overAgentLimit(this.client, roomId)) {
+        await this.client.leaveRoom(roomId, new AgentLimitError().message)
+        LogService.warn('heard', `Left ${roomId}: ${new AgentLimitError().message}`)
+      }
+    } catch (error) {
+      LogService.warn('heard', `Could not accept invitation to ${roomId}`, error)
+    }
+  }
+
   async refreshRoomInfo(roomId: string, force = false): Promise<void> {
     if (!force && !this.activity.rooms.stale(roomId)) return
     const running = this.roomReads.get(roomId)
@@ -370,6 +387,8 @@ export class HeardAgent {
             joinRules?.join_rule === 'public' ||
             history?.history_visibility === 'world_readable',
           members: members.length,
+          humans: members.filter((id) => !isAgentUserId(id)).length,
+          agents: members.filter(isAgentUserId).length,
         })
       } catch {
         // Keep the previous details (or mention-only) when room state cannot be read.

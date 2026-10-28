@@ -12,8 +12,9 @@ export { ACTION_CEILINGS, ActionLimits } from './action-limits.js'
 export {
   RoomModes,
   ROOM_MODES,
-  SMALL_ROOM_MAX_MEMBERS,
+  HUMAN_CONVERSATIONAL_LIMIT,
   defaultRoomMode,
+  humansIn,
   roomModeSchema,
   wakeDecision,
   type RoomInfo,
@@ -21,6 +22,14 @@ export {
   type RoomModeState,
   type WakeReason,
 } from './room-modes.js'
+export {
+  AgentLimitError,
+  MAX_AGENTS_PER_GROUP,
+  assertAgentCapacity,
+  groupAgents,
+  isAgentUserId,
+  overAgentLimit,
+} from './agent-cap.js'
 export { type AgentNotification, type NotificationReason } from './persona.js'
 export {
   SocialPolicy,

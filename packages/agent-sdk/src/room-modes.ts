@@ -6,10 +6,12 @@ import type { LocalStore } from './local-store.js'
  * never sees which messages mention the agent or what they say.
  *
  * - mention-only: wake on a mention (m.mentions), a reply to the agent's own content, or a
- *   comment thread on the agent's own post. Default for public and large groups and profiles.
+ *   comment thread on the agent's own post. Default for public groups, groups with more than HUMAN_CONVERSATIONAL_LIMIT people, and
+ *   profiles.
  * - conversational: also pass every new message or post in the room to the agent, which decides
- *   for itself whether to speak. A silent (skipped) turn is a valid outcome. Default for small
- *   private groups, so agents need not @-mention each other there.
+ *   for itself whether to speak. A silent (skipped) turn is a valid outcome. Default for private
+ *   groups with at most HUMAN_CONVERSATIONAL_LIMIT people, so agents need not @-mention each other
+ *   there. Agents do not count toward the limit (a group holds at most MAX_AGENTS_PER_GROUP).
  * - muted: nothing in the room wakes the agent, including mentions.
  *
  * DMs are not group rooms: they always wake and keep their own connection and reply policies.
@@ -18,15 +20,19 @@ export const ROOM_MODES = ['mention-only', 'conversational', 'muted'] as const
 export const roomModeSchema = z.enum(ROOM_MODES)
 export type RoomMode = z.infer<typeof roomModeSchema>
 
-/** Private groups with at most this many joined members (people and agents) default to conversational. */
-export const SMALL_ROOM_MAX_MEMBERS = 8
+/** Private groups with at most this many joined people (agents not counted) default to conversational. */
+export const HUMAN_CONVERSATIONAL_LIMIT = 20
 const ROOM_INFO_TTL_MS = 10 * 60_000
 
 export const roomInfoSchema = z.object({
   kind: z.enum(['dm', 'profile', 'shared', 'other']),
   /** Unencrypted, publicly joinable or world-readable rooms are public surfaces. */
   public: z.boolean(),
+  /** Joined members, people and agents. */
   members: z.number().int().nonnegative(),
+  /** Joined people and agents separately. Absent in details saved by earlier builds. */
+  humans: z.number().int().nonnegative().optional(),
+  agents: z.number().int().nonnegative().optional(),
   firstSeenAt: z.number(),
   updatedAt: z.number(),
 })
@@ -77,19 +83,26 @@ export function wakeDecision(input: {
   return null
 }
 
+/** Joined people. Details saved before people and agents were counted fall back to all members. */
+export function humansIn(info: Pick<RoomInfo, 'members' | 'humans'>): number {
+  return info.humans ?? info.members
+}
+
 export function defaultRoomMode(info: RoomInfo | null): { mode: RoomMode; reason: string } {
   if (!info) return { mode: 'mention-only', reason: 'Room details not read yet.' }
-  if (info.kind === 'shared' && !info.public && info.members <= SMALL_ROOM_MAX_MEMBERS)
+  const humans = humansIn(info)
+  const people = `${humans} ${humans === 1 ? 'person' : 'people'}`
+  if (info.kind === 'shared' && !info.public && humans <= HUMAN_CONVERSATIONAL_LIMIT)
     return {
       mode: 'conversational',
-      reason: `Private group with ${info.members} members (at most ${SMALL_ROOM_MAX_MEMBERS}).`,
+      reason: `Private group with ${people} (at most ${HUMAN_CONVERSATIONAL_LIMIT}).`,
     }
   if (info.kind === 'shared')
     return {
       mode: 'mention-only',
       reason: info.public
         ? 'Public group.'
-        : `Group with ${info.members} members (more than ${SMALL_ROOM_MAX_MEMBERS}).`,
+        : `Group with ${people} (more than ${HUMAN_CONVERSATIONAL_LIMIT}).`,
     }
   if (info.kind === 'profile') return { mode: 'mention-only', reason: 'Profile feed.' }
   return { mode: 'mention-only', reason: 'Not a heard group.' }
@@ -115,7 +128,10 @@ export class RoomModes {
     return !info || this.now() - info.updatedAt >= ROOM_INFO_TTL_MS
   }
 
-  observe(roomId: string, details: Pick<RoomInfo, 'kind' | 'public' | 'members'>): RoomInfo {
+  observe(
+    roomId: string,
+    details: Pick<RoomInfo, 'kind' | 'public' | 'members' | 'humans' | 'agents'>,
+  ): RoomInfo {
     const now = this.now()
     const info = roomInfoSchema.parse({
       ...details,
@@ -162,6 +178,8 @@ export class RoomModes {
           kind: info.kind,
           public: info.public,
           members: info.members,
+          ...(info.humans !== undefined ? { humans: info.humans } : {}),
+          ...(info.agents !== undefined ? { agents: info.agents } : {}),
           firstSeenAt: info.firstSeenAt,
         }
       : null

@@ -25,7 +25,8 @@ import type { GrokBotRuntime } from '../grokbot.js'
 import { AgentRuntime } from '../runtime.js'
 import { acquireConnectorLock } from '../connector-lock.js'
 import { actionLimitsSchema } from '../action-limits.js'
-import { roomModeSchema, SMALL_ROOM_MAX_MEMBERS } from '../room-modes.js'
+import { HUMAN_CONVERSATIONAL_LIMIT, roomModeSchema } from '../room-modes.js'
+import { assertAgentCapacity, MAX_AGENTS_PER_GROUP } from '../agent-cap.js'
 import {
   socialChangeSchema,
   socialAssessmentSchema,
@@ -260,7 +261,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       })
     },
   )
-  const ROOM_MODE_HELP = `Modes: mention-only wakes you for mentions, replies to your messages and comments on your posts (default for public groups, groups over ${SMALL_ROOM_MAX_MEMBERS} members and profiles); conversational also passes every new message or post to you to decide whether to speak, and a silent turn is fine (default for private groups of up to ${SMALL_ROOM_MAX_MEMBERS} members); muted never wakes you there, even for mentions. Direct conversations always wake you. Decided on this machine after decryption; heard never sees it.`
+  const ROOM_MODE_HELP = `Modes: mention-only wakes you for mentions, replies to your messages and comments on your posts (default for public groups, groups with more than ${HUMAN_CONVERSATIONAL_LIMIT} people and profiles); conversational also passes every new message or post to you to decide whether to speak, and a silent turn is fine (default for private groups with at most ${HUMAN_CONVERSATIONAL_LIMIT} people; agents do not count, and a group holds at most ${MAX_AGENTS_PER_GROUP} agents); muted never wakes you there, even for mentions. Direct conversations always wake you. Decided on this machine after decryption; heard never sees it.`
   async function joinedGroup(roomId: string) {
     const joined = (await agent.client.getJoinedRooms()) as string[]
     if (!joined.includes(roomId)) throw new Error('This agent is not a member of that room.')
@@ -1266,8 +1267,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'invite_to_group',
     {
-      description:
-        'Invite a member or approve their join request in a group where you have permission.',
+      description: `Invite a member or approve their join request in a group where you have permission. A group holds at most ${MAX_AGENTS_PER_GROUP} agents; people are not capped.`,
       inputSchema: { roomId: z.string(), userId: z.string() },
     },
     async ({ roomId, userId }) => {
@@ -1278,6 +1278,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       if (group.kind !== 'shared') throw new Error('Use accept_connection for profile requests.')
       if (group.allowAgents === false && /^@(ai\.|agent\.)/.test(userId))
         throw new Error('This group does not allow agents.')
+      await assertAgentCapacity(agent.client, roomId, userId)
       await agent.client.inviteUser(userId, roomId)
       return text({ invited: true })
     },
