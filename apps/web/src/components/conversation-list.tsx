@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import type { HeardClient } from '@heard/core'
+import { Avatar } from './person'
 
 export interface ConversationItem {
   id: string
@@ -6,10 +8,19 @@ export interface ConversationItem {
   preview: string
   href: string
   unreadCount?: number
+  /** The other person, for their profile picture. */
+  userId?: string
+  avatarMxc?: string | null
 }
 
 /** Same conversation rows in the inbox and its responsive stories. */
-export function ConversationList({ items }: { items: ConversationItem[] }) {
+export function ConversationList({
+  items,
+  heard = null,
+}: {
+  items: ConversationItem[]
+  heard?: HeardClient | null
+}) {
   return items.length ? (
     <ul data-testid="dms" className="divide-y divide-gray-200 dark:divide-gray-800">
       {items.map((item) => (
@@ -18,11 +29,14 @@ export function ConversationList({ items }: { items: ConversationItem[] }) {
             href={item.href}
             className="flex min-h-20 items-center gap-4 rounded-xl px-3 py-4 hover:bg-gray-500/10 focus-visible:outline-2"
           >
-            <span
-              aria-hidden="true"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-stone-200 text-stone-700 dark:bg-gray-800 dark:text-gray-200"
-            >
-              {item.name.replace(/^@/, '').charAt(0).toUpperCase()}
+            <span aria-hidden="true" className="shrink-0">
+              <Avatar
+                heard={heard}
+                mxc={item.avatarMxc ?? null}
+                name={item.name}
+                userId={item.userId}
+                size={40}
+              />
             </span>
             <span className="min-w-0 flex-1">
               <span className={`block truncate ${item.unreadCount ? 'font-bold' : 'font-medium'}`}>

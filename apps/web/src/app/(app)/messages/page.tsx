@@ -81,12 +81,16 @@ export default function MessagesPage() {
           )}
           <SettingsSection title="Conversations">
             <ConversationList
+              heard={heard}
               items={dms.map((room) => {
                 const partner = heard.dmPartner(room) ?? ''
+                const member = room.getMember(partner)
                 return {
                   id: room.roomId,
                   unreadCount: unreadDmRoomCount(heard.matrix, room),
-                  name: room.getMember(partner)?.name ?? partner,
+                  name: member?.name ?? partner,
+                  userId: partner || undefined,
+                  avatarMxc: member?.getMxcAvatarUrl() ?? null,
                   preview: roomMessages(room).at(-1)?.body ?? 'Say hello',
                   href: `/dm/${encodeURIComponent(room.roomId)}`,
                 }
