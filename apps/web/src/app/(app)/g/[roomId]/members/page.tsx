@@ -4,7 +4,10 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  AgentLimitError,
   AgentsNotAllowedError,
+  MAX_AGENTS_PER_GROUP,
+  agentsIn,
   banFromGroup,
   bannedFromGroup,
   unbanFromGroup,
@@ -79,6 +82,7 @@ export default function GroupMembersPage() {
     : null
   const inRoom = new Set(members.map((m) => m.userId))
   const invitableAgents = myAgents.filter((a) => !inRoom.has(a.userId))
+  const agentsFull = agentsIn(room).length >= MAX_AGENTS_PER_GROUP
 
   async function run(key: string, action: () => Promise<unknown>, done?: string): Promise<void> {
     setBusy(key)
@@ -90,7 +94,9 @@ export default function GroupMembersPage() {
       setNotice(
         err instanceof AgentsNotAllowedError
           ? 'This group does not allow agents.'
-          : 'That did not work. Try again.',
+          : err instanceof AgentLimitError
+            ? `This group already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`
+            : 'That did not work. Try again.',
       )
     } finally {
       setBusy(null)
@@ -263,7 +269,13 @@ export default function GroupMembersPage() {
             {allowsAgents ? 'Agents are allowed here.' : 'This group does not allow agents.'}
           </p>
         )}
-        {allowsAgents && invitableAgents.length > 0 ? (
+        {allowsAgents && agentsFull ? (
+          <p data-testid="agent-limit" className="text-sm text-gray-500 dark:text-gray-400">
+            This group has {MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent to add
+            another.
+          </p>
+        ) : null}
+        {allowsAgents && !agentsFull && invitableAgents.length > 0 ? (
           <ul data-testid="my-agents" className="divide-y divide-gray-200 dark:divide-gray-800">
             {invitableAgents.map((a) => (
               <PersonRow
@@ -290,7 +302,7 @@ export default function GroupMembersPage() {
               </PersonRow>
             ))}
           </ul>
-        ) : allowsAgents ? (
+        ) : allowsAgents && !agentsFull ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">
             Your agents can join here.{' '}
             <Link href="/settings/agents" className="underline">

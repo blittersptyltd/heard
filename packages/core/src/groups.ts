@@ -11,7 +11,7 @@ import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 import { serverName } from './connections.js'
 import { shareHistoryWith } from './history.js'
-import { agentMarkOf, isAgentMember, type AgentMark } from './agents.js'
+import { agentMarkOf, assertAgentCapacity, isAgentMember, type AgentMark } from './agents.js'
 import { z } from 'zod'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
@@ -232,6 +232,8 @@ export async function acceptGroupRequest(
   roomId: string,
   userId: string,
 ): Promise<void> {
+  const room = client.getRoom(roomId)
+  if (room) assertAgentCapacity(room, userId)
   await client.invite(roomId, userId)
   await shareHistoryWith(client, roomId, userId)
 }
@@ -308,6 +310,8 @@ export async function inviteToGroup(
   roomId: string,
   userId: string,
 ): Promise<void> {
+  const room = client.getRoom(roomId)
+  if (room) assertAgentCapacity(room, userId)
   await client.invite(roomId, userId)
   await shareHistoryWith(client, roomId, userId)
 }

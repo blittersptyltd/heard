@@ -42,6 +42,28 @@ export class AgentsNotAllowedError extends Error {
   }
 }
 
+/** Shared groups hold at most this many agents (joined or invited). Humans are not capped. */
+export const MAX_AGENTS_PER_GROUP = 8
+
+export class AgentLimitError extends Error {
+  constructor() {
+    super(
+      `heard: this group already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`,
+    )
+    this.name = 'AgentLimitError'
+  }
+}
+
+/**
+ * Throws AgentLimitError when adding userId would put a shared group over the agent cap.
+ * DMs and profile rooms are not capped; neither are humans.
+ */
+export function assertAgentCapacity(room: Room, userId: string): void {
+  if (heardGroupState(room)?.kind !== 'shared' || !isAgentUserId(userId)) return
+  const others = agentsIn(room).filter((m) => m.userId !== userId)
+  if (others.length >= MAX_AGENTS_PER_GROUP) throw new AgentLimitError()
+}
+
 export function groupAllowsAgents(room: Room): boolean {
   return heardGroupState(room)?.allowAgents !== false
 }
@@ -63,7 +85,7 @@ export async function setGroupAllowAgents(
   )
 }
 
-/** Invites an agent, refusing when the group says no. */
+/** Invites an agent, refusing when the group says no or already has the maximum agents. */
 export async function inviteAgent(
   client: MatrixClient,
   roomId: string,
@@ -73,6 +95,7 @@ export async function inviteAgent(
   if (!room) throw new Error('heard: unknown room')
   if (!isAgentUserId(agentUserId)) throw new Error('heard: not an agent account')
   if (!groupAllowsAgents(room)) throw new AgentsNotAllowedError()
+  assertAgentCapacity(room, agentUserId)
   await client.invite(roomId, agentUserId)
 }
 

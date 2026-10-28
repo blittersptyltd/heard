@@ -10,6 +10,7 @@ function setup(replyTiming?: ReplyTimingDependencies) {
     getRoomStateEvent: vi.fn(async () => ({ kind: 'shared', allowAgents: true })),
     getAccountData: vi.fn(async () => ({})),
     getJoinedRoomMembers: vi.fn(async () => ['@ai.salem:local', '@person:local']),
+    getAllRoomMembers: vi.fn(async () => [] as unknown[]),
     doRequest: vi.fn(async () => ({})),
     joinRoom: vi.fn(),
     createRoom: vi.fn(async () => '!new-dm:local'),
