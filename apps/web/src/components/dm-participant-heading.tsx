@@ -11,23 +11,49 @@ export function DmParticipantHeading({
   name,
   avatarUrl,
   onShowAiNotice,
+  onOpenProfile,
+  profileOpen = false,
+  panelId,
 }: {
   heard: HeardClient | null
   userId: string
   name: string
   avatarUrl: string | null
   onShowAiNotice: () => void
+  /** Messages: the avatar and name open the profile panel instead of leaving the chat. */
+  onOpenProfile?: () => void
+  profileOpen?: boolean
+  panelId?: string
 }) {
+  const identity = (
+    <>
+      <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
+      <span className="truncate">{name}</span>
+    </>
+  )
   return (
     <span className="inline-flex max-w-full items-center gap-2">
-      <Link
-        href={`/u/${encodeURIComponent(localpart(userId))}`}
-        className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
-        aria-label={`View ${name}'s profile`}
-      >
-        <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
-        <span className="truncate">{name}</span>
-      </Link>
+      {onOpenProfile ? (
+        <button
+          type="button"
+          data-testid="dm-participant"
+          onClick={onOpenProfile}
+          aria-expanded={profileOpen}
+          aria-controls={panelId}
+          aria-label={`Show ${name}'s profile`}
+          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 text-left hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {identity}
+        </button>
+      ) : (
+        <Link
+          href={`/u/${encodeURIComponent(localpart(userId))}`}
+          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+          aria-label={`View ${name}'s profile`}
+        >
+          {identity}
+        </Link>
+      )}
       {isPersonaUserId(userId) && (
         <button
           type="button"

@@ -361,7 +361,7 @@ export default function ProfilePage() {
               onClick={() =>
                 run(async () => {
                   const roomId = await heard!.ensureDm(userId)
-                  router.push(`/dm/${encodeURIComponent(roomId)}`)
+                  router.push(`/messages/${encodeURIComponent(roomId)}`)
                 }, 'Could not open a conversation. Try again.')
               }
             >

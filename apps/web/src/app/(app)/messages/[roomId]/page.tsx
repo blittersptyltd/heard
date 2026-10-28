@@ -1,0 +1,217 @@
+'use client'
+
+import Link from 'next/link'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { heardGroupState, isPersonaUserId } from '@heard/core'
+import { AiDmNotice } from '@/components/ai-dm-notice'
+import { ConversationProfilePanel } from '@/components/conversation-profile-panel'
+import { DmParticipantHeading } from '@/components/dm-participant-heading'
+import { MessengerPanel, MessengerThread } from '@/components/messenger-layout'
+import { RoomChat } from '@/components/room-chat'
+import { useMediaQuery, readStored, writeStored } from '@/lib/client/media-query'
+import {
+  DESKTOP_QUERY,
+  PANEL_PREFERENCE_KEY,
+  TABLET_QUERY,
+  WIDE_QUERY,
+  messagesHref,
+  parsePanelPreference,
+  profilePanelOpen,
+  type PanelPreference,
+} from '@/lib/client/messenger'
+import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+
+const PANEL_ID = 'conversation-profile'
+
+/** The URL's ?panel=profile is read on the client, so the conversation sits in Suspense. */
+export default function ConversationPage() {
+  return (
+    <Suspense
+      fallback={
+        <MessengerThread>
+          <p role="status">Connecting…</p>
+        </MessengerThread>
+      }
+    >
+      <Conversation />
+    </Suspense>
+  )
+}
+
+function Conversation() {
+  const params = useParams<{ roomId: string }>()
+  const roomId = decodeURIComponent(params.roomId)
+  const search = useSearchParams()
+  const urlPanel = search.get('panel') === 'profile'
+  const router = useRouter()
+  const { heard, error } = useHeard()
+  useRoomsVersion(heard)
+  const [dismissedNoticeRoom, setDismissedNoticeRoom] = useState<string | null>(null)
+  const tablet = useMediaQuery(TABLET_QUERY)
+  const desktop = useMediaQuery(DESKTOP_QUERY)
+  const wide = useMediaQuery(WIDE_QUERY)
+  // The panel only renders once the client has connected, after hydration, so reading
+  // storage during the first render cannot cause a mismatch.
+  const [preference, setPreference] = useState<PanelPreference | null>(() =>
+    typeof window === 'undefined' ? null : parsePanelPreference(readStored(PANEL_PREFERENCE_KEY)),
+  )
+  const [drawerOpen, setDrawerOpen] = useState(urlPanel)
+  const pushedPanel = useRef(false)
+  const opener = useRef<HTMLElement | null>(null)
+
+  const room = heard?.matrix.getRoom(roomId) ?? null
+  const shared = room ? heardGroupState(room)?.kind === 'shared' : false
+  useEffect(() => {
+    if (shared) router.replace(`/g/${encodeURIComponent(roomId)}`)
+  }, [shared, roomId, router])
+  const partner = room && heard ? heard.dmPartner(room) : null
+  const member = partner ? room?.getMember(partner) : null
+  const title = partner ? (member?.name ?? partner) : 'Conversation'
+
+  const open = profilePanelOpen({ tablet, desktop, wide, urlPanel, preference, drawerOpen })
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (!next) opener.current?.focus({ preventScroll: true })
+      if (desktop) {
+        const value: PanelPreference = next ? 'open' : 'closed'
+        writeStored(PANEL_PREFERENCE_KEY, value)
+        setPreference(value)
+      } else if (tablet) {
+        setDrawerOpen(next)
+      } else if (next) {
+        // Phones: the panel is a history entry, so system back closes it before leaving the chat.
+        pushedPanel.current = true
+        router.push(messagesHref(roomId, true), { scroll: false })
+      } else if (pushedPanel.current) {
+        pushedPanel.current = false
+        router.back()
+      } else {
+        router.replace(messagesHref(roomId), { scroll: false })
+      }
+    },
+    [desktop, tablet, roomId, router],
+  )
+
+  const overlay = open && !desktop
+  useEffect(() => {
+    if (!overlay) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [overlay, setOpen])
+
+  function toggle(event: React.MouseEvent<HTMLElement>) {
+    opener.current = event.currentTarget
+    setOpen(!open)
+  }
+
+  return (
+    <>
+      <MessengerThread
+        header={
+          <>
+            <Link href="/messages" className="messenger-back" aria-label="Back to conversations">
+              <svg
+                aria-hidden="true"
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+            </Link>
+            <span data-testid="dm-title" className="block min-w-0 flex-1">
+              {partner ? (
+                <DmParticipantHeading
+                  heard={heard}
+                  onShowAiNotice={() => setDismissedNoticeRoom(null)}
+                  userId={partner}
+                  name={title}
+                  avatarUrl={member?.getMxcAvatarUrl() ?? null}
+                  onOpenProfile={() => {
+                    opener.current = document.activeElement as HTMLElement | null
+                    setOpen(!open)
+                  }}
+                  profileOpen={open}
+                  panelId={PANEL_ID}
+                />
+              ) : (
+                <span className="text-lg font-semibold">{title}</span>
+              )}
+            </span>
+            {partner ? (
+              <button
+                type="button"
+                data-testid="profile-toggle"
+                className="messenger-panel-toggle"
+                aria-expanded={open}
+                aria-controls={PANEL_ID}
+                aria-label={open ? 'Hide profile' : 'Show profile'}
+                onClick={toggle}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M15 4v16" />
+                </svg>
+              </button>
+            ) : null}
+          </>
+        }
+      >
+        {error ? (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        ) : null}
+        {!heard && !error ? <p role="status">Connecting…</p> : null}
+        {heard && partner && isPersonaUserId(partner) && dismissedNoticeRoom !== roomId && (
+          <AiDmNotice
+            key={partner}
+            heard={heard}
+            userId={partner}
+            onDismiss={() => setDismissedNoticeRoom(roomId)}
+          />
+        )}
+        {heard && room && !shared ? (
+          <RoomChat
+            key={roomId}
+            heard={heard}
+            roomId={roomId}
+            partnerId={partner ?? undefined}
+            partnerName={title}
+          />
+        ) : null}
+      </MessengerThread>
+      {partner ? (
+        <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)}>
+          <ConversationProfilePanel
+            key={partner}
+            heard={heard}
+            userId={partner}
+            name={title}
+            onClose={() => setOpen(false)}
+          />
+        </MessengerPanel>
+      ) : null}
+    </>
+  )
+}
