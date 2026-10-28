@@ -15,15 +15,19 @@ import { messagesHref } from '@/lib/client/messenger'
 import { ConversationList, sortConversations, type ConversationItem } from './conversation-list'
 import { PersonRow } from './person'
 
-/** DMs only (group chats stay under Groups), newest activity first, from memory: no network. */
+/**
+ * DMs only (group chats stay under Groups), newest activity first, from memory: no network.
+ * Conversations with people you have blocked leave the list, as their invites already do.
+ */
 export function dmConversationItems(heard: HeardClient): ConversationItem[] {
   return sortConversations(
-    heard.dms().map((room) => {
+    heard.dms().flatMap((room) => {
       const partner = heard.dmPartner(room) ?? ''
+      if (partner && heard.matrix.isUserIgnored(partner)) return []
       const member = room.getMember(partner)
       const last = roomMessages(room).at(-1)
       const active = room.getLastActiveTimestamp()
-      return {
+      const item: ConversationItem = {
         id: room.roomId,
         unreadCount: unreadDmRoomCount(heard.matrix, room),
         name: member?.name ?? partner,
@@ -34,6 +38,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
         isAgent: !!partner && (isPersonaUserId(partner) || isAgentUserId(partner)),
         ts: last?.ts ?? (active > 0 ? active : undefined),
       }
+      return [item]
     }),
   )
 }
