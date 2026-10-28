@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 /**
  * Messages frame: the app header (main navigation) on top, then the conversation list beside
@@ -34,9 +34,18 @@ export function MessengerLayout({
 }
 
 /** The middle column: a conversation, or the empty "Select a conversation" state. */
-export function MessengerThread({ header, children }: { header?: ReactNode; children: ReactNode }) {
+export function MessengerThread({
+  header,
+  children,
+  ref,
+}: {
+  header?: ReactNode
+  children: ReactNode
+  /** Phones: the swipe-left-for-profile gesture listens here. */
+  ref?: Ref<HTMLElement>
+}) {
   return (
-    <main id="workspace-content" tabIndex={-1} className="messenger-thread">
+    <main ref={ref} id="workspace-content" tabIndex={-1} className="messenger-thread">
       {header ? <header className="messenger-thread-header">{header}</header> : null}
       <div className="messenger-thread-body">{children}</div>
     </main>
