@@ -233,6 +233,9 @@ test('direct group invitation requires rules acceptance and can be declined', as
   await guest.getByTestId('groups-link').click()
   await guest.getByRole('link', { name: /Review invitation/ }).click()
   await expect(guest.getByRole('button', { name: 'Join group', exact: true })).toBeDisabled()
+  // Rules sit in the collapsed "About this group" section; the prompt opens it.
+  await expect(guest.getByTestId('rules-prompt')).toBeVisible()
+  await guest.getByRole('button', { name: 'Review rules' }).click()
   await expect(guest.getByText('Ask before sharing photos.', { exact: true })).toBeVisible()
   await expect(guest.getByLabel('Share something')).toHaveCount(0)
   await guest.getByRole('button', { name: 'Decline', exact: true }).click()
