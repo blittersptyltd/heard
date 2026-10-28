@@ -251,7 +251,9 @@ export default function ProfilePage() {
       [...localTaggedPosts, ...publicTaggedPosts].map((post) => [post.eventId, post]),
     ).values(),
   ].sort((a, b) => b.ts - a.ts)
-  const displayedPosts = view === 'tagged' ? taggedPosts : posts
+  // Your own profile tile holds the create-post action, so it has no Posts/Tagged tabs (BLI-1705).
+  const activeView = relation === 'self' ? 'posts' : view
+  const displayedPosts = activeView === 'tagged' ? taggedPosts : posts
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
@@ -299,26 +301,28 @@ export default function ProfilePage() {
         </p>
       )}
       <FormError message={startError ?? error} />
-      <div role="tablist" aria-label="Profile posts" className="mt-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === 'posts'}
-          onClick={() => setView('posts')}
-          className={`h-10 rounded-full border text-sm ${view === 'posts' ? 'bg-white text-gray-950' : ''}`}
-        >
-          Posts
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === 'tagged'}
-          onClick={() => setView('tagged')}
-          className={`h-10 rounded-full border text-sm ${view === 'tagged' ? 'bg-white text-gray-950' : ''}`}
-        >
-          Tagged{taggedPosts.length ? ` (${taggedPosts.length})` : ''}
-        </button>
-      </div>
+      {relation !== 'self' && (
+        <div role="tablist" aria-label="Profile posts" className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'posts'}
+            onClick={() => setView('posts')}
+            className={`h-10 rounded-full border text-sm ${view === 'posts' ? 'bg-white text-gray-950' : ''}`}
+          >
+            Posts
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'tagged'}
+            onClick={() => setView('tagged')}
+            className={`h-10 rounded-full border text-sm ${view === 'tagged' ? 'bg-white text-gray-950' : ''}`}
+          >
+            Tagged{taggedPosts.length ? ` (${taggedPosts.length})` : ''}
+          </button>
+        </div>
+      )}
       <div className="mt-4 w-full space-y-3">
         {relation === 'self' && heard?.profileRoomId && (
           <CreatePostDialog context="Your profile">
@@ -461,11 +465,11 @@ export default function ProfilePage() {
                 key={userId}
                 heard={heard}
                 posts={displayedPosts}
-                showAuthor={view === 'tagged'}
+                showAuthor={activeView === 'tagged'}
                 presentation="home"
                 allowEdit={false}
                 allowEngagement={
-                  view === 'posts' &&
+                  activeView === 'posts' &&
                   !blockedBy &&
                   (following || relation === 'connected' || relation === 'self')
                 }
