@@ -22,7 +22,8 @@ import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useRoomPosts } from '@/lib/client/use-feed'
 import { reportWithPrompt } from '@/lib/client/reports-api'
-import { FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
+import { FormError } from '@/components/auth-form'
+import { ProfileCardActions } from '@/components/profile-card-actions'
 import { PostList } from '@/components/post-list'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { ProfileAbout } from '@/components/profile-about'
@@ -268,7 +269,73 @@ export default function ProfilePage() {
         </p>
       )}
       <FormError message={startError ?? error} />
-      <div className="mt-4 w-full space-y-3">
+      <ProfileCardActions
+        relation={relation}
+        blocked={blocked}
+        blockedBy={blockedBy}
+        following={following}
+        publicExists={!!publicExists}
+        busy={busy}
+        ready={!!heard}
+        profileLoading={profile === undefined}
+        onUnblock={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
+        onConnect={() =>
+          run(
+            () => heard!.requestConnection(userId),
+            'Could not send the request. Check the link and try again.',
+          )
+        }
+        onMessage={() =>
+          run(async () => {
+            const roomId = await heard!.ensureDm(userId)
+            router.push(`/messages/${encodeURIComponent(roomId)}`)
+          }, 'Could not open a conversation. Try again.')
+        }
+        onDisconnect={() =>
+          run(() => heard!.disconnectConnection(userId), 'Could not disconnect. Try again.')
+        }
+        onFollow={() =>
+          run(async () => {
+            setPublicRoomId(await followPublic(heard!.matrix, userId))
+            if (isPersonaUserId(userId))
+              await recordAiFollow(heard!, userId, true).catch(() => undefined)
+          }, 'Could not follow. Their profile may not be public.')
+        }
+        onUnfollow={() =>
+          run(async () => {
+            setPublicPreviewPosts(joinedPublicPosts)
+            await unfollowPublic(heard!.matrix, userId)
+            if (isPersonaUserId(userId))
+              await recordAiFollow(heard!, userId, false).catch(() => undefined)
+            try {
+              const preview = await loadPublicPreview(params.username)
+              setPublicRoomId(preview?.roomId ?? null)
+              setPublicPreviewPosts(preview?.posts ?? joinedPublicPosts)
+            } catch {
+              // The joined timeline already provides a public snapshot while leave sync settles.
+            }
+          }, 'Could not unfollow.')
+        }
+        onBlock={() => {
+          if (
+            !window.confirm(
+              `Block ${name}? They will not reach you, any conversation ends, and they lose access to your posts.`,
+            )
+          )
+            return
+          run(() => blockUser(heard!.matrix, userId), 'Could not block.')
+        }}
+        onReport={() =>
+          run(
+            () =>
+              reportWithPrompt(heard!, {
+                roomId: privateRoomId ?? publicRoom?.roomId ?? '-',
+                reportedUserId: userId,
+              }),
+            'Could not send the report.',
+          )
+        }
+      >
         {relation === 'self' && heard?.profileRoomId && (
           <CreatePostDialog context="Your profile">
             {(close) => (
@@ -276,125 +343,7 @@ export default function ProfilePage() {
             )}
           </CreatePostDialog>
         )}
-        {blocked ? (
-          <SecondaryButton
-            onClick={() => run(() => unblockUser(heard!.matrix, userId), 'Could not unblock.')}
-          >
-            Unblock
-          </SecondaryButton>
-        ) : null}
-
-        {!blocked && !blockedBy && relation === 'none' ? (
-          <PrimaryButton
-            type="button"
-            disabled={busy || !heard || profile === undefined}
-            onClick={() =>
-              run(
-                () => heard!.requestConnection(userId),
-                'Could not send the request. Check the link and try again.',
-              )
-            }
-          >
-            Connect
-          </PrimaryButton>
-        ) : null}
-        {!blocked && !blockedBy && relation === 'connected' ? (
-          <>
-            <PrimaryButton
-              type="button"
-              disabled={busy || !heard}
-              onClick={() =>
-                run(async () => {
-                  const roomId = await heard!.ensureDm(userId)
-                  router.push(`/messages/${encodeURIComponent(roomId)}`)
-                }, 'Could not open a conversation. Try again.')
-              }
-            >
-              Message
-            </PrimaryButton>
-            <SecondaryButton
-              type="button"
-              disabled={busy || !heard}
-              onClick={() =>
-                run(() => heard!.disconnectConnection(userId), 'Could not disconnect. Try again.')
-              }
-            >
-              Disconnect
-            </SecondaryButton>
-          </>
-        ) : null}
-        {!blockedBy && relation !== 'self' && publicExists && !following ? (
-          <SecondaryButton
-            onClick={() =>
-              run(async () => {
-                setPublicRoomId(await followPublic(heard!.matrix, userId))
-                if (isPersonaUserId(userId))
-                  await recordAiFollow(heard!, userId, true).catch(() => undefined)
-              }, 'Could not follow. Their profile may not be public.')
-            }
-          >
-            Follow public posts
-          </SecondaryButton>
-        ) : null}
-        {!blockedBy && relation !== 'self' && following ? (
-          <SecondaryButton
-            onClick={() =>
-              run(async () => {
-                setPublicPreviewPosts(joinedPublicPosts)
-                await unfollowPublic(heard!.matrix, userId)
-                if (isPersonaUserId(userId))
-                  await recordAiFollow(heard!, userId, false).catch(() => undefined)
-                try {
-                  const preview = await loadPublicPreview(params.username)
-                  setPublicRoomId(preview?.roomId ?? null)
-                  setPublicPreviewPosts(preview?.posts ?? joinedPublicPosts)
-                } catch {
-                  // The joined timeline already provides a public snapshot while leave sync settles.
-                }
-              }, 'Could not unfollow.')
-            }
-          >
-            Unfollow
-          </SecondaryButton>
-        ) : null}
-        {!blocked && relation !== 'self' ? (
-          <div className="flex gap-4 text-sm">
-            <button
-              type="button"
-              data-testid="block"
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    `Block ${name}? They will not reach you, any conversation ends, and they lose access to your posts.`,
-                  )
-                )
-                  return
-                run(() => blockUser(heard!.matrix, userId), 'Could not block.')
-              }}
-              className="text-red-600 underline"
-            >
-              Block
-            </button>
-            <button
-              type="button"
-              data-testid="report-person"
-              onClick={() =>
-                run(
-                  () =>
-                    reportWithPrompt(heard!, {
-                      roomId: privateRoomId ?? publicRoom?.roomId ?? '-',
-                      reportedUserId: userId,
-                    }),
-                  'Could not send the report.',
-                )
-              }
-              className="underline"
-            >
-              Report
-            </button>
-          </div>
-        ) : null}
-      </div>
+      </ProfileCardActions>
     </div>
   )
   return (
