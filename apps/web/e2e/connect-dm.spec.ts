@@ -92,10 +92,10 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     timeout: 30_000,
   })
   await expect(benCard.getByRole('heading', { name: 'Ben', exact: true })).toBeVisible()
-  await expect(benCard.getByRole('link', { name: 'View profile' })).toHaveAttribute(
-    'href',
-    `/u/ben_${stamp}`,
-  )
+  // The whole card is the link (no View profile button); its name says where it goes.
+  await expect(
+    benCard.getByRole('link', { name: 'View profile: Ben', exact: true }),
+  ).toHaveAttribute('href', `/u/ben_${stamp}`)
   await ann.goto('/notifications')
   await expect(ann.getByTestId('notifications')).toContainText('Ben connected with you', {
     timeout: 30_000,
@@ -110,11 +110,16 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     await expect(ann.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
     await expect(ann.getByTestId('invites-link')).toBeVisible()
     expect(await ann.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const action = await benCard.getByRole('link', { name: 'View profile' }).boundingBox()
+    const action = await benCard
+      .getByRole('link', { name: 'View profile: Ben', exact: true })
+      .boundingBox()
     expect(action!.height).toBeGreaterThanOrEqual(44)
+    await expect(benCard.getByText('View profile', { exact: true })).toHaveCount(0)
     await ann.screenshot({ path: `/tmp/heard-people-${width}.png`, fullPage: true })
   }
-  await benCard.getByRole('link', { name: 'View profile' }).click()
+  // Tapping anywhere on the card, here the bio text, opens the profile.
+  const bio = await benCard.getByTestId('profile-bio').boundingBox()
+  await ann.mouse.click(bio!.x + bio!.width / 2, bio!.y + bio!.height / 2)
   await expect(ann.getByTestId('profile-name')).toHaveText('Ben')
 
   await ann.goto('/settings')

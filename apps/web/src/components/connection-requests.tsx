@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import type { HeardClient } from '@heard/core'
+import { localpart, type HeardClient } from '@heard/core'
 import { PersonRow } from '@/components/person'
 import { PersonProfileCard } from './people-card'
 
@@ -52,6 +52,7 @@ export function ConnectionRequests({
             userId={r.userId}
             displayName={r.displayName}
             avatarUrl={r.avatarUrl}
+            href={cards ? `/u/${localpart(r.userId)}` : undefined}
           >
             <button
               type="button"

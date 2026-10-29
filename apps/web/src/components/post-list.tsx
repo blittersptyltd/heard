@@ -298,7 +298,8 @@ function FeedPost({
   const openButton = useRef<HTMLButtonElement>(null)
   const gesture = useRef({ x: 0, y: 0, moved: false })
   const room = heard.matrix.getRoom(post.roomId)
-  const name = room?.getMember(post.author)?.name ?? post.authorName ?? localpart(post.author)
+  const member = room?.getMember(post.author)
+  const name = member?.name ?? post.authorName ?? localpart(post.author)
   const count = room ? commentCount(room, post.eventId) : 0
   const heart = room
     ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
@@ -343,9 +344,12 @@ function FeedPost({
         onClick={(event) => onOpen(event.currentTarget)}
       />
       <div className="mobile-post-meta">
-        <Link href={`/u/${localpart(post.author)}`} className="font-medium truncate">
-          {name}
-        </Link>
+        <PostAuthor
+          heard={heard}
+          userId={post.author}
+          name={name}
+          avatarMxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+        />
         <span className="text-xs opacity-60">
           {isPersonaUserId(post.author) ? 'AI · ' : ''}
           {when(post.ts)}
@@ -747,6 +751,7 @@ function PostItem({
           <Avatar
             heard={heard}
             mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+            userId={post.author}
             name={name}
             size={36}
           />
@@ -926,6 +931,31 @@ function PostItem({
         </div>
       ) : null}
     </article>
+  )
+}
+
+/**
+ * A post author's small avatar and linked name in a feed card, sized like a commenter's. The
+ * avatar is decorative and fixed-size, so the header does not shift while the picture loads.
+ */
+export function PostAuthor({
+  heard,
+  userId,
+  name,
+  avatarMxc,
+}: {
+  heard: HeardClient
+  userId: string
+  name: string
+  avatarMxc: string | null
+}) {
+  return (
+    <span data-testid="post-author" className="inline-flex min-w-0 max-w-full items-center gap-2">
+      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} />
+      <Link href={`/u/${localpart(userId)}`} className="min-w-0 truncate font-medium">
+        {name}
+      </Link>
+    </span>
   )
 }
 

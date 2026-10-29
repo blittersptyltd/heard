@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   downloadAttachment,
@@ -13,6 +12,7 @@ import {
 } from '@heard/core'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { useMediaUrl } from '@/lib/client/media'
+import { TAP_CARD_HOVER, TapCardLink } from './tap-card-link'
 
 export function GroupCardView({
   name,
@@ -46,9 +46,10 @@ export function GroupCardView({
   return (
     <article
       data-testid={testId}
-      className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-stone-50 dark:border-gray-800 dark:bg-stone-900"
+      className={`flex min-w-0 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-stone-50 dark:border-gray-800 dark:bg-stone-900 ${TAP_CARD_HOVER}`}
     >
-      <Link href={href} tabIndex={-1} aria-hidden="true">
+      <TapCardLink href={href} label={`${action}: ${name}`} />
+      <div>
         {cover ??
           (image ? (
             // eslint-disable-next-line @next/next/no-img-element -- authenticated media URL
@@ -58,12 +59,10 @@ export function GroupCardView({
               {name.charAt(0).toUpperCase()}
             </div>
           ))}
-      </Link>
+      </div>
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">
-            <Link href={href}>{name}</Link>
-          </h3>
+          <h3 className="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{name}</h3>
           {onFavourite && (
             <button
               type="button"
@@ -89,12 +88,16 @@ export function GroupCardView({
             {error}
           </p>
         )}
-        <Link
-          href={href}
-          className="mt-auto inline-flex min-h-11 items-center justify-center self-start rounded-full bg-gray-900 px-4 py-2 text-sm text-white dark:bg-white dark:text-gray-900"
-        >
-          {action}
-        </Link>
+        {action !== 'Open group' ? (
+          // Joining is a different step from opening, so say so quietly. The card is the link.
+          <p
+            aria-hidden="true"
+            className="mt-auto text-sm font-medium"
+            data-testid="group-card-hint"
+          >
+            {action} →
+          </p>
+        ) : null}
       </div>
     </article>
   )

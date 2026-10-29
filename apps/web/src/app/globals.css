@@ -1424,3 +1424,36 @@ body {
 .messenger-panel-swipe {
   min-height: 100%;
 }
+
+/*
+ * Whole-card tap target (stretched link). A `.tap-card` has one empty `.tap-card-link` that covers
+ * it and carries the accessible name. Card content sits above the link but lets taps fall through,
+ * so tapping anywhere opens the card while the card's own controls (stars, Accept, Share feeds,
+ * links and videos) keep working without navigating. Nothing interactive is nested in the link.
+ */
+.tap-card {
+  position: relative;
+  cursor: pointer;
+}
+.tap-card-link {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+.tap-card-link:focus-visible {
+  /* Inset so cards that clip their cover (overflow: hidden) still show the whole ring. */
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.tap-card > :not(.tap-card-link) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.tap-card
+  :is(a, button, input, select, textarea, video, summary, label, [role='button'], [tabindex]):not(
+    .tap-card-link
+  ) {
+  pointer-events: auto;
+}

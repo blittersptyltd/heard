@@ -29,7 +29,9 @@ const meta = {
 } satisfies Meta<typeof AiDiscoveryCard>
 export default meta
 type Story = StoryObj<typeof meta>
+/** The whole card opens the profile (a stretched link named "View profile: <name>"). */
 export const Personality: Story = {}
+export const Phone: Story = { globals: { viewport: { value: 'phone' } } }
 export const LongProfile: Story = {
   args: {
     entry: {

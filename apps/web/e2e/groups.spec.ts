@@ -291,7 +291,7 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await guest.screenshot({ path: '/tmp/heard-directory-desktop.png', fullPage: true })
   await guest.setViewportSize({ width: 390, height: 844 })
   await guest.screenshot({ path: '/tmp/heard-directory-mobile.png', fullPage: true })
-  await card.getByRole('link', { name: 'Join group' }).click()
+  await card.getByRole('link', { name: `Join group: Listed ${stamp}`, exact: true }).click()
   await expect(guest.getByText('Respect each other.', { exact: true })).toBeVisible()
   await expect(guest.getByText(privatePost)).toHaveCount(0)
   await guest.getByLabel('I accept these group rules').check()
@@ -357,7 +357,10 @@ test('favourite groups combine posts, persist and support ranking and removal', 
       .getByRole('button', { name: `Favourite ${name} ${stamp}`, exact: true })
     await star.click()
     await expect(star).toHaveAttribute('aria-pressed', 'true')
+    // The star is its own control: it never opens the card's group.
+    await expect(page).toHaveURL(/\/groups(\?|$)/)
   }
+  await expect(page.getByTestId('groups').getByText('Open group', { exact: true })).toHaveCount(0)
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
