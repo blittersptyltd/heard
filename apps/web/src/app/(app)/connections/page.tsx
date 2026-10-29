@@ -68,6 +68,7 @@ export default function ConnectionsPage() {
                     userId={person.userId}
                     displayName={person.displayName}
                     avatarUrl={person.avatarUrl}
+                    href={`/u/${localpart(person.userId)}`}
                   >
                     <span className="inline-flex min-h-11 items-center text-sm text-gray-500 dark:text-gray-400">
                       Waiting for {person.displayName?.split(' ')[0] || localpart(person.userId)}
@@ -113,6 +114,7 @@ export default function ConnectionsPage() {
                     displayName={p.displayName}
                     avatarUrl={p.avatarUrl}
                     roomId={p.theirProfileRoomId}
+                    href={`/u/${localpart(p.userId)}`}
                   >
                     {(!p.theirProfileRoomId || !p.inOurProfile) && heard && (
                       <button
@@ -136,12 +138,6 @@ export default function ConnectionsPage() {
                         Share feeds
                       </button>
                     )}
-                    <Link
-                      href={`/u/${localpart(p.userId)}`}
-                      className="inline-flex min-h-11 items-center justify-center rounded-full border border-gray-300 px-4 py-2 text-sm dark:border-gray-700"
-                    >
-                      View profile
-                    </Link>
                   </PersonProfileCard>
                 ))}
               </ul>

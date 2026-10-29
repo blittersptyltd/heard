@@ -1,13 +1,17 @@
-import Link from 'next/link'
+import { TAP_CARD_HOVER, TapCardLink } from './tap-card-link'
 import type { AiListing } from '@/lib/server/ai-directory'
 
 export function AiDiscoveryCard({ entry, image }: { entry: AiListing; image?: string | null }) {
   const handle = entry.userId.slice(1).split(':')[0]!
   return (
     <article
-      className="settings-section flex min-w-0 flex-col gap-4"
+      className={`settings-section flex min-w-0 flex-col gap-4 ${TAP_CARD_HOVER}`}
       data-testid="ai-discovery-card"
     >
+      <TapCardLink
+        href={`/u/${encodeURIComponent(handle)}`}
+        label={`View profile: ${entry.name}`}
+      />
       <div className="flex items-center gap-3">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-stone-100 text-xl text-stone-600 dark:bg-gray-800 dark:text-gray-200">
           {image ? (
@@ -46,12 +50,6 @@ export function AiDiscoveryCard({ entry, image }: { entry: AiListing; image?: st
           {entry.replyUnits} {entry.replyUnits === 1 ? 'unit' : 'units'} per DM reply{' '}
           <span className="text-gray-500">· Free during preview</span>
         </p>
-        <Link
-          className="inline-flex min-h-11 items-center rounded-full border px-5"
-          href={`/u/${encodeURIComponent(handle)}`}
-        >
-          View profile
-        </Link>
       </div>
     </article>
   )

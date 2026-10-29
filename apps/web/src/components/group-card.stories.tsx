@@ -21,6 +21,10 @@ const meta = {
 } satisfies Meta<typeof GroupCardView>
 export default meta
 type Story = StoryObj<typeof meta>
+/**
+ * The whole card opens the group (a stretched link named "Open group: <name>"). There is no
+ * Open group button; the favourite star is its own control and never navigates.
+ */
 export const Joined: Story = {
   args: {
     name: 'Mountain Bikers',
@@ -49,8 +53,15 @@ export const Private: Story = {
     members: 8,
   },
 }
+/** Not yet a member: the card still opens on tap, with a quiet hint that joining comes next. */
 export const Discover: Story = {
   args: { ...Joined.args, members: undefined, onFavourite: undefined, action: 'Request to join' },
+}
+export const DiscoverOpen: Story = {
+  args: { ...Discover.args, access: 'Listed · Open to join', action: 'Join group' },
+}
+export const Invitation: Story = {
+  args: { ...Discover.args, access: 'Members only', action: 'Review invitation' },
 }
 export const SaveFailure: Story = {
   args: { ...Joined.args, error: 'Could not save this favourite. Try again.' },
@@ -71,3 +82,4 @@ export const Directory: Story = {
     </>
   ),
 }
+export const Phone: Story = { ...Directory, globals: { viewport: { value: 'phone' } } }

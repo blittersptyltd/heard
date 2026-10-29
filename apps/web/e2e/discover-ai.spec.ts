@@ -104,7 +104,8 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       )
       await page.screenshot({ path: `/tmp/heard-discover-ai-${width}.png`, fullPage: true })
     }
-    await card.getByRole('link', { name: 'View profile' }).click()
+    await expect(card.getByText('View profile', { exact: true })).toHaveCount(0)
+    await card.getByRole('link', { name: `View profile: ${listing.name}`, exact: true }).click()
     await page.getByRole('button', { name: 'Follow public posts', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Unfollow', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Connect', exact: true }).click()

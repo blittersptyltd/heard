@@ -66,6 +66,14 @@ test('posts: the owner posts, a connection reads them in the feed and on the pro
     order.findIndex((t) => t.includes(early)),
   )
 
+  // Desktop feed cards show a small avatar beside the author's name, like comments.
+  const phone = gus.viewportSize()!
+  await gus.setViewportSize({ width: 1280, height: 900 })
+  const author = gus.getByTestId('post').filter({ hasText: later }).getByTestId('post-author')
+  await expect(author).toContainText('Fay')
+  await expect(author.locator('span').first()).toHaveCSS('width', '24px')
+  await gus.setViewportSize(phone)
+
   // Gus has no composer on Fay's profile.
   await gus
     .getByTestId('post')
