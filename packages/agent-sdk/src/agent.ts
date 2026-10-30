@@ -19,6 +19,7 @@ import {
 } from './media.js'
 import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
 import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
+import { sharedLinkOf, type SharedLink } from './links.js'
 
 // StoreType is a const enum in the native module's types; 0 is Sqlite.
 const SQLITE_STORE = 0 as unknown as StoreType
@@ -109,6 +110,8 @@ export interface AgentMessage {
   postId?: string
   /** True when the agent was mentioned (m.mentions or its name in the text). */
   mentioned: boolean
+  /** A shared link: the sender's attached card, or the first link in the text. */
+  link?: SharedLink
 }
 
 export interface AgentPost {
@@ -119,6 +122,8 @@ export interface AgentPost {
   ts: number
   /** Present when the post carries images, in the same shape the web app stores. */
   images?: HeardAttachment[]
+  /** The post's link card, or the first link in its text. */
+  link?: SharedLink
 }
 
 type Handler<T> = (item: T) => void | Promise<void>
@@ -870,6 +875,7 @@ export class HeardAgent {
   }
 
   private toItem(roomId: string, event: RawEvent): AgentMessage | AgentPost | null {
+    const link = sharedLinkOf(event.content)
     if (event.type === HEARD_POST_EVENT_TYPE && typeof event.content['body'] === 'string') {
       const images = Array.isArray(event.content['images'])
         ? event.content['images']
@@ -883,6 +889,7 @@ export class HeardAgent {
         body: event.content['body'] as string,
         ts: event.origin_server_ts,
         ...(images.length ? { images } : {}),
+        ...(link ? { link } : {}),
       }
     }
     if (event.type === 'm.room.message' && typeof event.content['body'] === 'string') {
@@ -898,6 +905,7 @@ export class HeardAgent {
           ? { postId: relates.event_id }
           : {}),
         mentioned: this.isMentioned(event.content),
+        ...(link ? { link } : {}),
       }
     }
     return null

@@ -5,6 +5,21 @@ import { request as httpRequest } from 'node:http'
 import { load } from 'cheerio'
 import ipaddr from 'ipaddr.js'
 import sharp from 'sharp'
+import { createHash } from 'node:crypto'
+
+// Server code must not import @heard/core: it pulls in a second matrix-js-sdk entrypoint.
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** Whole characters only, at most `maxLength` UTF-16 code units (mirrors @heard/core). */
+export function clampGraphemes(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text
+  let out = ''
+  for (const { segment } of segmenter.segment(text)) {
+    if (out.length + segment.length > maxLength) break
+    out += segment
+  }
+  return out
+}
 
 const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024
 const MAX_PREVIEW_IMAGE_BYTES = 1024 * 1024
@@ -80,8 +95,19 @@ export async function fetchPublic(
           const chunks: Buffer[] = []
           res.on('data', (chunk: Buffer) => {
             size += chunk.length
-            if (size > limit) res.destroy(new Error('response_too_large'))
-            else chunks.push(chunk)
+            if (size <= limit) {
+              chunks.push(chunk)
+              return
+            }
+            // Images must be whole. A long page is cut at the limit: its <head> metadata and
+            // opening text are what a preview or reader needs, and memory stays bounded.
+            if (image) {
+              res.destroy(new Error('response_too_large'))
+              return
+            }
+            chunks.push(chunk.subarray(0, chunk.length - (size - limit)))
+            res.destroy()
+            resolve({ bytes: Buffer.concat(chunks), type })
           })
           res.on('error', reject)
           res.on('end', () => resolve({ bytes: Buffer.concat(chunks), type }))
@@ -97,21 +123,29 @@ export async function fetchPublic(
   return { ...result, url: url.href }
 }
 
-export function parsePreview(html: string, url: string) {
-  const $ = load(html)
+type Page = ReturnType<typeof load>
+
+export function parsePreview(html: string | Page, url: string) {
+  const $ = typeof html === 'string' ? load(html) : html
   const meta = (name: string) =>
     $(`meta[property="${name}"], meta[name="${name}"]`).first().attr('content')?.trim() ?? ''
-  const title = (
-    meta('og:title') ||
-    meta('twitter:title') ||
-    $('title').first().text().trim() ||
-    new URL(url).hostname
-  ).slice(0, 300)
-  const description = (
-    meta('og:description') ||
-    meta('twitter:description') ||
-    meta('description')
-  ).slice(0, 600)
+  // Whole characters only: an emoji is never cut in half at the schema limit.
+  const title = clampGraphemes(
+    (
+      meta('og:title') ||
+      meta('twitter:title') ||
+      $('title').first().text().trim() ||
+      new URL(url).hostname
+    ).replace(/\s+/g, ' '),
+    300,
+  )
+  const description = clampGraphemes(
+    (meta('og:description') || meta('twitter:description') || meta('description')).replace(
+      /\s+/g,
+      ' ',
+    ),
+    600,
+  )
   const rawImage = meta('og:image') || meta('twitter:image')
   let imageUrl: string | undefined
   try {
@@ -148,4 +182,88 @@ export async function getLinkPreview(url: string, fetcher = fetchPublic) {
     }
   }
   return { ...metadata, ...(image ? { image } : {}) }
+}
+
+// Per-instance memo keyed by account + URL, so retries and repeat sends do not refetch the
+// third party. Scoping by account avoids a cross-user timing signal about who shared what.
+const MEMO_TTL_MS = 10 * 60 * 1000
+const MEMO_MAX = 200
+const memo = new Map<string, { at: number; value: Promise<unknown> }>()
+
+export function memoised<T>(
+  scope: string,
+  userId: string,
+  url: string,
+  load: () => Promise<T>,
+  now = Date.now(),
+): Promise<T> {
+  const key = createHash('sha256').update(`${scope}\n${userId}\n${url}`).digest('hex')
+  const hit = memo.get(key)
+  if (hit && now - hit.at < MEMO_TTL_MS) return hit.value as Promise<T>
+  memo.delete(key)
+  const value = load()
+  // Failures are not cached: a page that times out once can be retried.
+  value.catch(() => memo.delete(key))
+  if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!)
+  memo.set(key, { at: now, value })
+  return value
+}
+
+export function clearPreviewMemo() {
+  memo.clear()
+}
+
+export const READ_LINK_DEFAULT_CHARS = 8000
+export const READ_LINK_MAX_CHARS = 20_000
+const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,td,th,dt,dd'
+const NOISE =
+  'script,style,noscript,template,svg,canvas,iframe,object,embed,form,button,input,select,textarea,nav,header,footer,aside,[hidden],[aria-hidden="true"]'
+
+/** Readable text for an agent: the main article when marked up, as plain paragraphs. */
+export function parseReadable(html: string, url: string, maxChars = READ_LINK_DEFAULT_CHARS) {
+  const $ = load(html)
+  const { imageUrl, ...preview } = parsePreview($, url)
+  const meta = (name: string) =>
+    $(`meta[property="${name}"], meta[name="${name}"]`).first().attr('content')?.trim() ?? ''
+  const siteName = clampGraphemes(meta('og:site_name'), 200)
+  const lang = ($('html').attr('lang') ?? '').trim().slice(0, 35)
+  const publishedAt = meta('article:published_time').slice(0, 64)
+  $(NOISE).remove()
+  const root = [$('article').first(), $('main, [role="main"]').first(), $('body').first()].find(
+    (node) => node.length && node.text().trim(),
+  )
+  const blocks: string[] = []
+  root?.find(BLOCKS).each((_, element) => {
+    const node = $(element)
+    if (node.find(BLOCKS).length) return
+    const text = node.text().replace(/\s+/g, ' ').trim()
+    if (text) blocks.push(text)
+  })
+  if (!blocks.length && root) {
+    const text = root.text().replace(/\s+/g, ' ').trim()
+    if (text) blocks.push(text)
+  }
+  const full = blocks.join('\n\n')
+  const limit = Math.min(Math.max(500, Math.floor(maxChars)), READ_LINK_MAX_CHARS)
+  const text = clampGraphemes(full, limit)
+  return {
+    ...preview,
+    ...(siteName ? { siteName } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(lang ? { lang } : {}),
+    ...(publishedAt ? { publishedAt } : {}),
+    text,
+    truncated: text.length < full.length,
+    totalCharacters: full.length,
+  }
+}
+
+/** Fetch one public page (no images, no scripts) and return its readable content. */
+export async function readLink(
+  url: string,
+  maxChars = READ_LINK_DEFAULT_CHARS,
+  fetcher = fetchPublic,
+) {
+  const page = await fetcher(url)
+  return { requestedUrl: url, ...parseReadable(page.bytes.toString('utf8'), page.url, maxChars) }
 }

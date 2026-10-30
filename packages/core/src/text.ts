@@ -24,6 +24,17 @@ export function truncateGraphemes(text: string, max: number): string {
   return graphemes(text).slice(0, max).join('')
 }
 
+/** Whole characters only, at most `maxLength` UTF-16 code units (schema limits count units). */
+export function clampGraphemes(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text
+  let out = ''
+  for (const part of graphemes(text)) {
+    if (out.length + part.length > maxLength) break
+    out += part
+  }
+  return out
+}
+
 /** Like `truncateGraphemes`, with an ellipsis when anything was cut. */
 export function previewText(text: string, max: number): string {
   const cut = truncateGraphemes(text, max)

@@ -35,7 +35,13 @@ import {
 import { requireGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
 import { AttachmentImage } from '@/components/attachment-image'
-import { PostLinkPreview } from '@/components/link-preview'
+import {
+  attachLinkPreview,
+  ComposerLinkPreview,
+  MessageLinkPreview,
+  PostLinkPreview,
+  useLinkPreviewDraft,
+} from '@/components/link-preview'
 import { PostComposer } from '@/components/post-composer'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
@@ -623,6 +629,7 @@ function PostItem({
   const [text, setText] = useState('')
   const [mentions, setMentions] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
+  const linkDraft = useLinkPreviewDraft(heard, text)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const count = room ? commentCount(room, post.eventId) : 0
   const list = room && open ? comments(room, post.eventId) : []
@@ -676,7 +683,19 @@ function PostItem({
     setEngagementError('')
     try {
       await checkGroupRules(heard, post.roomId)
-      await comment(heard.matrix, post.roomId, post.eventId, body, activeMentionIds(body, mentions))
+      const target = heard.matrix.getRoom(post.roomId)
+      const preview =
+        linkDraft.preview && linkDraft.link && target
+          ? await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
+          : undefined
+      await comment(
+        heard.matrix,
+        post.roomId,
+        post.eventId,
+        body,
+        activeMentionIds(body, mentions),
+        preview,
+      )
       setMentions([])
       setText('')
     } catch {
@@ -904,7 +923,14 @@ function PostItem({
             />
           ))}
           {allowEngagement ? (
-            <form onSubmit={onComment} className="flex gap-2">
+            <form onSubmit={onComment} className="flex flex-wrap gap-2">
+              <div className="w-full empty:hidden">
+                <ComposerLinkPreview
+                  heard={heard}
+                  draft={linkDraft}
+                  disabled={busy === 'comment'}
+                />
+              </div>
               <CommentMentionInput
                 heard={heard}
                 value={text}
@@ -1023,7 +1049,10 @@ function CommentItem({
       }
       body={comment.body}
       renderedBody={
-        <MentionText heard={heard} body={comment.body} mentions={comment.mentions ?? []} />
+        <MentionText heard={heard} body={comment.body} mentions={comment.mentions ?? []} links />
+      }
+      attachment={
+        comment.preview ? <MessageLinkPreview heard={heard} preview={comment.preview} /> : null
       }
       edited={comment.editedAt !== undefined}
       onSave={
@@ -1079,10 +1108,13 @@ export function CommentRow({
   id,
   edited = false,
   onSave,
+  attachment,
 }: {
   author: ReactNode
   body: string
   renderedBody?: ReactNode
+  /** Shown under the text, e.g. the link card the commenter attached. */
+  attachment?: ReactNode
   feedback?: ReactNode
   id?: string
   edited?: boolean
@@ -1204,6 +1236,7 @@ export function CommentRow({
         ) : (
           <>
             <p className="mt-1 whitespace-pre-wrap leading-relaxed">{renderedBody ?? body}</p>
+            {attachment}
             {edited && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Edited</p>}
           </>
         )}

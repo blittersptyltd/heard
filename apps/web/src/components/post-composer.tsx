@@ -20,7 +20,7 @@ import { requireGroupRules, GroupRulesRequiredError } from '@/lib/client/group-r
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
-import { fetchLinkPreview, PreviewCard, type FetchedPreview } from '@/components/link-preview'
+import { attachLinkPreview, PreviewCard, useLinkPreviewDraft } from '@/components/link-preview'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
 import { Avatar } from '@/components/person'
@@ -57,35 +57,16 @@ export function PostComposer({
   const [mentions, setMentions] = useState<string[]>(post?.mentions ?? [])
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const { options: mentionOptions, status: mentionStatus } = useMentionSearch(heard, mentionQuery)
-  const link = firstPostLink(text)
-  const [linkPreview, setLinkPreview] = useState<{
-    url: string
-    data: FetchedPreview | LinkPreview
-  } | null>(() =>
+  const linkDraft = useLinkPreviewDraft(
+    heard,
+    text,
     post?.preview
       ? { url: firstPostLink(post.body) ?? post.preview.url, data: post.preview }
-      : null,
+      : undefined,
   )
-  const [dismissedLink, setDismissedLink] = useState<string | null>(null)
-  const [failedLink, setFailedLink] = useState<string | null>(null)
-  const activePreview = linkPreview && linkPreview.url === link ? linkPreview.data : null
-  const loadingPreview = !!link && !activePreview && dismissedLink !== link && failedLink !== link
-  useEffect(() => {
-    if (!link || activePreview || dismissedLink === link || failedLink === link) return
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      try {
-        const data = await fetchLinkPreview(heard, link)
-        if (!cancelled) setLinkPreview({ url: link, data })
-      } catch {
-        if (!cancelled) setFailedLink(link)
-      }
-    }, 600)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [heard, link, activePreview, dismissedLink, failedLink])
+  const link = linkDraft.link
+  const activePreview = linkDraft.preview
+  const loadingPreview = linkDraft.loading
   useEffect(() => {
     const el = editor.current
     if (!el) return
@@ -156,20 +137,9 @@ export function PostComposer({
       }
       let preview: LinkPreview | undefined
       if (activePreview) {
-        const { image, ...metadata } = activePreview
-        preview = metadata
-        if (typeof image === 'string') {
-          setBusy('Preparing link preview…')
-          const blob = await (await fetch(image)).blob()
-          preview.image = await uploadAttachment(
-            heard.matrix,
-            room,
-            await prepareImage(new File([blob], 'preview', { type: blob.type })),
-          )
-        }
+        if (typeof activePreview.image === 'string') setBusy('Preparing link preview…')
+        preview = await attachLinkPreview(heard, room, activePreview)
       }
-      if (activePreview?.image && typeof activePreview.image !== 'string' && preview)
-        preview.image = activePreview.image
       setBusy(post ? 'Saving…' : 'Posting…')
       if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)
       const activeMentions = mentions.filter((userId) => body.includes(`@${localpart(userId)}`))
@@ -194,7 +164,6 @@ export function PostComposer({
           return
         }
       }
-      setLinkPreview(null)
       setText('')
       setMentions([])
       setFiles([])
@@ -215,11 +184,6 @@ export function PostComposer({
   }
 
   function updateText(value: string) {
-    if (firstPostLink(value) !== link) {
-      setDismissedLink(null)
-      setFailedLink(null)
-      setLinkPreview(null)
-    }
     setText(value)
     setMentions((current) => current.filter((userId) => value.includes(`@${localpart(userId)}`)))
   }
@@ -309,10 +273,7 @@ export function PostComposer({
                 type="button"
                 disabled={busy !== null}
                 className="mt-2 text-sm underline"
-                onClick={() => {
-                  setDismissedLink(link)
-                  setLinkPreview(null)
-                }}
+                onClick={linkDraft.dismiss}
               >
                 Remove preview
               </button>
@@ -321,7 +282,7 @@ export function PostComposer({
             <p role="status" className="text-sm text-gray-500">
               Loading preview…
             </p>
-          ) : failedLink === link ? (
+          ) : linkDraft.failed ? (
             <p className="text-sm text-gray-500">The link will be included without a preview.</p>
           ) : null}
         </div>

@@ -21,6 +21,7 @@ import { createLogger, type LogLevel } from './logger.js'
 import { uploadAttachment, type Attachment } from './attachments.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import { createPost } from './posts.js'
+import { linkPreviewContent, messageLinkPreview, type LinkPreview } from './links.js'
 import { autoFollowConnections, getPublicProfileRoom } from './public-profile.js'
 import {
   acceptConnection,
@@ -121,6 +122,8 @@ export interface HeardMessage {
   /** Present for image messages. */
   video?: Attachment
   image?: Attachment
+  /** Sender-fetched link preview carried inside the (encrypted) event content. */
+  preview?: LinkPreview
 }
 
 export type Unsubscribe = () => void
@@ -515,9 +518,17 @@ export class HeardClient {
     })
   }
 
-  /** Sends a plain text message. Encryption happens automatically in encrypted rooms. */
-  async sendText(roomId: string, body: string): Promise<string> {
-    const { event_id } = await this.matrix.sendMessage(roomId, { msgtype: MsgType.Text, body })
+  /**
+   * Sends a plain text message. Encryption happens automatically in encrypted rooms. A link
+   * preview the sender already fetched rides inside the same (encrypted) content.
+   */
+  async sendText(roomId: string, body: string, preview?: LinkPreview): Promise<string> {
+    const encrypted = Boolean(this.matrix.getRoom(roomId)?.hasEncryptionStateEvent())
+    const { event_id } = await this.matrix.sendMessage(roomId, {
+      msgtype: MsgType.Text,
+      body,
+      ...linkPreviewContent(encrypted, body, preview),
+    } as never)
     return event_id
   }
 
@@ -527,6 +538,7 @@ export class HeardClient {
       if (event.getType() !== EventType.RoomMessage || event.isDecryptionFailure()) return
       const content = event.getContent<{ msgtype?: string; body?: string }>()
       if (content.msgtype !== MsgType.Text || typeof content.body !== 'string') return
+      const preview = messageLinkPreview(content, content.body)
       handler({
         roomId: event.getRoomId() ?? '',
         eventId: event.getId() ?? '',
@@ -534,6 +546,7 @@ export class HeardClient {
         body: content.body,
         wasEncrypted: event.isEncrypted(),
         ts: event.getTs(),
+        ...(preview ? { preview } : {}),
       })
     }
     const onTimeline = (event: MatrixEvent): void => {

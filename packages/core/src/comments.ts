@@ -13,6 +13,12 @@ import { feedRooms } from './posts.js'
 import { timelineWithPending, toHeardMessage } from './timeline.js'
 import type { HeardMessage } from './client.js'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
+import {
+  LINK_PREVIEW_KEY,
+  linkPreviewContent,
+  messageLinkPreview,
+  type LinkPreview,
+} from './links.js'
 
 export interface HeardComment extends HeardMessage {
   postId: string
@@ -41,10 +47,13 @@ export async function comment(
   postId: string,
   body: string,
   mentions: string[] = [],
+  preview?: LinkPreview,
 ): Promise<string> {
+  const encrypted = Boolean(client.getRoom(roomId)?.hasEncryptionStateEvent())
   const { event_id } = await client.sendMessage(roomId, {
     msgtype: MsgType.Text,
     body,
+    ...linkPreviewContent(encrypted, body, preview),
     'm.relates_to': {
       rel_type: RelationType.Thread,
       event_id: postId,
@@ -79,6 +88,8 @@ export async function editComment(
   )
     throw new Error('You can only edit your own comments.')
   const text = commentTextSchema.parse(body)
+  // Keep the original card while its link is still in the comment; otherwise drop it.
+  const kept = messageLinkPreview(content, text)
   const { event_id } = await client.sendMessage(roomId, {
     msgtype: MsgType.Text,
     body: `* ${text}`,
@@ -86,6 +97,7 @@ export async function editComment(
       msgtype: MsgType.Text,
       body: text,
       'm.relates_to': content['m.relates_to'],
+      ...(kept ? { [LINK_PREVIEW_KEY]: kept } : {}),
       ...(original.getContent()['m.mentions']
         ? { 'm.mentions': original.getContent()['m.mentions'] }
         : {}),
@@ -123,6 +135,7 @@ export function comments(room: Room, postId: string): HeardComment[] {
         return message ? { ...message, postId } : null
       }
       let body = original.body
+      let content: Record<string, unknown> = original
       const mentions = z.array(z.string()).safeParse(original['m.mentions']?.user_ids)
       let editedAt: number | undefined
       let editId = ''
@@ -156,15 +169,19 @@ export function comments(room: Room, postId: string): HeardComment[] {
           (edit.getTs() === editedAt && id > editId)
         ) {
           body = parsed.data.body
+          content = raw['m.new_content'] as Record<string, unknown>
           editedAt = edit.getTs()
           editId = id
         }
       }
+      // An edit's own preview wins; an older card survives only while its link is still there.
+      const preview = messageLinkPreview(content, body) ?? messageLinkPreview(original, body)
       return {
         roomId: room.roomId,
         eventId: event.getId() ?? '',
         sender: event.getSender() ?? '',
         body,
+        ...(preview ? { preview } : {}),
         wasEncrypted: event.isEncrypted(),
         ts: event.getTs(),
         postId,

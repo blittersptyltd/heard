@@ -1,4 +1,10 @@
 import { truncateGraphemes } from './text.js'
+import {
+  firstLink,
+  linkPreviewSchema,
+  matrixImageSchema as PREVIEW_IMAGE,
+  type LinkPreview,
+} from './links.js'
 import { z } from 'zod'
 import {
   ClientEvent,
@@ -22,40 +28,6 @@ import {
   type Attachment,
 } from './attachments.js'
 
-const LINK_URL = z
-  .string()
-  .max(2048)
-  .url()
-  .refine((value) => {
-    const url = new URL(value)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
-  })
-const PREVIEW_IMAGE = z
-  .object({
-    url: z.string().startsWith('mxc://').optional(),
-    file: z
-      .object({
-        url: z.string().startsWith('mxc://'),
-        key: z.object({
-          kty: z.literal('oct'),
-          key_ops: z.array(z.string()),
-          alg: z.literal('A256CTR'),
-          k: z.string(),
-          ext: z.boolean(),
-        }),
-        iv: z.string(),
-        hashes: z.record(z.string(), z.string()),
-        v: z.string(),
-      })
-      .optional(),
-    info: z.object({
-      mimetype: z.string(),
-      size: z.number().nonnegative(),
-      w: z.number().positive().optional(),
-      h: z.number().positive().optional(),
-    }),
-  })
-  .refine((value) => !!(value.url || value.file))
 export const profileVideoSchema = z
   .object({
     ...PREVIEW_IMAGE.shape,
@@ -63,24 +35,11 @@ export const profileVideoSchema = z
     thumbnail: PREVIEW_IMAGE.optional(),
   })
   .refine((value) => !!(value.file || value.url))
-export const linkPreviewSchema = z.object({
-  url: LINK_URL,
-  title: z.string().max(300),
-  description: z.string().max(600),
-  image: PREVIEW_IMAGE.optional(),
-})
-export interface LinkPreview {
-  url: string
-  title: string
-  description: string
-  image?: Attachment
-}
+export { linkPreviewSchema, type LinkPreview } from './links.js'
 
 /** Only explicit web links; trailing prose punctuation is not part of the address. */
 export function firstPostLink(body: string): string | undefined {
-  const match = body.match(/https?:\/\/[^\s<>]+/i)?.[0]?.replace(/[.,!?;:)\]]+$/, '')
-  const parsed = LINK_URL.safeParse(match)
-  return parsed.success ? parsed.data : undefined
+  return firstLink(body)
 }
 
 /** Optional chip: the owner wrote the post, and this agent sent it for them. */

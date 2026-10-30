@@ -5,11 +5,15 @@ import sharp from 'sharp'
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import {
+  clearPreviewMemo,
   fetchPublic,
   getLinkPreview,
+  memoised,
   parsePreview,
+  parseReadable,
   previewUrl,
   publicAddress,
+  readLink,
 } from './link-preview'
 
 vi.mock('node:dns/promises', () => ({ lookup: vi.fn() }))
@@ -122,9 +126,11 @@ describe('bounded public fetch', () => {
     await expect(fetchPublic('https://example.com')).rejects.toThrow('private_address')
     expect(request).toHaveBeenCalledTimes(1)
   })
-  it('rejects oversized responses and SVG images', async () => {
-    respond(200, { 'content-type': 'text/html' }, 'x'.repeat(512 * 1024 + 1))
-    await expect(fetchPublic('https://example.com')).rejects.toThrow('response_too_large')
+  it('cuts long pages at 512 KB (keeping their head) and rejects SVG images', async () => {
+    respond(200, { 'content-type': 'text/html' }, `<title>Long</title>${'x'.repeat(600 * 1024)}`)
+    const page = await fetchPublic('https://example.com')
+    expect(page.bytes.length).toBe(512 * 1024)
+    expect(page.bytes.toString()).toContain('<title>Long</title>')
     respond(200, { 'content-type': 'image/svg+xml' }, '<svg/>')
     await expect(fetchPublic('https://example.com/image', true)).rejects.toThrow(
       'unsupported_response',
@@ -211,4 +217,75 @@ it('rejects images exceeding the decoded pixel limit', async () => {
   const preview = await getLinkPreview('https://example.com/', imageFetcher(bytes))
   expect(preview.title).toBe('Article')
   expect(preview.image).toBeUndefined()
+})
+
+describe('readable text for agents', () => {
+  const page = `<html lang="en"><head><title>T</title>
+    <meta property="og:site_name" content="Example News">
+    <meta property="og:image" content="/hero.jpg">
+    <meta property="article:published_time" content="2026-10-30T01:00:00Z">
+    <script>steal()</script><style>p{}</style></head>
+    <body><nav>Home Menu</nav><header>Banner</header>
+    <article><h1>Big   news</h1><p>First 👩‍👩‍👧 paragraph.</p><ul><li><p>Nested item</p></li></ul>
+    <form><input value="secret"></form></article><footer>Footer</footer></body></html>`
+
+  it('prefers the article, drops scripts, navigation and forms, and keeps metadata', () => {
+    const result = parseReadable(page, 'https://news.example/a')
+    expect(result.text).toBe('Big news\n\nFirst 👩‍👩‍👧 paragraph.\n\nNested item')
+    expect(result).toMatchObject({
+      title: 'T',
+      siteName: 'Example News',
+      imageUrl: 'https://news.example/hero.jpg',
+      lang: 'en',
+      publishedAt: '2026-10-30T01:00:00Z',
+      truncated: false,
+    })
+    expect(result.text).not.toMatch(/steal|Menu|Banner|Footer|secret/)
+  })
+
+  it('truncates to the limit on a character boundary and reports it', () => {
+    const long = `<body><p>${'🔥'.repeat(2000)}</p></body>`
+    const result = parseReadable(long, 'https://example.com', 501)
+    expect(result.truncated).toBe(true)
+    expect(result.text.length).toBe(500)
+    expect(result.totalCharacters).toBe(4000)
+    expect(parseReadable(long, 'https://example.com', 1_000_000).text.length).toBe(4000)
+  })
+
+  it('never fetches images and goes through the guarded fetcher', async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      bytes: Buffer.from(page),
+      type: 'text/html',
+      url: 'https://news.example/final',
+    })
+    const result = await readLink('https://news.example/a', 8000, fetcher)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledWith('https://news.example/a')
+    expect(result.requestedUrl).toBe('https://news.example/a')
+    expect(result.url).toBe('https://news.example/final')
+  })
+
+  it('clamps titles without splitting emoji', () => {
+    const title = `${'a'.repeat(299)}👍🏽`
+    expect(parsePreview(`<title>${title}</title>`, 'https://example.com').title).toBe(
+      'a'.repeat(299),
+    )
+  })
+})
+
+describe('memoised', () => {
+  beforeEach(() => clearPreviewMemo())
+  it('reuses a result per account and URL, never across accounts, and retries failures', async () => {
+    const load = vi.fn().mockResolvedValue('page')
+    await memoised('preview', '@a:x', 'https://example.com', load, 0)
+    await memoised('preview', '@a:x', 'https://example.com', load, 1000)
+    expect(load).toHaveBeenCalledTimes(1)
+    await memoised('preview', '@b:x', 'https://example.com', load, 1000)
+    expect(load).toHaveBeenCalledTimes(2)
+    await memoised('preview', '@a:x', 'https://example.com', load, 11 * 60 * 1000)
+    expect(load).toHaveBeenCalledTimes(3)
+    const failing = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue('ok')
+    await expect(memoised('preview', '@a:x', 'https://slow.example', failing)).rejects.toThrow()
+    await expect(memoised('preview', '@a:x', 'https://slow.example', failing)).resolves.toBe('ok')
+  })
 })
