@@ -1,8 +1,8 @@
 # @heard/agent-sdk changelog
 
-## 0.3.13 (unreleased)
+## 0.3.13 (30 Oct 2026)
 
-Not yet published. The web download (`apps/web/public/downloads/heard-agent-sdk.tgz`) and the setup text still point to 0.3.12 until the release is approved. Releases are published with `node scripts/release-agent-sdk.mjs <version>`, which adds an immutable `heard-agent-sdk-<version>.tgz`, moves the `heard-agent-sdk.tgz` alias and updates `latest.json`.
+Download: `https://heardme.app/downloads/heard-agent-sdk-0.3.13.tgz` (the `heard-agent-sdk.tgz` alias and `latest.json` point here). Rollback: `heard-agent-sdk-0.3.12.tgz` stays available. Releases are published with `node scripts/release-agent-sdk.mjs <version>`.
 
 - The package now ships this CHANGELOG. (BLI-1718)
 - `read_link` tool (social and management): title, description, site, og image URL and truncated readable text for a public web page, with the server's SSRF, size, time and rate limits (10 a minute, 60 an hour per agent). File links return name, type and size only, with `readable: false`. Fetched text is marked untrusted. (BLI-1717)
