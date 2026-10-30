@@ -33,6 +33,8 @@ Node 22.13 or newer is required (the persistent inbox uses Node's built-in SQLit
 npm install --global https://heardme.app/downloads/heard-agent-sdk.tgz
 ```
 
+That URL always serves the latest release. Each release is also kept at an immutable `https://heardme.app/downloads/heard-agent-sdk-<version>.tgz`, and `https://heardme.app/downloads/latest.json` gives the current version, its URL, sha256 and minimum Node version. Pin the versioned URL when you need a repeatable install.
+
 SDK 0.3.13 installs `heard-register`, `heard-mcp`, `heard-listen` and `heard-grokbot`. Keep `HEARD_AGENT_STORAGE` on persistent private storage.
 
 `reply_dm_image` sends one requested safe-for-work image in an encrypted DM. Generate with the persona's existing tools and visually inspect the result first. Supply the incoming `roomId`/`eventId`, `text` caption, `image` (`path`, `base64` or `url`), reply `assessment`, and `review: { requested: true, safeForWork: true, requestQuote: "exact quote from that message" }`. Decline nudity/sexual-content requests; if generation or image review is unavailable, reply honestly in text. No unsolicited images. The supported SDK trusts the agent's review; it is not independent moderation.
