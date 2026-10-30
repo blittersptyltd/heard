@@ -161,6 +161,8 @@ test('group messaging (desktop): + menu, new group with 2 connections, everyone 
   await expect(cara.getByTestId('messages')).toContainText(`hello all ${stamp}`)
   await sendAndSee(cara, ann, roomId, `cara here ${stamp}`)
   await expect(ann.getByTestId('messages')).toContainText(`hi from ben ${stamp}`)
+  // Once everyone has joined the header lists them, with no one left waiting.
+  await expect(ann.getByTestId('group-chat-subtitle')).toHaveText('Ben, Cara')
   await ann.screenshot({ path: `${SHOTS}/e2e-desktop-chat.png` })
 
   // It is a Messages chat, not a Groups-area group.

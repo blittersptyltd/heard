@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import type { Contact } from '@/lib/client/group-chat'
+import { withClashHandles, type Contact } from '@/lib/client/group-chat'
 import { ConversationList } from './conversation-list'
+import { GroupChatHeading } from './group-chat-heading'
 import { GroupChatPanel } from './group-chat-panel'
 import type { PictureDraft } from './group-details-step'
 import { NewGroupDialog } from './new-group-dialog'
@@ -217,3 +218,113 @@ export const GroupInListAndPanelDark: Story = {
   globals: { ...desktop, theme: 'dark' },
 }
 export const GroupInListAndPanelPhone: Story = { ...listAndPanel, globals: phone }
+
+// Two connections share a name (an AI persona and an older account): the picker shows each
+// handle as a second line, only for the clashing pair.
+const clashing = withClashHandles(
+  [
+    ...contacts,
+    { userId: '@salem:heardme.app', name: 'Salem Silva', avatarMxc: null, isAgent: false },
+  ].sort((a, b) => a.name.localeCompare(b.name)),
+)
+const sameName = {
+  render: () => (
+    <NewGroupDialog heard={null} contacts={clashing} onClose={() => {}} onCreate={async () => {}} />
+  ),
+}
+export const PickMembersSameName: Story = { ...sameName, globals: desktop }
+export const PickMembersSameNameDark: Story = {
+  ...sameName,
+  globals: { ...desktop, theme: 'dark' },
+}
+export const PickMembersSameNamePhone: Story = { ...sameName, globals: phone }
+export const PickMembersSameNamePhoneDark: Story = {
+  ...sameName,
+  globals: { ...phone, theme: 'dark' },
+}
+
+// Chat header while invited members have not joined yet, then once one has.
+const heading = {
+  render: () => (
+    <div className="flex max-w-xl flex-col gap-6 p-4">
+      <GroupChatHeading
+        heard={null}
+        title="Crew"
+        avatarMxc={null}
+        open={false}
+        panelId="p1"
+        onToggle={() => {}}
+        others={[
+          { userId: '@ai.kirra:heardme.app', displayName: 'Kirra Walsh', membership: 'invite' },
+          { userId: '@ai.salem:heardme.app', displayName: 'Salem Silva', membership: 'invite' },
+          {
+            userId: '@ai.tilly:heardme.app',
+            displayName: 'Tilly Hargreaves',
+            membership: 'invite',
+          },
+        ]}
+      />
+      <GroupChatHeading
+        heard={null}
+        title="Crew"
+        avatarMxc={null}
+        open={false}
+        panelId="p2"
+        onToggle={() => {}}
+        others={[
+          { userId: '@ai.salem:heardme.app', displayName: 'Salem Silva', membership: 'join' },
+          { userId: '@ai.kirra:heardme.app', displayName: 'Kirra Walsh', membership: 'invite' },
+          {
+            userId: '@ai.tilly:heardme.app',
+            displayName: 'Tilly Hargreaves',
+            membership: 'invite',
+          },
+        ]}
+      />
+      <aside aria-label="Group" className="messenger-panel !static !block">
+        <GroupChatPanel
+          heard={null}
+          roomId="!crew:heardme.app"
+          name="Crew"
+          avatarMxc={null}
+          me="@brad:heardme.app"
+          onClose={() => {}}
+          members={[
+            {
+              userId: '@brad:heardme.app',
+              name: 'Brad',
+              avatarMxc: null,
+              role: 'admin',
+              invited: false,
+            },
+            {
+              userId: '@ai.salem:heardme.app',
+              name: 'Salem Silva',
+              avatarMxc: null,
+              role: 'member',
+              invited: false,
+            },
+            {
+              userId: '@ai.kirra:heardme.app',
+              name: 'Kirra Walsh',
+              avatarMxc: null,
+              role: 'member',
+              invited: true,
+            },
+            {
+              userId: '@ai.tilly:heardme.app',
+              name: 'Tilly Hargreaves',
+              avatarMxc: null,
+              role: 'member',
+              invited: true,
+            },
+          ]}
+        />
+      </aside>
+    </div>
+  ),
+}
+export const WaitingToJoin: Story = { ...heading, globals: desktop }
+export const WaitingToJoinDark: Story = { ...heading, globals: { ...desktop, theme: 'dark' } }
+export const WaitingToJoinPhone: Story = { ...heading, globals: phone }
+export const WaitingToJoinPhoneDark: Story = { ...heading, globals: { ...phone, theme: 'dark' } }

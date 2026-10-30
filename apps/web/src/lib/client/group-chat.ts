@@ -17,12 +17,14 @@ export interface Contact {
   avatarMxc: string | null
   /** AI persona or agent account; shown with an AI badge and counted toward the group cap. */
   isAgent: boolean
+  /** "@username", set only when another contact has the same name, to tell them apart. */
+  handle?: string
 }
 
 /** Connections you can DM or add to a group, alphabetical. Pending and blocked people are left out. */
 export function messageContacts(heard: HeardClient): Contact[] {
   const pending = new Set(heard.pendingConnections().map((p) => p.userId))
-  return heard
+  const contacts = heard
     .connections()
     .filter((c) => !pending.has(c.userId) && !heard.matrix.isUserIgnored(c.userId))
     .map((c) => ({
@@ -32,6 +34,32 @@ export function messageContacts(heard: HeardClient): Contact[] {
       isAgent: isAgentUserId(c.userId) || isPersonaUserId(c.userId),
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
+  return withClashHandles(contacts)
+}
+
+/** Adds the handle to contacts whose names clash (ignoring case and spacing), and only those. */
+export function withClashHandles(contacts: Contact[]): Contact[] {
+  const key = (name: string) => name.trim().toLocaleLowerCase()
+  const counts = new Map<string, number>()
+  for (const c of contacts) counts.set(key(c.name), (counts.get(key(c.name)) ?? 0) + 1)
+  return contacts.map((c) =>
+    (counts.get(key(c.name)) ?? 0) > 1 ? { ...c, handle: `@${localpart(c.userId)}` } : c,
+  )
+}
+
+/**
+ * The line under a group chat's name: joined people, then who has not joined yet, e.g.
+ * "Kirra Walsh · Waiting for Salem Silva, Tilly Hargreaves to join".
+ */
+export function groupChatSubtitle(
+  others: { userId: string; displayName: string | null; membership: 'join' | 'invite' }[],
+): string {
+  const name = (m: { userId: string; displayName: string | null }) =>
+    m.displayName || localpart(m.userId)
+  const joined = others.filter((m) => m.membership === 'join').map(name)
+  const invited = others.filter((m) => m.membership === 'invite').map(name)
+  const waiting = invited.length ? `Waiting for ${invited.join(', ')} to join` : ''
+  return [joined.join(', '), waiting].filter(Boolean).join(' · ') || 'Only you'
 }
 
 /** Case-insensitive match on name or username. */
