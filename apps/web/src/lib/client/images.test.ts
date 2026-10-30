@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { prepareAvatar } from '@/lib/client/images'
+import { prepareAvatar, squareCrop } from '@/lib/client/images'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -60,5 +60,17 @@ describe('prepareAvatar', () => {
     expect(drawAt).toBeGreaterThan(-1)
     expect(encodeAt).toBeGreaterThan(drawAt)
     expect(revokeAt).toBeGreaterThan(encodeAt)
+  })
+})
+
+describe('squareCrop', () => {
+  it('keeps the largest centred square at zoom 1', () => {
+    expect(squareCrop(400, 200, 1)).toEqual({ side: 200, x: 100, y: 0 })
+  })
+  it('zooms in around the chosen centre and never leaves the image', () => {
+    expect(squareCrop(400, 200, 2, 300, 100)).toEqual({ side: 100, x: 250, y: 50 })
+    expect(squareCrop(400, 200, 2, 0, 0)).toEqual({ side: 100, x: 0, y: 0 })
+    expect(squareCrop(400, 200, 2, 999, 999)).toEqual({ side: 100, x: 300, y: 100 })
+    expect(squareCrop(400, 200, 99).side).toBe(50)
   })
 })

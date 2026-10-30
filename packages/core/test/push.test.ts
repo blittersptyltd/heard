@@ -18,6 +18,7 @@ import {
 import { PushProcessor } from 'matrix-js-sdk/lib/pushprocessor.js'
 import {
   HeardClient,
+  GROUP_CHAT_CREATE_KEY,
   HEARD_GROUP_EVENT_TYPE,
   HEARD_POST_EVENT_TYPE,
   MEGOLM_ALGORITHM,
@@ -206,6 +207,37 @@ describe('push classification', () => {
     expect(f.context(room, 'm.room.member').context).toBeUndefined()
     expect(JSON.stringify(f.rules())).not.toContain('PRIVATE MESSAGE')
     expect(JSON.stringify(f.rules())).not.toContain('dont_notify')
+  })
+
+  it('notifies Messages group chat messages like DMs, titled with the group name', async () => {
+    const f = fixture()
+    const chat = f.addRoom('shared', ME, '!chat:localhost')
+    chat.currentState.setStateEvents([
+      new MatrixEvent({
+        room_id: chat.roomId,
+        type: EventType.RoomCreate,
+        state_key: '',
+        sender: ME,
+        content: { creator: ME, [GROUP_CHAT_CREATE_KEY]: true },
+      }),
+      new MatrixEvent({
+        room_id: chat.roomId,
+        type: EventType.RoomName,
+        state_key: '',
+        sender: ME,
+        content: { name: 'Weekend' },
+      }),
+    ])
+    chat.recalculate()
+    // My own chat message is not a post, so no comment or like rules appear for it.
+    f.addEvent(chat, '$mine', 'm.room.message', ME, { msgtype: MsgType.Text, body: 'hi' })
+    await syncPushRules(f.client)
+    for (const type of ['m.room.encrypted', 'm.room.message'])
+      expect(f.context(chat, type, { body: 'PRIVATE' })).toEqual({
+        notify: true,
+        context: { kind: 'dm', title: 'Weekend', href: `/dm/${encodeURIComponent(chat.roomId)}` },
+      })
+    expect(JSON.stringify(f.rules())).not.toContain('comment')
   })
 
   it('matches comments and heart likes only on owned posts/comments and links to the root', async () => {

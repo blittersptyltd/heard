@@ -1,27 +1,64 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import {
+  acceptGroupChat,
+  groupChats,
+  inviterOf,
   isAgentUserId,
   isPersonaUserId,
   roomMessages,
   unreadDmRoomCount,
+  unreadGroupChatCount,
   type HeardClient,
 } from '@heard/core'
-import { conversationInvites } from '@/lib/client/use-heard'
+import { conversationInvites, groupChatInvites } from '@/lib/client/use-heard'
 import { messagesHref } from '@/lib/client/messenger'
+import { messageContacts, startGroupChat } from '@/lib/client/group-chat'
 import { ConversationList, sortConversations, type ConversationItem } from './conversation-list'
+import { GroupAvatar, type GroupAvatarMember } from './group-avatar'
+import { NewGroupDialog } from './new-group-dialog'
+import { NewMessageMenu } from './new-message-menu'
 import { PersonRow } from './person'
 
+type Room = ReturnType<HeardClient['dms']>[number]
+
+/** Other joined and invited members of a group chat, people before agents. */
+export function groupChatOthers(room: Room, me: string): GroupAvatarMember[] {
+  return room
+    .getMembers()
+    .filter((m) => m.userId !== me && (m.membership === 'join' || m.membership === 'invite'))
+    .map((m) => ({ userId: m.userId, name: m.name || m.userId }))
+    .sort((a, b) => Number(isAgentUserId(a.userId)) - Number(isAgentUserId(b.userId)))
+}
+
+function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
+  const last = roomMessages(room).at(-1)
+  const active = room.getLastActiveTimestamp()
+  const sender =
+    last && (last.sender === heard.userId ? 'You' : (room.getMember(last.sender)?.name ?? ''))
+  return {
+    id: room.roomId,
+    unreadCount: unreadGroupChatCount(heard.matrix, room),
+    name: room.name || 'Group',
+    avatarMxc: room.getMxcAvatarUrl() ?? null,
+    preview: last ? `${sender ? `${sender}: ` : ''}${last.body}` : 'Group created. Say hello',
+    href: messagesHref(room.roomId),
+    ts: last?.ts ?? (active > 0 ? active : undefined),
+    group: { members: groupChatOthers(room, heard.userId) },
+  }
+}
+
 /**
- * DMs only (group chats stay under Groups), newest activity first, from memory: no network.
- * Conversations with people you have blocked leave the list, as their invites already do.
+ * DMs and Messages group chats (Groups-area groups stay under Groups), newest activity first,
+ * from memory: no network. Conversations with people you have blocked leave the list, as their
+ * invites already do.
  */
 export function dmConversationItems(heard: HeardClient): ConversationItem[] {
-  return sortConversations(
-    heard.dms().flatMap((room) => {
+  return sortConversations([
+    ...groupChats(heard.matrix).map((room) => groupChatItem(heard, room)),
+    ...heard.dms().flatMap((room) => {
       const partner = heard.dmPartner(room) ?? ''
       if (partner && heard.matrix.isUserIgnored(partner)) return []
       const member = room.getMember(partner)
@@ -40,10 +77,10 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       }
       return [item]
     }),
-  )
+  ])
 }
 
-/** The left column: title, New message, message requests and conversations. */
+/** The left column: title, the + New message menu, message requests and conversations. */
 export function MessagesInbox({
   heard,
   error,
@@ -57,13 +94,31 @@ export function MessagesInbox({
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState('')
   const invites = conversationInvites(heard, true)
+  const chatInvites = groupChatInvites(heard)
+  const [creating, setCreating] = useState(false)
+  const contacts = heard ? messageContacts(heard) : []
 
-  async function accept(roomId: string) {
+  async function openDm(userId: string) {
+    if (!heard || busy) return
+    setBusy(userId)
+    setFailure('')
+    try {
+      const roomId = heard.findDm(userId)?.roomId ?? (await heard.ensureDm(userId))
+      router.push(messagesHref(roomId))
+    } catch {
+      setFailure('Could not open a conversation. Try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function accept(roomId: string, group = false) {
     if (!heard || busy) return
     setBusy(roomId)
     setFailure('')
     try {
-      await heard.acceptDm(roomId)
+      if (group) await acceptGroupChat(heard.matrix, roomId)
+      else await heard.acceptDm(roomId)
       router.push(messagesHref(roomId))
     } catch {
       setFailure('Could not accept this conversation. Please try again.')
@@ -76,20 +131,42 @@ export function MessagesInbox({
     <div className="messenger-list-inner">
       <div className="messenger-list-head">
         <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
-        <Link
-          href="/connections"
-          className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
-        >
-          New message
-        </Link>
+        <NewMessageMenu
+          heard={heard}
+          contacts={contacts}
+          busyUserId={busy}
+          onNewGroup={() => setCreating(true)}
+          onPick={(userId) => void openDm(userId)}
+        />
       </div>
+      {creating && heard && (
+        <NewGroupDialog
+          heard={heard}
+          contacts={contacts}
+          onClose={() => setCreating(false)}
+          onCreate={async (input) => {
+            let roomId: string
+            try {
+              roomId = await startGroupChat(heard, input)
+            } catch (error) {
+              throw new Error(
+                error instanceof Error && /up to|under 10 MB/.test(error.message)
+                  ? error.message
+                  : 'Could not create the group. Try again.',
+              )
+            }
+            setCreating(false)
+            router.push(messagesHref(roomId))
+          }}
+        />
+      )}
       {(error || failure) && (
         <p role="alert" className="text-sm text-red-600">
           {error || failure}
         </p>
       )}
       {!heard && !error && <p role="status">Loading conversations…</p>}
-      {heard && invites.length > 0 && (
+      {heard && invites.length + chatInvites.length > 0 && (
         <section aria-labelledby="message-requests" className="messenger-requests">
           <h2 id="message-requests" className="text-sm font-semibold">
             Message requests
@@ -98,6 +175,38 @@ export function MessagesInbox({
             Accept a request to open the conversation.
           </p>
           <ul className="divide-y divide-gray-200 dark:divide-gray-800">
+            {chatInvites.map((room) => {
+              const inviter = inviterOf(room, heard.userId) ?? ''
+              const inviterName = room.getMember(inviter)?.name ?? inviter
+              return (
+                <li
+                  key={room.roomId}
+                  data-testid="group-chat-invite"
+                  className="flex min-h-16 items-center gap-3 py-2"
+                >
+                  <GroupAvatar
+                    heard={heard}
+                    mxc={room.getMxcAvatarUrl() ?? null}
+                    name={room.name || 'Group'}
+                    size={40}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{room.name || 'Group'}</span>
+                    <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
+                      {inviterName} added you to this group
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void accept(room.roomId, true)}
+                    className="min-h-11 shrink-0 rounded-full border px-4 disabled:opacity-50"
+                  >
+                    {busy === room.roomId ? 'Joining…' : 'Join'}
+                  </button>
+                </li>
+              )
+            })}
             {invites.map((room) => {
               const inviter = room.getDMInviter() ?? ''
               return (

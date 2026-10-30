@@ -3,10 +3,15 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useRef } from 'react'
 import { usePathname } from 'next/navigation'
-import { unreadDmCount, unseenNotificationCount, type HeardClient } from '@heard/core'
+import {
+  unreadDmCount,
+  unreadGroupChatTotal,
+  unseenNotificationCount,
+  type HeardClient,
+} from '@heard/core'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { HeardMark } from '@/components/heard-mark'
-import { conversationInvites, useRoomsVersion } from '@/lib/client/use-heard'
+import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
 
@@ -39,7 +44,9 @@ export function AppHeader({
       connectionRequests: requests,
       groupRequests: conversationInvites(heard, false).length,
       messageNotices:
-        conversationInvites(heard, true).length + (heard ? unreadDmCount(heard.matrix) : 0),
+        conversationInvites(heard, true).length +
+        groupChatInvites(heard).length +
+        (heard ? unreadDmCount(heard.matrix) + unreadGroupChatTotal(heard.matrix) : 0),
       unseen: heard ? unseenNotificationCount(heard.matrix) + requests : 0,
     }
   }, [heard, roomsVersion])

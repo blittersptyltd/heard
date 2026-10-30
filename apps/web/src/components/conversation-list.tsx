@@ -4,6 +4,8 @@ import Link from 'next/link'
 import type { KeyboardEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { Avatar } from './person'
+import { AiTag } from './ai-tag'
+import { GroupAvatar, type GroupAvatarMember } from './group-avatar'
 
 export interface ConversationItem {
   id: string
@@ -18,6 +20,8 @@ export interface ConversationItem {
   isAgent?: boolean
   /** Latest activity (ms), for ordering and the time label. */
   ts?: number
+  /** A group chat: avatarMxc is the group picture; these members make the fallback tile. */
+  group?: { members: GroupAvatarMember[] }
 }
 
 /** Newest conversation first; conversations without activity keep their order at the end. */
@@ -91,13 +95,23 @@ export function ConversationList({
             className="conversation-row flex min-h-20 items-center gap-3 rounded-xl px-3 py-3 hover:bg-gray-500/10 focus-visible:outline-2"
           >
             <span aria-hidden="true" className="shrink-0">
-              <Avatar
-                heard={heard}
-                mxc={item.avatarMxc ?? null}
-                name={item.name}
-                userId={item.userId}
-                size={40}
-              />
+              {item.group ? (
+                <GroupAvatar
+                  heard={heard}
+                  mxc={item.avatarMxc ?? null}
+                  name={item.name}
+                  members={item.group.members}
+                  size={40}
+                />
+              ) : (
+                <Avatar
+                  heard={heard}
+                  mxc={item.avatarMxc ?? null}
+                  name={item.name}
+                  userId={item.userId}
+                  size={40}
+                />
+              )}
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline gap-2">
@@ -106,14 +120,7 @@ export function ConversationList({
                 >
                   {item.name}
                 </span>
-                {item.isAgent && (
-                  <span
-                    data-testid="conversation-agent"
-                    className="shrink-0 rounded-full bg-violet-100 px-1.5 text-[0.7rem] font-medium text-violet-900 dark:bg-violet-900 dark:text-violet-100"
-                  >
-                    AI
-                  </span>
-                )}
+                {item.isAgent && <AiTag />}
                 {item.ts !== undefined && (
                   <time
                     dateTime={new Date(item.ts).toISOString()}
@@ -144,7 +151,7 @@ export function ConversationList({
     </ul>
   ) : (
     <p className="text-sm text-gray-600 dark:text-gray-400">
-      No conversations yet. Choose someone from People to say hello.
+      No conversations yet. Use + to message a connection or start a group.
     </p>
   )
 }

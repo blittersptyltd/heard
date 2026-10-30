@@ -83,3 +83,54 @@ export async function prepareAvatar(file: Blob): Promise<{ blob: Blob; mimetype:
   )
   return { blob, mimetype: 'image/jpeg' }
 }
+
+export interface SquareCrop {
+  /** Top-left corner and side of the square, in the image's own pixels. */
+  x: number
+  y: number
+  side: number
+}
+
+/**
+ * The square a group picture keeps: `zoom` 1 is the largest square that fits, higher zooms in.
+ * The centre is clamped so the square never leaves the image.
+ */
+export function squareCrop(
+  width: number,
+  height: number,
+  zoom: number,
+  centreX = width / 2,
+  centreY = height / 2,
+): SquareCrop {
+  const side = Math.min(width, height) / Math.min(4, Math.max(1, zoom))
+  const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max)
+  return {
+    side,
+    x: clamp(centreX - side / 2, width - side),
+    y: clamp(centreY - side / 2, height - side),
+  }
+}
+
+/** Crops a still photo to `crop` and re-encodes it as a 512px JPEG, as profile photos are. */
+export async function prepareCroppedPicture(
+  file: Blob,
+  crop: SquareCrop,
+): Promise<{ blob: Blob; mimetype: string }> {
+  const blob = await withDecodedImage(file, async (img) => {
+    const size = Math.max(1, Math.min(512, Math.round(crop.side)))
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('could not encode image')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, size, size)
+    ctx.drawImage(img, crop.x, crop.y, crop.side, crop.side, 0, 0, size, size)
+    const out = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.85),
+    )
+    if (!out || out.size === 0) throw new Error('could not encode image')
+    return out
+  })
+  return { blob, mimetype: 'image/jpeg' }
+}

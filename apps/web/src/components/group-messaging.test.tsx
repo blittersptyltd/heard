@@ -1,0 +1,140 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import type { Contact } from '@/lib/client/group-chat'
+import { NewMessageMenu } from './new-message-menu'
+import { GroupMemberPicker } from './group-member-picker'
+import { GroupDetailsStep, acceptablePicture } from './group-details-step'
+import { NewGroupDialog } from './new-group-dialog'
+
+const contacts: Contact[] = [
+  { userId: '@ann:x', name: 'Ann', avatarMxc: null, isAgent: false },
+  { userId: '@ai.tilly:x', name: 'Tilly', avatarMxc: null, isAgent: true },
+]
+const noop = () => {}
+
+describe('NewMessageMenu', () => {
+  it('is a closed, round 44px + button named New message with menu semantics', () => {
+    const html = renderToStaticMarkup(
+      createElement(NewMessageMenu, { heard: null, contacts, onNewGroup: noop, onPick: noop }),
+    )
+    expect(html).toContain('aria-label="New message"')
+    expect(html).toContain('aria-haspopup="menu"')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('h-11 w-11')
+    expect(html).toContain('rounded-full')
+    expect(html).not.toContain('role="menu"')
+  })
+
+  it('opens with New group first, then connections with an AI tag', () => {
+    const html = renderToStaticMarkup(
+      createElement(NewMessageMenu, {
+        heard: null,
+        contacts,
+        onNewGroup: noop,
+        onPick: noop,
+        defaultOpen: true,
+      }),
+    )
+    expect(html).toContain('role="menu"')
+    expect(html).toContain('aria-label="Search connections"')
+    const items = [...html.matchAll(/role="menuitem"/g)]
+    expect(items).toHaveLength(3)
+    expect(html.indexOf('New group')).toBeLessThan(html.indexOf('Ann'))
+    expect(html).toContain('data-testid="contact-agent"')
+  })
+})
+
+describe('GroupMemberPicker', () => {
+  it('asks for at least one person, then counts and chips the picked ones', () => {
+    const empty = renderToStaticMarkup(
+      createElement(GroupMemberPicker, {
+        heard: null,
+        contacts,
+        selected: new Set<string>(),
+        onToggle: noop,
+        query: '',
+        onQuery: noop,
+        searchId: 's',
+      }),
+    )
+    expect(empty).toContain('Choose at least one person.')
+    const picked = renderToStaticMarkup(
+      createElement(GroupMemberPicker, {
+        heard: null,
+        contacts,
+        selected: new Set(['@ann:x']),
+        onToggle: noop,
+        query: '',
+        onQuery: noop,
+        searchId: 's',
+      }),
+    )
+    expect(picked).toContain('1 person selected')
+    expect(picked).toContain('<span class="sr-only">Remove </span>Ann')
+  })
+
+  it('disables further agents at the cap and says why', () => {
+    const agents: Contact[] = Array.from({ length: 9 }, (_, i) => ({
+      userId: `@ai.a${i}:x`,
+      name: `Agent ${i}`,
+      avatarMxc: null,
+      isAgent: true,
+    }))
+    const html = renderToStaticMarkup(
+      createElement(GroupMemberPicker, {
+        heard: null,
+        contacts: agents,
+        selected: new Set(agents.slice(0, 8).map((a) => a.userId)),
+        onToggle: noop,
+        query: '',
+        onQuery: noop,
+        searchId: 's',
+      }),
+    )
+    expect(html).toContain('A group can have up to 8 AI agents')
+    expect([...html.matchAll(/disabled=""/g)]).toHaveLength(1)
+  })
+})
+
+describe('GroupDetailsStep', () => {
+  it('has an optional picture button and a required 64-character name', () => {
+    const html = renderToStaticMarkup(
+      createElement(GroupDetailsStep, {
+        name: '',
+        onName: noop,
+        picture: null,
+        onPicture: noop,
+        memberNames: ['Ann', 'Tilly'],
+        nameId: 'n',
+      }),
+    )
+    expect(html).toContain('Add <span class="sr-only">group </span>picture')
+    expect(html).toContain('required=""')
+    expect(html).toContain('maxLength="64"')
+    expect(html).toContain('With you and 2 others: Ann, Tilly')
+  })
+
+  it('accepts still photos only', () => {
+    const file = (type: string, size = 10) => new File([new Uint8Array(size)], 'x', { type })
+    expect(acceptablePicture(file('image/jpeg'))).toBeNull()
+    expect(acceptablePicture(file('image/gif'))).toMatch(/still photo/)
+    expect(acceptablePicture(file('video/mp4'))).toMatch(/still photo/)
+  })
+})
+
+describe('NewGroupDialog', () => {
+  it('is a modal dialog whose Next stays disabled until someone is picked', () => {
+    const html = renderToStaticMarkup(
+      createElement(NewGroupDialog, {
+        heard: null,
+        contacts,
+        onClose: noop,
+        onCreate: async () => {},
+      }),
+    )
+    expect(html).toContain('role="dialog"')
+    expect(html).toContain('aria-modal="true"')
+    expect(html).toMatch(/<button type="button" disabled=""[^>]*>Next<\/button>/)
+  })
+})

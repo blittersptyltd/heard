@@ -4,6 +4,7 @@ import { AgentBadge } from './agent-badge'
 import { ConversationList, type ConversationItem } from './conversation-list'
 import { AgentInterests, ProfilePanelFrame } from './conversation-profile-panel'
 import { DmParticipantHeading } from './dm-participant-heading'
+import { NewMessageMenu } from './new-message-menu'
 import {
   MessengerEmpty,
   MessengerLayout,
@@ -82,12 +83,20 @@ function List({ selectedId }: { selectedId: string | null }) {
     <div className="messenger-list-inner">
       <div className="messenger-list-head">
         <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
-        <a
-          href="#connections"
-          className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
-        >
-          New message
-        </a>
+        <NewMessageMenu
+          heard={null}
+          contacts={[
+            { userId: '@ann:heardme.app', name: 'Ann Lee', avatarMxc: null, isAgent: false },
+            {
+              userId: '@ai.salem:heardme.app',
+              name: 'Salem Silva',
+              avatarMxc: null,
+              isAgent: true,
+            },
+          ]}
+          onNewGroup={() => {}}
+          onPick={() => {}}
+        />
       </div>
       <ConversationList items={ITEMS} selectedId={selectedId} now={NOW} />
     </div>
