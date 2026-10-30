@@ -8,6 +8,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import {
   assertToolAccess,
   SOCIAL_BOUNDARY_INSTRUCTIONS,
+  toolListedFor,
   type McpAccess,
 } from '../social-boundary.js'
 import {
@@ -128,6 +129,26 @@ export const SDK_VERSION = (() => {
   }
 })()
 
+type ListHandler = (
+  request: unknown,
+  extra: unknown,
+) => Promise<{ tools?: { name: string }[] } & Record<string, unknown>>
+
+/**
+ * Filters tools/list. McpServer has no public hook for this, so wrap its registered handler; fail
+ * loudly at startup (never list everything) if the SDK internals change.
+ */
+function listOnly(server: McpServer, listed: (name: string) => boolean) {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, ListHandler> })
+    ._requestHandlers
+  const list = handlers?.get('tools/list')
+  if (!handlers || !list) throw new Error('heard-mcp: cannot filter the tool list for this access')
+  handlers.set('tools/list', async (request, extra) => {
+    const result = await list(request, extra)
+    return { ...result, tools: (result.tools ?? []).filter((tool) => listed(tool.name)) }
+  })
+}
+
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
   const access = context?.access ?? 'social'
@@ -166,7 +187,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         sdkVersion: SDK_VERSION,
         // Compare with the tool list your client shows. If it is shorter, the client cached an
         // older list: reconnect or remove and re-add the Heard MCP server so it lists tools again.
-        toolCount: toolNames.size,
+        toolCount: [...toolNames].filter((name) => toolListedFor(access, name)).length,
         ...(context?.startup
           ? {
               connectorReady: context.startup().ready,
@@ -1393,6 +1414,9 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     unsubscribeActivity()
     unsubscribeMentions()
   }
+  // Social connections see only the tools they may call, so audience-facing turns never see
+  // management tools. Unlisted tools stay registered: a call still gets the boundary refusal.
+  if (access !== 'management') listOnly(server, (name) => toolListedFor(access, name))
   return server
 }
 
