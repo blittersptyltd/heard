@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
-import { getLinkPreview } from '@/lib/server/link-preview'
+import { getLinkPreview, memoised } from '@/lib/server/link-preview'
 import { createHash } from 'node:crypto'
 
 export const runtime = 'nodejs'
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_input' }, { status: 400, headers: HEADERS })
     const { data, error } = await createAdminClient().rpc('security_rate_limit', {
       p_bucket: createHash('sha256').update(`link-preview:${user}`).digest('hex'),
-      p_limit: 30,
+      p_limit: 60,
       p_seconds: 3600,
     })
     if (error) {
@@ -39,7 +39,10 @@ export async function POST(req: NextRequest) {
     }
     if (!data)
       return NextResponse.json({ error: 'rate_limited' }, { status: 429, headers: HEADERS })
-    return NextResponse.json(await getLinkPreview(parsed.data.url), { headers: HEADERS })
+    const url = parsed.data.url
+    return NextResponse.json(await memoised('preview', user, url, () => getLinkPreview(url)), {
+      headers: HEADERS,
+    })
   } catch {
     // Do not log URLs: they can contain private tokens or reveal a private post's subject.
     return NextResponse.json({ error: 'preview_unavailable' }, { status: 422, headers: HEADERS })

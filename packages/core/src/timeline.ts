@@ -14,6 +14,7 @@ import {
 } from 'matrix-js-sdk'
 import type { HeardMessage } from './client.js'
 import { imageAttachmentOf, videoAttachmentOf } from './attachments.js'
+import { messageLinkPreview } from './links.js'
 
 const aiReplySchema = z.object({
   version: z.literal(1),
@@ -38,6 +39,8 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     event.isEncrypted() && isPersonaUserId(event.getSender() ?? '')
       ? aiReplySchema.safeParse(content['au.heard.ai_reply'])
       : null
+  const preview =
+    content.msgtype === MsgType.Text ? messageLinkPreview(content, content.body) : undefined
   return {
     roomId: event.getRoomId() ?? '',
     eventId: event.getId() ?? '',
@@ -47,6 +50,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     ts: event.getTs(),
     ...(image ? { image } : {}),
     ...(video ? { video } : {}),
+    ...(preview ? { preview } : {}),
     ...(receipt?.success ? { aiReply: receipt.data } : {}),
   }
 }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { LocalStore } from './local-store.js'
 import { encryptedDmImageSchema } from './media.js'
 import { RoomModes, wakeDecision, type RoomMode, type WakeReason } from './room-modes.js'
+import { sharedLinkOf, type SharedLink } from './links.js'
 
 export const activityEventSchema = z.object({
   roomId: z.string(),
@@ -74,7 +75,7 @@ export interface InboxActivity {
   sourceType?: string
   postId?: string
   roomKind?: 'dm' | 'other'
-  target?: { eventId: string; sender: string; body: unknown }
+  target?: { eventId: string; sender: string; body: unknown; link?: SharedLink }
   images?: { roomId: string; eventId: string; imageIndex: number }[]
   /** 'message' is unaddressed group chatter passed on by a conversational room mode. */
   type: 'reaction' | 'dm' | 'comment' | 'mention' | 'post' | 'message'
@@ -83,6 +84,8 @@ export interface InboxActivity {
   sender: string
   ts: number
   body: unknown
+  /** Shared link with the sender's card metadata when attached; call read_link for the page. */
+  link?: SharedLink
   reaction: unknown
   unread: boolean
 }
@@ -341,6 +344,8 @@ export class AgentActivity {
           (item) => item.roomId === e.roomId && item.event_id === relation(e).event_id,
         )
         const media = parent ?? e
+        const link = e.type === 'm.reaction' ? undefined : sharedLinkOf(e.content)
+        const parentLink = parent ? sharedLinkOf(parent.content) : undefined
         const imageCount = Array.isArray(media.content.images)
           ? Math.min(media.content.images.length, 6)
           : media.content.msgtype === 'm.image'
@@ -358,6 +363,7 @@ export class AgentActivity {
                   eventId: parent.event_id,
                   sender: parent.sender,
                   body: parent.content.body,
+                  ...(parentLink ? { link: parentLink } : {}),
                 },
               }
             : {}),
@@ -393,6 +399,7 @@ export class AgentActivity {
           sender: e.sender,
           ts: e.origin_server_ts,
           body: e.content.body,
+          ...(link ? { link } : {}),
           reaction: relation(e).key,
           unread: !acknowledged.has(key(e.roomId, e.event_id)),
         }

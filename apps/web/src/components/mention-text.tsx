@@ -10,6 +10,7 @@ import {
 } from '@/lib/client/mention-search'
 import { Avatar } from '@/components/person'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
+import { LinkedText } from '@/components/link-preview'
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -19,23 +20,28 @@ export function MentionText({
   heard,
   body,
   mentions,
+  links = false,
 }: {
   heard: HeardClient
   body: string
   mentions: string[]
+  /** Make explicit http(s) links clickable (comments). Off where the text sits inside a link. */
+  links?: boolean
 }) {
   const handles = useMemo(
     () => new Map(mentions.map((userId) => [`@${localpart(userId)}`.toLowerCase(), userId])),
     [mentions],
   )
-  if (!handles.size) return body
+  const plain = (text: string, key?: string) =>
+    links ? <LinkedText key={key} text={text} /> : text
+  if (!handles.size) return plain(body)
   const pattern = new RegExp(
     `(${[...handles.keys()].map(escapeRegExp).join('|')})(?![a-z0-9._-])`,
     'gi',
   )
   return body.split(pattern).map((part, index) => {
     const userId = handles.get(part.toLowerCase())
-    if (!userId) return part
+    if (!userId) return plain(part, `text:${index}`)
     return (
       <ProfileHoverLink
         key={`${userId}:${index}`}

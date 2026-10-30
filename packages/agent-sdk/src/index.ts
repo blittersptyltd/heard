@@ -84,3 +84,10 @@ export {
   type ReplyPacePreset,
   type ReplyTimingDependencies,
 } from './persona.js'
+export {
+  LINK_PREVIEW_KEY,
+  firstLinkInText,
+  sharedLinkOf,
+  type ReadLinkResult,
+  type SharedLink,
+} from './links.js'

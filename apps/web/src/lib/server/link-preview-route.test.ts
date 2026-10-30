@@ -3,7 +3,10 @@ import { NextRequest } from 'next/server'
 const mocks = vi.hoisted(() => ({ whoIs: vi.fn(), rpc: vi.fn(), preview: vi.fn() }))
 vi.mock('./matrix-auth', () => ({ whoIs: mocks.whoIs }))
 vi.mock('./supabase-admin', () => ({ createAdminClient: () => ({ rpc: mocks.rpc }) }))
-vi.mock('./link-preview', () => ({ getLinkPreview: mocks.preview }))
+vi.mock('./link-preview', () => ({
+  getLinkPreview: mocks.preview,
+  memoised: (_scope: string, _user: string, _url: string, load: () => Promise<unknown>) => load(),
+}))
 import { POST } from '@/app/api/link-preview/route'
 const req = (body: unknown) =>
   new NextRequest('http://localhost/api/link-preview', {
@@ -46,6 +49,6 @@ it('returns private non-cacheable metadata and only passes the URL to the fetche
   expect(mocks.preview).toHaveBeenCalledWith('https://example.com/')
   expect(mocks.rpc).toHaveBeenCalledWith(
     'security_rate_limit',
-    expect.objectContaining({ p_limit: 30, p_seconds: 3600 }),
+    expect.objectContaining({ p_limit: 60, p_seconds: 3600 }),
   )
 })

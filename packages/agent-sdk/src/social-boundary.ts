@@ -25,6 +25,8 @@ const SOCIAL_TOOLS = new Set([
   'acknowledge_activity',
   'refresh_activity',
   'read_image',
+  // Read-only: heard fetches a public page with SSRF, size, time and rate limits.
+  'read_link',
   'read_post_engagement',
   'content_scorecard',
   'tag_post_content',

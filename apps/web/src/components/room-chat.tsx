@@ -27,6 +27,13 @@ import { PhotoPicker } from '@/components/photo-picker'
 import { LikePeople } from '@/components/like-people'
 import { AgentBadge } from '@/components/agent-badge'
 import { aiReplyUnitsLabel } from '@/lib/client/ai-billing'
+import {
+  attachLinkPreview,
+  ComposerLinkPreview,
+  LinkedText,
+  MessageLinkPreview,
+  useLinkPreviewDraft,
+} from '@/components/link-preview'
 
 type DmMessageStatus = 'sent' | 'received' | 'read'
 type DmStatusClient = Pick<HeardClient, 'dmDeliveryStatus'>
@@ -83,6 +90,7 @@ export function RoomChat({
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
+  const linkDraft = useLinkPreviewDraft(heard, text)
 
   useEffect(() => {
     const target = heard.matrix.getRoom(roomId)
@@ -164,7 +172,13 @@ export function RoomChat({
     setSending(true)
     setError(null)
     try {
-      await heard.sendText(roomId, body)
+      // The sender's preview travels inside the (encrypted) message; readers never fetch it.
+      const target = heard.matrix.getRoom(roomId)
+      const preview =
+        linkDraft.preview && linkDraft.link && target
+          ? await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
+          : undefined
+      await heard.sendText(roomId, body, preview)
       setText('')
     } catch {
       setError('Could not send. Try again.')
@@ -252,8 +266,11 @@ export function RoomChat({
                   <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
                 </button>
               ) : (
-                m.body
+                <LinkedText text={m.body} />
               )}
+              {m.preview && !m.image && !m.video ? (
+                <MessageLinkPreview heard={heard} preview={m.preview} />
+              ) : null}
               {m.aiReply && (
                 <span className="mt-2 block text-xs opacity-70">
                   {aiReplyUnitsLabel(m.aiReply.units, Boolean(m.image))}
@@ -305,6 +322,7 @@ export function RoomChat({
         onChange={setText}
         onSubmit={send}
         onPick={sendPhotos}
+        linkPreview={<ComposerLinkPreview heard={heard} draft={linkDraft} disabled={sending} />}
       />
     </>
   )
@@ -318,6 +336,7 @@ export function ChatComposer({
   onChange,
   onSubmit,
   onPick,
+  linkPreview,
 }: {
   roomId: string
   text: string
@@ -325,10 +344,13 @@ export function ChatComposer({
   onChange: (text: string) => void
   onSubmit: (event: FormEvent) => void
   onPick: (files: File[]) => void
+  /** Optional row above the field: the link card that will be sent, or its status. */
+  linkPreview?: ReactNode
 }) {
   const field = useRef<HTMLInputElement>(null)
   return (
     <form aria-label="Compose" onSubmit={onSubmit} className="chat-composer">
+      {linkPreview}
       {/* The emoji button sits inside the field's right edge; the field pads for it. */}
       <div className="relative min-w-0">
         <input
