@@ -6,7 +6,9 @@ import Link from 'next/link'
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,7 +21,9 @@ import {
   deletePost,
   feedRooms,
   loadOlder,
+  UploadTooLargeError,
   comment,
+  commentImage,
   editComment,
   commentCount,
   comments,
@@ -50,6 +54,18 @@ import { MentionText, CommentMentionInput, activeMentionIds } from '@/components
 import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
 import { EmojiPicker } from '@/components/emoji-picker'
+import { DropHint } from '@/components/drop-hint'
+import { PhotoPicker } from '@/components/photo-picker'
+import { prepareImage } from '@/lib/client/images'
+import {
+  pastedImages,
+  rejectedFilesMessage,
+  splitAttachable,
+  useFileDrop,
+} from '@/lib/client/file-drop'
+
+/** Photos one comment can carry; each is sent as its own threaded image. */
+export const MAX_COMMENT_PHOTOS = 4
 
 export function when(ts: number): string {
   const diff = Date.now() - ts
@@ -630,6 +646,23 @@ function PostItem({
   const [mentions, setMentions] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const linkDraft = useLinkPreviewDraft(heard, text)
+  const [photos, setPhotos] = useState<File[]>([])
+  const photoPreviews = useMemo(() => photos.map((f) => URL.createObjectURL(f)), [photos])
+  useEffect(() => () => photoPreviews.forEach((u) => URL.revokeObjectURL(u)), [photoPreviews])
+  const photoPickerId = useId()
+  function addPhotos(files: File[]): void {
+    const { accepted, rejected } = splitAttachable(files, 'image')
+    setEngagementError(rejected.length ? rejectedFilesMessage('image') : '')
+    if (!accepted.length) return
+    const next = [...photos, ...accepted]
+    if (next.length > MAX_COMMENT_PHOTOS)
+      setEngagementError(`Up to ${MAX_COMMENT_PHOTOS} photos per comment.`)
+    setPhotos(next.slice(0, MAX_COMMENT_PHOTOS))
+  }
+  const commentDrop = useFileDrop({
+    disabled: !allowEngagement || busy === 'comment',
+    onFiles: addPhotos,
+  })
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const count = room ? commentCount(room, post.eventId) : 0
   const list = room && open ? comments(room, post.eventId) : []
@@ -678,11 +711,24 @@ function PostItem({
   async function onComment(event: FormEvent): Promise<void> {
     event.preventDefault()
     const body = text.trim()
-    if (!body) return
+    if (!body && !photos.length) return
     setBusy('comment')
     setEngagementError('')
+    let sent = 0
     try {
       await checkGroupRules(heard, post.roomId)
+      for (const file of photos) {
+        await commentImage(
+          heard.matrix,
+          post.roomId,
+          post.eventId,
+          await prepareImage(file),
+          file.name || 'Photo',
+        )
+        sent++
+      }
+      setPhotos([])
+      if (!body) return
       const target = heard.matrix.getRoom(post.roomId)
       const preview =
         linkDraft.preview && linkDraft.link && target
@@ -698,8 +744,14 @@ function PostItem({
       )
       setMentions([])
       setText('')
-    } catch {
-      setEngagementError('Could not add your comment. Try again.')
+    } catch (err) {
+      // Photos that already went out leave the tray so a retry does not repeat them.
+      if (sent) setPhotos((current) => current.slice(sent))
+      setEngagementError(
+        err instanceof UploadTooLargeError
+          ? `That photo is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
+          : 'Could not add your comment. Try again.',
+      )
     } finally {
       setBusy(null)
     }
@@ -923,7 +975,29 @@ function PostItem({
             />
           ))}
           {allowEngagement ? (
-            <form onSubmit={onComment} className="flex flex-wrap gap-2">
+            <form
+              onSubmit={onComment}
+              data-testid="comment-form"
+              aria-describedby={`comment-drop-help-${post.eventId}`}
+              className={`drop-target flex flex-wrap gap-2 rounded-2xl ${
+                commentDrop.dragging ? 'is-dragging' : ''
+              }`}
+              onPaste={(event) => {
+                const images = pastedImages(event)
+                if (images.length) addPhotos(images)
+              }}
+              {...commentDrop.dropProps}
+            >
+              <DropHint active={commentDrop.dragging} label="Drop to add photos" />
+              <span id={`comment-drop-help-${post.eventId}`} className="sr-only">
+                You can also drop or paste photos here.
+              </span>
+              <CommentPhotoTray
+                previews={photoPreviews}
+                names={photos.map((file) => file.name)}
+                disabled={busy === 'comment'}
+                onRemove={(index) => setPhotos((current) => current.filter((_, i) => i !== index))}
+              />
               <div className="w-full empty:hidden">
                 <ComposerLinkPreview
                   heard={heard}
@@ -941,9 +1015,17 @@ function PostItem({
                   setMentions(ids)
                 }}
               />
+              <PhotoPicker
+                id={photoPickerId}
+                testId="comment-photo-input"
+                compact
+                multiple
+                disabled={busy === 'comment' || photos.length >= MAX_COMMENT_PHOTOS}
+                onPick={addPhotos}
+              />
               <button
                 type="submit"
-                disabled={busy === 'comment' || !text.trim()}
+                disabled={busy === 'comment' || (!text.trim() && !photos.length)}
                 className="h-11 rounded-full bg-gray-900 px-4 text-base text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
               >
                 Reply
@@ -1049,10 +1131,22 @@ function CommentItem({
       }
       body={comment.body}
       renderedBody={
-        <MentionText heard={heard} body={comment.body} mentions={comment.mentions ?? []} links />
+        comment.image ? null : (
+          <MentionText heard={heard} body={comment.body} mentions={comment.mentions ?? []} links />
+        )
       }
       attachment={
-        comment.preview ? <MessageLinkPreview heard={heard} preview={comment.preview} /> : null
+        comment.image ? (
+          <div className="mt-1 max-w-60" data-testid="comment-image">
+            <AttachmentImage
+              heard={heard}
+              attachment={comment.image}
+              alt={`Photo from ${member?.name ?? localpart(comment.sender)}`}
+            />
+          </div>
+        ) : comment.preview ? (
+          <MessageLinkPreview heard={heard} preview={comment.preview} />
+        ) : null
       }
       edited={comment.editedAt !== undefined}
       onSave={
@@ -1096,6 +1190,44 @@ function CommentItem({
         ) : null
       }
     />
+  )
+}
+
+/** Photos waiting to go out with a comment, each removable before Reply. */
+export function CommentPhotoTray({
+  previews,
+  names,
+  disabled = false,
+  onRemove,
+}: {
+  previews: string[]
+  names: string[]
+  disabled?: boolean
+  onRemove: (index: number) => void
+}) {
+  if (!previews.length) return null
+  return (
+    <ul className="flex w-full flex-wrap gap-3 pt-2" data-testid="comment-photos">
+      {previews.map((src, index) => (
+        <li key={`${index}:${src}`} className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
+          <img
+            src={src}
+            alt={`Photo ${index + 1}: ${names[index] || 'pasted image'}`}
+            className="h-16 w-16 rounded-lg object-cover"
+          />
+          <button
+            type="button"
+            aria-label={`Remove photo ${index + 1}`}
+            disabled={disabled}
+            onClick={() => onRemove(index)}
+            className="absolute -right-3 -top-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-gray-900 text-base text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+          >
+            ×
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -1235,7 +1367,9 @@ export function CommentRow({
           </form>
         ) : (
           <>
-            <p className="mt-1 whitespace-pre-wrap leading-relaxed">{renderedBody ?? body}</p>
+            {renderedBody !== null && (
+              <p className="mt-1 whitespace-pre-wrap leading-relaxed">{renderedBody ?? body}</p>
+            )}
             {attachment}
             {edited && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Edited</p>}
           </>

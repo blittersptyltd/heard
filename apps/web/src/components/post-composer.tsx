@@ -28,6 +28,13 @@ import { syncPublicPostMentions } from '@/lib/client/post-mentions'
 import { useMentionSearch } from '@/lib/client/mention-search'
 import { MentionSearchStatus } from '@/components/mention-text'
 import { EmojiPicker } from '@/components/emoji-picker'
+import { DropHint } from '@/components/drop-hint'
+import {
+  pastedImages,
+  rejectedFilesMessage,
+  splitAttachable,
+  useFileDrop,
+} from '@/lib/client/file-drop'
 
 export interface Audience {
   label: string
@@ -82,6 +89,8 @@ export function PostComposer({
   const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files])
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
   const target = audiences[Math.min(audience, audiences.length - 1)]
+
+  const drop = useFileDrop({ disabled: busy !== null, onFiles: (dropped) => dropFiles(dropped) })
 
   function addFiles(picked: File[]): void {
     if (busy) return
@@ -188,13 +197,22 @@ export function PostComposer({
     setMentions((current) => current.filter((userId) => value.includes(`@${localpart(userId)}`)))
   }
 
+  function dropFiles(dropped: File[]): void {
+    const { accepted, rejected } = splitAttachable(dropped, 'media')
+    if (rejected.length) setError(rejectedFilesMessage('media'))
+    else addFiles(accepted)
+  }
+
   if (!target) return null
 
   return (
     <form
       onSubmit={submit}
-      className="relative rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+      data-testid="post-composer"
+      className="drop-target relative rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+      {...drop.dropProps}
     >
+      <DropHint active={drop.dragging} label="Drop to add photos or videos" />
       <textarea
         ref={editor}
         aria-label={post ? 'Edit post text' : 'Share something'}
@@ -207,12 +225,8 @@ export function PostComposer({
           setMentionQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
         }}
         onPaste={(event) => {
-          const images = Array.from(event.clipboardData.files).filter((file) =>
-            file.type.startsWith('image/'),
-          )
-          if (!images.length) return
-          event.preventDefault()
-          addFiles(images)
+          const images = pastedImages(event)
+          if (images.length) addFiles(images)
         }}
         placeholder="Share something"
         rows={3}

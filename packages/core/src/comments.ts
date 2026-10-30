@@ -12,6 +12,7 @@ import { roomPosts, toHeardPost, type HeardPost } from './posts.js'
 import { feedRooms } from './posts.js'
 import { timelineWithPending, toHeardMessage } from './timeline.js'
 import type { HeardMessage } from './client.js'
+import { sendImage, type UploadInput } from './attachments.js'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import {
   LINK_PREVIEW_KEY,
@@ -63,6 +64,24 @@ export async function comment(
     ...(mentions.length ? { 'm.mentions': { user_ids: mentions } } : {}),
   } as never)
   return event_id
+}
+
+/** A photo comment: an image message in the post's thread, encrypted like the room. */
+export async function commentImage(
+  client: MatrixClient,
+  roomId: string,
+  postId: string,
+  input: UploadInput,
+  body = 'Photo',
+): Promise<string> {
+  return sendImage(client, roomId, input, body, {
+    'm.relates_to': {
+      rel_type: RelationType.Thread,
+      event_id: postId,
+      is_falling_back_to_reply: true,
+      'm.in_reply_to': { event_id: postId },
+    },
+  })
 }
 
 /** Replace only our own text comment; reactions and links retain the original ID. */

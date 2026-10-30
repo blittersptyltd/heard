@@ -7,6 +7,7 @@ import {
   HeardClient,
   comment,
   commentCount,
+  commentImage,
   comments,
   editComment,
   createPost,
@@ -215,6 +216,28 @@ describe.skipIf(!(await homeserverUp()))('comments, reactions, notifications', (
       notifications(bob.matrix).some(
         (n) => n.kind === 'mention' && n.postId === taggedPostId && n.from === alice.userId,
       ),
+    )
+
+    // A photo comment is an encrypted image in the post's thread.
+    const PNG = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+      0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3,
+      253, 99, 38, 197, 87, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ])
+    const photoId = await commentImage(bob.matrix, roomId, postId, {
+      blob: new Blob([PNG], { type: 'image/png' }),
+      mimetype: 'image/png',
+      width: 1,
+      height: 1,
+    })
+    const photo = await waitFor(async () =>
+      comments(aliceRoom, postId).find((c) => c.eventId === photoId),
+    )
+    expect(photo).toMatchObject({ sender: bob.userId, postId, wasEncrypted: true })
+    expect(photo.image).toBeDefined()
+    expect(commentCount(aliceRoom, postId)).toBe(3)
+    expect((await alice.matrix.fetchRoomEvent(roomId, photoId)).type).toBe(
+      EventType.RoomMessageEncrypted,
     )
   }, 60_000)
 })

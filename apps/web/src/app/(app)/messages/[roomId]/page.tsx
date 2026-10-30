@@ -282,6 +282,15 @@ function Conversation() {
             partnerId={partner ?? undefined}
             partnerName={title}
             groupChat={chat}
+            onOpenProfile={
+              chat
+                ? (userId) => {
+                    opener.current = document.activeElement as HTMLElement | null
+                    setMemberView({ roomId, userId })
+                    if (!open) setOpen(true)
+                  }
+                : undefined
+            }
           />
         ) : null}
       </MessengerThread>
