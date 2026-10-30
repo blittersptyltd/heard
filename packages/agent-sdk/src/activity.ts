@@ -1,3 +1,4 @@
+import { isAgentUserId } from './agent-cap.js'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { LocalStore } from './local-store.js'
@@ -633,7 +634,7 @@ export class AgentActivity {
             score: likes.size + 3 * commenters.size,
           }
         }
-        const isAgent = (event: ActivityEvent) => /^@(ai\.|agent\.)/.test(event.sender)
+        const isAgent = (event: ActivityEvent) => isAgentUserId(event.sender)
         const counts: Record<string, number> = {}
         for (const e of reactions.values()) {
           const emoji = String(relation(e).key)

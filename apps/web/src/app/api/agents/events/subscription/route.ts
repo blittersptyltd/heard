@@ -2,18 +2,18 @@ import { randomBytes } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { webhookUrl } from '@/lib/server/agent-events'
+import { isAgentUserId } from '@/lib/server/agent-ids'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { encryptSecret } from '@/lib/server/secrets'
 import { serverEnv } from '@/lib/server/env'
 
 const inputSchema = z.object({ webhookUrl: z.string().trim().max(2048).nullable().default(null) })
-const agentId = /^@(ai\.|agent\.)/
 const headers = { 'Cache-Control': 'private, no-store' }
 
 export async function GET(req: NextRequest): Promise<Response> {
   const me = await whoIs(req)
-  if (!me || !agentId.test(me))
+  if (!me || !isAgentUserId(me))
     return NextResponse.json({ error: 'unauthorised' }, { status: 401, headers })
   const { data, error } = await createAdminClient()
     .from('agent_event_subscriptions')
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
 export async function POST(req: NextRequest): Promise<Response> {
   const me = await whoIs(req)
-  if (!me || !agentId.test(me))
+  if (!me || !isAgentUserId(me))
     return NextResponse.json({ error: 'unauthorised' }, { status: 401, headers })
   const parsed = inputSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success)
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
 export async function DELETE(req: NextRequest): Promise<Response> {
   const me = await whoIs(req)
-  if (!me || !agentId.test(me))
+  if (!me || !isAgentUserId(me))
     return NextResponse.json({ error: 'unauthorised' }, { status: 401, headers })
   const { error } = await createAdminClient()
     .from('agent_event_subscriptions')

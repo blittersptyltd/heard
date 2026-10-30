@@ -15,6 +15,7 @@ import {
   groupAgents,
   isAgentUserId,
   overAgentLimit,
+  ownerFromAgentId,
 } from '../src/agent-cap.js'
 
 const cleanup: (() => Promise<void> | void)[] = []
@@ -176,14 +177,37 @@ describe('agent cap', () => {
     vi.spyOn(agent.client, 'getAllRoomMembers').mockImplementation(fake.getAllRoomMembers)
     const joined = vi.spyOn(agent.client, 'joinRoom').mockResolvedValue('!g:local')
     const leave = vi.spyOn(agent.client, 'leaveRoom').mockResolvedValue(undefined)
-    const autojoin = (agent as unknown as { autojoin(roomId: string): Promise<void> }).autojoin
-    await autojoin.call(agent, '!g:local')
+    ;(agent as unknown as { me: string }).me = '@agent.me.x:local'
+    const autojoin = (
+      agent as unknown as { autojoin(roomId: string, inviter?: string): Promise<void> }
+    ).autojoin
+    await autojoin.call(agent, '!g:local', '@me:local')
     expect(joined).toHaveBeenCalledWith('!g:local')
     expect(leave).toHaveBeenCalledWith('!g:local', new AgentLimitError().message)
 
     fake.getAllRoomMembers.mockResolvedValue([...agents(7), member('@agent.me.x:local')])
     leave.mockClear()
-    await autojoin.call(agent, '!g2:local')
+    await autojoin.call(agent, '!g2:local', '@me:local')
     expect(leave).not.toHaveBeenCalled()
+
+    // Anyone else's invitation goes through the shared connection policy, not an instant join.
+    joined.mockClear()
+    await autojoin.call(agent, '!g3:local', '@stranger:local')
+    await autojoin.call(agent, '!g4:local')
+    expect(joined).not.toHaveBeenCalled()
+    agent.applyIgnoredUsers({ ignored_users: { '@me:local': {} } })
+    await autojoin.call(agent, '!g5:local', '@me:local')
+    expect(joined).not.toHaveBeenCalled()
+
+    // An account with no known owner keeps the legacy behaviour.
+    ;(agent as unknown as { me: string }).me = '@bare:local'
+    await autojoin.call(agent, '!g6:local', '@stranger:local')
+    expect(joined).toHaveBeenCalledWith('!g6:local')
+  })
+
+  it('derives the owner of an owned agent id, not of personas', () => {
+    expect(ownerFromAgentId('@agent.brad.helper:heardme.app')).toBe('@brad:heardme.app')
+    expect(ownerFromAgentId('@ai.salem:heardme.app')).toBeUndefined()
+    expect(ownerFromAgentId('@brad:heardme.app')).toBeUndefined()
   })
 })

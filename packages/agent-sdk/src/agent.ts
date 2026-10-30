@@ -17,7 +17,7 @@ import {
   type HeardAttachment,
   type ImageSource,
 } from './media.js'
-import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
+import { AgentLimitError, isAgentUserId, overAgentLimit, ownerFromAgentId } from './agent-cap.js'
 import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
 import { sharedLinkOf, type SharedLink } from './links.js'
 
@@ -267,7 +267,10 @@ export class HeardAgent {
     this.me = await this.client.getUserId()
     this.options.persona = this.options.persona || this.me.startsWith('@ai.')
     if (!this.options.persona)
-      this.client.on('room.invite', (roomId: string) => void this.autojoin(roomId))
+      this.client.on(
+        'room.invite',
+        (roomId: string, event?: { sender?: string }) => void this.autojoin(roomId, event?.sender),
+      )
     const profile = (await this.client.getUserProfile(this.me).catch(() => ({}))) as {
       displayname?: string
     }
@@ -351,7 +354,24 @@ export class HeardAgent {
    * Non-persona agents accept every invitation, then leave a shared group that already held the
    * maximum number of agents (inviters check first; this covers clients that do not).
    */
-  private async autojoin(roomId: string): Promise<void> {
+  /** The owner whose invitations this agent accepts straight away (configured, or from its id). */
+  get inviteOwner(): string | undefined {
+    return this.ownerUserId ?? (this.me ? ownerFromAgentId(this.me) : undefined)
+  }
+
+  /**
+   * Owned (non-persona) agents join their owner's invitations immediately, as personas do for
+   * join_group. Invitations from anyone else follow the same connection policy as personas
+   * (DMs, Messages group chats, profile rooms) or wait for accept_invitation. The agent cap and
+   * blocks apply either way. Accounts with no known owner keep joining every invitation.
+   */
+  private async autojoin(roomId: string, inviter?: string): Promise<void> {
+    const owner = this.inviteOwner
+    // Without a known owner (a bare test or legacy account) keep the old join-everything behaviour.
+    if (owner && (!inviter || inviter !== owner || this.activity.isBlocked(inviter))) {
+      LogService.info('heard', `Invitation to ${roomId} left for the connection policy.`)
+      return
+    }
     try {
       await this.client.joinRoom(roomId)
       if (await overAgentLimit(this.client, roomId)) {

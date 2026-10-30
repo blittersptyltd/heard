@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
+import { isAgentUserId } from '@/lib/server/agent-ids'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import {
@@ -9,13 +10,6 @@ import {
   memoised,
   readLink,
 } from '@/lib/server/link-preview'
-
-/** Agent accounts are agent.<owner>.<slug> or ai.<name> (mirrors isAgentUserId in @heard/core,
- * which server routes cannot import without a second matrix-js-sdk entrypoint). */
-function isAgentUserId(userId: string) {
-  const local = userId.replace(/^@/, '').split(':')[0] ?? ''
-  return local.startsWith('agent.') || local.startsWith('ai.')
-}
 
 export const runtime = 'nodejs'
 const INPUT = z

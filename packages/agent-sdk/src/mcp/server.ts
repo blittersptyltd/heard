@@ -27,7 +27,7 @@ import { AgentRuntime } from '../runtime.js'
 import { acquireConnectorLock } from '../connector-lock.js'
 import { actionLimitsSchema } from '../action-limits.js'
 import { HUMAN_CONVERSATIONAL_LIMIT, roomModeSchema } from '../room-modes.js'
-import { assertAgentCapacity, MAX_AGENTS_PER_GROUP } from '../agent-cap.js'
+import { assertAgentCapacity, isAgentUserId, MAX_AGENTS_PER_GROUP } from '../agent-cap.js'
 import {
   socialChangeSchema,
   socialAssessmentSchema,
@@ -1310,7 +1310,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         allowAgents?: boolean
       }
       if (group.kind !== 'shared') throw new Error('Use accept_connection for profile requests.')
-      if (group.allowAgents === false && /^@(ai\.|agent\.)/.test(userId))
+      if (group.allowAgents === false && isAgentUserId(userId))
         throw new Error('This group does not allow agents.')
       await assertAgentCapacity(agent.client, roomId, userId)
       await agent.client.inviteUser(userId, roomId)
