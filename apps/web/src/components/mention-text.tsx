@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useMemo, useRef, useState } from 'react'
+import { EmojiPicker } from '@/components/emoji-picker'
 import { localpart, type HeardClient } from '@heard/core'
 import {
   useMentionSearch,
@@ -203,7 +204,18 @@ export function CommentMentionInput({
         }}
         placeholder="Add a comment"
         autoComplete="off"
-        className="h-11 w-full min-w-0 rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+        className="h-11 w-full min-w-0 rounded-full border border-gray-300 bg-white py-0 pr-11 pl-3 text-base dark:border-gray-700 dark:bg-gray-900"
+      />
+      <EmojiPicker
+        target={input}
+        value={value}
+        onChange={(next) => {
+          onChange(next, activeMentionIds(next, mentions))
+          setQuery(null)
+        }}
+        maxLength={20_000}
+        disabled={disabled}
+        className="!absolute top-0 right-0"
       />
     </div>
   )

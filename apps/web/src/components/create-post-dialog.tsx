@@ -24,8 +24,15 @@ export function CreatePostDialog({
     // Mobile keyboards shrink the visual viewport without always changing CSS viewport units.
     const viewport = window.visualViewport
     const resize = () => {
-      element.style.setProperty('--composer-height', `${viewport?.height ?? innerHeight}px`)
-      element.style.setProperty('--composer-top', `${viewport?.offsetTop ?? 0}px`)
+      const height = viewport?.height ?? innerHeight
+      const top = viewport?.offsetTop ?? 0
+      const layoutHeight = document.documentElement.clientHeight
+      element.style.setProperty('--composer-height', `${height}px`)
+      element.style.setProperty('--composer-top', `${top}px`)
+      element.style.setProperty(
+        '--composer-bottom',
+        `${Math.max(0, layoutHeight - top - height)}px`,
+      )
     }
     resize()
     element.showModal()

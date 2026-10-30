@@ -889,3 +889,97 @@ test('landing sends signed-in users home and welcomes signed-out visitors', asyn
   await expect(page).toHaveURL(/\/home$/, { timeout: 30000 })
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30000 })
 })
+
+test('emoji: picker inserts at the cursor, posts, edits and long previews keep emoji whole', async ({
+  page,
+}) => {
+  const stamp = Date.now().toString(36)
+  await join(page, `emoji_${stamp}`, 'Emoji fan')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await openProfileComposer(page)
+  const dialog = page.getByRole('dialog', { name: 'Create a post' })
+  const field = dialog.getByLabel('Share something')
+  const picker = dialog.getByTestId('emoji-picker')
+  await field.fill(`Race day ${stamp}`)
+  // Replace the selected word "day" with an emoji.
+  await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 8))
+  await dialog.getByRole('button', { name: 'Add emoji' }).click()
+  await expect(picker).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Travel and objects' }).click()
+  await picker.getByRole('button', { name: '🚀', exact: true }).click()
+  await expect(picker).toHaveCount(0)
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(`Race 🚀 ${stamp}`)
+  // Escape closes only the picker, not the Create a post dialog; the picker remembers recents.
+  await dialog.getByRole('button', { name: 'Add emoji' }).click()
+  await expect(picker.getByRole('group', { name: 'Recent' })).toContainText('🚀')
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  // ZWJ sequences, skin tones and flags typed from a keyboard survive too.
+  await field.press('End')
+  await page.keyboard.insertText(' 👨‍👩‍👧 👍🏽 🇦🇺')
+  const body = `Race 🚀 ${stamp} 👨‍👩‍👧 👍🏽 🇦🇺`
+  await expect(field).toHaveValue(body)
+  await publishAndViewHome(page)
+  const card = page.getByTestId('post').filter({ hasText: stamp })
+  await expect(card).toContainText(body)
+
+  // The Matrix event body is exactly what was typed.
+  const sent = () =>
+    page.evaluate((needle) => {
+      const heard = (
+        window as unknown as {
+          __heard: {
+            matrix: {
+              getRooms(): {
+                getLiveTimeline(): {
+                  getEvents(): { getContent(): { body?: string }; isRelation(): boolean }[]
+                }
+              }[]
+            }
+          }
+        }
+      ).__heard
+      return heard.matrix
+        .getRooms()
+        .flatMap((room) => room.getLiveTimeline().getEvents())
+        .filter((event) => !event.isRelation())
+        .map((event) => event.getContent().body)
+        .find((value) => value?.includes(needle))
+    }, stamp)
+  expect(await sent()).toBe(body)
+
+  // Edit: add a heart at the end with the picker; the edit keeps every emoji.
+  await card.locator('.mobile-post-copy').click()
+  const focus = page.getByTestId('focused-post')
+  await focus.getByLabel('Post options').click()
+  await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
+  const edit = focus.getByLabel('Edit post text')
+  await edit.press('End')
+  const editForm = focus.locator('form').filter({ has: page.getByLabel('Edit post text') })
+  await editForm.getByRole('button', { name: 'Add emoji' }).click()
+  await editForm.getByRole('tab', { name: 'Hearts' }).click()
+  await editForm
+    .getByTestId('emoji-picker')
+    .getByRole('button', { name: '❤️', exact: true })
+    .click()
+  await expect(edit).toHaveValue(`${body}❤️`)
+  await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(focus).toContainText(`${body}❤️`)
+  await expect(focus).toContainText('Edited')
+  await page.reload()
+  await expect(page.getByTestId('post').filter({ hasText: stamp })).toContainText(`${body}❤️`, {
+    timeout: 30_000,
+  })
+
+  // A long post's feed preview is cut by characters, so the emoji at the cut stays whole.
+  const family = '👨‍👩‍👧'
+  await page.keyboard.press('Escape')
+  await openProfileComposer(page)
+  await page.getByLabel('Share something').fill(`${'a'.repeat(799)}${family.repeat(3)}`)
+  await publishAndViewHome(page)
+  const long = page.getByTestId('post').filter({ hasText: 'aaaa' }).locator('.mobile-post-copy')
+  await expect(long).toHaveText(`${'a'.repeat(799)}${family}…`, { timeout: 30_000 })
+  await page.screenshot({ path: '/tmp/heard-emoji-post-desktop.png' })
+})
