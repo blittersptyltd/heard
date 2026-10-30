@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import {
   blockedByNotices,
   heardGroupState,
+  isGroupChat,
   connectionActivity,
   roomPosts,
   localpart,
@@ -16,6 +17,20 @@ import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
 import { when } from '@/components/post-list'
 import { loadPublicPostMentions, type PublicMentionEntry } from '@/lib/client/post-mentions'
+import { activityText } from '@/lib/client/activity-text'
+import type { HeardClient, HeardNotification } from '@heard/core'
+
+type Room = NonNullable<ReturnType<HeardClient['matrix']['getRoom']>>
+
+/** The text of what the activity is about, as this device decrypted it; media and gaps are null. */
+function targetText(room: Room, n: HeardNotification): string | null {
+  if (!n.targetId) return null
+  if (!n.chat) return roomPosts(room).find((p) => p.eventId === n.targetId)?.body || null
+  const event = room.findEventById(n.targetId)
+  if (!event || event.isDecryptionFailure() || event.isRedacted()) return null
+  const content = event.getContent<{ msgtype?: string; body?: unknown }>()
+  return content.msgtype === 'm.text' && typeof content.body === 'string' ? content.body : null
+}
 
 export default function NotificationsPage() {
   const { heard } = useHeard()
@@ -94,32 +109,35 @@ export default function NotificationsPage() {
       const room = heard?.matrix.getRoom(n.roomId)
       const member = room?.getMember(n.from)
       const kind = room ? heardGroupState(room)?.kind : null
-      const postId = n.postId ?? (kind === 'shared' ? n.eventId : null)
+      // A Messages group chat is a shared room too, but it lives in Messages, not Groups.
+      const chat = n.chat || (room ? isGroupChat(room) : false)
+      const postId = chat ? null : (n.postId ?? (kind === 'shared' ? n.eventId : null))
       const author =
         room && postId ? roomPosts(room).find((p) => p.eventId === postId)?.author : null
       const alias = room?.getCanonicalAlias()
       const owner = author ?? alias?.match(/^#[up]\.([^:]+):/)?.[1]
-      const base =
-        kind === 'shared'
+      const base = chat
+        ? `/messages/${encodeURIComponent(n.roomId)}`
+        : kind === 'shared'
           ? `/g/${encodeURIComponent(n.roomId)}`
           : kind === 'dm' || !owner
             ? `/messages/${encodeURIComponent(n.roomId)}`
             : `/u/${encodeURIComponent(localpart(owner))}`
       const query = new URLSearchParams({ event: n.eventId, ...(postId ? { post: postId } : {}) })
-      const label =
-        n.kind === 'comment'
-          ? 'commented'
-          : n.kind === 'reaction'
-            ? `reacted ${n.body}`
-            : 'mentioned you'
+      const { action, snippet } = activityText(n, {
+        target: room ? targetText(room, n) : null,
+        group: room && kind === 'shared' ? room.name || null : null,
+      })
       return {
         key: `event:${n.roomId}:${n.eventId}`,
         href: `${base}?${query}`,
         userId: n.from,
-        displayName: `${member?.name ?? localpart(n.from)} ${label}`,
+        displayName: member?.name ?? localpart(n.from),
+        action,
         avatarUrl: member?.getMxcAvatarUrl() ?? null,
         ts: n.ts,
         unread: n.ts > seenAt,
+        detail: snippet,
       }
     }),
   ].sort((a, b) => b.ts - a.ts || a.key.localeCompare(b.key))
@@ -147,6 +165,8 @@ export default function NotificationsPage() {
               userId={entry.userId}
               displayName={entry.displayName}
               avatarUrl={entry.avatarUrl}
+              action={(entry as { action?: string }).action}
+              detail={(entry as { detail?: string | null }).detail}
             >
               {entry.ts > 0 && (
                 <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">

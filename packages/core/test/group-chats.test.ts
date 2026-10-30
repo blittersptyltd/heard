@@ -9,6 +9,7 @@ import {
   MAX_AGENTS_PER_GROUP,
   acceptGroupChat,
   agentCount,
+  comment,
   createGroupChat,
   feed,
   groupChatInput,
@@ -18,6 +19,9 @@ import {
   isGroupChat,
   leaveGroup,
   markGroupChatRead,
+  notifications,
+  roomPosts,
+  toggleReaction,
   unreadGroupChatCount,
   type HeardMessage,
 } from '../src/index.js'
@@ -161,5 +165,33 @@ describe.skipIf(!(await homeserverUp()))('group chats', () => {
     await waitFor(() => readBy.includes(bob.userId))
     expect(alice.readBy(roomId, eventId)).toEqual([bob.userId])
     stopRead()
+  })
+
+  it('replies and reactions to our chat messages are Activity for Messages, never posts', async () => {
+    const eventId = await alice.sendText(roomId, 'ski trip on saturday?')
+    await waitFor(() => bob.matrix.getRoom(roomId)?.findEventById(eventId))
+    // Agents answer in a thread; other clients may use a plain reply. Both count.
+    const replyId = await comment(bob.matrix, roomId, eventId, 'count me in')
+    await toggleReaction(bob.matrix, roomId, eventId, '❤️')
+    const items = (await waitFor(() => {
+      const list = notifications(alice.matrix).filter((n) => n.roomId === roomId)
+      return list.length >= 2 ? list : null
+    }))!
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        kind: 'reply',
+        chat: true,
+        postId: null,
+        targetId: eventId,
+        eventId: replyId,
+        body: 'count me in',
+      }),
+    )
+    expect(items).toContainEqual(
+      expect.objectContaining({ kind: 'reaction', chat: true, postId: null, targetId: eventId }),
+    )
+    expect(items.some((n) => n.kind === 'comment')).toBe(false)
+    // No message in a group chat reads as a Groups post.
+    expect(roomPosts(alice.matrix.getRoom(roomId)!)).toEqual([])
   })
 })

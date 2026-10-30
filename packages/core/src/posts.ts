@@ -218,6 +218,8 @@ function isLegacyGroupPost(room: Room, event: MatrixEvent): boolean {
   const content = event.getOriginalContent()
   return (
     heardGroupState(room)?.kind === 'shared' &&
+    // A Messages group chat is also a shared room, but its messages are a conversation.
+    !isGroupChat(room) &&
     event.getType() === 'm.room.message' &&
     ['m.text', 'm.image', 'm.video'].includes(content.msgtype ?? '') &&
     !['m.thread', 'm.replace'].includes(content['m.relates_to']?.rel_type ?? '')
