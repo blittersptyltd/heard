@@ -71,6 +71,7 @@ function release(version) {
     versions: [...new Set([...latest.versions, version])],
   }
   writeFileSync(latestPath, `${JSON.stringify(next, null, 2)}\n`)
+  execFileSync('pnpm', ['exec', 'prettier', '--write', latestPath], { cwd: root })
   console.log(`Released ${version} (${next.sha256}). Update the setup text, commit and deploy.`)
 }
 
