@@ -61,7 +61,7 @@ function GroupPanelFrame({
   )
 }
 
-/** The right-hand panel of a group chat: picture, name, and every member linking to their profile. */
+/** The right-hand panel of a group chat: picture, name, and every member, each opening their profile. */
 export function GroupChatPanel({
   heard,
   roomId,
@@ -70,6 +70,7 @@ export function GroupChatPanel({
   members,
   me,
   onClose,
+  onOpenMember,
 }: {
   heard: HeardClient | null
   roomId: string
@@ -78,6 +79,8 @@ export function GroupChatPanel({
   members: GroupChatMemberRow[]
   me: string
   onClose: () => void
+  /** Open a member's profile in this column. Without it, rows link to the full profile page. */
+  onOpenMember?: (userId: string) => void
 }) {
   const joined = members.filter((m) => !m.invited).length
   return (
@@ -106,12 +109,9 @@ export function GroupChatPanel({
           Members
         </h3>
         <ul data-testid="group-chat-members" className="mt-2 flex flex-col">
-          {members.map((member) => (
-            <li key={member.userId}>
-              <Link
-                href={`/u/${encodeURIComponent(localpart(member.userId))}`}
-                className="flex min-h-14 items-center gap-3 rounded-xl px-2 hover:bg-gray-500/10 focus-visible:outline-2"
-              >
+          {members.map((member) => {
+            const row = (
+              <>
                 <Avatar
                   heard={heard}
                   mxc={member.avatarMxc}
@@ -131,9 +131,32 @@ export function GroupChatPanel({
                 {member.invited && (
                   <span className="text-xs text-gray-600 dark:text-gray-400">Invited</span>
                 )}
-              </Link>
-            </li>
-          ))}
+              </>
+            )
+            const className =
+              'flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-gray-500/10 focus-visible:outline-2'
+            return (
+              <li key={member.userId}>
+                {onOpenMember ? (
+                  <button
+                    type="button"
+                    data-testid="group-member"
+                    className={className}
+                    onClick={() => onOpenMember(member.userId)}
+                  >
+                    {row}
+                  </button>
+                ) : (
+                  <Link
+                    href={`/u/${encodeURIComponent(localpart(member.userId))}`}
+                    className={className}
+                  >
+                    {row}
+                  </Link>
+                )}
+              </li>
+            )
+          })}
         </ul>
       </section>
     </GroupPanelFrame>

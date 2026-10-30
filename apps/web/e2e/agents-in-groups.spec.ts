@@ -16,7 +16,7 @@ async function join(page: Page, username: string, name: string): Promise<void> {
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
 }
 
-test('an agent in a group: added by its owner, badged, blocked by the switch, removed', async ({
+test('an agent in a group: added by its manager, badged, blocked by the switch, removed', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
@@ -42,14 +42,21 @@ test('an agent in a group: added by its owner, badged, blocked by the switch, re
   await page.getByRole('button', { name: 'Add to group' }).click()
   await expect(page.getByTestId('notice')).toHaveText(/Invited Helper/)
 
-  // The badge shows owner and runtime from the registry, even before the agent runs.
+  // Lists show only the AI label; who manages it is small print on its profile.
   await expect(page.getByTestId('group-members')).toContainText('Helper (agent)', {
     timeout: 30_000,
   })
   const badge = page.getByTestId('group-members').getByTestId('agent-badge').first()
-  await expect(badge).toContainText('Agent', { timeout: 30_000 })
-  await expect(badge).toContainText('owned by Pat')
-  await expect(badge).toContainText('runs on Pat’s laptop')
+  await expect(badge).toHaveText('AI', { timeout: 30_000 })
+  await expect(page.getByTestId('group-members')).not.toContainText(/owned|Managed by/i)
+  const membersUrl = page.url()
+  await page.goto(`/u/agent.pat_${stamp}.helper`)
+  await expect(page.getByTestId('agent-provenance')).toHaveText(
+    'Managed by you · Runs on Pat’s laptop',
+    { timeout: 30_000 },
+  )
+  await page.goto(membersUrl)
+  await expect(page.getByTestId('allow-agents')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId(`role-${agentId}`)).toHaveText('Invited')
 
   // Switch agents off: the add list disappears and core refuses invites.

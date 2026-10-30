@@ -15,6 +15,7 @@ import {
 import type { HeardMessage } from './client.js'
 import { imageAttachmentOf, videoAttachmentOf } from './attachments.js'
 import { messageLinkPreview } from './links.js'
+import { sendStateOf } from './room-status.js'
 
 const aiReplySchema = z.object({
   version: z.literal(1),
@@ -41,6 +42,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
       : null
   const preview =
     content.msgtype === MsgType.Text ? messageLinkPreview(content, content.body) : undefined
+  const sendState = sendStateOf(event)
   return {
     roomId: event.getRoomId() ?? '',
     eventId: event.getId() ?? '',
@@ -52,6 +54,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     ...(video ? { video } : {}),
     ...(preview ? { preview } : {}),
     ...(receipt?.success ? { aiReply: receipt.data } : {}),
+    ...(sendState ? { sendState } : {}),
   }
 }
 

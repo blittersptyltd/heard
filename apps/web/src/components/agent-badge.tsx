@@ -6,14 +6,71 @@ import {
   isAgentUserId,
   isPersonaUserId,
   localpart,
+  type AgentMark,
   type HeardClient,
 } from '@heard/core'
 import { lookupAgents, type AgentInfo } from '@/lib/client/agents-api'
+import { AiTag } from './ai-tag'
+
+/** The agent's own member-event mark in this room, or in any joined room that has one. */
+function findMark(
+  heard: HeardClient | null,
+  roomId: string | null,
+  userId: string,
+): { mark: AgentMark; roomId: string } | null {
+  if (!heard) return null
+  const preferred = roomId ? heard.matrix.getRoom(roomId) : null
+  const rooms = [
+    ...(preferred ? [preferred] : []),
+    ...heard.matrix.getRooms().filter((room) => room.getMyMembership() === 'join'),
+  ]
+  for (const room of rooms) {
+    const mark = agentMarkOf(room, userId)
+    if (mark) return { mark, roomId: room.roomId }
+  }
+  return null
+}
+
+/** A member's display name from the given room, else any joined room, else their username. */
+function nameOf(heard: HeardClient | null, roomId: string | null, userId: string): string {
+  if (heard?.userId === userId) return 'you'
+  const preferred = roomId ? heard?.matrix.getRoom(roomId)?.getMember(userId)?.name : undefined
+  if (preferred) return preferred
+  for (const room of heard?.matrix.getRooms() ?? []) {
+    const name = room.getMember(userId)?.name
+    if (name && name !== userId) return name
+  }
+  return localpart(userId)
+}
 
 /**
- * "Agent · owned by X · runs on Y". Owner and runtime come from the agent's own
- * member event once it has joined, and from the heard registry before that.
+ * Who manages an agent or AI persona and where it runs. From the agent's own member event once
+ * it shares a room with the viewer, and from the heard registry for `@agent.*` before that.
  */
+export function useAgentProvenance(
+  heard: HeardClient | null,
+  roomId: string | null,
+  userId: string,
+): { isAgent: boolean; managerName: string | null; runtime: string | null } {
+  const [info, setInfo] = useState<AgentInfo | null>(null)
+  const found = findMark(heard, roomId, userId)
+  const isAgent = isAgentUserId(userId) || found !== null
+  const hasMark = found !== null
+
+  useEffect(() => {
+    if (!isAgent || hasMark || isPersonaUserId(userId)) return
+    lookupAgents([userId])
+      .then((m) => setInfo(m.get(userId) ?? null))
+      .catch(() => undefined)
+  }, [isAgent, hasMark, userId])
+
+  const manager = found?.mark.owner ?? info?.ownerUserId ?? null
+  const runtime = found?.mark.runtime ?? info?.runtimeLabel ?? null
+  const managerName = manager ? nameOf(heard, found?.roomId ?? roomId, manager) : null
+  return { isAgent, managerName, runtime }
+}
+
+/** Only the small "AI" tag. Who manages it lives in the profile's small print, not in chats. */
 export function AgentBadge({
   heard,
   roomId,
@@ -23,30 +80,40 @@ export function AgentBadge({
   roomId: string | null
   userId: string
 }) {
-  const [info, setInfo] = useState<AgentInfo | null>(null)
   const room = roomId && heard ? heard.matrix.getRoom(roomId) : null
-  const mark = room ? agentMarkOf(room, userId) : null
-  const isAgent = isAgentUserId(userId) || mark !== null
+  const isAgent = isAgentUserId(userId) || Boolean(room && agentMarkOf(room, userId))
+  return isAgent ? <AiTag testId="agent-badge" /> : null
+}
 
-  useEffect(() => {
-    if (!isAgent || mark || isPersonaUserId(userId)) return
-    lookupAgents([userId])
-      .then((m) => setInfo(m.get(userId) ?? null))
-      .catch(() => undefined)
-  }, [isAgent, mark, userId])
-
-  if (!isAgent) return null
-  const owner = mark?.owner ?? info?.ownerUserId ?? null
-  const runtime = mark?.runtime ?? info?.runtimeLabel ?? null
-  const ownerName = owner ? (room?.getMember(owner)?.name ?? localpart(owner)) : null
+/** "Managed by X · Runs on Y" in small print. Renders nothing when neither is known. */
+export function ProvenanceText({
+  managerName,
+  runtime,
+}: {
+  managerName: string | null
+  runtime: string | null
+}) {
+  if (!managerName && !runtime) return null
   return (
-    <span
-      data-testid="agent-badge"
-      className="inline-flex flex-wrap items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-900 dark:bg-violet-900 dark:text-violet-100"
-    >
-      <span className="font-medium">{isPersonaUserId(userId) ? 'AI persona' : 'Agent'}</span>
-      {ownerName ? <span>· owned by {ownerName}</span> : null}
-      {runtime ? <span>· runs on {runtime}</span> : null}
-    </span>
+    <p data-testid="agent-provenance" className="text-xs text-gray-500 dark:text-gray-400">
+      {[managerName ? `Managed by ${managerName}` : null, runtime ? `Runs on ${runtime}` : null]
+        .filter(Boolean)
+        .join(' · ')}
+    </p>
   )
+}
+
+/** Profile footer small print for an agent or AI persona; nothing for people. */
+export function AgentProvenance({
+  heard,
+  roomId,
+  userId,
+}: {
+  heard: HeardClient | null
+  roomId: string | null
+  userId: string
+}) {
+  const { isAgent, managerName, runtime } = useAgentProvenance(heard, roomId, userId)
+  if (!isAgent) return null
+  return <ProvenanceText managerName={managerName} runtime={runtime} />
 }

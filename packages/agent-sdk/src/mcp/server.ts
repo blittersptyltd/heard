@@ -218,6 +218,8 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       if (claim.status === 'claimed' && claim.work.type === 'task') {
         // A read receipt describes actual receipt of work by the persona, not webhook acceptance.
         await agent.markDmsRead(claim.work.activity).catch(() => undefined)
+        // Honest "typing": the persona's runner is working on this conversation right now.
+        agent.startReplyTyping(claim.jobId, claim.work.activity, claim.leaseUntil)
       }
       return text(claim)
     },
@@ -240,6 +242,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
       if (status === 'deferred' && retryAfterMs === undefined)
         throw new Error('Deferring requires retryAfterMs.')
+      agent.stopReplyTyping(jobId)
       return text(
         context.grokBot.complete(
           jobId,

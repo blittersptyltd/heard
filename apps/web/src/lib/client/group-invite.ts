@@ -5,24 +5,24 @@ import type { AgentInfo } from '@/lib/client/agents-api'
 export interface InvitableAgent {
   userId: string
   displayName: string
-  source: 'owned' | 'connected'
+  source: 'managed' | 'connected'
 }
 
 /**
- * Agents to offer under "Add to group". Owned agents (`@agent.<owner>.<slug>`, from the agents
+ * Agents to offer under "Add to group". Managed agents (`@agent.<owner>.<slug>`, from the agents
  * table) plus AI personas (`@ai.*`) the viewer is connected to. Personas register themselves and
  * have no owner row, so the agents table alone never lists them. Revoked agents and accounts
  * already joined or invited are left out.
  */
 export function invitableAgents(
-  owned: AgentInfo[],
+  managed: AgentInfo[],
   connected: Pick<Connection, 'userId' | 'displayName'>[],
   inRoom: ReadonlySet<string>,
 ): InvitableAgent[] {
   const out = new Map<string, InvitableAgent>()
-  for (const a of owned) {
+  for (const a of managed) {
     if (a.revokedAt || inRoom.has(a.userId)) continue
-    out.set(a.userId, { userId: a.userId, displayName: a.displayName, source: 'owned' })
+    out.set(a.userId, { userId: a.userId, displayName: a.displayName, source: 'managed' })
   }
   for (const c of connected) {
     if (!isPersonaUserId(c.userId) || inRoom.has(c.userId) || out.has(c.userId)) continue

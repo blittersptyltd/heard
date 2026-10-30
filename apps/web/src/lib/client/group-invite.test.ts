@@ -3,7 +3,7 @@ import type { AgentInfo } from '@/lib/client/agents-api'
 import { invitableAgents, inviteErrorMessage, resolveInviteTarget } from './group-invite'
 
 const me = '@braddown:heardme.app'
-const owned = (
+const managed = (
   userId: string,
   displayName: string,
   revokedAt: string | null = null,
@@ -26,26 +26,26 @@ const fleet = [
 ]
 
 describe('invitableAgents', () => {
-  it('offers owned agents and connected AI personas, not humans, revoked or present accounts', () => {
+  it('offers managed agents and connected AI personas, not humans, revoked or present accounts', () => {
     const list = invitableAgents(
       [
-        owned('@agent.braddown.elon:heardme.app', 'Elon'),
-        owned('@agent.braddown.old:heardme.app', 'Old', '2026-10-02T00:00:00Z'),
+        managed('@agent.braddown.elon:heardme.app', 'Elon'),
+        managed('@agent.braddown.old:heardme.app', 'Old', '2026-10-02T00:00:00Z'),
       ],
       fleet,
       new Set(['@ai.kirra_walsh:heardme.app']),
     )
     expect(list.map((a) => [a.displayName, a.source])).toEqual([
-      ['Elon', 'owned'],
+      ['Elon', 'managed'],
       ['Gav Doyle', 'connected'],
       ['Salem Silva', 'connected'],
       ['Tilly Hargreaves', 'connected'],
     ])
   })
 
-  it('does not list an owned agent twice', () => {
+  it('does not list a managed agent twice', () => {
     const list = invitableAgents(
-      [owned('@agent.braddown.steve:heardme.app', 'Steve')],
+      [managed('@agent.braddown.steve:heardme.app', 'Steve')],
       [{ userId: '@agent.braddown.steve:heardme.app', displayName: 'Steve' }],
       new Set(),
     )

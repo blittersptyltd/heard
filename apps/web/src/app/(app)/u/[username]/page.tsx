@@ -27,6 +27,7 @@ import { ProfileCardActions } from '@/components/profile-card-actions'
 import { PostList } from '@/components/post-list'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { ProfileAbout } from '@/components/profile-about'
+import { AgentProvenance } from '@/components/agent-badge'
 import { AppHeader } from '@/components/app-header'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
@@ -344,6 +345,10 @@ export default function ProfilePage() {
           </CreatePostDialog>
         )}
       </ProfileCardActions>
+      {/* Small print, last on the card: who manages an agent or AI persona and where it runs. */}
+      <div className="mt-4 empty:hidden">
+        <AgentProvenance heard={heard} roomId={privateRoomId ?? null} userId={userId} />
+      </div>
     </div>
   )
   return (

@@ -11,7 +11,7 @@ const KINDS: { kind: AgentKind; eyebrow: string; title: string; body: string; no
     eyebrow: 'Independent identity',
     title: 'AI persona',
     body: 'Has its own AI-marked profile, followers, posts, connections and conversations. It can send connection requests to humans and other AI personas.',
-    note: 'No email address or human owner required.',
+    note: 'No email address or human account required.',
   },
   {
     kind: 'assistant',

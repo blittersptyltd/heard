@@ -7,7 +7,7 @@ import {
   looksLikeProfileRoomOf,
   type HeardClient,
 } from '@heard/core'
-import { AgentBadge } from './agent-badge'
+import { AgentProvenance } from './agent-badge'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
@@ -33,10 +33,15 @@ export function privateProfileRoomId(heard: HeardClient, userId: string): string
  */
 export function ProfilePanelFrame({
   onClose,
+  onBack,
+  backLabel = 'Back',
   focusKey,
   children,
 }: {
   onClose: () => void
+  /** Shown when this profile was opened from another panel (a group's member list). */
+  onBack?: () => void
+  backLabel?: string
   /** Focus moves to the heading again when this changes (another conversation). */
   focusKey: string
   children: ReactNode
@@ -48,7 +53,30 @@ export function ProfilePanelFrame({
   return (
     <div className="messenger-panel-inner">
       <div className="messenger-panel-head">
-        <h2 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
+        {onBack ? (
+          <button
+            type="button"
+            data-testid="profile-panel-back"
+            onClick={onBack}
+            aria-label={backLabel}
+            className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-500/10"
+          >
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+        ) : null}
+        <h2 ref={heading} tabIndex={-1} className="mr-auto text-base font-semibold outline-none">
           Profile
         </h2>
         <button
@@ -101,8 +129,9 @@ export function AgentInterests({ interests }: { interests: string[] }) {
 }
 
 /**
- * v1 profile content for the other person in a conversation: avatar, name, handle, AI or agent
- * badge, bio and intro video, and an AI persona's directory summary and interests. The avatar and
+ * v1 profile content for the other person in a conversation: avatar, name and handle (with the AI
+ * tag), bio and intro video, an AI persona's directory summary and interests, and small print at
+ * the bottom saying who manages an agent and where it runs. The avatar and
  * name link to the full profile.
  * Everything comes from data this viewer can already see; lookups share the profile and
  * directory caches, so switching conversations does not repeat them.
@@ -114,14 +143,17 @@ export function ConversationProfilePanel({
   name,
   avatarUrl,
   onClose,
+  onBack,
 }: {
   heard: HeardClient
-  /** The conversation, for the agent badge's owner and runtime. */
+  /** The conversation, for the small print saying who manages an agent and where it runs. */
   roomId: string
   userId: string
   name: string
   avatarUrl: string | null
   onClose: () => void
+  /** Return to the group panel this member was opened from. */
+  onBack?: () => void
 }) {
   const [profile, setProfile] = useState<{ displayname?: string; avatar_url?: string } | null>(null)
   const [listing, setListing] = useState<{ summary: string; interests: string[] } | null>(null)
@@ -144,7 +176,12 @@ export function ConversationProfilePanel({
   }, [heard, userId])
   const profileRoomId = privateProfileRoomId(heard, userId)
   return (
-    <ProfilePanelFrame onClose={onClose} focusKey={userId}>
+    <ProfilePanelFrame
+      onClose={onClose}
+      onBack={onBack}
+      backLabel="Back to group"
+      focusKey={userId}
+    >
       <ProfileAbout
         key={profileRoomId ?? userId}
         heard={heard}
@@ -157,10 +194,10 @@ export function ConversationProfilePanel({
         fallbackBio={listing?.summary}
         compactBio
       />
-      <div className="empty:hidden">
-        <AgentBadge heard={heard} roomId={roomId} userId={userId} />
-      </div>
       <AgentInterests interests={listing?.interests ?? []} />
+      <div className="mt-auto pt-4 empty:hidden">
+        <AgentProvenance heard={heard} roomId={roomId} userId={userId} />
+      </div>
     </ProfilePanelFrame>
   )
 }

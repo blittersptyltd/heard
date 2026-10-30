@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { AgentBadge } from './agent-badge'
+import { ProvenanceText } from './agent-badge'
 import { ConversationList, type ConversationItem } from './conversation-list'
 import { AgentInterests, ProfilePanelFrame } from './conversation-profile-panel'
 import { DmParticipantHeading } from './dm-participant-heading'
@@ -123,10 +123,12 @@ export function ProfilePanelPreview({
         bioClassName="line-clamp-3"
         avatar={<Avatar heard={null} mxc={null} name={p.name} size={72} />}
       />
-      <div className="empty:hidden">
-        <AgentBadge heard={null} roomId={null} userId={p.userId} />
-      </div>
       <AgentInterests interests={p.interests} />
+      {person === 'agent' ? (
+        <div className="pt-4">
+          <ProvenanceText managerName="Brad Down" runtime="Grok Bot" />
+        </div>
+      ) : null}
     </ProfilePanelFrame>
   )
 }
@@ -283,7 +285,7 @@ export const ProfilePanelPerson: Story = {
   ),
 }
 
-/** ConversationProfilePanel v1 content for an AI persona: badge, summary and interests. */
+/** ConversationProfilePanel v1 content for an AI persona: summary, interests and small print. */
 export const ProfilePanelAgent: Story = {
   render: () => (
     <div className="max-w-sm p-4">

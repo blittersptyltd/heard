@@ -71,6 +71,14 @@ import {
   type RecoveryStatus,
   type RestoreResult,
 } from './recovery.js'
+import {
+  roomReadBy,
+  roomTypingUsers,
+  setRoomTyping,
+  watchRoomReadBy,
+  watchRoomTyping,
+  type MessageSendState,
+} from './room-status.js'
 
 export interface HeardClientOptions {
   /** Homeserver base URL, e.g. http://localhost:6167 */
@@ -129,6 +137,8 @@ export interface HeardMessage {
   image?: Attachment
   /** Sender-fetched link preview carried inside the (encrypted) event content. */
   preview?: LinkPreview
+  /** Our own message that the server has not confirmed yet ('sending') or rejected ('failed'). */
+  sendState?: MessageSendState
 }
 
 export type Unsubscribe = () => void
@@ -406,6 +416,28 @@ export class HeardClient {
 
   onDmTyping(roomId: string, handler: (userIds: string[]) => void): Unsubscribe {
     return watchDmTyping(this.matrix, roomId, handler)
+  }
+
+  /** Typing state in any joined conversation (DMs and group chats). */
+  setTyping(roomId: string, isTyping: boolean, timeoutMs?: number): Promise<void> {
+    return setRoomTyping(this.matrix, roomId, isTyping, timeoutMs)
+  }
+
+  typingUsers(roomId: string): string[] {
+    return roomTypingUsers(this.matrix, roomId)
+  }
+
+  onTyping(roomId: string, handler: (userIds: string[]) => void): Unsubscribe {
+    return watchRoomTyping(this.matrix, roomId, handler)
+  }
+
+  /** Other joined members with a public read receipt at or after this event. */
+  readBy(roomId: string, eventId: string): string[] {
+    return roomReadBy(this.matrix, roomId, eventId)
+  }
+
+  onReadBy(roomId: string, eventId: string, handler: (userIds: string[]) => void): Unsubscribe {
+    return watchRoomReadBy(this.matrix, roomId, eventId, handler)
   }
 
   onDmDeliveryStatus(

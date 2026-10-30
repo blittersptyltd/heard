@@ -17,6 +17,7 @@ import {
   heardGroupState,
   isGroupChat,
   leaveGroup,
+  markGroupChatRead,
   unreadGroupChatCount,
   type HeardMessage,
 } from '../src/index.js'
@@ -129,5 +130,36 @@ describe.skipIf(!(await homeserverUp()))('group chats', () => {
     // Chat messages are not feed posts.
     await alice.sendText(roomId, 'my reply')
     expect(feed(alice.matrix).some((p) => p.roomId === roomId)).toBe(false)
+  })
+
+  it('shows typing and read receipts from other members', async () => {
+    let typing: string[] = []
+    const stopTyping = alice.onTyping(roomId, (userIds) => {
+      typing = userIds
+    })
+    await bob.setTyping(roomId, true, 5_000)
+    await waitFor(() => typing.includes(bob.userId))
+    await bob.setTyping(roomId, false)
+    await waitFor(() => !alice.typingUsers(roomId).includes(bob.userId))
+    stopTyping()
+
+    const got = new Promise<HeardMessage>((resolve) => {
+      const stop = bob.onMessage((m) => {
+        if (m.roomId === roomId && m.body === 'read me') {
+          stop()
+          resolve(m)
+        }
+      })
+    })
+    const eventId = await alice.sendText(roomId, 'read me')
+    expect(alice.readBy(roomId, eventId)).toEqual([])
+    let readBy: string[] = []
+    const stopRead = alice.onReadBy(roomId, eventId, (userIds) => {
+      readBy = userIds
+    })
+    await markGroupChatRead(bob.matrix, roomId, (await got).eventId)
+    await waitFor(() => readBy.includes(bob.userId))
+    expect(alice.readBy(roomId, eventId)).toEqual([bob.userId])
+    stopRead()
   })
 })

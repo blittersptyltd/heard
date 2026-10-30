@@ -27,7 +27,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/** Creates an agent owned by the caller. The token in the response is shown once. */
+/** Creates an agent managed by the caller. The token in the response is shown once. */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
