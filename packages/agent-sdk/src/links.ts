@@ -85,6 +85,16 @@ export const readLinkResultSchema = z.object({
   text: z.string(),
   truncated: z.boolean(),
   totalCharacters: z.number().int().nonnegative(),
+  /** False for a file link (PDF, image, document…): only its name, type and size are known. */
+  readable: z.boolean().optional(),
+  file: z
+    .object({
+      name: z.string(),
+      type: z.string(),
+      size: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  note: z.string().optional(),
   untrusted: z.string(),
 })
 export type ReadLinkResult = z.infer<typeof readLinkResultSchema>

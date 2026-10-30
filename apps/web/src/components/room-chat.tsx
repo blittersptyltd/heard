@@ -13,6 +13,7 @@ import {
   sendVideo,
   mediaUploadLimit,
   watchRoom,
+  chatLinkPreviews,
   type HeardClient,
   type HeardMessage,
   type Attachment,
@@ -90,7 +91,9 @@ export function RoomChat({
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
-  const linkDraft = useLinkPreviewDraft(heard, text)
+  // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
+  const previewsOn = chatLinkPreviews(room)
+  const linkDraft = useLinkPreviewDraft(heard, previewsOn ? text : '')
 
   useEffect(() => {
     const target = heard.matrix.getRoom(roomId)
@@ -172,7 +175,7 @@ export function RoomChat({
     setSending(true)
     setError(null)
     try {
-      // The sender's preview travels inside the (encrypted) message; readers never fetch it.
+      // Only in an unencrypted chat: the sender's card travels in the event; readers never fetch.
       const target = heard.matrix.getRoom(roomId)
       const preview =
         linkDraft.preview && linkDraft.link && target
@@ -268,7 +271,7 @@ export function RoomChat({
               ) : (
                 <LinkedText text={m.body} />
               )}
-              {m.preview && !m.image && !m.video ? (
+              {previewsOn && m.preview && !m.image && !m.video ? (
                 <MessageLinkPreview heard={heard} preview={m.preview} />
               ) : null}
               {m.aiReply && (
@@ -322,7 +325,11 @@ export function RoomChat({
         onChange={setText}
         onSubmit={send}
         onPick={sendPhotos}
-        linkPreview={<ComposerLinkPreview heard={heard} draft={linkDraft} disabled={sending} />}
+        linkPreview={
+          previewsOn ? (
+            <ComposerLinkPreview heard={heard} draft={linkDraft} disabled={sending} />
+          ) : undefined
+        }
       />
     </>
   )

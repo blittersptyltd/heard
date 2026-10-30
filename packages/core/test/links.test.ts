@@ -1,12 +1,13 @@
 /**
  * Link previews in Messages and comments: link extraction that is safe around emoji and prose,
- * the "card must match a link in the text" rule, and (with the local homeserver) an encrypted
- * round trip where the reader gets the card from the event itself.
+ * the "card must match a link in the text" rule, no cards in encrypted chats, and (with the
+ * local homeserver) comment cards that ride inside the event and follow edits.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   HeardClient,
   LINK_PREVIEW_KEY,
+  chatLinkPreviews,
   clampGraphemes,
   comment,
   comments,
@@ -57,6 +58,15 @@ describe('link extraction', () => {
     expect(clampGraphemes('ab👩‍👩‍👧', 5)).toBe('ab')
     expect(clampGraphemes('ab👍🏽cd', 6)).toBe('ab👍🏽')
     expect(clampGraphemes('short', 10)).toBe('short')
+  })
+})
+
+describe('chat preview rule', () => {
+  it('previews only unencrypted chats; unknown rooms count as encrypted', () => {
+    expect(chatLinkPreviews({ hasEncryptionStateEvent: () => true })).toBe(false)
+    expect(chatLinkPreviews({ hasEncryptionStateEvent: () => false })).toBe(true)
+    expect(chatLinkPreviews(null)).toBe(false)
+    expect(chatLinkPreviews(undefined)).toBe(false)
   })
 })
 
@@ -121,7 +131,7 @@ const opts = {
   logLevel: 'silent' as const,
 }
 
-describe.skipIf(!(await homeserverUp()))('encrypted link previews', () => {
+describe.skipIf(!(await homeserverUp()))('link previews on the homeserver', () => {
   const alice = new HeardClient(opts)
   const bob = new HeardClient(opts)
   let roomId = ''
@@ -144,7 +154,7 @@ describe.skipIf(!(await homeserverUp()))('encrypted link previews', () => {
     await Promise.all([alice.logout(), bob.logout()])
   })
 
-  it('carries the card inside the encrypted message; the reader does not fetch', async () => {
+  it('never attaches a card in an encrypted chat, even when a caller passes one', async () => {
     const got = new Promise<HeardMessage>((resolve) => {
       const stop = bob.onMessage((m) => {
         if (m.roomId === roomId && m.sender === alice.userId) {
@@ -156,7 +166,9 @@ describe.skipIf(!(await homeserverUp()))('encrypted link previews', () => {
     await alice.sendText(roomId, 'look 👀 https://example.com/page', card)
     const message = await got
     expect(message.wasEncrypted).toBe(true)
-    expect(message.preview).toEqual(card)
+    expect(message.preview).toBeUndefined()
+    const event = alice.matrix.getRoom(roomId)!.findEventById(message.eventId)!
+    expect(event.getContent()[LINK_PREVIEW_KEY]).toBeUndefined()
   })
 
   it('comment cards survive edits that keep the link and drop when it is removed', async () => {

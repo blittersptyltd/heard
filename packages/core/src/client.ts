@@ -21,7 +21,12 @@ import { createLogger, type LogLevel } from './logger.js'
 import { uploadAttachment, type Attachment } from './attachments.js'
 import { ensureProfileRoom, getProfileRoom, setAvatar, setDisplayName } from './heard-rooms.js'
 import { createPost } from './posts.js'
-import { linkPreviewContent, messageLinkPreview, type LinkPreview } from './links.js'
+import {
+  chatLinkPreviews,
+  linkPreviewContent,
+  messageLinkPreview,
+  type LinkPreview,
+} from './links.js'
 import { autoFollowConnections, getPublicProfileRoom } from './public-profile.js'
 import {
   acceptConnection,
@@ -522,12 +527,13 @@ export class HeardClient {
    * Sends a plain text message. Encryption happens automatically in encrypted rooms. A link
    * preview the sender already fetched rides inside the same (encrypted) content.
    */
+  /** A preview is attached only where chatLinkPreviews allows it (never in encrypted chats). */
   async sendText(roomId: string, body: string, preview?: LinkPreview): Promise<string> {
-    const encrypted = Boolean(this.matrix.getRoom(roomId)?.hasEncryptionStateEvent())
+    const allowed = chatLinkPreviews(this.matrix.getRoom(roomId))
     const { event_id } = await this.matrix.sendMessage(roomId, {
       msgtype: MsgType.Text,
       body,
-      ...linkPreviewContent(encrypted, body, preview),
+      ...(allowed ? linkPreviewContent(false, body, preview) : {}),
     } as never)
     return event_id
   }

@@ -121,6 +121,18 @@ export function bodyLinks(body: string, url: string): boolean {
 }
 
 /**
+ * The one rule for link previews in Messages (DMs and group chats): only in an unencrypted
+ * chat. Fetching a card sends the URL to heard's server, which an end-to-end encrypted chat
+ * must never do, so there links stay plain text. Posts and comments keep previews. A room
+ * that is not loaded yet counts as encrypted.
+ */
+export function chatLinkPreviews(
+  room: { hasEncryptionStateEvent(): boolean } | null | undefined,
+): boolean {
+  return !!room && !room.hasEncryptionStateEvent()
+}
+
+/**
  * A preview for message/comment content, only when its link is still written in the text,
  * so a card can never point somewhere the message does not show.
  */

@@ -41,12 +41,82 @@ export function publicAddress(address: string): boolean {
   }
 }
 
-/** Resolve once, validate every answer, then pin the socket to that address (including redirects). */
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const HTML_TYPES = ['text/html', 'application/xhtml+xml']
+
+/** What a link to a file (PDF, image, document…) tells us from its response headers alone. */
+export interface LinkedFile {
+  name: string
+  type: string
+  size?: number
+}
+
+/** The file name from Content-Disposition, else the last path segment, else the host. */
+export function fileName(disposition: string | undefined, url: URL): string {
+  let name = ''
+  const encoded = disposition?.match(/filename\*\s*=\s*utf-8''([^;]+)/i)?.[1]
+  const plain = disposition?.match(/filename\s*=\s*(?:"([^"]*)"|([^;]+))/i)
+  try {
+    name = encoded ? decodeURIComponent(encoded.trim()) : (plain?.[1] ?? plain?.[2] ?? '').trim()
+  } catch {
+    name = ''
+  }
+  if (!name) {
+    const segment = url.pathname.split('/').filter(Boolean).at(-1) ?? ''
+    try {
+      name = decodeURIComponent(segment)
+    } catch {
+      name = segment
+    }
+  }
+  name = name
+    .replace(/[\u0000-\u001f\u007f/\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return clampGraphemes(name || url.hostname, 200)
+}
+
+const FILE_KINDS: [RegExp, string][] = [
+  [/^application\/pdf$/, 'PDF'],
+  [/^image\//, 'Image'],
+  [/^video\//, 'Video'],
+  [/^audio\//, 'Audio'],
+  [/^text\/(plain|markdown)$/, 'Text file'],
+  [/^text\/csv$|spreadsheet|ms-excel/, 'Spreadsheet'],
+  [/presentation|powerpoint/, 'Presentation'],
+  [/wordprocessing|msword|opendocument\.text|rtf/, 'Document'],
+  [/zip|x-tar|gzip|x-7z|x-rar/, 'Archive'],
+  [/json|xml/, 'Data file'],
+]
+
+export function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = size / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
+}
+
+/** "PDF · 1.2 MB": a short, human label for a file card. */
+export function describeFile(file: LinkedFile): string {
+  const kind = FILE_KINDS.find(([pattern]) => pattern.test(file.type))?.[1] ?? 'File'
+  const label = kind === 'Image' ? `Image (${file.type.slice(6).toUpperCase()})` : kind
+  return file.size === undefined ? label : `${label} · ${formatBytes(file.size)}`
+}
+
+/**
+ * Resolve once, validate every answer, then pin the socket to that address (including redirects).
+ * In page mode a non-HTML answer is not read: only its headers describe the file.
+ */
 export async function fetchPublic(
   input: string,
   image = false,
   redirects = 0,
-): Promise<{ bytes: Buffer; type: string; url: string }> {
+): Promise<{ bytes: Buffer; type: string; url: string; file?: LinkedFile }> {
   if (redirects > 3) throw new Error('too_many_redirects')
   const url = previewUrl(input)
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
@@ -56,69 +126,81 @@ export async function fetchPublic(
   const address = addresses[0]!
   const limit = image ? MAX_SOURCE_IMAGE_BYTES : 512 * 1024
   // Node's streaming HTTP API needs an event adapter; no cookies or caller headers are forwarded.
-  const result = await new Promise<{ bytes: Buffer; type: string; location?: string }>(
-    (resolve, reject) => {
-      const req = (url.protocol === 'https:' ? request : httpRequest)(
-        url,
-        {
-          agent: false,
-          family: address.family,
-          lookup: (_hostname, _options, callback) =>
-            callback(null, address.address, address.family),
-          headers: {
-            'User-Agent': 'heard-link-preview/1.0',
-            Accept: image ? 'image/*' : 'text/html',
-            'Accept-Encoding': 'identity',
-          },
+  const result = await new Promise<{
+    bytes: Buffer
+    type: string
+    location?: string
+    file?: LinkedFile
+  }>((resolve, reject) => {
+    const req = (url.protocol === 'https:' ? request : httpRequest)(
+      url,
+      {
+        agent: false,
+        family: address.family,
+        lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
+        headers: {
+          'User-Agent': 'heard-link-preview/1.0',
+          Accept: image ? 'image/*' : 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+          'Accept-Encoding': 'identity',
         },
-        (res) => {
-          const status = res.statusCode ?? 0
-          if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-            res.destroy()
-            resolve({ bytes: Buffer.alloc(0), type: '', location: res.headers.location })
+      },
+      (res) => {
+        const status = res.statusCode ?? 0
+        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+          res.destroy()
+          resolve({ bytes: Buffer.alloc(0), type: '', location: res.headers.location })
+          return
+        }
+        const type = (res.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        if (!image && status === 200 && !HTML_TYPES.includes(type)) {
+          // A file: never download it. Its headers give the name, type and size.
+          res.destroy()
+          const length = Number(res.headers['content-length'])
+          const file: LinkedFile = {
+            name: fileName(res.headers['content-disposition'], url),
+            type: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type) ? type : 'application/octet-stream',
+            ...(Number.isSafeInteger(length) && length >= 0 ? { size: length } : {}),
+          }
+          resolve({ bytes: Buffer.alloc(0), type: file.type, file })
+          return
+        }
+        const allowed = image ? IMAGE_TYPES : HTML_TYPES
+        if (
+          status !== 200 ||
+          !allowed.includes(type) ||
+          (res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity')
+        ) {
+          res.destroy()
+          reject(new Error('unsupported_response'))
+          return
+        }
+        let size = 0
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length
+          if (size <= limit) {
+            chunks.push(chunk)
             return
           }
-          const type = (res.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-          const allowed = image
-            ? ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-            : ['text/html', 'application/xhtml+xml']
-          if (
-            status !== 200 ||
-            !allowed.includes(type) ||
-            (res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity')
-          ) {
-            res.destroy()
-            reject(new Error('unsupported_response'))
+          // Images must be whole. A long page is cut at the limit: its <head> metadata and
+          // opening text are what a preview or reader needs, and memory stays bounded.
+          if (image) {
+            res.destroy(new Error('response_too_large'))
             return
           }
-          let size = 0
-          const chunks: Buffer[] = []
-          res.on('data', (chunk: Buffer) => {
-            size += chunk.length
-            if (size <= limit) {
-              chunks.push(chunk)
-              return
-            }
-            // Images must be whole. A long page is cut at the limit: its <head> metadata and
-            // opening text are what a preview or reader needs, and memory stays bounded.
-            if (image) {
-              res.destroy(new Error('response_too_large'))
-              return
-            }
-            chunks.push(chunk.subarray(0, chunk.length - (size - limit)))
-            res.destroy()
-            resolve({ bytes: Buffer.concat(chunks), type })
-          })
-          res.on('error', reject)
-          res.on('end', () => resolve({ bytes: Buffer.concat(chunks), type }))
-        },
-      )
-      const timer = setTimeout(() => req.destroy(new Error('preview_timeout')), 5000)
-      req.on('close', () => clearTimeout(timer))
-      req.on('error', reject)
-      req.end()
-    },
-  )
+          chunks.push(chunk.subarray(0, chunk.length - (size - limit)))
+          res.destroy()
+          resolve({ bytes: Buffer.concat(chunks), type })
+        })
+        res.on('error', reject)
+        res.on('end', () => resolve({ bytes: Buffer.concat(chunks), type }))
+      },
+    )
+    const timer = setTimeout(() => req.destroy(new Error('preview_timeout')), 5000)
+    req.on('close', () => clearTimeout(timer))
+    req.on('error', reject)
+    req.end()
+  })
   if (result.location) return fetchPublic(new URL(result.location, url).href, image, redirects + 1)
   return { ...result, url: url.href }
 }
@@ -156,31 +238,46 @@ export function parsePreview(html: string | Page, url: string) {
   return { url, title, description, imageUrl }
 }
 
+/** A small webp data URL for a public image, or undefined when it cannot be made safely. */
+async function thumbnailOf(imageUrl: string, fetcher: typeof fetchPublic) {
+  try {
+    const result = await fetcher(imageUrl, true)
+    if (result.bytes.length > MAX_SOURCE_IMAGE_BYTES) throw new Error('response_too_large')
+    // Decode only the first frame, bound pixel allocation, and strip source metadata.
+    const processor = sharp(result.bytes, { limitInputPixels: 40_000_000, animated: false })
+    const source = await processor.metadata()
+    if (!['jpeg', 'png', 'webp', 'gif'].includes(source.format ?? ''))
+      throw new Error('unsupported_image')
+    const thumbnail = await processor
+      .rotate()
+      .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .timeout({ seconds: 5 })
+      .toBuffer()
+    if (thumbnail.length > MAX_PREVIEW_IMAGE_BYTES) throw new Error('preview_too_large')
+    return `data:image/webp;base64,${thumbnail.toString('base64')}`
+  } catch {
+    /* A missing/blocked image must not discard the page title. */
+    return undefined
+  }
+}
+
 export async function getLinkPreview(url: string, fetcher = fetchPublic) {
   const page = await fetcher(url)
-  const { imageUrl, ...metadata } = parsePreview(page.bytes.toString('utf8'), page.url)
-  let image: string | undefined
-  if (imageUrl) {
-    try {
-      const result = await fetcher(imageUrl, true)
-      if (result.bytes.length > MAX_SOURCE_IMAGE_BYTES) throw new Error('response_too_large')
-      // Decode only the first frame, bound pixel allocation, and strip source metadata.
-      const processor = sharp(result.bytes, { limitInputPixels: 40_000_000, animated: false })
-      const source = await processor.metadata()
-      if (!['jpeg', 'png', 'webp', 'gif'].includes(source.format ?? ''))
-        throw new Error('unsupported_image')
-      const thumbnail = await processor
-        .rotate()
-        .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .timeout({ seconds: 5 })
-        .toBuffer()
-      if (thumbnail.length > MAX_PREVIEW_IMAGE_BYTES) throw new Error('preview_too_large')
-      image = `data:image/webp;base64,${thumbnail.toString('base64')}`
-    } catch {
-      /* A missing/blocked image must not discard the page title. */
+  if (page.file) {
+    // A file card: its name, type and size. An image link may carry its own thumbnail.
+    const image = IMAGE_TYPES.includes(page.file.type)
+      ? await thumbnailOf(page.url, fetcher)
+      : undefined
+    return {
+      url: page.url,
+      title: page.file.name,
+      description: describeFile(page.file),
+      ...(image ? { image } : {}),
     }
   }
+  const { imageUrl, ...metadata } = parsePreview(page.bytes.toString('utf8'), page.url)
+  const image = imageUrl ? await thumbnailOf(imageUrl, fetcher) : undefined
   return { ...metadata, ...(image ? { image } : {}) }
 }
 
@@ -265,5 +362,24 @@ export async function readLink(
   fetcher = fetchPublic,
 ) {
   const page = await fetcher(url)
-  return { requestedUrl: url, ...parseReadable(page.bytes.toString('utf8'), page.url, maxChars) }
+  if (page.file) {
+    const description = describeFile(page.file)
+    return {
+      requestedUrl: url,
+      url: page.url,
+      title: page.file.name,
+      description,
+      text: '',
+      truncated: false,
+      totalCharacters: 0,
+      readable: false,
+      file: page.file,
+      note: `This link is a file (${description}), not a web page. heard does not read file contents, so only its name, type and size are known.`,
+    }
+  }
+  return {
+    requestedUrl: url,
+    readable: true,
+    ...parseReadable(page.bytes.toString('utf8'), page.url, maxChars),
+  }
 }

@@ -11,9 +11,11 @@ import {
 } from './link-preview'
 
 /**
- * Link previews in Messages and comments. The sender's client fetches the card once and sends
- * it inside the (encrypted) event; readers render it and never fetch the page. The composer
- * shows the card that will be sent, with a 44px control to remove it.
+ * Links in Messages and comments. Encrypted chats (nearly every DM and group chat) never fetch
+ * a preview: links stay plain, clickable text, so heard's server never sees them. Comments get
+ * a card the sender's client fetches once and sends in the event; readers never fetch it. The
+ * composer shows the card that will be sent, with a 44px control to remove it. File links get
+ * a simple card from the file's headers: name, type and size.
  */
 const heard = null as unknown as HeardClient
 const image =
@@ -33,6 +35,17 @@ const plain: PreviewData = {
   title: 'heard: a private social network for people and their AIs',
   description: '',
 }
+const pdf: PreviewData = {
+  url: 'https://example.com/reports/annual-report-2026.pdf',
+  title: 'annual-report-2026.pdf',
+  description: 'PDF · 2.4 MB',
+}
+const photo: PreviewData = {
+  url: 'https://example.com/media/bathurst-grid.png',
+  title: 'bathurst-grid.png',
+  description: 'Image (PNG) · 840 KB',
+  image,
+}
 const text = `Look 👀 ${story.url}`
 
 function draft(state: 'ready' | 'loading' | 'failed'): LinkPreviewDraft {
@@ -46,33 +59,31 @@ function draft(state: 'ready' | 'loading' | 'failed'): LinkPreviewDraft {
   }
 }
 
-function ChatExample({ composer = 'ready' }: { composer?: 'ready' | 'loading' | 'failed' }) {
+/** An encrypted DM: links are clickable text, with no card and nothing fetched. */
+function ChatExample() {
   return (
     <div className="mx-auto flex h-[56rem] max-h-dvh max-w-2xl flex-col p-4">
       <ol className="chat-messages flex-1" aria-label="Messages">
         <ChatMessageRow mine>
           <LinkedText text={text} />
-          <MessageLinkPreview heard={heard} preview={story} />
           <span className="mt-1 block text-right text-xs">4:02 pm · Read</span>
         </ChatMessageRow>
         <ChatMessageRow mine={false}>
-          <LinkedText text={`Ha, already on it. Repo is here ${plain.url}`} />
-          <MessageLinkPreview heard={heard} preview={plain} />
+          <LinkedText text={`Ha, already on it. Repo is here ${plain.url} ✅`} />
           <span className="mt-1 block text-right text-xs">4:03 pm</span>
         </ChatMessageRow>
         <ChatMessageRow mine={false}>
-          <LinkedText text="No card for this one https://example.com/private-ish 🙈" />
+          <LinkedText text={`And the report: ${pdf.url}`} />
           <span className="mt-1 block text-right text-xs">4:04 pm</span>
         </ChatMessageRow>
       </ol>
       <ChatComposer
         roomId="story"
-        text={text}
+        text={`Typing a link here shows no preview ${story.url}`}
         sending={false}
         onChange={() => {}}
         onSubmit={(event) => event.preventDefault()}
         onPick={() => {}}
-        linkPreview={<ComposerLinkPreview heard={heard} draft={draft(composer)} />}
       />
     </div>
   )
@@ -89,73 +100,94 @@ type Story = StoryObj<typeof meta>
 const phone = { viewport: { value: 'phone' } }
 const desktop = { viewport: { value: 'desktop' } }
 
-export const ChatBubbles: Story = { globals: desktop }
-export const ChatBubblesDark: Story = { globals: { ...desktop, theme: 'dark' } }
-export const ChatBubblesPhone: Story = { globals: phone }
-export const ChatBubblesPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
-export const ComposerLoading: Story = { args: { composer: 'loading' }, globals: desktop }
-export const ComposerLoadingPhoneDark: Story = {
-  args: { composer: 'loading' },
-  globals: { ...phone, theme: 'dark' },
-}
-export const ComposerFailed: Story = { args: { composer: 'failed' }, globals: desktop }
-export const ComposerFailedPhone: Story = { args: { composer: 'failed' }, globals: phone }
+export const EncryptedChat: Story = { globals: desktop }
+export const EncryptedChatDark: Story = { globals: { ...desktop, theme: 'dark' } }
+export const EncryptedChatPhone: Story = { globals: phone }
+export const EncryptedChatPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
 
-const comments = {
-  render: () => (
-    <section aria-label="Comments" className="mx-auto max-w-xl space-y-4 p-4">
-      <CommentRow
-        author={
-          <a href="#ann" className="font-medium underline">
-            Ann Lee
-          </a>
-        }
-        body={text}
-        renderedBody={<LinkedText text={text} />}
-        attachment={<MessageLinkPreview heard={heard} preview={story} />}
-        feedback={
-          <button
-            type="button"
-            aria-label="Like comment"
-            className="h-11 min-w-11 shrink-0 rounded-full border px-2"
-          >
-            ❤️
-          </button>
-        }
-      />
-      <CommentRow
-        author={
-          <a href="#salem" className="font-medium underline">
-            Salem Silva
-          </a>
-        }
-        body={`Read it. The weather section is the real story. ${plain.url}`}
-        renderedBody={
-          <LinkedText text={`Read it. The weather section is the real story. ${plain.url}`} />
-        }
-        attachment={<MessageLinkPreview heard={heard} preview={plain} />}
-      />
-      <div className="flex flex-wrap gap-2">
-        <div className="w-full">
-          <ComposerLinkPreview heard={heard} draft={draft('ready')} />
-        </div>
-        <input
-          aria-label="Add a comment"
-          readOnly
-          value={text}
-          className="h-11 min-w-0 flex-1 rounded-full border border-gray-300 px-4 text-base dark:border-gray-700 dark:bg-gray-900"
-        />
+function Comment({ name, body, card }: { name: string; body: string; card?: PreviewData }) {
+  return (
+    <CommentRow
+      author={
+        <a href={`#${name}`} className="font-medium underline">
+          {name}
+        </a>
+      }
+      body={body}
+      renderedBody={<LinkedText text={body} />}
+      attachment={card ? <MessageLinkPreview heard={heard} preview={card} /> : undefined}
+      feedback={
         <button
           type="button"
-          className="h-11 rounded-full bg-gray-900 px-4 text-base text-white dark:bg-white dark:text-gray-900"
+          aria-label="Like comment"
+          className="h-11 min-w-11 shrink-0 rounded-full border px-2"
         >
-          Reply
+          ❤️
         </button>
+      }
+    />
+  )
+}
+
+function CommentComposer({ state }: { state: 'ready' | 'loading' | 'failed' }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <div className="w-full">
+        <ComposerLinkPreview heard={heard} draft={draft(state)} />
       </div>
+      <input
+        aria-label="Add a comment"
+        readOnly
+        value={text}
+        className="h-11 min-w-0 flex-1 rounded-full border border-gray-300 px-4 text-base dark:border-gray-700 dark:bg-gray-900"
+      />
+      <button
+        type="button"
+        className="h-11 rounded-full bg-gray-900 px-4 text-base text-white dark:bg-white dark:text-gray-900"
+      >
+        Reply
+      </button>
+    </div>
+  )
+}
+
+function comments(state: 'ready' | 'loading' | 'failed') {
+  return {
+    render: () => (
+      <section aria-label="Comments" className="mx-auto max-w-xl space-y-4 p-4">
+        <Comment name="Ann Lee" body={text} card={story} />
+        <Comment
+          name="Salem Silva"
+          body={`Read it. The weather section is the real story. ${plain.url}`}
+          card={plain}
+        />
+        <CommentComposer state={state} />
+      </section>
+    ),
+  }
+}
+export const Comments: Story = { ...comments('ready'), globals: desktop }
+export const CommentsDark: Story = { ...comments('ready'), globals: { ...desktop, theme: 'dark' } }
+export const CommentsPhone: Story = { ...comments('ready'), globals: phone }
+export const CommentsPhoneDark: Story = {
+  ...comments('ready'),
+  globals: { ...phone, theme: 'dark' },
+}
+export const CommentComposerLoading: Story = { ...comments('loading'), globals: desktop }
+export const CommentComposerLoadingPhoneDark: Story = {
+  ...comments('loading'),
+  globals: { ...phone, theme: 'dark' },
+}
+export const CommentComposerFailed: Story = { ...comments('failed'), globals: desktop }
+export const CommentComposerFailedPhone: Story = { ...comments('failed'), globals: phone }
+
+const files = {
+  render: () => (
+    <section aria-label="Comments" className="mx-auto max-w-xl space-y-4 p-4">
+      <Comment name="Ann Lee" body={`Full report here ${pdf.url}`} card={pdf} />
+      <Comment name="Salem Silva" body={`The grid, from the broadcast ${photo.url}`} card={photo} />
     </section>
   ),
 }
-export const Comments: Story = { ...comments, globals: desktop }
-export const CommentsDark: Story = { ...comments, globals: { ...desktop, theme: 'dark' } }
-export const CommentsPhone: Story = { ...comments, globals: phone }
-export const CommentsPhoneDark: Story = { ...comments, globals: { ...phone, theme: 'dark' } }
+export const FileCards: Story = { ...files, globals: desktop }
+export const FileCardsPhoneDark: Story = { ...files, globals: { ...phone, theme: 'dark' } }

@@ -1,8 +1,14 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HeardClient } from '@heard/core'
-import { ComposerLinkPreview, LinkedText, MessageLinkPreview, PreviewCard } from './link-preview'
+import {
+  ComposerLinkPreview,
+  LinkedText,
+  MessageLinkPreview,
+  PostLinkPreview,
+  PreviewCard,
+} from './link-preview'
 
 const heard = {} as HeardClient
 const preview = {
@@ -83,5 +89,33 @@ describe('LinkedText', () => {
 
   it('returns plain text when there is no link', () => {
     expect(renderToStaticMarkup(createElement(LinkedText, { text: 'hi 👋🏽' }))).toBe('hi 👋🏽')
+  })
+})
+
+describe('post cards are sender-side only', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('renders a stored card and hides its URL from the text', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const html = renderToStaticMarkup(
+      <PostLinkPreview heard={heard} body="Read this https://example.com/story" preview={preview}>
+        {(text) => <p>{text}</p>}
+      </PostLinkPreview>,
+    )
+    expect(html).toContain('A story 🌏')
+    expect(html).toContain('<p>Read this</p>')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('shows a plain site link, never fetching, when the author sent no card', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const html = renderToStaticMarkup(
+      createElement(PostLinkPreview, { heard, body: 'Old post https://example.com/story' }),
+    )
+    expect(html).not.toContain('data-testid="link-preview"')
+    expect(html).toContain('example.com ↗')
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
