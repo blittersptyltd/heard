@@ -47,14 +47,12 @@ const PUBLIC_DETAILS = z.object({
   version: z.literal(1),
   bio: z.string().trim().max(500),
   intro: PUBLIC_VIDEO.nullable().default(null),
-  animation: PUBLIC_VIDEO.nullable().default(null),
 })
 type PublicProfileDetails = z.infer<typeof PUBLIC_DETAILS>
 const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
   version: 1,
   bio: '',
   intro: null,
-  animation: null,
 }
 const CONTENT = z.object({
   videos: z.array(PUBLIC_VIDEO).max(1).optional(),
@@ -266,7 +264,7 @@ export function publicProfileDetails(event: unknown, owner: string): PublicProfi
     .safeParse(event)
   if (!parsed.success) return EMPTY_PROFILE_DETAILS
   const details = parsed.data.content
-  for (const media of [details.intro, details.animation]) {
+  for (const media of [details.intro]) {
     if (media && (media.file || !media.url || media.thumbnail?.file)) return EMPTY_PROFILE_DETAILS
   }
   return details

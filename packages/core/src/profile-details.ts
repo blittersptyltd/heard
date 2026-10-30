@@ -12,24 +12,20 @@ export const profileDetailsSchema = z
     version: z.literal(1),
     bio: z.string().trim().max(500),
     intro: profileVideoSchema.nullable().default(null),
-    animation: profileVideoSchema.nullable().default(null),
   })
   .superRefine((value, ctx) => {
     if (value.intro && value.intro.info.duration > 60_000)
       ctx.addIssue({ code: 'custom', message: 'Introduction must be under one minute.' })
-    if (value.animation && value.animation.info.duration > 10_000)
-      ctx.addIssue({ code: 'custom', message: 'Avatar animation must be under ten seconds.' })
   })
 export type ProfileDetails = z.infer<typeof profileDetailsSchema>
 export const EMPTY_PROFILE_DETAILS: ProfileDetails = {
   version: 1,
   bio: '',
   intro: null,
-  animation: null,
 }
 
 function validateAudience(details: ProfileDetails, encrypted: boolean): void {
-  for (const media of [details.intro, details.animation]) {
+  for (const media of [details.intro]) {
     if (!media) continue
     for (const file of [media, media.thumbnail]) {
       if (file && (encrypted ? !file.file || !!file.url : !!file.file || !file.url))

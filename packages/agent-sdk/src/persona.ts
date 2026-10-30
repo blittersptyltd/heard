@@ -544,9 +544,9 @@ export class PersonaActions {
       )) as typeof pointer
     } catch (error) {
       if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
-      return { version: 1, bio: '', intro: null, animation: null }
+      return { version: 1, bio: '', intro: null }
     }
-    if (!pointer.event_id) return { version: 1, bio: '', intro: null, animation: null }
+    if (!pointer.event_id) return { version: 1, bio: '', intro: null }
     const event = await this.readEvent(roomId, pointer.event_id)
     if (event.sender !== this.agent.userId || event.type !== 'au.heard.profile_details')
       throw new Error('Cannot read the current profile details safely.')

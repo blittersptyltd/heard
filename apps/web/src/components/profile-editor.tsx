@@ -35,9 +35,6 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
   function ProfileEditor({ heard, onBusyChange, onReadyChange }, ref) {
     const [bio, setBio] = useState('')
     const [intro, setIntro] = useState<Media>(null)
-    // Animated avatars are retired: there is no way to add, show or remove one any more, but an
-    // existing stored animation is carried through unchanged on save so no profile data is lost.
-    const [animation, setAnimation] = useState<Media>(null)
     const [share, setShare] = useState(false)
     const [loaded, setLoaded] = useState(false)
     const [dirty, setDirty] = useState(false)
@@ -59,8 +56,7 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
           if (!active) return
           setBio(value.bio)
           setIntro(value.intro)
-          setAnimation(value.animation)
-          setShare(!!(publicValue.bio || publicValue.intro || publicValue.animation))
+          setShare(!!(publicValue.bio || publicValue.intro))
           setDirty(false)
           setLoaded(true)
           setError('')
@@ -125,7 +121,6 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
           version: 1,
           bio: bio.trim(),
           intro: await forRoom(intro, id),
-          animation: await forRoom(animation, id),
         })
         const previous = await loadProfileDetails(heard.matrix, id)
         const publicRoom = getPublicProfileRoom(heard.matrix)
@@ -138,7 +133,6 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
               ? profileDetailsSchema.parse({
                   ...details,
                   intro: await forRoom(intro, publicRoom.roomId),
-                  animation: await forRoom(animation, publicRoom.roomId),
                 })
               : EMPTY_PROFILE_DETAILS,
             publiclyShared && details.bio !== previous.bio,
@@ -146,7 +140,6 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
         }
         await saveProfileDetails(heard.matrix, id, details, !publiclyShared)
         setIntro(details.intro)
-        setAnimation(details.animation)
         setDirty(false)
         return true
       } catch {

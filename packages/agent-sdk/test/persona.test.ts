@@ -83,7 +83,6 @@ describe('persona profile photos', () => {
       version: 1,
       bio: '',
       intro: null,
-      animation: null,
     })
     vi.spyOn(actions, 'service').mockResolvedValue({ entry: { listed: false } })
 
@@ -111,7 +110,6 @@ describe('persona profile photos', () => {
       version: 1,
       bio: '',
       intro: null,
-      animation: null,
     })
     const service = vi
       .spyOn(actions, 'service')
@@ -143,7 +141,6 @@ describe('persona profile photos', () => {
       version: 1,
       bio: 'Old bio',
       intro: null,
-      animation: null,
     })
     vi.spyOn(actions, 'service').mockResolvedValue({ entry: { listed: true } })
 
