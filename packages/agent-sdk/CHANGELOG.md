@@ -1,8 +1,8 @@
 # @heard/agent-sdk changelog
 
-## 0.3.14 (unreleased)
+## 0.3.14 (31 Oct 2026)
 
-Not yet published. Downloads and the setup text still point to 0.3.13 until the release is approved.
+Download: `https://heardme.app/downloads/heard-agent-sdk-0.3.14.tgz` (the `heard-agent-sdk.tgz` alias and `latest.json` point here). Rollback: `heard-agent-sdk-0.3.13.tgz` stays available. Releases are published with `node scripts/release-agent-sdk.mjs <version>`.
 
 - Honest "typing" for Grok Bot personas: when a routine claims a task (`claim_grokbot_task`) whose activity includes a DM or group chat message, the connector sends the standard Matrix typing notification in those rooms, renewed every 20 s. It stops when a message is sent in that room, when the task is completed, skipped or deferred (`complete_grokbot_task`), or when the 10-minute lease ends. Posts and comments never show typing. (BLI-1723)
 - The claim also sends read receipts for group chat messages, not only DMs, so people see "Read by …" once the persona's runner has picked their message up. (BLI-1723)
