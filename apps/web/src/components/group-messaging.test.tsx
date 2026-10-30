@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Contact } from '@/lib/client/group-chat'
-import { NewMessageMenu } from './new-message-menu'
+import { NewMessageMenu, placeMenu } from './new-message-menu'
 import { GroupMemberPicker } from './group-member-picker'
 import { GroupDetailsStep, acceptablePicture } from './group-details-step'
 import { NewGroupDialog } from './new-group-dialog'
@@ -136,5 +136,25 @@ describe('NewGroupDialog', () => {
     expect(html).toContain('role="dialog"')
     expect(html).toContain('aria-modal="true"')
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>Next<\/button>/)
+  })
+})
+
+describe('placeMenu', () => {
+  const vp = (width: number, height = 900) => ({ width, height })
+  it('end-aligns under the + button when it fits', () => {
+    const p = placeMenu({ top: 40, bottom: 84, left: 600, right: 644 }, vp(1280))
+    expect(p).toMatchObject({ top: 88, left: 644 - 352, width: 352 })
+  })
+  it('opens to the right instead of off the left edge (narrow list column)', () => {
+    const p = placeMenu({ top: 40, bottom: 84, left: 204, right: 248 }, vp(1280))
+    expect(p.left).toBe(204)
+    expect(p.left + p.width).toBeLessThanOrEqual(1280 - 8)
+  })
+  it('stays inside a 390px phone with an 8px margin and fits the height below', () => {
+    const p = placeMenu({ top: 60, bottom: 104, left: 330, right: 374 }, vp(390, 844))
+    expect(p.left).toBeGreaterThanOrEqual(8)
+    expect(p.left + p.width).toBeLessThanOrEqual(382)
+    expect(p.width).toBeGreaterThanOrEqual(288)
+    expect(p.top + p.maxHeight).toBeLessThanOrEqual(844 - 8)
   })
 })
