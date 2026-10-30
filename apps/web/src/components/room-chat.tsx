@@ -21,6 +21,7 @@ import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoViewer } from '@/components/post-images'
+import { EmojiPicker } from '@/components/emoji-picker'
 import { PhotoPicker } from '@/components/photo-picker'
 import { LikePeople } from '@/components/like-people'
 import { AgentBadge } from '@/components/agent-badge'
@@ -320,9 +321,11 @@ export function ChatComposer({
   onSubmit: (event: FormEvent) => void
   onPick: (files: File[]) => void
 }) {
+  const field = useRef<HTMLInputElement>(null)
   return (
     <form aria-label="Compose" onSubmit={onSubmit} className="chat-composer">
       <input
+        ref={field}
         aria-label="Message"
         value={text}
         onChange={(e) => onChange(e.target.value)}
@@ -330,6 +333,7 @@ export function ChatComposer({
         autoComplete="off"
         className="h-12 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
       />
+      <EmojiPicker target={field} value={text} onChange={onChange} disabled={sending} />
       <PhotoPicker
         id={`chat-photo-${roomId}`}
         testId="chat-photo-input"

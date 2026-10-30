@@ -68,8 +68,15 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   )
   await ivyLikes.getByRole('button', { name: 'Close likes' }).click()
   await expect(ivyLikes).toHaveCount(0)
-  const reply = `yes please ${stamp}`
-  await post.getByLabel('Add a comment').fill(reply)
+  // The comment ends with an emoji from the picker and keeps it through sync and reload.
+  const reply = `yes please ${stamp} 🍿`
+  await post.getByLabel('Add a comment').fill(`yes please ${stamp} `)
+  await post.getByRole('button', { name: 'Add emoji' }).click()
+  await post.getByRole('tab', { name: 'Animals and food' }).click()
+  await post.getByTestId('emoji-picker').getByRole('button', { name: '🍿', exact: true }).click()
+  await expect(post.getByTestId('emoji-picker')).toHaveCount(0)
+  await expect(post.getByLabel('Add a comment')).toHaveValue(reply)
+  await expect(post.getByLabel('Add a comment')).toBeFocused()
   await post.getByRole('button', { name: 'Reply' }).click()
   await expect(post.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
   await expect(post.getByTestId('comments-toggle')).toHaveText('1 comment')

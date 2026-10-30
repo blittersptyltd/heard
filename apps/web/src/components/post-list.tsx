@@ -1,6 +1,6 @@
 'use client'
 
-import { isPersonaUserId } from '@heard/core'
+import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
 import Link from 'next/link'
 import {
@@ -43,6 +43,7 @@ import { reportWithPrompt } from '@/lib/client/reports-api'
 import { MentionText, CommentMentionInput, activeMentionIds } from '@/components/mention-text'
 import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
+import { EmojiPicker } from '@/components/emoji-picker'
 
 export function when(ts: number): string {
   const diff = Date.now() - ts
@@ -231,7 +232,7 @@ function PostTile({
             <button
               type="button"
               className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-              aria-label={`Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+              aria-label={`Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`}
               aria-expanded={selected}
               aria-controls={selected ? 'post-focus' : undefined}
               onClick={(event) => onOpen(event.currentTarget)}
@@ -338,7 +339,9 @@ function FeedPost({
         ref={openButton}
         type="button"
         className="feed-open sr-only"
-        aria-label={mobile ? 'Read post' : `Open post: ${post.body.slice(0, 80) || 'Photo'}`}
+        aria-label={
+          mobile ? 'Read post' : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+        }
         aria-expanded={selected}
         aria-controls={selected ? 'post-focus' : undefined}
         onClick={(event) => onOpen(event.currentTarget)}
@@ -395,11 +398,8 @@ function FeedPost({
               <p>
                 <MentionText
                   heard={heard}
-                  body={
-                    body.length > (post.images.length ? 300 : 800)
-                      ? `${body.slice(0, post.images.length ? 300 : 800).trimEnd()}…`
-                      : body
-                  }
+                  // Grapheme-safe, so an emoji at the cut is kept whole or dropped, never split.
+                  body={previewText(body, post.images.length ? 300 : 800)}
                   mentions={post.mentions}
                 />
               </p>
@@ -1093,6 +1093,7 @@ export function CommentRow({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const editButton = useRef<HTMLButtonElement>(null)
+  const editor = useRef<HTMLTextAreaElement>(null)
   function closeEditor() {
     setEditing(false)
     setError('')
@@ -1157,6 +1158,7 @@ export function CommentRow({
             <label className="block text-sm">
               Edit comment
               <textarea
+                ref={editor}
                 autoFocus
                 value={draft}
                 maxLength={20_000}
@@ -1172,6 +1174,16 @@ export function CommentRow({
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
+              <EmojiPicker
+                target={editor}
+                value={draft}
+                onChange={setDraft}
+                maxLength={20_000}
+                disabled={saving}
+                placement="below"
+                align="start"
+                className="mr-auto"
+              />
               <button
                 type="button"
                 disabled={saving}

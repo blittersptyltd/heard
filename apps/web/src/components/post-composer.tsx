@@ -27,6 +27,7 @@ import { Avatar } from '@/components/person'
 import { syncPublicPostMentions } from '@/lib/client/post-mentions'
 import { useMentionSearch } from '@/lib/client/mention-search'
 import { MentionSearchStatus } from '@/components/mention-text'
+import { EmojiPicker } from '@/components/emoji-picker'
 
 export interface Audience {
   label: string
@@ -213,6 +214,16 @@ export function PostComposer({
     }
   }
 
+  function updateText(value: string) {
+    if (firstPostLink(value) !== link) {
+      setDismissedLink(null)
+      setFailedLink(null)
+      setLinkPreview(null)
+    }
+    setText(value)
+    setMentions((current) => current.filter((userId) => value.includes(`@${localpart(userId)}`)))
+  }
+
   if (!target) return null
 
   return (
@@ -227,17 +238,8 @@ export function PostComposer({
         disabled={busy !== null}
         value={text}
         onChange={(e) => {
-          const value = e.target.value
-          if (firstPostLink(value) !== link) {
-            setDismissedLink(null)
-            setFailedLink(null)
-            setLinkPreview(null)
-          }
-          setText(value)
-          setMentions((current) =>
-            current.filter((userId) => value.includes(`@${localpart(userId)}`)),
-          )
-          const beforeCursor = value.slice(0, e.target.selectionStart)
+          updateText(e.target.value)
+          const beforeCursor = e.target.value.slice(0, e.target.selectionStart)
           setMentionQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
         }}
         onPaste={(event) => {
@@ -407,6 +409,18 @@ export function PostComposer({
           multiple
           disabled={busy !== null}
           onPick={addFiles}
+        />
+        <EmojiPicker
+          target={editor}
+          value={text}
+          onChange={(value) => {
+            updateText(value)
+            setMentionQuery(null)
+          }}
+          maxLength={MAX_POST_LENGTH}
+          disabled={busy !== null}
+          placement="below"
+          align="start"
         />
         {!post && audiences.length > 1 ? (
           <select

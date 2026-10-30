@@ -1,3 +1,4 @@
+import { truncateGraphemes } from './text.js'
 import {
   ConditionKind,
   EventType,
@@ -138,7 +139,10 @@ function desiredRules(client: MatrixClient, previous: ClassifiedRule[]): Classif
       const context: PushContext = {
         kind: 'dm',
         href: `/dm/${encodeURIComponent(room.roomId)}`,
-        title: other?.rawDisplayName?.trim().slice(0, 100) || other?.userId || 'New message',
+        title:
+          truncateGraphemes(other?.rawDisplayName?.trim() ?? '', 100) ||
+          other?.userId ||
+          'New message',
       }
       for (const type of ['m.room.encrypted', 'm.room.message']) add(room, type, context)
       continue

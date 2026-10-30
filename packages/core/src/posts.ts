@@ -1,3 +1,4 @@
+import { truncateGraphemes } from './text.js'
 import { z } from 'zod'
 import {
   ClientEvent,
@@ -143,7 +144,7 @@ function visibleName(value: string): string {
   for (const char of value) {
     if (char.charCodeAt(0) >= 32) out += char
   }
-  return out.trim().slice(0, 64)
+  return truncateGraphemes(out.trim(), 64)
 }
 
 /** Reads optional via-agent metadata. Anything that is not a Matrix user id is dropped. */
