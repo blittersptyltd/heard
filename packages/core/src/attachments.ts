@@ -131,8 +131,10 @@ export async function sendImage(
   roomId: string,
   input: UploadInput,
   body = 'Photo',
+  /** Extra content such as a thread relation (image comments). */
+  extra: Record<string, unknown> = {},
 ): Promise<string> {
-  return sendMedia(client, roomId, input, body, MsgType.Image)
+  return sendMedia(client, roomId, input, body, MsgType.Image, extra)
 }
 
 export async function sendVideo(
@@ -155,6 +157,7 @@ async function sendMedia(
   input: UploadInput,
   body: string,
   msgtype: MsgType,
+  extra: Record<string, unknown> = {},
 ): Promise<string> {
   const room = client.getRoom(roomId)
   if (!room) throw new Error('heard: unknown room')
@@ -171,6 +174,7 @@ async function sendMedia(
         : {}),
     },
     ...(attachment.file ? { file: attachment.file } : { url: attachment.url }),
+    ...extra,
   }
   const { event_id } = await client.sendEvent(roomId, EventType.RoomMessage, content as never)
   return event_id

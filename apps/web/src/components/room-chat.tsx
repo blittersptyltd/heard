@@ -35,6 +35,14 @@ import { EmojiPicker } from '@/components/emoji-picker'
 import { PhotoPicker } from '@/components/photo-picker'
 import { LikePeople } from '@/components/like-people'
 import { AgentBadge } from '@/components/agent-badge'
+import { Avatar } from '@/components/person'
+import { DropHint } from '@/components/drop-hint'
+import {
+  pastedImages,
+  rejectedFilesMessage,
+  splitAttachable,
+  useFileDrop,
+} from '@/lib/client/file-drop'
 import { aiReplyUnitsLabel } from '@/lib/client/ai-billing'
 import {
   attachLinkPreview,
@@ -130,6 +138,84 @@ export function exactMessageTime(ts: number): string {
   }).format(ts)
 }
 
+/** Messages from one sender within five minutes read as one run: one name, one portrait. */
+const RUN_GAP_MS = 5 * 60_000
+
+/** For each message: does it start a sender's run, and does it end one? */
+export function senderRuns(
+  messages: Pick<HeardMessage, 'sender' | 'ts'>[],
+): { first: boolean; last: boolean }[] {
+  const same = (a?: Pick<HeardMessage, 'sender' | 'ts'>, b?: Pick<HeardMessage, 'sender' | 'ts'>) =>
+    Boolean(a && b && a.sender === b.sender && Math.abs(b.ts - a.ts) <= RUN_GAP_MS)
+  return messages.map((message, i) => ({
+    first: !same(messages[i - 1], message),
+    last: !same(message, messages[i + 1]),
+  }))
+}
+
+/** A group chat sender's small round portrait; opens their column profile when it can. */
+export function SenderPortrait({
+  heard,
+  userId,
+  name,
+  mxc,
+  src,
+  onOpen,
+}: {
+  heard: HeardClient | null
+  userId: string
+  name: string
+  mxc: string | null
+  /** Storybook: a picture without a homeserver. */
+  src?: string
+  onOpen?: (userId: string) => void
+}) {
+  const avatar = <Avatar heard={heard} mxc={mxc} src={src} userId={userId} name={name} size={32} />
+  if (!onOpen) return <span aria-hidden="true">{avatar}</span>
+  return (
+    <button
+      type="button"
+      data-testid="sender-portrait"
+      aria-label={`View profile: ${name}`}
+      onClick={() => onOpen(userId)}
+      className="block rounded-full focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      {avatar}
+    </button>
+  )
+}
+
+/** The sender's name above the first message of a run; a button when it opens the profile. */
+export function SenderName({
+  userId,
+  name,
+  badge,
+  onOpen,
+}: {
+  userId: string
+  name: string
+  badge?: ReactNode
+  onOpen?: (userId: string) => void
+}) {
+  return (
+    <span className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+      {onOpen ? (
+        <button
+          type="button"
+          data-testid="sender-name"
+          onClick={() => onOpen(userId)}
+          className="min-w-0 truncate text-left font-medium hover:underline focus-visible:underline"
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="min-w-0 truncate">{name}</span>
+      )}
+      {badge}
+    </span>
+  )
+}
+
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
 export function RoomChat({
   heard,
@@ -137,6 +223,7 @@ export function RoomChat({
   partnerId,
   partnerName,
   groupChat = false,
+  onOpenProfile,
 }: {
   heard: HeardClient
   roomId: string
@@ -144,6 +231,8 @@ export function RoomChat({
   partnerName?: string
   /** A Messages group chat: always name senders and send read receipts for unread counts. */
   groupChat?: boolean
+  /** Opens a sender's column profile (group chats: tapping their portrait or name). */
+  onOpenProfile?: (userId: string) => void
 }) {
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [, setStatusVersion] = useState(0)
@@ -277,6 +366,16 @@ export function RoomChat({
     }
   }
 
+  /** Dropped or pasted files: the same path as the attach button, after a type check. */
+  function attachFiles(files: File[]): void {
+    const { accepted, rejected } = splitAttachable(files, 'media')
+    if (rejected.length) {
+      setError(rejectedFilesMessage('media'))
+      return
+    }
+    if (accepted.length) void sendPhotos(accepted)
+  }
+
   async function sendPhotos(files: File[]): Promise<void> {
     setSending(true)
     setError(null)
@@ -305,11 +404,30 @@ export function RoomChat({
   }
 
   const showSender = groupChat || (room?.getJoinedMemberCount() ?? 0) > 2
+  const runs = senderRuns(messages)
 
   return (
     <>
       <ol data-testid="messages" className="chat-messages">
-        {messages.map((m) => {
+        {messages.map((m, index) => {
+          const run = runs[index]!
+          const incoming = m.sender !== me
+          const senderName = room?.getMember(m.sender)?.name ?? m.sender
+          // Group chats: a portrait at the end of each incoming run, a spacer above it.
+          const portrait =
+            showSender && incoming ? (
+              run.last ? (
+                <SenderPortrait
+                  heard={heard}
+                  userId={m.sender}
+                  name={senderName}
+                  mxc={room?.getMember(m.sender)?.getMxcAvatarUrl() ?? null}
+                  onOpen={onOpenProfile}
+                />
+              ) : (
+                'spacer'
+              )
+            ) : undefined
           const heart = room && partnerId ? dmLikes(room, m.eventId, me) : null
           const latestMine = m.eventId === latestOutgoingId && room
           const status =
@@ -334,6 +452,8 @@ export function RoomChat({
               key={m.eventId}
               id={`message-${m.eventId}`}
               mine={m.sender === me}
+              portrait={portrait}
+              continues={!run.first}
               feedback={
                 heart &&
                 m.wasEncrypted &&
@@ -350,11 +470,13 @@ export function RoomChat({
                 ) : null
               }
             >
-              {showSender && m.sender !== me ? (
-                <span className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-                  {room?.getMember(m.sender)?.name ?? m.sender}
-                  <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
-                </span>
+              {showSender && incoming && run.first ? (
+                <SenderName
+                  userId={m.sender}
+                  name={senderName}
+                  onOpen={onOpenProfile}
+                  badge={<AgentBadge heard={heard} roomId={roomId} userId={m.sender} />}
+                />
               ) : null}
               {m.video ? (
                 <div className="w-72 max-w-full">
@@ -413,6 +535,7 @@ export function RoomChat({
         onChange={setText}
         onSubmit={send}
         onPick={sendPhotos}
+        onDropFiles={attachFiles}
         linkPreview={
           previewsOn ? (
             <ComposerLinkPreview heard={heard} draft={linkDraft} disabled={sending} />
@@ -465,7 +588,9 @@ export function ChatComposer({
   onChange,
   onSubmit,
   onPick,
+  onDropFiles,
   linkPreview,
+  dragging: forceDragging = false,
 }: {
   roomId: string
   text: string
@@ -473,12 +598,29 @@ export function ChatComposer({
   onChange: (text: string) => void
   onSubmit: (event: FormEvent) => void
   onPick: (files: File[]) => void
+  /** Files dropped on or pasted into the bar. Defaults to the attach button's handler. */
+  onDropFiles?: (files: File[]) => void
   /** Optional row above the field: the link card that will be sent, or its status. */
   linkPreview?: ReactNode
+  /** Storybook: show the drop highlight without a real drag. */
+  dragging?: boolean
 }) {
   const field = useRef<HTMLInputElement>(null)
+  const take = onDropFiles ?? onPick
+  const { dragging, dropProps } = useFileDrop({ disabled: sending, onFiles: take })
   return (
-    <form aria-label="Compose" onSubmit={onSubmit} className="chat-composer">
+    <form
+      aria-label="Compose"
+      aria-describedby={`chat-drop-help-${roomId}`}
+      onSubmit={onSubmit}
+      className={`chat-composer drop-target ${dragging || forceDragging ? 'is-dragging' : ''}`}
+      data-testid="chat-composer"
+      {...dropProps}
+    >
+      <span id={`chat-drop-help-${roomId}`} className="sr-only">
+        You can also drop or paste photos and videos here.
+      </span>
+      <DropHint active={dragging || forceDragging} label="Drop to send photos or videos" />
       {linkPreview}
       {/* The emoji button sits inside the field's right edge; the field pads for it. */}
       <div className="relative min-w-0">
@@ -487,6 +629,10 @@ export function ChatComposer({
           aria-label="Message"
           value={text}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={(event) => {
+            const images = pastedImages(event)
+            if (images.length && !sending) take(images)
+          }}
           placeholder="Message"
           autoComplete="off"
           className="h-12 w-full min-w-0 rounded-full border border-gray-300 bg-white pr-12 pl-4 text-base dark:border-gray-700 dark:bg-gray-900"
@@ -525,19 +671,33 @@ export function ChatMessageRow({
   feedback,
   mine,
   id,
+  portrait,
+  continues = false,
 }: {
   children: ReactNode
   feedback?: ReactNode
   mine: boolean
   id?: string
+  /** Group chats: the sender's portrait, or 'spacer' to keep a run's bubbles aligned. */
+  portrait?: ReactNode | 'spacer'
+  /** Follows a message from the same sender, so it sits closer. */
+  continues?: boolean
 }) {
   return (
     <li
       id={id}
       tabIndex={-1}
       data-sender={mine ? 'me' : 'them'}
-      className={`chat-message-row ${feedback ? 'has-feedback' : ''} ${mine ? 'self-end' : 'self-start'}`}
+      className={`chat-message-row ${feedback ? 'has-feedback' : ''} ${continues ? 'continues' : ''} ${mine ? 'self-end' : 'self-start'}`}
     >
+      {portrait !== undefined ? (
+        <div
+          className="chat-portrait"
+          data-testid={portrait === 'spacer' ? undefined : 'chat-portrait'}
+        >
+          {portrait === 'spacer' ? null : portrait}
+        </div>
+      ) : null}
       <div
         className={`chat-message rounded-2xl px-4 py-2 text-base ${
           mine
