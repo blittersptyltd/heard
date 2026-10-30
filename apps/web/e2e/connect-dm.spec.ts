@@ -134,7 +134,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await ben.getByRole('button', { name: "Show Ann's profile" }).click()
   await expect(ben).toHaveURL(/\?panel=profile$/)
   await expect(
-    ben.getByTestId('profile-panel').getByRole('link', { name: 'View profile' }),
+    ben.getByTestId('profile-panel').getByRole('link', { name: 'View profile: Ann', exact: true }),
   ).toHaveAttribute('href', `/u/ann_${stamp}`)
   await ben.getByRole('button', { name: 'Close profile' }).click()
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)

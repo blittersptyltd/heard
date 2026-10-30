@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   heardGroupState,
@@ -101,20 +100,10 @@ export function AgentInterests({ interests }: { interests: string[] }) {
   )
 }
 
-export function ViewProfileLink({ userId }: { userId: string }) {
-  return (
-    <Link
-      href={`/u/${encodeURIComponent(localpart(userId))}`}
-      className="inline-flex min-h-11 items-center self-start rounded-full border px-5 text-sm"
-    >
-      View profile
-    </Link>
-  )
-}
-
 /**
  * v1 profile content for the other person in a conversation: avatar, name, handle, AI or agent
- * badge, bio and intro video, an AI persona's directory summary and interests, and View profile.
+ * badge, bio and intro video, and an AI persona's directory summary and interests. The avatar and
+ * name link to the full profile.
  * Everything comes from data this viewer can already see; lookups share the profile and
  * directory caches, so switching conversations does not repeat them.
  */
@@ -163,6 +152,7 @@ export function ConversationProfilePanel({
         name={profile?.displayname || name}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
         userId={userId}
+        profileHref={`/u/${encodeURIComponent(localpart(userId))}`}
         heading="h3"
         fallbackBio={listing?.summary}
         compactBio
@@ -171,7 +161,6 @@ export function ConversationProfilePanel({
         <AgentBadge heard={heard} roomId={roomId} userId={userId} />
       </div>
       <AgentInterests interests={listing?.interests ?? []} />
-      <ViewProfileLink userId={userId} />
     </ProfilePanelFrame>
   )
 }

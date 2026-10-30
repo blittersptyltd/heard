@@ -324,16 +324,25 @@ export function ChatComposer({
   const field = useRef<HTMLInputElement>(null)
   return (
     <form aria-label="Compose" onSubmit={onSubmit} className="chat-composer">
-      <input
-        ref={field}
-        aria-label="Message"
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Message"
-        autoComplete="off"
-        className="h-12 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-base dark:border-gray-700 dark:bg-gray-900"
-      />
-      <EmojiPicker target={field} value={text} onChange={onChange} disabled={sending} />
+      {/* The emoji button sits inside the field's right edge; the field pads for it. */}
+      <div className="relative min-w-0">
+        <input
+          ref={field}
+          aria-label="Message"
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Message"
+          autoComplete="off"
+          className="h-12 w-full min-w-0 rounded-full border border-gray-300 bg-white pr-12 pl-4 text-base dark:border-gray-700 dark:bg-gray-900"
+        />
+        <EmojiPicker
+          target={field}
+          value={text}
+          onChange={onChange}
+          disabled={sending}
+          className="!absolute top-0.5 right-0.5"
+        />
+      </div>
       <PhotoPicker
         id={`chat-photo-${roomId}`}
         testId="chat-photo-input"
