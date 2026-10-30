@@ -667,6 +667,124 @@ describe('automatic connection policy', () => {
     await actions.autoAcceptConnections()
     expect(accept.mock.calls.map((c) => c[0])).toEqual(['!human-dm:local', '!friend-dm:local'])
   })
+  it('joins a Messages group chat invitation only from allowed or connected accounts', async () => {
+    const { actions, client } = setup()
+    client.getAccountData.mockResolvedValue({ users: [] } as never)
+    const chat = (roomId: string, sender: string) => ({
+      roomId,
+      name: 'Crew',
+      kind: undefined,
+      status: 'invited',
+      state: [
+        { type: 'm.room.create', state_key: '', sender, content: { 'au.heard.chat': true } },
+        {
+          type: 'm.room.member',
+          state_key: '@ai.salem:local',
+          sender,
+          content: { membership: 'invite' },
+        },
+      ],
+    })
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [],
+      invitations: [
+        chat('!stranger-chat:local', '@stranger:local'),
+        chat('!friend-chat:local', '@friend:local'),
+      ],
+    })
+    vi.spyOn(actions, 'connectionStatus').mockImplementation((async (id: string) => ({
+      status: id === '@friend:local' ? 'joined' : 'none',
+    })) as never)
+    vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: false, agents: false })
+    const acceptGroupChat = vi.spyOn(actions, 'acceptGroupChat').mockResolvedValue({
+      roomId: '',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    const acceptInvitation = vi.spyOn(actions, 'acceptInvitation')
+    await actions.autoAcceptConnections()
+    expect(acceptGroupChat.mock.calls.map((c) => c[0])).toEqual(['!friend-chat:local'])
+    expect(acceptInvitation).not.toHaveBeenCalled()
+  })
+
+  it('verifies a group chat after joining and leaves anything else', async () => {
+    const { actions, client } = setup()
+    const leaveRoom = vi.fn(async () => undefined)
+    Object.assign(client, { leaveRoom })
+    vi.spyOn(actions, 'requests').mockResolvedValue({
+      currentConnections: [],
+      connections: [],
+      invitations: [
+        {
+          roomId: '!crew:local',
+          name: 'Crew',
+          kind: undefined,
+          status: 'invited',
+          state: [
+            {
+              type: 'm.room.create',
+              state_key: '',
+              sender: '@friend:local',
+              content: { 'au.heard.chat': true },
+            },
+            {
+              type: 'm.room.member',
+              state_key: '@ai.salem:local',
+              sender: '@friend:local',
+              content: { membership: 'invite' },
+            },
+          ],
+        },
+      ],
+    })
+    const joinGroup = vi.spyOn(actions, 'joinGroup').mockResolvedValue({
+      roomId: '!crew:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    const state = (encrypted: boolean) =>
+      (async (_room: string, type: string) =>
+        type === 'm.room.encryption'
+          ? encrypted
+            ? { algorithm: 'm.megolm.v1.aes-sha2' }
+            : {}
+          : { kind: 'shared', allowAgents: true }) as never
+    client.getRoomStateEvent.mockImplementation(state(true))
+    await expect(actions.acceptGroupChat('!crew:local')).resolves.toMatchObject({ joined: true })
+    expect(joinGroup).toHaveBeenCalledWith('!crew:local')
+    expect(leaveRoom).not.toHaveBeenCalled()
+
+    client.getRoomStateEvent.mockImplementation(state(false))
+    await expect(actions.acceptGroupChat('!crew:local')).rejects.toThrow('encrypted group chat')
+    expect(leaveRoom).toHaveBeenCalledWith('!crew:local')
+
+    // Rules that need reading are never accepted for the agent: the invitation stays pending.
+    leaveRoom.mockClear()
+    joinGroup.mockResolvedValue({
+      needsAcceptance: true,
+      rules: 'Be kind',
+      version: 'v',
+      accepted: false,
+    } as never)
+    await expect(actions.acceptGroupChat('!crew:local')).resolves.toMatchObject({
+      needsAcceptance: true,
+    })
+    expect(leaveRoom).not.toHaveBeenCalled()
+
+    // accept_invitation routes group chats through the same checks.
+    joinGroup.mockResolvedValue({
+      roomId: '!crew:local',
+      status: 'joined',
+      joined: true,
+      requested: false,
+    })
+    client.getRoomStateEvent.mockImplementation(state(true))
+    await expect(actions.acceptInvitation('!crew:local')).resolves.toMatchObject({ joined: true })
+  })
+
   it('does not restore a deliberately disconnected account from delayed activity', async () => {
     const { actions, client } = setup()
     vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: true, agents: true })

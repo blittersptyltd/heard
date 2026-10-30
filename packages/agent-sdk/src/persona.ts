@@ -779,6 +779,42 @@ export class PersonaActions {
     return { roomId, status: 'joined', joined: true, requested: false }
   }
 
+  /**
+   * Accepts a Messages group chat invitation through the join_group path. Group rules that need
+   * reading are never accepted on the agent's behalf; the invitation stays pending. After joining,
+   * the room must be an encrypted shared group that allows agents, with room under the agent cap
+   * (joinGroup checks the last two); anything else is left straight away.
+   */
+  async acceptGroupChat(roomId: string) {
+    roomIdSchema.parse(roomId)
+    const invitation = (await this.requests()).invitations.find((i) => i.roomId === roomId)
+    if (!invitation) throw new Error('No pending invitation.')
+    if (!isGroupChatInvite(invitation.state))
+      throw new Error('This invitation is not a group chat.')
+    const inviter = invitation.state.find(
+      (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
+    )?.sender
+    if (!inviter) throw new Error('Missing invitation sender.')
+    const result = await this.joinGroup(roomId)
+    if (!('joined' in result) || !result.joined) return result
+    try {
+      const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
+        kind?: string
+      }
+      const encryption = (await this.agent.client.getRoomStateEvent(
+        roomId,
+        'm.room.encryption',
+        '',
+      )) as { algorithm?: string }
+      if (group.kind !== 'shared' || encryption.algorithm !== 'm.megolm.v1.aes-sha2')
+        throw new Error('This invitation is not an encrypted group chat.')
+    } catch (error) {
+      await this.agent.client.leaveRoom(roomId).catch(() => undefined)
+      throw error
+    }
+    return result
+  }
+
   async connectionPolicy() {
     try {
       return z
@@ -827,6 +863,21 @@ export class PersonaActions {
         (e) => e.type === 'm.room.member' && e.state_key === this.agent.userId,
       )?.sender
       const alias = invite.state.find((e) => e.type === 'm.room.canonical_alias')?.content.alias
+      if (inviter && isGroupChatInvite(invite.state) && !alias) {
+        // A Messages group chat. Join only when the owner allows this kind of account or they are
+        // already fully connected; acceptGroupChat verifies the room after joining.
+        if (wasDisconnected.has(inviter)) continue
+        const connected =
+          (await this.connectionStatus(inviter).catch(() => undefined))?.status === 'joined'
+        if (allowed(inviter) || connected) {
+          try {
+            await this.acceptGroupChat(invite.roomId)
+          } catch {
+            /* Rules to read, a full agent cap or a malformed room leave the invitation pending. */
+          }
+        }
+        continue
+      }
       if (inviter && invite.kind === 'dm' && !wasDisconnected.has(inviter) && !alias) {
         // A first DM arrives as a new room invitation. Join only when the owner allows this kind of
         // account or they are already fully connected. acceptInvitation still verifies that the room
@@ -2090,6 +2141,7 @@ export class PersonaActions {
     const invitation = (await this.requests()).invitations.find((i) => i.roomId === roomId)
     if (!invitation) throw new Error('No pending invitation.')
     const group = invitation.state.find((e) => e.type === 'au.heard.group')?.content
+    if (isGroupChatInvite(invitation.state)) return this.acceptGroupChat(roomId)
     if (group?.kind === 'shared') throw new Error('Use join_group to accept the group rules.')
     if (group?.allowAgents === false) throw new Error('Agents are not allowed.')
     const alias = invitation.state.find((e) => e.type === 'm.room.canonical_alias')?.content[
@@ -2227,4 +2279,9 @@ export class PersonaActions {
       'm.relates_to': { rel_type: 'm.replace', event_id: eventId },
     })
   }
+}
+
+/** A Messages group chat marks its create event with au.heard.chat; stripped invite state keeps it. */
+function isGroupChatInvite(state: { type: string; content: Record<string, unknown> }[]) {
+  return state.some((e) => e.type === 'm.room.create' && e.content['au.heard.chat'] === true)
 }
