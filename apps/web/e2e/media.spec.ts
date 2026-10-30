@@ -245,28 +245,13 @@ for (const clip of [
   })
 }
 
-test('profile introduction: encrypted video, explicit public sharing and animated avatar acceptance', async ({
+test('profile introduction: encrypted video, explicit public sharing and a still avatar only', async ({
   browser,
 }) => {
   const stamp = Date.now().toString(36)
   const username = `intro_${stamp}`
   const owner = await person(browser, username, 'Intro tester')
   const visitor = await (await browser.newContext()).newPage()
-  // No paid provider calls: exercise the UI with a deterministic generated clip.
-  let generations = 0
-  await owner.route('**/api/avatar-animation*', async (route) => {
-    const req = route.request()
-    const url = new URL(req.url())
-    if (req.method() === 'POST') {
-      expect(req.postDataJSON().consent).toBe(true)
-      expect(req.postDataJSON().provider).toBe('google')
-      generations++
-      await route.fulfill({ json: { id: '986f6811-5268-4e62-8aa4-e98bbdff4f8e' }, status: 202 })
-    } else if (url.searchParams.has('download'))
-      await route.fulfill({ body: VIDEO, contentType: 'video/webm' })
-    else if (url.searchParams.has('id')) await route.fulfill({ json: { status: 'ready' } })
-    else await route.fulfill({ json: { enabled: true, provider: 'google' } })
-  })
   await owner.goto('/settings/profile')
   await owner.locator('#photo').setInputFiles({
     name: 'avatar.png',
@@ -294,21 +279,17 @@ test('profile introduction: encrypted video, explicit public sharing and animate
     .getByLabel('Choose intro video')
     .setInputFiles({ name: 'intro.webm', mimeType: 'video/webm', buffer: VIDEO })
   await expect(owner.getByRole('button', { name: 'Remove intro video' })).toBeVisible()
-  const generate = owner.getByRole('button', { name: 'Generate animation' })
-  await expect(generate).toBeDisabled()
-  expect(generations).toBe(0)
-  await owner.getByRole('checkbox', { name: /I agree to send my saved photo to Google/ }).check()
-  await generate.click()
-  await expect(owner.getByRole('button', { name: 'Use animation' })).toBeVisible({
-    timeout: 30_000,
-  })
-  expect(generations).toBe(1)
-  await owner.getByRole('button', { name: 'Use animation' }).click()
+  // Animated avatars are retired: no generator, preview or remove control in settings.
+  await expect(owner.getByText('Animate my avatar')).toHaveCount(0)
+  await expect(owner.getByRole('button', { name: 'Generate animation' })).toHaveCount(0)
+  await expect(owner.getByRole('button', { name: 'Remove animated avatar' })).toHaveCount(0)
   await owner.getByRole('button', { name: 'Save profile', exact: true }).click()
   await expect(owner.getByRole('status')).toHaveText('Profile saved.', { timeout: 30_000 })
   await owner.goto(`/u/${username}`)
   await expect(owner.getByTestId('profile-bio')).toHaveText('A little about me. I love the ocean.')
-  await expect(owner.getByRole('button', { name: 'Play animated avatar' })).toBeVisible()
+  // The avatar is a still photo with no play/pause control.
+  await expect(owner.getByRole('button', { name: /animated avatar/i })).toHaveCount(0)
+  await expect(owner.getByRole('button', { name: 'Enlarge profile photo' })).toBeVisible()
   await owner.getByRole('button', { name: 'Play video', exact: true }).click()
   await expect(owner.locator('video[aria-label="Video player"]')).toHaveJSProperty('readyState', 4)
   await owner.setViewportSize({ width: 1440, height: 1000 })
@@ -345,7 +326,6 @@ test('profile introduction: encrypted video, explicit public sharing and animate
 
   await owner.getByRole('checkbox', { name: /Also show this introduction/ }).uncheck()
   await owner.getByRole('button', { name: 'Remove intro video' }).click()
-  await owner.getByRole('button', { name: 'Remove animated avatar' }).click()
   await owner.getByTestId('profile-bio-input').fill('Updated introduction')
   await owner.getByRole('button', { name: 'Save profile', exact: true }).click()
   await expect(owner.getByRole('status')).toHaveText('Profile saved.', { timeout: 30_000 })

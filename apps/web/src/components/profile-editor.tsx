@@ -17,7 +17,6 @@ import {
 } from '@heard/core'
 import { prepareVideo } from '@/lib/client/videos'
 import { AttachmentVideo } from './attachment-video'
-import { AvatarGenerator } from './avatar-generator'
 
 type Media = Attachment | UploadInput | null
 const isUpload = (media: Exclude<Media, null>): media is UploadInput => 'blob' in media
@@ -36,6 +35,8 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
   function ProfileEditor({ heard, onBusyChange, onReadyChange }, ref) {
     const [bio, setBio] = useState('')
     const [intro, setIntro] = useState<Media>(null)
+    // Animated avatars are retired: there is no way to add, show or remove one any more, but an
+    // existing stored animation is carried through unchanged on save so no profile data is lost.
     const [animation, setAnimation] = useState<Media>(null)
     const [share, setShare] = useState(false)
     const [loaded, setLoaded] = useState(false)
@@ -215,28 +216,6 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
                     }}
                   >
                     Remove intro video
-                  </button>
-                </>
-              )}
-              <AvatarGenerator
-                heard={heard}
-                onChoose={(media) => {
-                  setAnimation(media)
-                  setDirty(true)
-                }}
-              />
-              {animation && (
-                <>
-                  <MediaPreview heard={heard} media={animation} />
-                  <button
-                    type="button"
-                    className="text-sm underline"
-                    onClick={() => {
-                      setAnimation(null)
-                      setDirty(true)
-                    }}
-                  >
-                    Remove animated avatar
                   </button>
                 </>
               )}

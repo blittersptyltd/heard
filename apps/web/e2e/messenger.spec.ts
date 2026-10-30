@@ -167,6 +167,20 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
   await expect(ben.getByRole('complementary', { name: 'Profile' })).toBeVisible()
   await ben.screenshot({ path: '/tmp/heard-messenger-1440.png' })
   await expectCompactComposer(ben)
+  // Keyboard focus shows a clear 2px ring, light and dark.
+  for (const [scheme, colour] of [
+    ['light', 'rgb(79, 70, 229)'],
+    ['dark', 'rgb(165, 180, 252)'],
+  ] as const) {
+    await ben.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+    await ben.getByRole('textbox', { name: 'Message', exact: true }).focus()
+    await ben.keyboard.press('Tab')
+    const emojiButton = ben.getByRole('button', { name: 'Add emoji' })
+    await expect(emojiButton).toBeFocused()
+    await expect(emojiButton).toHaveCSS('outline-width', '2px')
+    await expect(emojiButton).toHaveCSS('outline-color', colour)
+  }
+  await ben.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   // Desktop: the panel's avatar and name open the full profile.
   await ben
     .getByTestId('profile-panel')

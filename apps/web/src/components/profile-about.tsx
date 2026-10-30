@@ -15,78 +15,6 @@ import {
 import { AttachmentVideo } from './attachment-video'
 import { Avatar } from './person'
 import { handleOf } from '@/lib/client/profile'
-import { downloadAttachment, type Attachment } from '@heard/core'
-
-/** A local decrypted URL is released when leaving this profile. */
-export function AnimatedAvatar({
-  heard,
-  attachment,
-  fallback,
-}: {
-  heard: HeardClient
-  attachment: Attachment
-  fallback: React.ReactNode
-}) {
-  const [source] = useState(attachment)
-  const [url, setUrl] = useState<string | null>(null)
-  const [playing, setPlaying] = useState(false)
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const stop = () => {
-      if (query.matches) setPlaying(false)
-    }
-    query.addEventListener('change', stop)
-    return () => query.removeEventListener('change', stop)
-  }, [])
-  useEffect(() => {
-    if (!playing) return
-    let active = true
-    let objectUrl: string | undefined
-    async function load() {
-      try {
-        const blob = await downloadAttachment(heard.matrix, source)
-        if (!active) return
-        objectUrl = URL.createObjectURL(blob)
-        setUrl(objectUrl)
-      } catch {
-        if (active) setPlaying(false)
-      }
-    }
-    void load()
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-      setUrl(null)
-    }
-  }, [heard, source, playing])
-  return (
-    <div className="relative shrink-0 rounded-full">
-      {url && playing ? (
-        <video
-          src={url}
-          muted
-          loop
-          autoPlay
-          playsInline
-          aria-label="Animated avatar"
-          className="h-18 w-18 rounded-full object-cover"
-          onError={() => setPlaying(false)}
-        />
-      ) : (
-        fallback
-      )}
-      <button
-        type="button"
-        aria-label={playing ? 'Pause animated avatar' : 'Play animated avatar'}
-        aria-pressed={playing}
-        className="absolute right-0 bottom-0 min-h-6 min-w-6 rounded-full bg-black px-1.5 text-xs text-white"
-        onClick={() => setPlaying(!playing)}
-      >
-        {playing ? 'Ⅱ' : '▶'}
-      </button>
-    </div>
-  )
-}
 
 export const INTRODUCTION_KEY_MISSING =
   "This introduction is encrypted and this device doesn't have the key yet."
@@ -113,7 +41,7 @@ export function ProfileAbout({
   nameHref?: string
   /**
    * Avatar and name together become one link to this profile. The avatar is then a plain
-   * picture (no enlarge or animation controls) so there are no buttons inside the link.
+   * picture (no enlarge control) so there are no buttons inside the link.
    */
   profileHref?: string
   fallbackBio?: string
@@ -169,18 +97,9 @@ export function ProfileAbout({
       bio={details.bio || fallbackBio}
       bioClassName={compactBio ? 'line-clamp-3' : undefined}
       avatar={
-        profileHref ? (
-          <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} />
-        ) : details.animation ? (
-          <AnimatedAvatar
-            key={details.animation.file?.url ?? details.animation.url}
-            heard={heard}
-            attachment={details.animation}
-            fallback={<Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge />}
-          />
-        ) : (
-          <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge />
-        )
+        // Avatars are always a still photo. Inside the profile link it is a plain picture so
+        // there is no button within the link; elsewhere it can be enlarged.
+        <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge={!profileHref} />
       }
     >
       {details.intro && (
