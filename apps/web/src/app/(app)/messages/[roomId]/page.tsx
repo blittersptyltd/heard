@@ -14,7 +14,7 @@ import {
 import { AiDmNotice } from '@/components/ai-dm-notice'
 import { ConversationProfilePanel } from '@/components/conversation-profile-panel'
 import { DmParticipantHeading } from '@/components/dm-participant-heading'
-import { GroupAvatar } from '@/components/group-avatar'
+import { GroupChatHeading } from '@/components/group-chat-heading'
 import { GroupChatPanel } from '@/components/group-chat-panel'
 import { MessengerPanel, MessengerThread } from '@/components/messenger-layout'
 import { RoomChat } from '@/components/room-chat'
@@ -179,35 +179,18 @@ function Conversation() {
                   panelId={PANEL_ID}
                 />
               ) : chat ? (
-                <button
-                  type="button"
-                  data-testid="group-chat-heading"
-                  onClick={(event) => {
+                <GroupChatHeading
+                  heard={heard}
+                  title={title}
+                  avatarMxc={room?.getMxcAvatarUrl() ?? null}
+                  others={others}
+                  open={open}
+                  panelId={PANEL_ID}
+                  onToggle={(event) => {
                     opener.current = event.currentTarget
                     setOpen(!open)
                   }}
-                  aria-expanded={open}
-                  aria-controls={PANEL_ID}
-                  aria-label={`Show group details: ${title}`}
-                  className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-3 rounded-xl pr-3 text-left hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  <GroupAvatar
-                    heard={heard}
-                    mxc={room?.getMxcAvatarUrl() ?? null}
-                    name={title}
-                    members={others.map((m) => ({
-                      userId: m.userId,
-                      name: m.displayName ?? m.userId,
-                    }))}
-                    size={40}
-                  />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{title}</span>
-                    <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
-                      {others.map((m) => m.displayName ?? m.userId).join(', ') || 'Only you'}
-                    </span>
-                  </span>
-                </button>
+                />
               ) : (
                 <span className="text-lg font-semibold">{title}</span>
               )}

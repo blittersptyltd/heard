@@ -126,7 +126,14 @@ export function GroupMemberPicker({
                   userId={contact.userId}
                   size={40}
                 />
-                <span className="min-w-0 flex-1 truncate">{contact.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{contact.name}</span>
+                  {contact.handle && (
+                    <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
+                      {contact.handle}
+                    </span>
+                  )}
+                </span>
                 {contact.isAgent && <AiTag testId="contact-agent" />}
               </label>
             </li>

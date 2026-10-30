@@ -28,8 +28,9 @@ const salem: MentionOption = {
 }
 const ME = '@braddown:heardme.app'
 
-function member(userId: string, name: string) {
-  return { userId, name, getMxcAvatarUrl: () => undefined }
+// `name` is Matrix's room-disambiguated name; `rawDisplayName` is what the person chose.
+function member(userId: string, name: string, disambiguated = name) {
+  return { userId, name: disambiguated, rawDisplayName: name, getMxcAvatarUrl: () => undefined }
 }
 
 describe('local candidates', () => {
@@ -52,7 +53,9 @@ describe('local candidates', () => {
           },
           {
             getMyMembership: () => 'join',
-            getJoinedMembers: () => [member(salem.userId, 'Salem Silva')],
+            getJoinedMembers: () => [
+              member(salem.userId, 'Salem Silva', `Salem Silva (${salem.userId})`),
+            ],
           },
         ],
       },

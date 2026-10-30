@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { HeardClient } from '@heard/core'
-import { agentCapReached, filterContacts, messageContacts, type Contact } from './group-chat'
+import {
+  agentCapReached,
+  filterContacts,
+  groupChatSubtitle,
+  messageContacts,
+  withClashHandles,
+  type Contact,
+} from './group-chat'
 
 function heardWith() {
   return {
@@ -49,5 +56,37 @@ describe('agentCapReached', () => {
       agentCapReached(all, new Set(['@p:x', ...agents.slice(0, 7).map((a) => a.userId)])),
     ).toBe(false)
     expect(agentCapReached(all, new Set(agents.slice(0, 8).map((a) => a.userId)))).toBe(true)
+  })
+})
+
+describe('withClashHandles', () => {
+  it('adds the handle only to contacts whose names clash', () => {
+    const out = withClashHandles([
+      { userId: '@ai.salem_silva:x', name: 'Salem Silva', avatarMxc: null, isAgent: true },
+      { userId: '@salem:x', name: 'salem silva ', avatarMxc: null, isAgent: false },
+      { userId: '@ann:x', name: 'Ann', avatarMxc: null, isAgent: false },
+    ])
+    expect(out.map((c) => c.handle)).toEqual(['@ai.salem_silva', '@salem', undefined])
+  })
+})
+
+describe('groupChatSubtitle', () => {
+  const kirra = { userId: '@ai.kirra:x', displayName: 'Kirra Walsh' }
+  const salem = { userId: '@ai.salem:x', displayName: 'Salem Silva' }
+  it('names who has not joined yet', () => {
+    expect(
+      groupChatSubtitle([
+        { ...kirra, membership: 'invite' },
+        { ...salem, membership: 'invite' },
+      ]),
+    ).toBe('Waiting for Kirra Walsh, Salem Silva to join')
+    expect(
+      groupChatSubtitle([
+        { ...salem, membership: 'join' },
+        { ...kirra, membership: 'invite' },
+      ]),
+    ).toBe('Salem Silva · Waiting for Kirra Walsh to join')
+    expect(groupChatSubtitle([{ ...salem, membership: 'join' }])).toBe('Salem Silva')
+    expect(groupChatSubtitle([])).toBe('Only you')
   })
 })

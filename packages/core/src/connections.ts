@@ -63,11 +63,21 @@ export interface ConnectionActivity {
 
 export type ProfileRelation = 'self' | 'connected' | 'requested' | 'invited' | 'none'
 
+/**
+ * The name a member chose, without Matrix's room-level disambiguation. `member.name` turns two
+ * members with the same display name into "Salem Silva (@salem:heardme.app)"; lists that need to
+ * tell them apart show the handle separately instead.
+ */
+export function memberDisplayName(member: RoomMember): string | null {
+  const raw = member.rawDisplayName?.trim()
+  return raw && raw !== member.userId ? raw : null
+}
+
 function memberToPerson(member: RoomMember): {
   displayName: string | null
   avatarUrl: string | null
 } {
-  return { displayName: member.name || null, avatarUrl: member.getMxcAvatarUrl() ?? null }
+  return { displayName: memberDisplayName(member), avatarUrl: member.getMxcAvatarUrl() ?? null }
 }
 
 /** Profile rooms of other people that we have joined. */
@@ -127,7 +137,7 @@ export function connections(client: MatrixClient): Connection[] {
     else
       byUser.set(owner, {
         userId: owner,
-        displayName: member?.name ?? null,
+        displayName: member ? memberDisplayName(member) : null,
         avatarUrl: member?.getMxcAvatarUrl() ?? null,
         theirProfileRoomId: room.roomId,
         inOurProfile: false,

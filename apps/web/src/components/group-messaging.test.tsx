@@ -74,6 +74,40 @@ describe('GroupMemberPicker', () => {
     expect(picked).toContain('<span class="sr-only">Remove </span>Ann')
   })
 
+  it('shows the handle as a second line only for contacts whose names clash', () => {
+    const html = renderToStaticMarkup(
+      createElement(GroupMemberPicker, {
+        heard: null,
+        contacts: [
+          {
+            userId: '@ai.salem_silva:x',
+            name: 'Salem Silva',
+            avatarMxc: null,
+            isAgent: true,
+            handle: '@ai.salem_silva',
+          },
+          {
+            userId: '@salem:x',
+            name: 'Salem Silva',
+            avatarMxc: null,
+            isAgent: false,
+            handle: '@salem',
+          },
+          { userId: '@ann:x', name: 'Ann', avatarMxc: null, isAgent: false },
+        ],
+        selected: new Set<string>(),
+        onToggle: noop,
+        query: '',
+        onQuery: noop,
+        searchId: 's',
+      }),
+    )
+    expect(html).toContain('>@ai.salem_silva</span>')
+    expect(html).toContain('>@salem</span>')
+    expect(html).not.toContain('(@')
+    expect(html).not.toContain('>@ann</span>')
+  })
+
   it('disables further agents at the cap and says why', () => {
     const agents: Contact[] = Array.from({ length: 9 }, (_, i) => ({
       userId: `@ai.a${i}:x`,

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { localpart, type HeardClient } from '@heard/core'
+import { localpart, memberDisplayName, type HeardClient } from '@heard/core'
 import { searchAi } from '@/lib/client/ai-directory'
 
 export interface MentionOption {
@@ -57,7 +57,7 @@ export function localMentionCandidates(
       if (member.userId === heard.userId || byId.has(member.userId)) continue
       const option = {
         userId: member.userId,
-        name: member.name?.trim() || localpart(member.userId),
+        name: memberDisplayName(member) || localpart(member.userId),
         avatarUrl: member.getMxcAvatarUrl() ?? null,
       }
       if (matchesMention(option, query)) byId.set(member.userId, option)
