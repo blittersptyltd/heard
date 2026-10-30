@@ -245,7 +245,7 @@ for (const clip of [
   })
 }
 
-test('profile introduction: encrypted video, explicit public sharing and a still avatar only', async ({
+test('profile introduction: encrypted video, explicit public sharing and an enlargeable profile photo', async ({
   browser,
 }) => {
   const stamp = Date.now().toString(36)
@@ -279,16 +279,10 @@ test('profile introduction: encrypted video, explicit public sharing and a still
     .getByLabel('Choose intro video')
     .setInputFiles({ name: 'intro.webm', mimeType: 'video/webm', buffer: VIDEO })
   await expect(owner.getByRole('button', { name: 'Remove intro video' })).toBeVisible()
-  // Animated avatars are retired: no generator, preview or remove control in settings.
-  await expect(owner.getByText('Animate my avatar')).toHaveCount(0)
-  await expect(owner.getByRole('button', { name: 'Generate animation' })).toHaveCount(0)
-  await expect(owner.getByRole('button', { name: 'Remove animated avatar' })).toHaveCount(0)
   await owner.getByRole('button', { name: 'Save profile', exact: true }).click()
   await expect(owner.getByRole('status')).toHaveText('Profile saved.', { timeout: 30_000 })
   await owner.goto(`/u/${username}`)
   await expect(owner.getByTestId('profile-bio')).toHaveText('A little about me. I love the ocean.')
-  // The avatar is a still photo with no play/pause control.
-  await expect(owner.getByRole('button', { name: /animated avatar/i })).toHaveCount(0)
   await expect(owner.getByRole('button', { name: 'Enlarge profile photo' })).toBeVisible()
   await owner.getByRole('button', { name: 'Play video', exact: true }).click()
   await expect(owner.locator('video[aria-label="Video player"]')).toHaveJSProperty('readyState', 4)

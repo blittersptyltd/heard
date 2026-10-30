@@ -73,7 +73,7 @@ it('public introduction accepts only owner content without private media keys', 
   const event = {
     type: 'au.heard.profile_details',
     sender: '@alice:local',
-    content: { version: 1, bio: 'Hello', intro: null, animation: null },
+    content: { version: 1, bio: 'Hello', intro: null },
   }
   expect(publicProfileDetails(event, '@alice:local').bio).toBe('Hello')
   expect(publicProfileDetails({ ...event, sender: '@bob:local' }, '@alice:local').bio).toBe('')

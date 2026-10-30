@@ -43,7 +43,7 @@ describe('ConversationProfilePanel', () => {
     expect(html).toContain('aria-label="View profile: Ann"')
     expect(html).toContain('data-testid="profile-link"')
     expect(html).not.toContain('>View profile<')
-    // Nothing interactive inside the link (no enlarge or animation buttons).
+    // Nothing interactive inside the link (no enlarge button).
     const link = html.slice(html.indexOf('data-testid="profile-link"'), html.indexOf('</a>'))
     expect(link).not.toContain('<button')
     expect(link).toContain('data-testid="profile-name"')
