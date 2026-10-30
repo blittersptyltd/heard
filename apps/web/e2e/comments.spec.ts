@@ -253,7 +253,10 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     await desktopComment.getByRole('textbox', { name: 'Edit comment' }).press('Escape')
     await expect(desktopComment.getByRole('textbox', { name: 'Edit comment' })).toHaveCount(0)
     await expect(panel).toBeVisible()
-    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    // No Close button: the card that opened the column closes it again.
+    await expect(panel.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0)
+    await ivy.getByRole('button', { name: 'Open comments', exact: true }).first().click()
+    await expect(panel).toHaveCount(0)
   }
   await ivy.setViewportSize({ width: 390, height: 844 })
   await hal.goto('/home')
@@ -358,7 +361,8 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
     await hal.screenshot({ path: `/tmp/heard-comment-mention-${width}.png` })
     await dialog.getByRole('combobox').press('Escape')
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await hal.getByRole('button', { name: 'Open comments', exact: true }).first().click()
+    await expect(dialog).toHaveCount(0)
   }
   await hal.context().close()
   await ivy.context().close()
