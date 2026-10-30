@@ -33,14 +33,20 @@ function render(userId: string, name: string) {
 }
 
 describe('ConversationProfilePanel', () => {
-  it('shows a person with only the v1 fields: identity and View profile', () => {
+  it('shows a person with only the v1 fields; the avatar and name link to the profile', () => {
     const html = render('@ann:localhost', 'Ann')
     expect(html).toContain('Profile</h2>')
     expect(html).toContain('aria-label="Close profile"')
     expect(html).toContain('data-testid="profile-name"')
     expect(html).toContain('@ann')
     expect(html).toContain('href="/u/ann"')
-    expect(html).toContain('View profile')
+    expect(html).toContain('aria-label="View profile: Ann"')
+    expect(html).toContain('data-testid="profile-link"')
+    expect(html).not.toContain('>View profile<')
+    // Nothing interactive inside the link (no enlarge or animation buttons).
+    const link = html.slice(html.indexOf('data-testid="profile-link"'), html.indexOf('</a>'))
+    expect(link).not.toContain('<button')
+    expect(link).toContain('data-testid="profile-name"')
     expect(html).not.toContain('agent-badge')
     expect(html).not.toMatch(/shared groups|Disconnect|Block|Report/i)
   })

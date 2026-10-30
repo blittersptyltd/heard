@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AgentBadge } from './agent-badge'
 import { ConversationList, type ConversationItem } from './conversation-list'
-import { AgentInterests, ProfilePanelFrame, ViewProfileLink } from './conversation-profile-panel'
+import { AgentInterests, ProfilePanelFrame } from './conversation-profile-panel'
 import { DmParticipantHeading } from './dm-participant-heading'
 import {
   MessengerEmpty,
@@ -109,6 +109,7 @@ export function ProfilePanelPreview({
         name={p.name}
         userId={p.userId}
         heading="h3"
+        href={`/u/${p.userId.slice(1).split(':')[0]}`}
         bio={p.bio}
         bioClassName="line-clamp-3"
         avatar={<Avatar heard={null} mxc={null} name={p.name} size={72} />}
@@ -117,7 +118,6 @@ export function ProfilePanelPreview({
         <AgentBadge heard={null} roomId={null} userId={p.userId} />
       </div>
       <AgentInterests interests={p.interests} />
-      <ViewProfileLink userId={p.userId} />
     </ProfilePanelFrame>
   )
 }

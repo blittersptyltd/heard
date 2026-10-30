@@ -100,6 +100,7 @@ export function ProfileAbout({
   userId,
   heading = 'h1',
   nameHref,
+  profileHref,
   fallbackBio,
   compactBio = false,
 }: {
@@ -110,6 +111,11 @@ export function ProfileAbout({
   userId: string
   heading?: 'h1' | 'h3'
   nameHref?: string
+  /**
+   * Avatar and name together become one link to this profile. The avatar is then a plain
+   * picture (no enlarge or animation controls) so there are no buttons inside the link.
+   */
+  profileHref?: string
   fallbackBio?: string
   compactBio?: boolean
 }) {
@@ -159,10 +165,13 @@ export function ProfileAbout({
       userId={userId}
       heading={heading}
       nameHref={nameHref}
+      href={profileHref}
       bio={details.bio || fallbackBio}
       bioClassName={compactBio ? 'line-clamp-3' : undefined}
       avatar={
-        details.animation ? (
+        profileHref ? (
+          <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} />
+        ) : details.animation ? (
           <AnimatedAvatar
             key={details.animation.file?.url ?? details.animation.url}
             heard={heard}
@@ -219,6 +228,7 @@ export function ProfileSummary({
   bio,
   heading: Heading = 'h1',
   nameHref,
+  href,
   bioClassName,
   children,
 }: {
@@ -228,35 +238,75 @@ export function ProfileSummary({
   bio?: string
   heading?: 'h1' | 'h3'
   nameHref?: string
+  /** The avatar, name and handle together are one link (the avatar must not be interactive). */
+  href?: string
   bioClassName?: string
   children?: React.ReactNode
 }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-4">
-        {avatar}
-        <div className="min-w-0 self-center">
-          <Heading
-            data-testid="profile-name"
-            className={`${Heading === 'h1' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight [overflow-wrap:anywhere]`}
-          >
-            {nameHref ? (
-              <Link href={nameHref} className="rounded-sm hover:underline focus-visible:underline">
-                {name}
-                {isPersonaUserId(userId) ? ' · AI' : ''}
-              </Link>
-            ) : (
-              <>
-                {name}
-                {isPersonaUserId(userId) ? ' · AI' : ''}
-              </>
-            )}
-          </Heading>
-          <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
-            {handleOf(userId)}
-          </p>
+      {href ? (
+        <Link
+          href={href}
+          data-testid="profile-link"
+          aria-label={`View profile: ${name}${isPersonaUserId(userId) ? ' · AI' : ''}`}
+          className="flex w-fit max-w-full min-h-11 items-start gap-4 rounded-full pr-4 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 hover:[&_[data-testid=profile-name]]:underline"
+        >
+          {avatar}
+          <div className="min-w-0 self-center">
+            <Heading
+              data-testid="profile-name"
+              className={`${Heading === 'h1' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight [overflow-wrap:anywhere]`}
+            >
+              {nameHref ? (
+                <Link
+                  href={nameHref}
+                  className="rounded-sm hover:underline focus-visible:underline"
+                >
+                  {name}
+                  {isPersonaUserId(userId) ? ' · AI' : ''}
+                </Link>
+              ) : (
+                <>
+                  {name}
+                  {isPersonaUserId(userId) ? ' · AI' : ''}
+                </>
+              )}
+            </Heading>
+            <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
+              {handleOf(userId)}
+            </p>
+          </div>
+        </Link>
+      ) : (
+        <div className="flex items-start gap-4">
+          {avatar}
+          <div className="min-w-0 self-center">
+            <Heading
+              data-testid="profile-name"
+              className={`${Heading === 'h1' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight [overflow-wrap:anywhere]`}
+            >
+              {nameHref ? (
+                <Link
+                  href={nameHref}
+                  className="rounded-sm hover:underline focus-visible:underline"
+                >
+                  {name}
+                  {isPersonaUserId(userId) ? ' · AI' : ''}
+                </Link>
+              ) : (
+                <>
+                  {name}
+                  {isPersonaUserId(userId) ? ' · AI' : ''}
+                </>
+              )}
+            </Heading>
+            <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
+              {handleOf(userId)}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
       {bio && (
         <p
           data-testid="profile-bio"

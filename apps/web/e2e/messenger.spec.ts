@@ -53,6 +53,30 @@ async function swipe(page: Page, fromX: number, toX: number, y: number, on?: Loc
 
 const PANEL_KEY = 'heard.messages.profilePanel'
 
+/**
+ * Send sits beside the field (not a full-width bar below it), the emoji button sits inside the
+ * field's right edge, and attach stays outside the field.
+ */
+async function expectCompactComposer(page: Page) {
+  const compose = page.getByRole('form', { name: 'Compose' })
+  const field = (await compose
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .boundingBox())!
+  const send = (await compose.getByRole('button', { name: 'Send' }).boundingBox())!
+  const emoji = (await compose.getByRole('button', { name: 'Add emoji' }).boundingBox())!
+  const attach = (await compose
+    .getByRole('button', { name: 'Attach photo or video' })
+    .boundingBox())!
+  expect(Math.abs(send.y + send.height / 2 - (field.y + field.height / 2))).toBeLessThan(4)
+  expect(send.x).toBeGreaterThan(field.x + field.width)
+  expect(send.width).toBeLessThan(160)
+  expect(emoji.x).toBeGreaterThan(field.x)
+  expect(emoji.x + emoji.width).toBeLessThanOrEqual(field.x + field.width)
+  expect(emoji.y).toBeGreaterThanOrEqual(field.y)
+  expect(emoji.y + emoji.height).toBeLessThanOrEqual(field.y + field.height)
+  expect(attach.x).toBeGreaterThanOrEqual(field.x + field.width)
+}
+
 test('messenger: list beside chat, profile panel per width, phone swipe and old links', async ({
   browser,
 }) => {
@@ -92,9 +116,17 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
   await expect(ben.getByTestId('profile-panel')).toBeVisible()
   await expect(ben).toHaveURL(/\?panel=profile$/)
   await expect(ben.getByTestId('profile-panel').getByTestId('profile-name')).toContainText('Ann')
+  // The avatar and name are the link to the full profile; there is no separate button.
+  const panelLink = ben
+    .getByTestId('profile-panel')
+    .getByRole('link', { name: 'View profile: Ann', exact: true })
+  await expect(panelLink).toHaveAttribute('href', `/u/mann_${stamp}`)
+  await expect(panelLink.getByTestId('profile-name')).toContainText('Ann')
+  await expect(panelLink.locator('button')).toHaveCount(0)
+  expect((await panelLink.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await expect(
-    ben.getByTestId('profile-panel').getByRole('link', { name: 'View profile' }),
-  ).toHaveAttribute('href', `/u/mann_${stamp}`)
+    ben.getByTestId('profile-panel').getByText('View profile', { exact: true }),
+  ).toHaveCount(0)
   await expect(ben.getByRole('heading', { name: 'Profile', level: 2 })).toBeFocused()
 
   // System back closes the panel first, staying in the chat.
@@ -134,6 +166,15 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
   await expect(ben.getByTestId('profile-panel')).toBeVisible()
   await expect(ben.getByRole('complementary', { name: 'Profile' })).toBeVisible()
   await ben.screenshot({ path: '/tmp/heard-messenger-1440.png' })
+  await expectCompactComposer(ben)
+  // Desktop: the panel's avatar and name open the full profile.
+  await ben
+    .getByTestId('profile-panel')
+    .getByRole('link', { name: 'View profile: Ann', exact: true })
+    .click()
+  await expect(ben).toHaveURL(new RegExp(`/u/mann_${stamp}$`))
+  await ben.goBack()
+  await expect(ben.getByTestId('messages')).toBeVisible({ timeout: 30_000 })
 
   // 1280px: closed by default; the toggle opens it and the choice survives a reload.
   await ben.setViewportSize({ width: 1280, height: 900 })
@@ -176,6 +217,7 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
       expect(await ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
+      if (path === conversation) await expectCompactComposer(ben)
       await ben.screenshot({
         path: `/tmp/heard-messenger-${path === '/messages' ? 'list' : 'chat'}-${width}.png`,
       })
