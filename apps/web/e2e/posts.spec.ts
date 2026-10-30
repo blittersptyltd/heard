@@ -137,6 +137,8 @@ test('post cards resize and profile history retries a failed request', async ({ 
       await page.screenshot({ path: '/tmp/heard-tile-focus.png', fullPage: true })
     await page.keyboard.press('Escape')
     await expect(desktopFocus).toHaveCount(0)
+    // Focus returns to the card that opened the column.
+    await expect(cards.first().getByRole('button', { name: /^Open post:/ })).toBeFocused()
 
     await page.setViewportSize({ width: 390, height: 844 })
     await expect
@@ -259,7 +261,12 @@ test('home shows only posts, opens composing from the profile card, and scrolls 
   await expect(cards.last().getByTestId('image-carousel-count')).toHaveText('1 / 2')
   await cards.first().locator('.mobile-post-copy').click()
   await expect(page.getByTestId('focused-post')).toContainText('THE END.')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  // The selected card toggles the column closed; there is no frame, label or Close button.
+  await expect(page.locator('#post-focus').getByRole('heading', { name: 'Post' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: '/tmp/heard-post-focus-frameless.png' })
+  await cards.first().locator('.mobile-post-copy').click()
+  await expect(page.getByTestId('focused-post')).toHaveCount(0)
   await page.screenshot({ path: '/tmp/heard-home-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(cards.first().getByTestId('inline-post')).toContainText(longPost)
@@ -394,7 +401,8 @@ test('link previews load automatically, stay separated and survive encrypted rel
     'Example preview',
   )
   await expect(page.locator('#post-focus')).not.toContainText('https://example.com/')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByTestId('posts').locator('.mobile-post-copy').click()
+  await expect(page.locator('#post-focus')).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   const feedCard = page.getByTestId('posts').getByTestId('inline-post')
   await feedCard.scrollIntoViewIfNeeded()
@@ -635,7 +643,14 @@ test('detail photo opens centered full-size viewer and closes without losing the
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     const post = page.getByTestId(width < 1024 ? 'inline-post' : 'focused-post')
-    if (width >= 1024 && !(await post.isVisible())) {
+    // The card toggles the column, so only open it once the wide layout has settled.
+    if (
+      width >= 1024 &&
+      !(await post.waitFor({ timeout: 3_000 }).then(
+        () => true,
+        () => false,
+      ))
+    ) {
       await page.getByTestId('posts').locator('.mobile-post-copy').click()
     }
     if (width < 1024) {
@@ -726,7 +741,17 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
       await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
       await expect(focus.getByLabel('Edit post text')).toHaveCount(0)
       await expect(focus).toContainText('A post for my page, edited')
-      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      await page
+        .getByTestId('post')
+        .getByRole('button', { name: /^Close post:/ })
+        .press('Enter')
+      await expect(focus).toHaveCount(0)
+      await expect(
+        page
+          .getByTestId('post')
+          .getByRole('button', { name: /^Open post:/ })
+          .first(),
+      ).toBeFocused()
     } else {
       const inline = page.getByTestId('inline-post')
       await expect(inline).toContainText('A post for my page, edited')

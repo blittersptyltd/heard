@@ -173,6 +173,8 @@ export function PostList({
               allowEngagement={allowEngagement}
               allowEdit={allowEdit}
               onOpen={(button) => {
+                // The selected card is the panel's close control: tapping it again closes.
+                if (post.eventId === selectedId) return close()
                 trigger.current = button
                 setSelectedId(post.eventId)
               }}
@@ -254,7 +256,11 @@ function PostTile({
             <button
               type="button"
               className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-              aria-label={`Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`}
+              aria-label={
+                selected
+                  ? `Close post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+                  : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+              }
               aria-expanded={selected}
               aria-controls={selected ? 'post-focus' : undefined}
               onClick={(event) => onOpen(event.currentTarget)}
@@ -362,7 +368,9 @@ function FeedPost({
         type="button"
         className="feed-open sr-only"
         aria-label={
-          mobile ? 'Read post' : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+          mobile
+            ? 'Read post'
+            : `${selected ? 'Close' : 'Open'} post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
         }
         aria-expanded={selected}
         aria-controls={selected ? 'post-focus' : undefined}
@@ -487,6 +495,8 @@ function PostFocus({
     const dialog = panel.current
     if (!dialog) return
     dialog.show()
+    // No title bar: focus lands on the panel itself, and Escape or the card closes it.
+    dialog.focus({ preventScroll: true })
     const escape = (event: KeyboardEvent) => {
       // The inline editor owns Escape, including when React and this listener share a root.
       if (
@@ -510,18 +520,17 @@ function PostFocus({
       ref={panel}
       id="post-focus"
       aria-label="Post details"
+      aria-describedby="post-focus-help"
+      tabIndex={-1}
       className="post-focus"
       onCancel={(event) => {
         event.preventDefault()
         onClose()
       }}
     >
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="font-semibold">Post</h2>
-        <button type="button" autoFocus onClick={onClose} className="rounded-full border px-4 py-2">
-          Close
-        </button>
-      </div>
+      <p id="post-focus-help" className="sr-only">
+        Press Escape, or select the post again, to close.
+      </p>
       <PostItem
         key={post.eventId}
         heard={heard}

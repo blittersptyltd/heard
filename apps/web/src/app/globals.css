@@ -198,8 +198,11 @@ body {
     top: 1.5rem;
     height: auto;
     max-height: calc(100dvh - 3rem);
-    border: 1px solid #e5e7eb;
-    border-radius: 1.25rem;
+    /* No frame of its own: the focused post card is the column. */
+    padding: 0;
+    background: transparent;
+    border-radius: 1rem;
+    outline: none;
   }
 }
 @media (min-width: 1440px) {
