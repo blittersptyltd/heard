@@ -9,6 +9,7 @@ import {
 } from 'matrix-js-sdk'
 import { z } from 'zod'
 import { roomPosts, toHeardPost, type HeardPost } from './posts.js'
+import { isGroupChat } from './group-chats.js'
 import { feedRooms } from './posts.js'
 import { timelineWithPending, toHeardMessage } from './timeline.js'
 import type { HeardMessage } from './client.js'
@@ -281,34 +282,27 @@ export async function toggleReaction(
   else await react(client, roomId, postId, key)
 }
 
-export type HeardNotification =
-  | {
-      kind: 'comment'
-      ts: number
-      roomId: string
-      postId: string
-      eventId: string
-      from: string
-      body: string
-    }
-  | {
-      kind: 'mention'
-      ts: number
-      roomId: string
-      postId: string | null
-      eventId: string
-      from: string
-      body: string
-    }
-  | {
-      kind: 'reaction'
-      ts: number
-      roomId: string
-      postId: string
-      eventId: string
-      from: string
-      body: string
-    }
+/**
+ * One Activity item. `postId` is the post a comment, reaction or comment mention belongs to.
+ * `targetId` is the post or message the activity is about (what was commented on, reacted to or
+ * replied to), so the client can quote it. Group chat items (`chat: true`) have no post.
+ */
+export type HeardNotification = {
+  ts: number
+  roomId: string
+  eventId: string
+  from: string
+  /** Comment or reply text, the reaction key, or the mentioning text. */
+  body: string
+  targetId: string | null
+  chat: boolean
+} & (
+  | { kind: 'comment'; postId: string }
+  | { kind: 'mention'; postId: string | null }
+  | { kind: 'reaction'; postId: string | null }
+  /** A reply in a Messages group chat to one of our messages. */
+  | { kind: 'reply'; postId: null }
+)
 
 export const NOTIFICATIONS_ACCOUNT_DATA = 'au.heard.notifications'
 
@@ -331,42 +325,52 @@ export function notifications(client: MatrixClient): HeardNotification[] {
     if (room.getMyMembership() === 'join') rooms.set(room.roomId, room)
 
   for (const room of rooms.values()) {
+    const chat = isGroupChat(room)
     const myPosts = new Map<string, HeardPost>()
     for (const post of roomPosts(room)) if (post.author === me) myPosts.set(post.eventId, post)
-    for (const event of room.getLiveTimeline().getEvents()) {
+    const events = room.getLiveTimeline().getEvents()
+    // In a group chat, what others react or reply to is one of our messages.
+    const myMessages = new Set(
+      chat
+        ? events
+            .filter((e) => e.getSender() === me && e.getType() === EventType.RoomMessage)
+            .map((e) => e.getId() ?? '')
+        : [],
+    )
+    const mine = (id: string | undefined): boolean =>
+      !!id && (chat ? myMessages.has(id) : myPosts.has(id))
+    for (const event of events) {
       const sender = event.getSender() ?? ''
       if (sender === me || event.isRedacted() || event.isDecryptionFailure()) continue
       // An edit updates its original comment; it is not another activity item.
       if (event.getOriginalContent()['m.relates_to']?.rel_type === RelationType.Replace) continue
       const relation = event.getRelation()
       const eventId = event.getId() ?? ''
+      const base = { ts: event.getTs(), roomId: room.roomId, eventId, from: sender, chat }
       if (
         event.getType() === EventType.Reaction &&
         relation?.rel_type === RelationType.Annotation &&
-        relation.event_id &&
-        myPosts.has(relation.event_id)
+        mine(relation.event_id)
       ) {
+        const target = relation.event_id!
         out.push({
+          ...base,
           kind: 'reaction',
-          ts: event.getTs(),
-          roomId: room.roomId,
-          postId: relation.event_id,
-          eventId,
-          from: sender,
+          postId: chat ? null : target,
+          targetId: target,
           body: relation.key ?? '',
         })
         continue
       }
-      if (event.getType() === HEARD_POST_EVENT_TYPE && mentionsMe(event, me)) {
+      if (!chat && event.getType() === HEARD_POST_EVENT_TYPE && mentionsMe(event, me)) {
         const post = toHeardPost(room, event)
         if (post) {
           out.push({
+            ...base,
             kind: 'mention',
             ts: post.ts,
-            roomId: room.roomId,
             postId: post.eventId,
-            eventId: post.eventId,
-            from: sender,
+            targetId: post.eventId,
             body: post.body,
           })
         }
@@ -374,27 +378,26 @@ export function notifications(client: MatrixClient): HeardNotification[] {
       }
       if (event.getType() !== EventType.RoomMessage) continue
       const body = event.getContent<{ body?: string }>().body ?? ''
-      const postId = relation?.rel_type === RelationType.Thread ? (relation.event_id ?? null) : null
+      const threadRoot =
+        relation?.rel_type === RelationType.Thread ? (relation.event_id ?? null) : null
+      const replyTo =
+        threadRoot ??
+        event.getContent<{ 'm.relates_to'?: { 'm.in_reply_to'?: { event_id?: string } } }>()[
+          'm.relates_to'
+        ]?.['m.in_reply_to']?.event_id ??
+        null
       if (mentionsMe(event, me)) {
         out.push({
+          ...base,
           kind: 'mention',
-          ts: event.getTs(),
-          roomId: room.roomId,
-          postId,
-          eventId,
-          from: sender,
+          postId: chat ? null : threadRoot,
+          targetId: chat ? (replyTo && mine(replyTo) ? replyTo : null) : threadRoot,
           body,
         })
-      } else if (postId && myPosts.has(postId)) {
-        out.push({
-          kind: 'comment',
-          ts: event.getTs(),
-          roomId: room.roomId,
-          postId,
-          eventId,
-          from: sender,
-          body,
-        })
+      } else if (chat && replyTo && mine(replyTo)) {
+        out.push({ ...base, kind: 'reply', postId: null, targetId: replyTo, body })
+      } else if (!chat && threadRoot && myPosts.has(threadRoot)) {
+        out.push({ ...base, kind: 'comment', postId: threadRoot, targetId: threadRoot, body })
       }
     }
   }

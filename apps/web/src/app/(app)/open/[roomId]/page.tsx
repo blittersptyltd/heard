@@ -2,7 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
-import { heardGroupState } from '@heard/core'
+import { heardGroupState, isGroupChat } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 
 /** A notification tap lands here; we route to the right screen for the room kind. */
@@ -18,7 +18,7 @@ export default function OpenRoomPage() {
     if (!room) return
     const kind = heardGroupState(room)?.kind
     router.replace(
-      kind === 'dm'
+      kind === 'dm' || isGroupChat(room)
         ? `/messages/${encodeURIComponent(roomId)}`
         : kind === 'shared'
           ? `/g/${encodeURIComponent(roomId)}`

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PhotoViewerDialog } from '@/components/post-images'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
+import { AiTag } from '@/components/ai-tag'
 
 export function Avatar({
   heard,
@@ -122,6 +123,8 @@ export function PersonRow({
   avatarUrl,
   children,
   href,
+  detail,
+  action,
 }: {
   heard: HeardClient | null
   userId: string
@@ -129,17 +132,46 @@ export function PersonRow({
   avatarUrl: string | null
   href?: string
   children?: React.ReactNode
+  /** Activity: what they did, after the name (and its AI tag), e.g. "replied in Crew to …". */
+  action?: string
+  /** Activity: a short quote of what they said, shown in place of the handle. */
+  detail?: string | null
 }) {
   const name = displayName ?? userId
   const content = (
     <>
       <Avatar heard={heard} mxc={avatarUrl} name={name} userId={userId} />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
+        <p
+          className={`font-medium ${action !== undefined ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate'}`}
+        >
           {name}
-          {isPersonaUserId(userId) ? ' · AI' : ''}
+          {action !== undefined ? (
+            <>
+              {isPersonaUserId(userId) ? (
+                <>
+                  {' '}
+                  <AiTag testId="activity-ai" />
+                </>
+              ) : null}{' '}
+              <span className="font-normal">{action}</span>
+            </>
+          ) : isPersonaUserId(userId) ? (
+            ' · AI'
+          ) : (
+            ''
+          )}
         </p>
-        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
+        {detail ? (
+          <p
+            className="line-clamp-2 text-sm text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300"
+            data-testid="activity-snippet"
+          >
+            {detail}
+          </p>
+        ) : (
+          <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
+        )}
       </div>
       {children}
     </>

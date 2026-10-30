@@ -2,7 +2,14 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { acceptGroupHistory, roomPosts, watchRoom, loadOlder, type HeardPost } from '@heard/core'
+import {
+  acceptGroupHistory,
+  isGroupChat,
+  roomPosts,
+  watchRoom,
+  loadOlder,
+  type HeardPost,
+} from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { requireGroupRules } from '@/lib/client/group-rules'
@@ -27,6 +34,13 @@ export default function GroupPage() {
   const [aboutOpen, setAboutOpen] = useState(false)
   const room = heard?.matrix.getRoom(roomId) ?? null
   const membership = room?.getMyMembership()
+  // A Messages group chat is a shared room too; it has no Groups page of its own.
+  const chat = room ? isGroupChat(room) : false
+  useEffect(() => {
+    if (!chat) return
+    const query = typeof window === 'undefined' ? '' : window.location.search
+    router.replace(`/messages/${encodeURIComponent(roomId)}${query}`)
+  }, [chat, roomId, router])
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -68,6 +82,12 @@ export default function GroupPage() {
     }
   }, [heard, room, roomId, membership])
   void version
+  if (chat)
+    return (
+      <main className="p-6 text-sm text-gray-500 lg:p-8" data-testid="opening-chat">
+        Opening the chat in Messages…
+      </main>
+    )
   /** The rules live in the collapsed About section; this opens it when they need accepting. */
   function rulesPrompt(text: string) {
     return (
