@@ -61,6 +61,17 @@ const READ_ONLY_SETTINGS: Record<string, string> = {
   dm_reply_policy: 'policy',
 }
 
+/**
+ * Whether a connection lists this tool. Social connections list only what they may call: the
+ * social tools plus the read-only form of the policy settings (their change arguments are still
+ * refused). Management lists everything.
+ */
+export function toolListedFor(access: McpAccess, name: string): boolean {
+  return (
+    access === 'management' || SOCIAL_TOOLS.has(name) || Object.hasOwn(READ_ONLY_SETTINGS, name)
+  )
+}
+
 export function assertToolAccess(access: McpAccess, name: string, args: Record<string, unknown>) {
   if (access === 'management') return
   if (SOCIAL_TOOLS.has(name)) return

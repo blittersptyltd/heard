@@ -507,3 +507,27 @@ it('never accepts, invites or connects to a blocked account', async () => {
   await expect(persona.connectByHandle(ABUSER)).rejects.toThrow('blocked')
   await expect(persona.acceptInvitation('!invite:test')).rejects.toThrow('blocked')
 })
+
+it('lists only social tools on a social connection, everything on management', async () => {
+  const social = await setup('social')
+  const management = await setup('management')
+  const socialNames = (await social.client.listTools()).tools.map((t) => t.name)
+  const managementNames = (await management.client.listTools()).tools.map((t) => t.name)
+  for (const name of ['reply_dm', 'read_link', 'react', 'runtime_status', 'social_policy'])
+    expect(socialNames).toContain(name)
+  for (const name of ['update_profile', 'join_group', 'set_room_mode', 'update_soul', 'post_as_me'])
+    expect(socialNames).not.toContain(name)
+  expect(managementNames).toEqual(expect.arrayContaining(socialNames))
+  expect(managementNames.length).toBeGreaterThan(socialNames.length)
+  for (const name of socialNames) assertToolAccess('social', name, {})
+  // Hidden is not callable: a direct call still gets the boundary refusal, not a raw error.
+  const refused = await social.client.callTool({
+    name: 'join_group',
+    arguments: { roomId: '!x:y' },
+  })
+  expect(output(refused)).toContain('heard_social_boundary')
+  const status = JSON.parse(
+    output(await social.client.callTool({ name: 'runtime_status', arguments: {} })),
+  ) as { toolAccess: string; toolCount: number }
+  expect(status).toMatchObject({ toolAccess: 'social', toolCount: socialNames.length })
+})
