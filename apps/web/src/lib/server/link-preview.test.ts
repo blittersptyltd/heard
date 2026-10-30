@@ -6,7 +6,10 @@ import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import {
   clearPreviewMemo,
+  describeFile,
   fetchPublic,
+  fileName,
+  formatBytes,
   getLinkPreview,
   memoised,
   parsePreview,
@@ -287,5 +290,117 @@ describe('memoised', () => {
     const failing = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue('ok')
     await expect(memoised('preview', '@a:x', 'https://slow.example', failing)).rejects.toThrow()
     await expect(memoised('preview', '@a:x', 'https://slow.example', failing)).resolves.toBe('ok')
+  })
+})
+
+describe('file links', () => {
+  it('describes a non-HTML answer from its headers without reading the body', async () => {
+    respond(
+      200,
+      {
+        'content-type': 'application/pdf',
+        'content-length': '2516582',
+        'content-disposition': `attachment; filename*=UTF-8''Annual%20report%20%F0%9F%93%88.pdf`,
+      },
+      '%PDF-1.7 secret contents',
+    )
+    const page = await fetchPublic('https://example.com/download?id=7')
+    expect(page.bytes.length).toBe(0)
+    expect(page.file).toEqual({
+      name: 'Annual report 📈.pdf',
+      type: 'application/pdf',
+      size: 2516582,
+    })
+  })
+
+  it('still refuses private addresses and failed responses for files', async () => {
+    vi.mocked(lookup).mockResolvedValueOnce([{ address: '10.0.0.5', family: 4 }] as never)
+    await expect(fetchPublic('https://intranet.example/report.pdf')).rejects.toThrow(
+      'private_address',
+    )
+    respond(404, { 'content-type': 'application/pdf' })
+    await expect(fetchPublic('https://example.com/missing.pdf')).rejects.toThrow(
+      'unsupported_response',
+    )
+  })
+
+  it('names files from the header, then the path, then the host, without control characters', () => {
+    const url = new URL('https://example.com/files/Q3%20plan.docx')
+    expect(fileName('inline; filename="budget.xlsx"', url)).toBe('budget.xlsx')
+    expect(fileName('attachment; filename=notes.txt', url)).toBe('notes.txt')
+    expect(fileName(undefined, url)).toBe('Q3 plan.docx')
+    expect(fileName('attachment; filename="../\u0007evil"', url)).toBe('.. evil')
+    expect(fileName(undefined, new URL('https://example.com/'))).toBe('example.com')
+  })
+
+  it('labels type and size for the card', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(2516582)).toBe('2.4 MB')
+    expect(describeFile({ name: 'a.pdf', type: 'application/pdf', size: 2516582 })).toBe(
+      'PDF · 2.4 MB',
+    )
+    expect(describeFile({ name: 'a.png', type: 'image/png' })).toBe('Image (PNG)')
+    expect(
+      describeFile({
+        name: 'a.docx',
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        size: 20480,
+      }),
+    ).toBe('Document · 20 KB')
+    expect(describeFile({ name: 'a.bin', type: 'application/octet-stream' })).toBe('File')
+  })
+
+  it('previews a file as a card; an image link gets its own safe thumbnail', async () => {
+    const png = await sharp({
+      create: { width: 40, height: 20, channels: 3, background: '#123456' },
+    })
+      .png()
+      .toBuffer()
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        bytes: Buffer.alloc(0),
+        type: 'application/pdf',
+        url: 'https://example.com/r.pdf',
+        file: { name: 'r.pdf', type: 'application/pdf', size: 1024 },
+      })
+      .mockResolvedValueOnce({
+        bytes: Buffer.alloc(0),
+        type: 'image/png',
+        url: 'https://example.com/grid.png',
+        file: { name: 'grid.png', type: 'image/png', size: png.length },
+      })
+      .mockResolvedValueOnce({ bytes: png, type: 'image/png', url: 'https://example.com/grid.png' })
+    expect(await getLinkPreview('https://example.com/r.pdf', fetcher)).toEqual({
+      url: 'https://example.com/r.pdf',
+      title: 'r.pdf',
+      description: 'PDF · 1.0 KB',
+    })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const image = await getLinkPreview('https://example.com/grid.png', fetcher)
+    expect(image.title).toBe('grid.png')
+    expect(image.image).toMatch(/^data:image\/webp;base64,/)
+    expect(fetcher).toHaveBeenLastCalledWith('https://example.com/grid.png', true)
+  })
+
+  it('tells agents a file is not readable and returns only its metadata', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce({
+      bytes: Buffer.alloc(0),
+      type: 'text/plain',
+      url: 'https://example.com/notes.txt',
+      file: { name: 'notes.txt', type: 'text/plain', size: 300 },
+    })
+    const result = await readLink('https://example.com/notes.txt', 8000, fetcher)
+    expect(result).toMatchObject({
+      readable: false,
+      text: '',
+      truncated: false,
+      totalCharacters: 0,
+      title: 'notes.txt',
+      description: 'Text file · 300 B',
+      file: { name: 'notes.txt', type: 'text/plain', size: 300 },
+    })
+    expect(result.note).toContain('does not read file contents')
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 })

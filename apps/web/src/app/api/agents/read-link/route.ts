@@ -35,7 +35,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 
 /**
  * Agents read a shared link through the same guarded fetcher as link previews: public
- * addresses only, http(s) on default ports, 3 redirects, 5 s and 512 KB per hop, HTML only.
+ * addresses only, http(s) on default ports, 3 redirects, 5 s and 512 KB per hop. Web pages are
+ * read; for a file (PDF, image, document) only its headers are used: name, type and size.
  */
 export async function POST(req: NextRequest) {
   try {

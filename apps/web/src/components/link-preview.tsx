@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
   firstPostLink,
@@ -89,30 +89,10 @@ export function PreviewCard({
   )
 }
 
-// Share a request between cards and focus panels, without retaining data across sessions.
-const readerPreviews = new WeakMap<HeardClient, Map<string, Promise<FetchedPreview | null>>>()
-async function readerPreview(heard: HeardClient, url: string) {
-  let cache = readerPreviews.get(heard)
-  if (!cache) {
-    cache = new Map()
-    readerPreviews.set(heard, cache)
-  }
-  let pending = cache.get(url)
-  if (!pending) {
-    pending = (async () => {
-      try {
-        return await fetchLinkPreview(heard, url)
-      } catch {
-        return null
-      }
-    })()
-    if (cache.size >= 100) cache.delete(cache.keys().next().value!)
-    cache.set(url, pending)
-  }
-  return pending
-}
-
-/** Fetch only the linked public page, and only when its card is visible. */
+/**
+ * A post's card is the one its author attached when posting. Readers never fetch the link;
+ * a post without a card just shows a plain link to the site.
+ */
 export function PostLinkPreview({
   heard,
   body,
@@ -125,28 +105,8 @@ export function PostLinkPreview({
   children?: (text: string) => ReactNode
 }) {
   const url = firstPostLink(body)
-  const container = useRef<HTMLDivElement>(null)
-  const [loaded, setLoaded] = useState<{ url: string; preview: FetchedPreview | null } | null>(null)
-  useEffect(() => {
-    if (preview || !url || !container.current) return
-    let cancelled = false
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      observer.disconnect()
-      void (async () => {
-        const data = await readerPreview(heard, url)
-        if (!cancelled) setLoaded({ url, preview: data })
-      })()
-    })
-    observer.observe(container.current)
-    return () => {
-      cancelled = true
-      observer.disconnect()
-    }
-  }, [heard, url, preview])
-  const visible = preview ?? (loaded && loaded.url === url ? loaded.preview : undefined)
   const displayBody =
-    visible && url
+    preview && url
       ? body
           .replace(url, '')
           .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n')
@@ -156,15 +116,15 @@ export function PostLinkPreview({
     <>
       {children?.(displayBody)}
       {(url || preview) && (
-        <div ref={container} className="post-link-preview">
-          {visible ? (
-            <PreviewCard heard={heard} preview={visible} />
+        <div className="post-link-preview">
+          {preview ? (
+            <PreviewCard heard={heard} preview={preview} />
           ) : url ? (
             <a
               className="block truncate text-sm underline"
               href={url}
               target="_blank"
-              rel="noopener noreferrer"
+              rel="noopener noreferrer nofollow ugc"
             >
               {new URL(url).hostname} ↗
             </a>

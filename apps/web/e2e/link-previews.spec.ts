@@ -2,9 +2,9 @@ import { devices, expect, test, type Browser, type Page } from '@playwright/test
 import { openProfileComposer, publishAndViewHome } from './posting'
 
 /**
- * Link previews in Messages and comments. The sender's client fetches the card (here a stubbed
- * /api/link-preview) and sends it inside the encrypted event; readers render it without asking
- * the preview endpoint or the third-party site for anything.
+ * Links in Messages and comments. Encrypted DMs never fetch a preview, so heard's server never
+ * sees their links. On comments the sender's client fetches the card (here a stubbed
+ * /api/link-preview) and sends it in the event; readers render it without fetching anything.
  */
 
 const SHOTS = process.env['HEARD_SHOTS_DIR'] ?? '/tmp'
@@ -70,7 +70,7 @@ async function stubPreviews(page: Page): Promise<{ count: () => number }> {
 
 for (const phone of [false, true]) {
   const label = phone ? 'phone' : 'desktop'
-  test(`DM link preview (${label}): dismissable composer card, encrypted card for the reader`, async ({
+  test(`DM links (${label}): encrypted chats never fetch or show a preview`, async ({
     browser,
   }) => {
     test.setTimeout(300_000)
@@ -85,65 +85,37 @@ for (const phone of [false, true]) {
     await expect(ben).toHaveURL(/\/messages\/./, { timeout: 30_000 })
     const roomId = decodeURIComponent(ben.url().split('/messages/')[1]?.split('?')[0] ?? '')
     const field = ben.getByRole('textbox', { name: 'Message', exact: true })
-    const body = `Look 👀 ${URL_SHARED} ${stamp}`
+    const body = `Look 👀 ${URL_SHARED} ✅ ${stamp}`
 
-    // Typing a link shows the card that will be sent; it can be removed before sending.
+    // Typing a link in an encrypted DM asks nobody for a preview: no card, no loading state.
     await field.fill(body)
-    const composer = ben.getByTestId('composer-link-preview')
-    await expect(composer).toContainText(CARD.title, { timeout: 15_000 })
+    await ben.waitForTimeout(1500)
+    await expect(ben.getByTestId('composer-link-preview')).toHaveCount(0)
+    await expect(ben.getByTestId('composer-link-preview-loading')).toHaveCount(0)
+    await expect(ben.getByTestId('composer-link-preview-failed')).toHaveCount(0)
     await ben.screenshot({ path: `${SHOTS}/e2e-${label}-dm-composer.png` })
-    const remove = composer.getByRole('button', { name: 'Remove preview' })
-    const box = (await remove.boundingBox())!
-    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44)
-    await remove.click()
-    await expect(composer).toHaveCount(0)
-    expect(benPreviews.count()).toBe(1)
     await ben.getByRole('button', { name: 'Send' }).click()
+    await expect(field).toHaveValue('')
     const sent = ben.getByTestId('messages').locator('li').filter({ hasText: stamp })
     await expect(sent).toHaveCount(1)
     await expect(sent.getByTestId('link-preview')).toHaveCount(0)
-    await expect(field).toHaveValue('')
+    // The link itself stays clickable, and the emoji around it stay whole.
+    await expect(sent.getByRole('link', { name: URL_SHARED })).toHaveAttribute('href', URL_SHARED)
+    await expect(sent).toContainText(`Look 👀 ${URL_SHARED} ✅`)
 
-    // A fresh draft with the same link fetches again; this time the card is sent.
-    const second = `Second try ${URL_SHARED} ✅ ${stamp}`
-    await field.fill(second)
-    await expect(composer).toContainText(CARD.title, { timeout: 15_000 })
-    await ben.getByRole('button', { name: 'Send' }).click()
-    await expect(field).toHaveValue('')
-    await expect(composer).toHaveCount(0)
-    const withCard = ben.getByTestId('messages').locator('li').filter({ hasText: 'Second try' })
-    await expect(withCard.getByTestId('link-preview')).toContainText(CARD.title, {
-      timeout: 30_000,
-    })
-    await expect(withCard.getByRole('link', { name: URL_SHARED })).toHaveAttribute(
-      'href',
-      URL_SHARED,
-    )
-    expect(benPreviews.count()).toBe(2)
-
-    // Ann reads the card from the encrypted event, including its decrypted thumbnail.
+    // Ann sees the same plain link and her client fetches nothing either.
     await ann.goto(`/messages/${encodeURIComponent(roomId)}`)
-    const received = ann.getByTestId('messages').locator('li').filter({ hasText: 'Second try' })
-    const card = received.getByTestId('link-preview')
-    await expect(card).toContainText(CARD.title, { timeout: 60_000 })
-    await expect(card).toContainText('example.com')
-    await expect(card).toHaveAttribute('href', URL_SHARED)
-    await expect(card).toHaveAttribute('target', '_blank')
-    await expect(card.locator('img')).toHaveJSProperty('complete', true, { timeout: 30_000 })
-    await expect
-      .poll(() => card.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
-      .toBeGreaterThan(0)
-    await expect(
-      ann
-        .getByTestId('messages')
-        .locator('li')
-        .filter({ hasText: 'Look' })
-        .getByTestId('link-preview'),
-    ).toHaveCount(0)
+    const received = ann.getByTestId('messages').locator('li').filter({ hasText: stamp })
+    const link = received.getByRole('link', { name: URL_SHARED })
+    await expect(link).toHaveAttribute('href', URL_SHARED, { timeout: 60_000 })
+    await expect(link).toHaveAttribute('target', '_blank')
+    await expect(received.getByTestId('link-preview')).toHaveCount(0)
+    await ann.waitForTimeout(1000)
     await ann.screenshot({ path: `${SHOTS}/e2e-${label}-dm-received.png` })
+    expect(benPreviews.count()).toBe(0)
     expect(annPreviews.count()).toBe(0)
 
-    // The ciphertext on the server carries no URL or title.
+    // The server holds only ciphertext: no URL anywhere in the room's events.
     const raw = await ann.evaluate(async (id) => {
       const h = (
         window as unknown as {
@@ -158,7 +130,6 @@ for (const phone of [false, true]) {
     }, roomId)
     expect(raw).toContain('m.room.encrypted')
     expect(raw).not.toContain('bathurst')
-    expect(raw).not.toContain('Great Race')
   })
 }
 

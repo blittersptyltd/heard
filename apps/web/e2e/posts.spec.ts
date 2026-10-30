@@ -403,7 +403,7 @@ test('link previews load automatically, stay separated and survive encrypted rel
   await page.screenshot({ path: '/tmp/heard-link-preview-mobile.png' })
   expect(previewRequests).toBe(2)
 
-  // A link posted without saved metadata loads automatically when it enters view.
+  // A link posted without a card stays a plain link: readers never fetch previews themselves.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await openProfileComposer(page)
   await page.getByLabel('Share something').fill('Older link https://example.com/')
@@ -411,8 +411,12 @@ test('link previews load automatically, stay separated and survive encrypted rel
   await page.getByRole('button', { name: 'Remove preview' }).click()
   await publishAndViewHome(page)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await expect(page.getByTestId('posts').getByTestId('link-preview')).toHaveCount(2)
-  expect(previewRequests).toBe(4)
+  await expect(
+    page.getByTestId('posts').getByRole('link', { name: 'example.com ↗' }).first(),
+  ).toBeVisible()
+  await page.waitForTimeout(800)
+  await expect(page.getByTestId('posts').getByTestId('link-preview')).toHaveCount(1)
+  expect(previewRequests).toBe(3)
   await expect(page.getByRole('button', { name: /^(Add link preview|Load preview)$/ })).toHaveCount(
     0,
   )
