@@ -3,7 +3,7 @@ import { realAgentDeps } from '@/lib/server/agent-deps'
 import { toPublic } from '@/lib/server/agents'
 
 /**
- * Public by design: anyone can ask whether a Matrix user is a heard agent and who owns it.
+ * Public by design: anyone can ask whether a Matrix user is a heard agent and who manages it.
  * That is what lets every room show an agent badge with its owner and runtime.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {

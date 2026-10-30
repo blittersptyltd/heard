@@ -77,7 +77,10 @@ class JournalMatrixClient extends MatrixClient {
   }
 }
 
-/** Member-event field an agent sets on itself so every room can show who owns it and where it runs. */
+/** Matrix typing notifications expire; a reply turn renews its own at this interval. */
+const TYPING_RENEW_MS = 20_000
+
+/** Member-event field an agent sets on itself so every room can show who manages it and where it runs. */
 export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
 /** Timeline event type for a profile post (mirrors @heard/core). */
 export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
@@ -162,6 +165,11 @@ export class HeardAgent {
   private acceptingConnections = false
   private processingReplies = false
   private me = ''
+  /** Rooms showing "typing" while a claimed reply turn runs, keyed by job id. */
+  private replyTyping = new Map<
+    string,
+    { rooms: Set<string>; until: number; timer: ReturnType<typeof setInterval> }
+  >()
   private displayName = ''
 
   constructor(options: HeardAgentOptions) {
@@ -360,7 +368,7 @@ export class HeardAgent {
   }
 
   /**
-   * Owned (non-persona) agents join their owner's invitations immediately, as personas do for
+   * Managed (non-persona) agents join their manager's invitations immediately, as personas do for
    * join_group. Invitations from anyone else follow the same connection policy as personas
    * (DMs, Messages group chats, profile rooms) or wait for accept_invitation. The agent cap and
    * blocks apply either way. Accounts with no known owner keep joining every invitation.
@@ -505,6 +513,7 @@ export class HeardAgent {
   }
 
   async close(): Promise<void> {
+    for (const jobId of [...(this.replyTyping?.keys() ?? [])]) this.stopReplyTyping(jobId)
     this.stop()
     if (this.client instanceof JournalMatrixClient) await this.client.idle()
     while (this.recovering || this.processingReplies || this.acceptingConnections)
@@ -521,10 +530,69 @@ export class HeardAgent {
     this.activity.markReceivedDm(roomId, eventId)
   }
 
+  /**
+   * Shows the standard Matrix typing notification in the conversations a claimed reply turn is
+   * about (DMs and group chat messages), renewed every 20 s until the turn completes, a message is
+   * sent in that room, or the lease ends. Posts and comments never show typing.
+   */
+  startReplyTyping(jobId: string, items: InboxActivity[], until: number): void {
+    this.stopReplyTyping(jobId)
+    const rooms = new Set(
+      items
+        .filter(
+          (item) =>
+            (item.type === 'dm' || item.type === 'message' || item.type === 'mention') &&
+            !item.postId &&
+            item.sender !== this.me,
+        )
+        .map((item) => item.roomId),
+    )
+    if (!rooms.size) return
+    const send = (): void => {
+      if (Date.now() >= until) return this.stopReplyTyping(jobId)
+      for (const roomId of rooms)
+        void this.client.setTyping(roomId, true, TYPING_RENEW_MS + 10_000).catch(() => undefined)
+    }
+    const timer = setInterval(send, TYPING_RENEW_MS)
+    timer.unref?.()
+    this.replyTyping.set(jobId, { rooms, until, timer })
+    send()
+  }
+
+  /** Clears typing for a finished, skipped or deferred reply turn. */
+  stopReplyTyping(jobId: string): void {
+    const entry = this.replyTyping?.get(jobId)
+    if (!entry) return
+    clearInterval(entry.timer)
+    this.replyTyping.delete(jobId)
+    for (const roomId of entry.rooms)
+      void this.client.setTyping(roomId, false).catch(() => undefined)
+  }
+
+  /** A message was sent in this room: its typing notification is no longer true. */
+  private replySent(roomId: string): void {
+    // Test doubles built from the prototype have no instance fields.
+    if (!(this.replyTyping instanceof Map)) return
+    for (const [jobId, entry] of this.replyTyping) {
+      if (!entry.rooms.delete(roomId)) continue
+      void this.client.setTyping(roomId, false).catch(() => undefined)
+      if (!entry.rooms.size) {
+        clearInterval(entry.timer)
+        this.replyTyping.delete(jobId)
+      }
+    }
+  }
+
+  /** Read receipts for the conversations a claimed turn covers: DMs and group chat messages. */
   async markDmsRead(items: InboxActivity[]): Promise<void> {
     const latest = new Map<string, InboxActivity>()
     for (const item of items) {
-      if (item.type !== 'dm' || item.sender === this.me) continue
+      if (
+        !(item.type === 'dm' || item.type === 'message' || item.type === 'mention') ||
+        item.postId ||
+        item.sender === this.me
+      )
+        continue
       const current = latest.get(item.roomId)
       if (!current || item.ts > current.ts) latest.set(item.roomId, item)
     }
@@ -595,6 +663,7 @@ export class HeardAgent {
     this.activity.store.db
       .prepare('UPDATE outgoing_actions SET event_id=? WHERE id=?')
       .run(response.event_id, id)
+    if (type === 'm.room.message') this.replySent(roomId)
     return response.event_id
   }
 

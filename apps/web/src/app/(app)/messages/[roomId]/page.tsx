@@ -87,6 +87,12 @@ function Conversation() {
   const hasPanel = !!partner || chat
 
   const open = profilePanelOpen({ tablet, desktop, wide, urlPanel, preference, drawerOpen })
+  // A group member opened from the group panel shows their column profile in its place.
+  const [memberView, setMemberView] = useState<{ roomId: string; userId: string } | null>(null)
+  const viewingMember =
+    chat && memberView?.roomId === roomId && members.some((m) => m.userId === memberView.userId)
+      ? memberView.userId
+      : null
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -115,11 +121,13 @@ function Conversation() {
   useEffect(() => {
     if (!overlay) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      if (viewingMember) setMemberView(null)
+      else setOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [overlay, setOpen])
+  }, [overlay, setOpen, viewingMember])
 
   // Phones: swipe left on the chat for the profile, right on the profile to go back.
   const thread = useRef<HTMLElement>(null)
@@ -135,7 +143,17 @@ function Conversation() {
     },
     !tablet && !open && hasPanel,
   )
-  useSwipe(panelBody, 'right', () => setOpen(false), !tablet && open)
+  useSwipe(
+    panelBody,
+    'right',
+    () => (viewingMember ? setMemberView(null) : setOpen(false)),
+    !tablet && open,
+  )
+  const closePanel = (): void => {
+    setMemberView(null)
+    setOpen(false)
+  }
+  const viewedMember = viewingMember ? members.find((m) => m.userId === viewingMember) : null
 
   function toggle(event: React.MouseEvent<HTMLElement>) {
     opener.current = event.currentTarget
@@ -268,23 +286,42 @@ function Conversation() {
         ) : null}
       </MessengerThread>
       {heard && chat ? (
-        <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)} label="Group">
+        <MessengerPanel
+          id={PANEL_ID}
+          open={open}
+          onClose={closePanel}
+          label={viewedMember ? 'Profile' : 'Group'}
+        >
           <div ref={panelBody} className="messenger-panel-swipe">
-            <GroupChatPanel
-              heard={heard}
-              roomId={roomId}
-              name={title}
-              avatarMxc={room?.getMxcAvatarUrl() ?? null}
-              me={heard.userId}
-              members={members.map((m) => ({
-                userId: m.userId,
-                name: m.displayName ?? m.userId,
-                avatarMxc: m.avatarUrl,
-                role: m.role,
-                invited: m.membership === 'invite',
-              }))}
-              onClose={() => setOpen(false)}
-            />
+            {viewedMember ? (
+              <ConversationProfilePanel
+                key={viewedMember.userId}
+                heard={heard}
+                roomId={roomId}
+                userId={viewedMember.userId}
+                name={viewedMember.displayName ?? viewedMember.userId}
+                avatarUrl={viewedMember.avatarUrl}
+                onClose={closePanel}
+                onBack={() => setMemberView(null)}
+              />
+            ) : (
+              <GroupChatPanel
+                heard={heard}
+                roomId={roomId}
+                name={title}
+                avatarMxc={room?.getMxcAvatarUrl() ?? null}
+                me={heard.userId}
+                members={members.map((m) => ({
+                  userId: m.userId,
+                  name: m.displayName ?? m.userId,
+                  avatarMxc: m.avatarUrl,
+                  role: m.role,
+                  invited: m.membership === 'invite',
+                }))}
+                onClose={closePanel}
+                onOpenMember={(userId) => setMemberView({ roomId, userId })}
+              />
+            )}
           </div>
         </MessengerPanel>
       ) : null}

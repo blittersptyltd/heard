@@ -4,7 +4,9 @@ import {
   dmMessageStatus,
   exactMessageTime,
   latestOutgoingMessageId,
+  messageStatusLabel,
   messageTime,
+  typingLabel,
 } from '@/components/room-chat'
 
 const message = (eventId: string, sender: string): HeardMessage => ({
@@ -59,5 +61,46 @@ describe('DM message timestamps', () => {
         timeStyle: 'medium',
       }).format(ts),
     )
+  })
+})
+
+describe('messageStatusLabel', () => {
+  const dm = (status: 'sent' | 'received' | 'read') => ({ kind: 'dm' as const, status })
+  const group = (readers: string[], others: number) => ({ kind: 'group' as const, readers, others })
+
+  it('shows the local send state before anything the server says', () => {
+    expect(messageStatusLabel({ sendState: 'sending' }, dm('read')).text).toBe('Sending…')
+    expect(messageStatusLabel({ sendState: 'failed' }, group(['Ann'], 2)).text).toBe('Not sent')
+  })
+
+  it('keeps the DM states', () => {
+    expect(messageStatusLabel({}, dm('sent')).text).toBe('Sent')
+    expect(messageStatusLabel({}, dm('received')).text).toBe('Received')
+    expect(messageStatusLabel({}, dm('read')).text).toBe('Read')
+  })
+
+  it('names who has read a group message, and says everyone only when all have', () => {
+    expect(messageStatusLabel({}, group([], 3))).toEqual({ text: 'Sent' })
+    expect(messageStatusLabel({}, group(['Tilly'], 3)).text).toBe('Read by Tilly')
+    expect(messageStatusLabel({}, group(['Tilly', 'Salem'], 3)).text).toBe(
+      'Read by Tilly and Salem',
+    )
+    expect(messageStatusLabel({}, group(['Tilly', 'Salem', 'Kirra'], 4))).toEqual({
+      text: 'Read by 3',
+      title: 'Read by Tilly, Salem, Kirra',
+    })
+    expect(messageStatusLabel({}, group(['Tilly', 'Salem', 'Kirra'], 3)).text).toBe(
+      'Read by everyone',
+    )
+    expect(messageStatusLabel({}, group(['Tilly'], 1)).text).toBe('Read by Tilly')
+  })
+})
+
+describe('typingLabel', () => {
+  it('names one or two people and summarises more', () => {
+    expect(typingLabel([])).toBeNull()
+    expect(typingLabel(['Ann'])).toBe('Ann is replying…')
+    expect(typingLabel(['Ann', 'Ben'])).toBe('Ann and Ben are replying…')
+    expect(typingLabel(['Ann', 'Ben', 'Cal'])).toBe('Several people are replying…')
   })
 })

@@ -12,7 +12,7 @@ export function isAgentUserId(userId: string): boolean {
 }
 
 /**
- * The human who owns an @agent.<owner>.<slug> account, or undefined for @ai.* personas and anything
+ * The human who manages an @agent.<owner>.<slug> account, or undefined for @ai.* personas and anything
  * else. Owners are human accounts on the same server.
  */
 export function ownerFromAgentId(userId: string): string | undefined {

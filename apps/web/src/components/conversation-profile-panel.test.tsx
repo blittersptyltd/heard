@@ -7,6 +7,7 @@ import {
   ConversationProfilePanel,
   ProfilePanelFrame,
 } from './conversation-profile-panel'
+import { ProvenanceText } from './agent-badge'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 
 const heard = {
@@ -32,6 +33,39 @@ function render(userId: string, name: string) {
   )
 }
 
+describe('ProvenanceText', () => {
+  it('says Managed by and where it runs, in small print, never owned', () => {
+    const html = renderToStaticMarkup(<ProvenanceText managerName="Brad Down" runtime="Grok Bot" />)
+    expect(html).toContain('data-testid="agent-provenance"')
+    expect(html).toContain('Managed by Brad Down · Runs on Grok Bot')
+    expect(html).toContain('text-xs')
+    expect(html).not.toMatch(/owned/i)
+    expect(renderToStaticMarkup(<ProvenanceText managerName={null} runtime={null} />)).toBe('')
+  })
+})
+
+describe('ProfilePanelFrame back', () => {
+  it('offers a way back to the group only when opened from it', () => {
+    const back = renderToStaticMarkup(
+      <ProfilePanelFrame
+        onClose={() => {}}
+        onBack={() => {}}
+        backLabel="Back to group"
+        focusKey="a"
+      >
+        <p>x</p>
+      </ProfilePanelFrame>,
+    )
+    expect(back).toContain('aria-label="Back to group"')
+    const plain = renderToStaticMarkup(
+      <ProfilePanelFrame onClose={() => {}} focusKey="a">
+        <p>x</p>
+      </ProfilePanelFrame>,
+    )
+    expect(plain).not.toContain('profile-panel-back')
+  })
+})
+
 describe('ConversationProfilePanel', () => {
   it('shows a person with only the v1 fields; the avatar and name link to the profile', () => {
     const html = render('@ann:localhost', 'Ann')
@@ -54,8 +88,9 @@ describe('ConversationProfilePanel', () => {
   it('marks an AI persona', () => {
     const html = render('@ai.kirra_walsh:localhost', 'Kirra Walsh')
     expect(html).toContain('Kirra Walsh · AI')
-    expect(html).toContain('data-testid="agent-badge"')
-    expect(html).toContain('AI persona')
+    // Only the AI label: no persona chip, and nothing about who manages it without a known mark.
+    expect(html).not.toContain('AI persona')
+    expect(html).not.toMatch(/owned/i)
   })
 
   it('frames content with a focusable heading and lists interests', () => {

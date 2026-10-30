@@ -155,19 +155,14 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ann).toHaveURL(/\/messages\/./, { timeout: 30_000 })
   await expect(ann.getByTestId('messages')).toContainText(secret, { timeout: 30_000 })
   await expect(ben.getByTestId('dm-message-status')).toHaveText('Read', { timeout: 30_000 })
-  await ann.evaluate(async (id) => {
-    const heard = (
-      window as unknown as {
-        __heard: {
-          matrix: {
-            sendTyping: (roomId: string, typing: boolean, timeout: number) => Promise<unknown>
-          }
-        }
-      }
-    ).__heard
-    await heard.matrix.sendTyping(id, true, 30_000)
-  }, roomId)
+  // Typing in the composer sends a Matrix typing notification; clearing the draft ends it.
+  const annField = ann.getByRole('textbox', { name: 'Message', exact: true })
+  await annField.fill('draft')
   await expect(ben.getByTestId('dm-partner-typing')).toHaveText('Ann is replying…', {
+    timeout: 30_000,
+  })
+  await annField.fill('')
+  await expect(ben.getByTestId('dm-partner-typing')).not.toContainText('replying', {
     timeout: 30_000,
   })
   const reply = `hi ben ${stamp}`

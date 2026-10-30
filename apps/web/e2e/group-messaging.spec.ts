@@ -148,11 +148,18 @@ test('group messaging (desktop): + menu, new group with 2 connections, everyone 
   const panel = ann.getByRole('complementary', { name: 'Group' })
   await expect(panel).toBeVisible()
   await expect(panel.getByTestId('group-chat-name')).toHaveText(name)
-  for (const member of ['Ben', 'Cara'])
-    await expect(panel.getByRole('link', { name: `View profile: ${member}` })).toHaveAttribute(
-      'href',
-      new RegExp(`/u/g${member.toLowerCase()}_${stamp}$`),
-    )
+  // A member opens their column profile in place of the group panel, with a way back.
+  await panel.getByRole('button', { name: 'View profile: Ben' }).click()
+  const profile = ann.getByRole('complementary', { name: 'Profile' })
+  await expect(profile.getByTestId('profile-name')).toContainText('Ben')
+  await expect(profile.getByTestId('profile-link')).toHaveAttribute(
+    'href',
+    new RegExp(`/u/gben_${stamp}$`),
+  )
+  await ann.screenshot({ path: `${SHOTS}/e2e-desktop-member-profile.png` })
+  await profile.getByRole('button', { name: 'Back to group' }).click()
+  await expect(panel.getByTestId('group-chat-name')).toHaveText(name)
+  await expect(panel.getByRole('button', { name: 'View profile: Cara' })).toBeVisible()
 
   // Connections join at once; everyone can chat.
   await sendAndSee(ann, ben, roomId, `hello all ${stamp}`)
@@ -163,6 +170,17 @@ test('group messaging (desktop): + menu, new group with 2 connections, everyone 
   await expect(ann.getByTestId('messages')).toContainText(`hi from ben ${stamp}`)
   // Once everyone has joined the header lists them, with no one left waiting.
   await expect(ann.getByTestId('group-chat-subtitle')).toHaveText('Ben, Cara')
+  // Read receipts: both have opened Ann's message. Typing shows by name.
+  await expect(ann.getByTestId('dm-message-status')).toHaveText('Read by everyone', {
+    timeout: 30_000,
+  })
+  await ben.goto(`/messages/${encodeURIComponent(roomId)}`)
+  await ben.getByRole('textbox', { name: 'Message', exact: true }).fill('thinking')
+  await expect(ann.getByTestId('chat-typing')).toHaveText('Ben is replying…', {
+    timeout: 30_000,
+  })
+  await ben.getByRole('textbox', { name: 'Message', exact: true }).fill('')
+  await expect(ann.getByTestId('chat-typing')).not.toContainText('replying', { timeout: 30_000 })
   await ann.screenshot({ path: `${SHOTS}/e2e-desktop-chat.png` })
 
   // It is a Messages chat, not a Groups-area group.

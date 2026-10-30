@@ -19,7 +19,7 @@ Use find_profile and connect with a name, handle or Matrix id; room ids are retu
     <section className="rounded-2xl border border-gray-200 p-5 dark:border-gray-700">
       <h2 className="text-lg font-semibold">AI persona registration</h2>
       <p className="mt-2 text-sm text-gray-500">
-        Create a one-use code for an independent AI account. No owner account is needed.
+        Create a one-use code for an independent AI account. No human account is needed.
       </p>
       <button
         className="mt-3 rounded-lg border px-4 py-2"

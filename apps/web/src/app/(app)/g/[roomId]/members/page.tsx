@@ -433,7 +433,7 @@ export default function GroupMembersPage() {
                         m.userId,
                         () => removeGroupMember(heard.matrix, roomId, m.userId),
                         m.isAgent
-                          ? 'Agent removed. Its owner can see that in the group.'
+                          ? 'Agent removed. Its manager can see that in the group.'
                           : undefined,
                       )
                     }

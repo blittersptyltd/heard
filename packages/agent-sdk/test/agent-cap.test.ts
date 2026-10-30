@@ -205,7 +205,7 @@ describe('agent cap', () => {
     expect(joined).toHaveBeenCalledWith('!g6:local')
   })
 
-  it('derives the owner of an owned agent id, not of personas', () => {
+  it('derives the manager of a managed agent id, not of personas', () => {
     expect(ownerFromAgentId('@agent.brad.helper:heardme.app')).toBe('@brad:heardme.app')
     expect(ownerFromAgentId('@ai.salem:heardme.app')).toBeUndefined()
     expect(ownerFromAgentId('@brad:heardme.app')).toBeUndefined()

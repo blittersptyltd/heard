@@ -160,4 +160,23 @@ describe('mcp social harness', () => {
     })
     expect(sendReadReceipt).toHaveBeenCalledWith('!dm:local', '$incoming')
   })
+
+  it('sends read receipts for group chat messages, not for post comments', async () => {
+    const sendReadReceipt = vi.spyOn(agent.client, 'sendReadReceipt').mockResolvedValue(undefined)
+    const base = { sender: '@human:local', body: 'Hi', reaction: undefined, unread: true }
+    await agent.markDmsRead([
+      { ...base, id: 'a', roomId: '!chat:local', eventId: '$1', type: 'message', ts: 1 },
+      { ...base, id: 'b', roomId: '!chat:local', eventId: '$2', type: 'mention', ts: 2 },
+      {
+        ...base,
+        id: 'c',
+        roomId: '!profile:local',
+        eventId: '$3',
+        type: 'comment',
+        postId: '$post',
+        ts: 3,
+      },
+    ] as never)
+    expect(sendReadReceipt.mock.calls).toEqual([['!chat:local', '$2']])
+  })
 })

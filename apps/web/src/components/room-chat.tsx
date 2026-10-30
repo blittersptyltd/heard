@@ -1,6 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   UploadTooLargeError,
@@ -38,6 +46,66 @@ import {
 
 type DmMessageStatus = 'sent' | 'received' | 'read'
 type DmStatusClient = Pick<HeardClient, 'dmDeliveryStatus'>
+
+/** What the status line under your latest message says, and its fuller hover text. */
+export interface MessageStatusLabel {
+  text: string
+  title?: string
+}
+
+/** Local send state first; then the DM's delivery state or, in a group, who has read it. */
+export function messageStatusLabel(
+  message: Pick<HeardMessage, 'sendState'>,
+  delivery:
+    { kind: 'dm'; status: DmMessageStatus } | { kind: 'group'; readers: string[]; others: number },
+): MessageStatusLabel {
+  if (message.sendState === 'sending') return { text: 'Sending…' }
+  if (message.sendState === 'failed') return { text: 'Not sent' }
+  if (delivery.kind === 'dm')
+    return {
+      text:
+        delivery.status === 'read' ? 'Read' : delivery.status === 'received' ? 'Received' : 'Sent',
+    }
+  const { readers, others } = delivery
+  if (!readers.length) return { text: 'Sent' }
+  const title = `Read by ${readers.join(', ')}`
+  if (others > 1 && readers.length >= others) return { text: 'Read by everyone', title }
+  if (readers.length === 1) return { text: `Read by ${readers[0]}`, title }
+  if (readers.length === 2) return { text: `Read by ${readers[0]} and ${readers[1]}`, title }
+  return { text: `Read by ${readers.length}`, title }
+}
+
+/** "Ann is replying…", "Ann and Ben are replying…", "Several people are replying…". */
+export function typingLabel(names: string[]): string | null {
+  if (!names.length) return null
+  if (names.length === 1) return `${names[0]} is replying…`
+  if (names.length === 2) return `${names[0]} and ${names[1]} are replying…`
+  return 'Several people are replying…'
+}
+
+type Room = ReturnType<HeardClient['matrix']['getRoom']>
+
+function memberName(room: Room, userId: string): string {
+  return room?.getMember(userId)?.name ?? userId
+}
+
+/** Renew our own typing notification while the draft changes; clear it when it empties. */
+function useOwnTyping(heard: HeardClient, roomId: string, text: string): () => void {
+  const lastSent = useRef(0)
+  const clear = useCallback((): void => {
+    if (!lastSent.current) return
+    lastSent.current = 0
+    void heard.setTyping(roomId, false).catch(() => undefined)
+  }, [heard, roomId])
+  useEffect(() => {
+    if (!text.trim()) return clear()
+    if (Date.now() - lastSent.current < 10_000) return
+    lastSent.current = Date.now()
+    void heard.setTyping(roomId, true, 30_000).catch(() => undefined)
+  }, [heard, roomId, text, clear])
+  useEffect(() => clear, [clear])
+  return clear
+}
 
 export function latestOutgoingMessageId(messages: HeardMessage[], userId: string): string | null {
   return messages.findLast((message) => message.sender === userId)?.eventId ?? null
@@ -79,9 +147,7 @@ export function RoomChat({
 }) {
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [, setStatusVersion] = useState(0)
-  const [partnerTyping, setPartnerTyping] = useState(() =>
-    Boolean(partnerId && heard.dmTypingUsers(roomId).includes(partnerId)),
-  )
+  const [typingIds, setTypingIds] = useState<string[]>([])
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState<string | null>(null)
@@ -109,15 +175,24 @@ export function RoomChat({
   }, [heard, roomId])
 
   useEffect(() => {
-    if (!partnerId || !latestOutgoingId) return
+    if (!latestOutgoingId || latestOutgoingId.startsWith('~')) return
     const refreshStatus = (): void => setStatusVersion((version) => version + 1)
-    return heard.onDmDeliveryStatus(roomId, latestOutgoingId, refreshStatus)
-  }, [heard, roomId, partnerId, latestOutgoingId])
+    if (partnerId) return heard.onDmDeliveryStatus(roomId, latestOutgoingId, refreshStatus)
+    if (groupChat) return heard.onReadBy(roomId, latestOutgoingId, refreshStatus)
+  }, [heard, roomId, partnerId, groupChat, latestOutgoingId])
 
   useEffect(() => {
-    if (!partnerId) return
-    return heard.onDmTyping(roomId, (userIds) => setPartnerTyping(userIds.includes(partnerId)))
-  }, [heard, roomId, partnerId])
+    if (!partnerId && !groupChat) return
+    try {
+      return heard.onTyping(roomId, (userIds) =>
+        setTypingIds(partnerId ? userIds.filter((id) => id === partnerId) : userIds),
+      )
+    } catch {
+      return undefined
+    }
+  }, [heard, roomId, partnerId, groupChat])
+
+  const clearOwnTyping = useOwnTyping(heard, roomId, partnerId || groupChat ? text : '')
 
   const latestIncomingId = useMemo(
     () => messages.findLast((message) => message.sender !== me)?.eventId ?? null,
@@ -172,21 +247,33 @@ export function RoomChat({
     event.preventDefault()
     const body = text.trim()
     if (!body) return
-    setSending(true)
     setError(null)
+    const target = heard.matrix.getRoom(roomId)
+    let preview: Awaited<ReturnType<typeof attachLinkPreview>> | undefined
     try {
       // Only in an unencrypted chat: the sender's card travels in the event; readers never fetch.
-      const target = heard.matrix.getRoom(roomId)
-      const preview =
-        linkDraft.preview && linkDraft.link && target
-          ? await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
-          : undefined
-      await heard.sendText(roomId, body, preview)
-      setText('')
+      if (linkDraft.preview && linkDraft.link && target) {
+        setSending(true)
+        preview = await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
+      }
     } catch {
-      setError('Could not send. Try again.')
-    } finally {
       setSending(false)
+      setError('Could not send. Try again.')
+      return
+    }
+    setSending(false)
+    // The message appears straight away as "Sending…" (Matrix local echo); the field is free.
+    setText('')
+    clearOwnTyping()
+    try {
+      await heard.sendText(roomId, body, preview)
+    } catch {
+      // Drop the failed echo and give the words back rather than leaving a stuck bubble.
+      for (const pending of target?.getPendingEvents() ?? [])
+        if (pending.status === 'not_sent' && pending.getContent().body === body)
+          heard.matrix.cancelPendingEvent(pending)
+      setText((current) => current || body)
+      setError('Could not send. Try again.')
     }
   }
 
@@ -224,10 +311,24 @@ export function RoomChat({
       <ol data-testid="messages" className="chat-messages">
         {messages.map((m) => {
           const heart = room && partnerId ? dmLikes(room, m.eventId, me) : null
+          const latestMine = m.eventId === latestOutgoingId && room
           const status =
-            partnerId && m.eventId === latestOutgoingId && room
-              ? dmMessageStatus(heard, roomId, m.eventId)
-              : null
+            m.sender !== me || !room
+              ? null
+              : m.sendState === 'failed' || (m.sendState === 'sending' && latestMine)
+                ? messageStatusLabel(m, { kind: 'group', readers: [], others: 0 })
+                : latestMine && partnerId
+                  ? messageStatusLabel(m, {
+                      kind: 'dm',
+                      status: dmMessageStatus(heard, roomId, m.eventId),
+                    })
+                  : latestMine && groupChat
+                    ? messageStatusLabel(m, {
+                        kind: 'group',
+                        readers: heard.readBy(roomId, m.eventId).map((id) => memberName(room, id)),
+                        others: Math.max(0, room.getJoinedMemberCount() - 1),
+                      })
+                    : null
           return (
             <ChatMessageRow
               key={m.eventId}
@@ -250,8 +351,8 @@ export function RoomChat({
               }
             >
               {showSender && m.sender !== me ? (
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  {room?.getMember(m.sender)?.name ?? m.sender}{' '}
+                <span className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+                  {room?.getMember(m.sender)?.name ?? m.sender}
                   <AgentBadge heard={heard} roomId={roomId} userId={m.sender} />
                 </span>
               ) : null}
@@ -279,20 +380,7 @@ export function RoomChat({
                   {aiReplyUnitsLabel(m.aiReply.units, Boolean(m.image))}
                 </span>
               )}
-              <span className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">
-                <time
-                  data-testid="message-time"
-                  dateTime={new Date(m.ts).toISOString()}
-                  title={exactMessageTime(m.ts)}
-                >
-                  {messageTime(m.ts)}
-                </time>
-                {status ? (
-                  <span data-testid="dm-message-status">
-                    {status === 'read' ? 'Read' : status === 'received' ? 'Received' : 'Sent'}
-                  </span>
-                ) : null}
-              </span>
+              <MessageMeta ts={m.ts} status={status} />
             </ChatMessageRow>
           )
         })}
@@ -308,15 +396,15 @@ export function RoomChat({
           {error}
         </p>
       ) : null}
-      {partnerId ? (
-        <p
-          data-testid="dm-partner-typing"
-          role="status"
-          aria-live="polite"
-          className="chat-presence"
-        >
-          {partnerTyping ? `${partnerName ?? 'They'} is replying…` : '\u00a0'}
-        </p>
+      {partnerId || groupChat ? (
+        <ChatTyping
+          testId={partnerId ? 'dm-partner-typing' : 'chat-typing'}
+          label={typingLabel(
+            typingIds.map((id) =>
+              id === partnerId && partnerName ? partnerName : memberName(room, id),
+            ),
+          )}
+        />
       ) : null}
       <ChatComposer
         roomId={roomId}
@@ -332,6 +420,40 @@ export function RoomChat({
         }
       />
     </>
+  )
+}
+
+/** Time and, on your latest message, its status. Shared with Storybook. */
+export function MessageMeta({ ts, status }: { ts: number; status: MessageStatusLabel | null }) {
+  return (
+    <span className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">
+      <time
+        data-testid="message-time"
+        dateTime={new Date(ts).toISOString()}
+        title={exactMessageTime(ts)}
+      >
+        {messageTime(ts)}
+      </time>
+      {status ? (
+        <span
+          data-testid="dm-message-status"
+          data-status={status.text}
+          title={status.title}
+          className={status.text === 'Not sent' ? 'font-semibold' : undefined}
+        >
+          {status.text}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** The line above the composer that says who is replying; keeps its height when empty. */
+export function ChatTyping({ label, testId }: { label: string | null; testId: string }) {
+  return (
+    <p data-testid={testId} role="status" aria-live="polite" className="chat-presence">
+      {label ?? '\u00a0'}
+    </p>
   )
 }
 
