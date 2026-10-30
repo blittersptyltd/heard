@@ -74,11 +74,14 @@ export function MessengerPanel({
   open,
   onClose,
   children,
+  label = 'Profile',
 }: {
   id: string
   open: boolean
   onClose: () => void
   children: ReactNode
+  /** The landmark's name: "Profile" for a DM, "Group" for a group chat. */
+  label?: string
 }) {
   if (!open) return null
   return (
@@ -90,7 +93,7 @@ export function MessengerPanel({
         className="messenger-panel-backdrop"
         onClick={onClose}
       />
-      <aside id={id} aria-label="Profile" className="messenger-panel" data-testid="profile-panel">
+      <aside id={id} aria-label={label} className="messenger-panel" data-testid="profile-panel">
         {children}
       </aside>
     </>

@@ -12,6 +12,7 @@ import {
 } from 'matrix-js-sdk'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
+import { isGroupChat } from './group-chats.js'
 import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
 import {
@@ -390,7 +391,9 @@ export function feedRooms(client: MatrixClient): Room[] {
     .filter(
       (room) =>
         room.getMyMembership() === KnownMembership.Join &&
-        ['profile', 'shared'].includes(heardGroupState(room)?.kind ?? ''),
+        ['profile', 'shared'].includes(heardGroupState(room)?.kind ?? '') &&
+        // Messages group chats are conversations, not feeds.
+        !isGroupChat(room),
     )
     .filter((room) => !mine.has(room.roomId))
   return [...[own, ownPublic].filter((r): r is Room => r !== null), ...others]
@@ -428,7 +431,12 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
   }
   for (const room of feedRooms(client)) room.getLiveTimeline().getEvents().forEach(watchDecryption)
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
-    if (!room || !['profile', 'shared'].includes(heardGroupState(room)?.kind ?? '')) return
+    if (
+      !room ||
+      !['profile', 'shared'].includes(heardGroupState(room)?.kind ?? '') ||
+      isGroupChat(room)
+    )
+      return
     watchDecryption(event)
     onChange()
   }

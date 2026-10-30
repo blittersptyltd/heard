@@ -13,6 +13,7 @@ import { serverName } from './connections.js'
 import { shareHistoryWith } from './history.js'
 import { agentMarkOf, assertAgentCapacity, isAgentMember, type AgentMark } from './agents.js'
 import { z } from 'zod'
+import { isGroupChat } from './group-chats.js'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -54,13 +55,15 @@ export function groupAlias(client: MatrixClient, localpart: string): string {
   return `#${localpart}:${serverName(client.getUserId() ?? '')}`
 }
 
-/** Shared groups we are in, most recent activity first. */
+/** Shared groups we are in, most recent activity first. Messages group chats are not listed. */
 export function groups(client: MatrixClient): Room[] {
   return client
     .getRooms()
     .filter(
       (room) =>
-        room.getMyMembership() === KnownMembership.Join && heardGroupState(room)?.kind === 'shared',
+        room.getMyMembership() === KnownMembership.Join &&
+        heardGroupState(room)?.kind === 'shared' &&
+        !isGroupChat(room),
     )
     .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())
 }

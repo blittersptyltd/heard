@@ -55,6 +55,7 @@ import {
   type DmDeliveryStatus,
 } from './dm.js'
 import { passwordLoginRequest } from './login-request.js'
+import { acceptConnectedGroupChatInvites } from './group-chats.js'
 import {
   SecretStorageKeyCache,
   ensureOwnDeviceSigned as signOwnDevice,
@@ -358,6 +359,14 @@ export class HeardClient {
 
   acceptConnectedDmInvites(): Promise<string[]> {
     return acceptConnectedDmInvites(
+      this.matrix,
+      (userId) => relationTo(this.matrix, userId) === 'connected',
+    )
+  }
+
+  /** Group chat invitations from connections join at once, like their DMs. */
+  acceptConnectedGroupChatInvites(): Promise<string[]> {
+    return acceptConnectedGroupChatInvites(
       this.matrix,
       (userId) => relationTo(this.matrix, userId) === 'connected',
     )

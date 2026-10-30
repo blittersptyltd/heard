@@ -3,10 +3,19 @@
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { aiNoticeDismissed, dismissAiNotice, heardGroupState, isPersonaUserId } from '@heard/core'
+import {
+  aiNoticeDismissed,
+  dismissAiNotice,
+  groupMembers,
+  heardGroupState,
+  isGroupChat,
+  isPersonaUserId,
+} from '@heard/core'
 import { AiDmNotice } from '@/components/ai-dm-notice'
 import { ConversationProfilePanel } from '@/components/conversation-profile-panel'
 import { DmParticipantHeading } from '@/components/dm-participant-heading'
+import { GroupAvatar } from '@/components/group-avatar'
+import { GroupChatPanel } from '@/components/group-chat-panel'
 import { MessengerPanel, MessengerThread } from '@/components/messenger-layout'
 import { RoomChat } from '@/components/room-chat'
 import { useMediaQuery, readStored, writeStored } from '@/lib/client/media-query'
@@ -64,13 +73,18 @@ function Conversation() {
   const opener = useRef<HTMLElement | null>(null)
 
   const room = heard?.matrix.getRoom(roomId) ?? null
-  const shared = room ? heardGroupState(room)?.kind === 'shared' : false
+  const chat = room ? isGroupChat(room) : false
+  // Groups-area groups open under Groups; Messages group chats stay here.
+  const shared = room ? heardGroupState(room)?.kind === 'shared' && !chat : false
   useEffect(() => {
     if (shared) router.replace(`/g/${encodeURIComponent(roomId)}`)
   }, [shared, roomId, router])
-  const partner = room && heard ? heard.dmPartner(room) : null
+  const partner = room && heard && !chat ? heard.dmPartner(room) : null
   const member = partner ? room?.getMember(partner) : null
-  const title = partner ? (member?.name ?? partner) : 'Conversation'
+  const title = chat ? room?.name || 'Group' : partner ? (member?.name ?? partner) : 'Conversation'
+  const members = chat && room ? groupMembers(room) : []
+  const others = members.filter((m) => m.userId !== heard?.userId)
+  const hasPanel = !!partner || chat
 
   const open = profilePanelOpen({ tablet, desktop, wide, urlPanel, preference, drawerOpen })
 
@@ -114,10 +128,12 @@ function Conversation() {
     thread,
     'left',
     () => {
-      opener.current = document.querySelector<HTMLElement>('[data-testid="dm-participant"]')
+      opener.current = document.querySelector<HTMLElement>(
+        '[data-testid="dm-participant"], [data-testid="group-chat-heading"]',
+      )
       setOpen(true)
     },
-    !tablet && !open && !!partner,
+    !tablet && !open && hasPanel,
   )
   useSwipe(panelBody, 'right', () => setOpen(false), !tablet && open)
 
@@ -162,18 +178,56 @@ function Conversation() {
                   profileOpen={open}
                   panelId={PANEL_ID}
                 />
+              ) : chat ? (
+                <button
+                  type="button"
+                  data-testid="group-chat-heading"
+                  onClick={(event) => {
+                    opener.current = event.currentTarget
+                    setOpen(!open)
+                  }}
+                  aria-expanded={open}
+                  aria-controls={PANEL_ID}
+                  aria-label={`Show group details: ${title}`}
+                  className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-3 rounded-xl pr-3 text-left hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  <GroupAvatar
+                    heard={heard}
+                    mxc={room?.getMxcAvatarUrl() ?? null}
+                    name={title}
+                    members={others.map((m) => ({
+                      userId: m.userId,
+                      name: m.displayName ?? m.userId,
+                    }))}
+                    size={40}
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{title}</span>
+                    <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
+                      {others.map((m) => m.displayName ?? m.userId).join(', ') || 'Only you'}
+                    </span>
+                  </span>
+                </button>
               ) : (
                 <span className="text-lg font-semibold">{title}</span>
               )}
             </span>
-            {partner ? (
+            {hasPanel ? (
               <button
                 type="button"
                 data-testid="profile-toggle"
                 className="messenger-panel-toggle"
                 aria-expanded={open}
                 aria-controls={PANEL_ID}
-                aria-label={open ? 'Hide profile' : 'Show profile'}
+                aria-label={
+                  chat
+                    ? open
+                      ? 'Hide group details'
+                      : 'Show group details'
+                    : open
+                      ? 'Hide profile'
+                      : 'Show profile'
+                }
                 onClick={toggle}
               >
                 <svg
@@ -226,9 +280,31 @@ function Conversation() {
             roomId={roomId}
             partnerId={partner ?? undefined}
             partnerName={title}
+            groupChat={chat}
           />
         ) : null}
       </MessengerThread>
+      {heard && chat ? (
+        <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)} label="Group">
+          <div ref={panelBody} className="messenger-panel-swipe">
+            <GroupChatPanel
+              heard={heard}
+              roomId={roomId}
+              name={title}
+              avatarMxc={room?.getMxcAvatarUrl() ?? null}
+              me={heard.userId}
+              members={members.map((m) => ({
+                userId: m.userId,
+                name: m.displayName ?? m.userId,
+                avatarMxc: m.avatarUrl,
+                role: m.role,
+                invited: m.membership === 'invite',
+              }))}
+              onClose={() => setOpen(false)}
+            />
+          </div>
+        </MessengerPanel>
+      ) : null}
       {heard && partner ? (
         <MessengerPanel id={PANEL_ID} open={open} onClose={() => setOpen(false)}>
           <div ref={panelBody} className="messenger-panel-swipe">

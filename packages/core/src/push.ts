@@ -12,6 +12,7 @@ import {
 } from 'matrix-js-sdk'
 import { localpart, profileOwner } from './connections.js'
 import { heardGroupState, isValidPost } from './heard-rooms.js'
+import { isGroupChat } from './group-chats.js'
 
 export const PUSH_APP_ID = 'au.heard.web'
 export const PUSH_CONTEXT_TWEAK = 'au.heard.context'
@@ -132,6 +133,16 @@ function desiredRules(client: MatrixClient, previous: ClassifiedRule[]): Classif
   }
   for (const room of joined.values()) {
     const kind = heardGroupState(room)?.kind
+    if (isGroupChat(room)) {
+      // Group chat messages notify like DMs (same preference and /dm/ link, which opens Messages).
+      const context: PushContext = {
+        kind: 'dm',
+        href: `/dm/${encodeURIComponent(room.roomId)}`,
+        title: truncateGraphemes(room.name?.trim() ?? '', 100) || 'New message',
+      }
+      for (const type of ['m.room.encrypted', 'm.room.message']) add(room, type, context)
+      continue
+    }
     if (kind === 'dm') {
       const other = room
         .getMembers()

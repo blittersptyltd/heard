@@ -5,6 +5,8 @@ vi.mock('@heard/core', async (original) => ({
   ...(await original<typeof import('@heard/core')>()),
   roomMessages: (room: { messages: { body: string; ts: number }[] }) => room.messages,
   unreadDmRoomCount: () => 0,
+  unreadGroupChatCount: () => 2,
+  groupChats: (matrix: { chats?: unknown[] }) => matrix.chats ?? [],
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }))
 
@@ -20,11 +22,34 @@ function room(roomId: string, partner: string, ts: number) {
   }
 }
 
-function heardWith(rooms: ReturnType<typeof room>[], ignored: string[] = []) {
+function chat(roomId: string, name: string, ts: number, avatar: string | null = null) {
+  const members = [
+    { userId: '@me:x', membership: 'join', name: 'Me' },
+    { userId: '@ai.tilly:x', membership: 'join', name: 'Tilly' },
+    { userId: '@ann:x', membership: 'join', name: 'Ann' },
+    { userId: '@gone:x', membership: 'leave', name: 'Gone' },
+  ]
   return {
+    roomId,
+    name,
+    messages: [{ body: 'see you', ts, sender: '@ann:x' }],
+    getMembers: () => members,
+    getMember: (id: string) => members.find((m) => m.userId === id) ?? null,
+    getMxcAvatarUrl: () => avatar,
+    getLastActiveTimestamp: () => ts,
+  }
+}
+
+function heardWith(
+  rooms: ReturnType<typeof room>[],
+  ignored: string[] = [],
+  chats: ReturnType<typeof chat>[] = [],
+) {
+  return {
+    userId: '@me:x',
     dms: () => rooms,
     dmPartner: (r: ReturnType<typeof room>) => r.partner,
-    matrix: { isUserIgnored: (id: string) => ignored.includes(id) },
+    matrix: { isUserIgnored: (id: string) => ignored.includes(id), chats },
   } as unknown as HeardClient
 }
 
@@ -43,5 +68,26 @@ describe('dmConversationItems', () => {
       heardWith([room('!a', '@ann:x', 1), room('!t', '@tia:x', 2)], ['@tia:x']),
     )
     expect(items.map((i) => i.id)).toEqual(['!a'])
+  })
+
+  it('lists group chats beside DMs with their picture, members and sender previews', () => {
+    const items = dmConversationItems(
+      heardWith([room('!a', '@ann:x', 1)], [], [chat('!g', 'Weekend', 3, 'mxc://x/pic')]),
+    )
+    expect(items.map((i) => i.id)).toEqual(['!g', '!a'])
+    expect(items[0]).toMatchObject({
+      name: 'Weekend',
+      avatarMxc: 'mxc://x/pic',
+      preview: 'Ann: see you',
+      href: '/messages/!g',
+      unreadCount: 2,
+      // People before agents, without you or anyone who left.
+      group: {
+        members: [
+          { userId: '@ann:x', name: 'Ann' },
+          { userId: '@ai.tilly:x', name: 'Tilly' },
+        ],
+      },
+    })
   })
 })

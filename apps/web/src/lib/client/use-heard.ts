@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
+import { isGroupChat, looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
 import { ensureStarted } from './heard'
 import { watchNotificationRooms } from './push'
 
@@ -42,11 +42,14 @@ export function useRoomsVersion(heard: HeardClient | null): number {
   return version
 }
 
-/** Profile invites are handled by connections; only surface visible conversation invites. */
+/**
+ * Profile invites are handled by connections; only surface visible conversation invites.
+ * direct: DM invites. Otherwise Groups-area invites; Messages group chats are groupChatInvites.
+ */
 export function conversationInvites(heard: HeardClient | null, direct: boolean) {
   return (
     heard?.matrix.getRooms().filter((room) => {
-      if (room.getMyMembership() !== 'invite') return false
+      if (room.getMyMembership() !== 'invite' || isGroupChat(room)) return false
       const inviter =
         room.getDMInviter() ?? room.getMember(heard.userId)?.events.member?.getSender() ?? ''
       return (
@@ -54,6 +57,17 @@ export function conversationInvites(heard: HeardClient | null, direct: boolean) 
         !looksLikeProfileRoomOf(room, inviter) &&
         Boolean(room.getDMInviter()) === direct
       )
+    }) ?? []
+  )
+}
+
+/** Messages group chat invitations not yet joined (people you are not connected to, or pending). */
+export function groupChatInvites(heard: HeardClient | null) {
+  return (
+    heard?.matrix.getRooms().filter((room) => {
+      if (room.getMyMembership() !== 'invite' || !isGroupChat(room)) return false
+      const inviter = room.getMember(heard.userId)?.events.member?.getSender() ?? ''
+      return !!inviter && !heard.matrix.isUserIgnored(inviter)
     }) ?? []
   )
 }

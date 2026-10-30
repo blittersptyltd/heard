@@ -1,0 +1,133 @@
+/**
+ * Messages group chats: input rules, then (with the local homeserver) create, invite routing,
+ * join, chat and separation from Groups and the feed.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  GroupChatAgentLimitError,
+  HeardClient,
+  MAX_AGENTS_PER_GROUP,
+  acceptGroupChat,
+  agentCount,
+  createGroupChat,
+  feed,
+  groupChatInput,
+  groupChats,
+  groups,
+  heardGroupState,
+  isGroupChat,
+  leaveGroup,
+  unreadGroupChatCount,
+  type HeardMessage,
+} from '../src/index.js'
+
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
+const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'
+
+async function homeserverUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${HOMESERVER_URL}/_matrix/client/versions`)).ok
+  } catch {
+    return false
+  }
+}
+
+async function waitFor<T>(check: () => T | Promise<T>, timeoutMs = 20_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await check()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+
+describe('group chat input', () => {
+  it('needs a name and at least one person, and dedupes', () => {
+    expect(() => groupChatInput.parse({ name: '  ', members: ['@a:x'] })).toThrow(/name/)
+    expect(() => groupChatInput.parse({ name: 'x'.repeat(65), members: ['@a:x'] })).toThrow(/64/)
+    expect(() => groupChatInput.parse({ name: 'Trip', members: [] })).toThrow(/at least one/)
+    expect(() => groupChatInput.parse({ name: 'Trip', members: ['nobody'] })).toThrow()
+    expect(groupChatInput.parse({ name: ' Trip ', members: ['@a:x', '@a:x'] })).toEqual({
+      name: 'Trip',
+      members: ['@a:x'],
+      avatarMxc: null,
+    })
+    expect(() =>
+      groupChatInput.parse({ name: 'Trip', members: ['@a:x'], avatarMxc: 'https://x/y' }),
+    ).toThrow()
+  })
+
+  it('counts agents and personas toward the cap, not people', () => {
+    expect(agentCount(['@ai.tilly:x', '@agent.brad.jarvis:x', '@ann:x'])).toBe(2)
+  })
+
+  it('refuses more than the agent cap before calling the server', async () => {
+    const agents = Array.from({ length: MAX_AGENTS_PER_GROUP + 1 }, (_, i) => `@ai.a${i}:x`)
+    const client = { getUserId: () => '@me:x', createRoom: () => Promise.reject(new Error('no')) }
+    await expect(
+      createGroupChat(client as never, { name: 'Bots', members: agents }),
+    ).rejects.toBeInstanceOf(GroupChatAgentLimitError)
+  })
+})
+
+const opts = {
+  homeserverUrl: HOMESERVER_URL,
+  cryptoStore: 'memory' as const,
+  logLevel: 'silent' as const,
+}
+
+describe.skipIf(!(await homeserverUp()))('group chats', () => {
+  const alice = new HeardClient(opts)
+  const bob = new HeardClient(opts)
+  let roomId = ''
+
+  beforeAll(async () => {
+    await Promise.all([
+      alice.login({ username: 'alice', password: PASSWORD }),
+      bob.login({ username: 'bob', password: PASSWORD }),
+    ])
+  })
+
+  afterAll(async () => {
+    for (const c of [bob, alice]) await leaveGroup(c.matrix, roomId).catch(() => undefined)
+    await Promise.all([alice.logout(), bob.logout()])
+  })
+
+  it('creates an encrypted invite-only chat that lives in Messages, not Groups', async () => {
+    const invited = bob.waitForInvite()
+    roomId = await createGroupChat(alice.matrix, { name: 'Weekend', members: [bob.userId] })
+    const room = alice.matrix.getRoom(roomId)!
+    expect(room.hasEncryptionStateEvent()).toBe(true)
+    expect(heardGroupState(room)?.kind).toBe('shared')
+    expect(isGroupChat(room)).toBe(true)
+    expect(room.currentState.getStateEvents('m.room.join_rules', '')?.getContent().join_rule).toBe(
+      'invite',
+    )
+    expect(room.currentState.getStateEvents('m.room.canonical_alias', '')).toBeNull()
+    expect(groupChats(alice.matrix).map((r) => r.roomId)).toContain(roomId)
+    expect(groups(alice.matrix).map((r) => r.roomId)).not.toContain(roomId)
+
+    // The invitation alone (stripped state) is recognised as a group chat.
+    expect(await invited).toBe(roomId)
+    const invite = (await waitFor(() => bob.matrix.getRoom(roomId)))!
+    expect(isGroupChat(invite)).toBe(true)
+    await acceptGroupChat(bob.matrix, roomId)
+    await alice.waitForMember(roomId, bob.userId)
+
+    const got = new Promise<HeardMessage>((resolve) => {
+      const stop = alice.onMessage((m) => {
+        if (m.roomId === roomId && m.sender === bob.userId) {
+          stop()
+          resolve(m)
+        }
+      })
+    })
+    await bob.sendText(roomId, 'hi weekend')
+    expect((await got).wasEncrypted).toBe(true)
+    await waitFor(() => unreadGroupChatCount(alice.matrix, room) === 1)
+    // Chat messages are not feed posts.
+    await alice.sendText(roomId, 'my reply')
+    expect(feed(alice.matrix).some((p) => p.roomId === roomId)).toBe(false)
+  })
+})

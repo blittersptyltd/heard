@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   UploadTooLargeError,
   loadOlder,
+  markGroupChatRead,
   dmLikes,
   toggleDmLike,
   roomMessages,
@@ -59,11 +60,14 @@ export function RoomChat({
   roomId,
   partnerId,
   partnerName,
+  groupChat = false,
 }: {
   heard: HeardClient
   roomId: string
   partnerId?: string
   partnerName?: string
+  /** A Messages group chat: always name senders and send read receipts for unread counts. */
+  groupChat?: boolean
 }) {
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [, setStatusVersion] = useState(0)
@@ -110,11 +114,12 @@ export function RoomChat({
   )
 
   useEffect(() => {
-    if (!partnerId || !latestIncomingId) return
+    if ((!partnerId && !groupChat) || !latestIncomingId) return
     const markRead = async (): Promise<void> => {
       if (document.visibilityState !== 'visible') return
       try {
-        await heard.markDmRead(roomId, latestIncomingId)
+        if (partnerId) await heard.markDmRead(roomId, latestIncomingId)
+        else await markGroupChatRead(heard.matrix, roomId, latestIncomingId)
       } catch {
         // A later sync or visibility change retries this without interrupting the conversation.
       }
@@ -127,7 +132,7 @@ export function RoomChat({
       document.removeEventListener('visibilitychange', markReadWhenVisible)
       window.removeEventListener('focus', markReadWhenVisible)
     }
-  }, [heard, roomId, partnerId, latestIncomingId])
+  }, [heard, roomId, partnerId, groupChat, latestIncomingId])
 
   useEffect(() => {
     const event = new URLSearchParams(window.location.search).get('event')
@@ -195,7 +200,7 @@ export function RoomChat({
     }
   }
 
-  const showSender = (room?.getJoinedMemberCount() ?? 0) > 2
+  const showSender = groupChat || (room?.getJoinedMemberCount() ?? 0) > 2
 
   return (
     <>

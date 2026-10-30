@@ -69,7 +69,11 @@ export function ensureStarted(): Promise<HeardClient | null> {
 function watchProfileInvites(heard: HeardClient): void {
   const run = (): void => {
     if (!heard.isStarted) return
-    void Promise.all([heard.acceptPendingProfileInvites(), heard.acceptConnectedDmInvites()])
+    void Promise.all([
+      heard.acceptPendingProfileInvites(),
+      heard.acceptConnectedDmInvites(),
+      heard.acceptConnectedGroupChatInvites(),
+    ])
       .catch(() => undefined)
       // Connected means following their public posts too; this also backfills older connections.
       .then(() => followConnections(heard))
