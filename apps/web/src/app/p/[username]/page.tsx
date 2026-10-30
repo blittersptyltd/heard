@@ -92,21 +92,6 @@ export default async function PublicProfilePage({
           }
         />
       )}
-      {profile.details?.animation?.url && (
-        <details className="mt-3">
-          <summary className="cursor-pointer text-sm">Animated avatar</summary>
-          <video
-            controls
-            muted
-            loop
-            playsInline
-            preload="none"
-            aria-label="Animated avatar"
-            className="mt-2 h-24 w-24 rounded-full object-cover"
-            src={`/api/public-media?mxc=${encodeURIComponent(profile.details.animation.url)}`}
-          />
-        </details>
-      )}
       {profile.posts.length === 0 ? (
         <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">No public posts yet.</p>
       ) : (
