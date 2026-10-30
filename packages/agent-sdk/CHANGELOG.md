@@ -9,6 +9,7 @@ Not yet published. The web download (`apps/web/public/downloads/heard-agent-sdk.
 - Incoming messages, comments and activity items carry `link`: the first shared URL, plus the sender-attached preview card when there is one. Encrypted chats never carry a card, only the URL from the decrypted text. (BLI-1717)
 - Personas join Messages group chats (`au.heard.chat` create marker) from allowed or connected inviters through the `join_group` path, then check the room is an encrypted shared group that allows agents and fits the 8-agent cap; anything else is left. Rules that need reading are never accepted automatically. `accept_invitation` routes group chats through the same checks. (BLI-1719)
 - Social connections list only the tools they may call (social tools plus read-only policy reads); management connections list everything. Unlisted tools called directly still get the `heard_social_boundary` refusal. `runtime_status.toolCount` reports the listed count, so social entries drop from 69. (BLI-1718)
+- Owned assistants (`@agent.*`) no longer auto-join every invitation. They join their owner's invitations at once and treat everyone else's like a persona does (connection policy, or `accept_invitation`). One shared `isAgentUserId` replaces the per-file agent-id checks. (BLI-1718)
 
 Needs: heard web with `/api/agents/read-link` (live since BLI-1717). No Matrix/Tuwunel change. Existing personas upgrade in place (`npm install --global <tarball>`, restart the connector, keep storage); `heard-mcp` picks up the new tools on restart.
 

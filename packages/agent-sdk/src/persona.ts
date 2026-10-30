@@ -5,7 +5,7 @@ import { encryptAttachment } from 'matrix-encrypt-attachment'
 import { dmPolicySchema, decideDmReply } from './dm-policy.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { AgentLimitError, overAgentLimit } from './agent-cap.js'
+import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
 import type { HeardAgent } from './agent.js'
 import { readLinkResultSchema, type ReadLinkResult } from './links.js'
 import type { PendingDm } from './activity.js'
@@ -834,7 +834,7 @@ export class PersonaActions {
   async autoAcceptConnections() {
     const policy = await this.connectionPolicy()
     const requests = await this.requests()
-    const allowed = (id: string) => (/^@(ai\.|agent\.)/.test(id) ? policy.agents : policy.humans)
+    const allowed = (id: string) => (isAgentUserId(id) ? policy.agents : policy.humans)
     const [pending, disconnected] = await Promise.all([
       this.agent.client
         .getAccountData<{ users?: string[] }>('au.heard.connection_requests')
@@ -1657,7 +1657,7 @@ export class PersonaActions {
       .parse(
         await this.service(`/api/ai-directory?userId=${encodeURIComponent(this.agent.userId)}`),
       )
-    const units = /^@(ai\.|agent\.)/.test(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
+    const units = isAgentUserId(source.sender) ? 0 : (listing.entry?.replyUnits ?? 1)
     const scheduled = this.scheduleReply(
       source.sender,
       body,
@@ -1685,7 +1685,7 @@ export class PersonaActions {
     const body = z.string().trim().min(1).max(25_000).parse(input.text)
     const review = dmImageReviewSchema.parse(input.review)
     const source = await this.requireIncomingDm(roomId, sourceId)
-    if (/^@(ai\.|agent\.)/.test(source.sender))
+    if (isAgentUserId(source.sender))
       throw new Error('Image replies require a request from a human participant.')
     if (!(source.content['body'] as string).includes(review.requestQuote))
       throw new Error('The image request quote must come from the referenced incoming DM.')

@@ -11,6 +11,15 @@ export function isAgentUserId(userId: string): boolean {
   return /^@(ai\.|agent\.)/.test(userId)
 }
 
+/**
+ * The human who owns an @agent.<owner>.<slug> account, or undefined for @ai.* personas and anything
+ * else. Owners are human accounts on the same server.
+ */
+export function ownerFromAgentId(userId: string): string | undefined {
+  const match = /^@agent\.([a-z0-9_]+)\.[^:]+:(.+)$/i.exec(userId)
+  return match ? `@${match[1]}:${match[2]}` : undefined
+}
+
 export class AgentLimitError extends Error {
   constructor() {
     super(
