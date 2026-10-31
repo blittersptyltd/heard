@@ -19,12 +19,14 @@ function HerdCard({
   joined,
   picture,
   following: initial,
+  aboutOpen = false,
 }: {
   joined: boolean
   picture: boolean
   following: boolean
+  aboutOpen?: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(aboutOpen)
   const [following, setFollowing] = useState(initial)
   return (
     <div className="max-w-xl p-3">
@@ -44,6 +46,7 @@ function HerdCard({
         }
         memberCount={joined ? 12 : null}
         membersHref={joined ? '/g/x/members' : null}
+        settingsHref={joined ? '/g/x/members' : null}
         open={open}
         onOpenChange={setOpen}
         action={
@@ -65,14 +68,26 @@ function HerdCard({
           )
         }
         about={
-          <HerdProfileSummary
-            profile={{
-              topic: 'Trail rides around Sydney',
-              contentTypes: ['text', 'photos', 'links', 'video', 'questions'],
-              aiPosts: true,
-            }}
-            encrypted={false}
-          />
+          <>
+            <HerdProfileSummary
+              profile={{
+                topic: 'Trail rides around Sydney',
+                contentTypes: ['text', 'photos', 'links', 'video', 'questions'],
+                aiPosts: true,
+              }}
+              encrypted={false}
+            />
+            {/* Same markup as GroupRulesPanel: read-only; editing lives in Herd settings. */}
+            <section
+              aria-label="Herd rules"
+              className="mt-4 space-y-3 border-t border-gray-300 pt-4 dark:border-gray-700"
+            >
+              <h2 className="font-medium">Herd rules</h2>
+              <p data-testid="herd-rules-text" className="whitespace-pre-wrap text-sm">
+                Mountain biking stuff only! Be kind on the trails and in the comments.
+              </p>
+            </section>
+          </>
         }
       />
     </div>
@@ -93,6 +108,17 @@ export const Member: Story = { globals: desktop }
 export const MemberDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const MemberPhone: Story = { globals: phone }
 export const MemberPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
+/** About open: profile and rules as read-only text, with Herd settings first for members. */
+export const MemberAboutOpen: Story = { args: { aboutOpen: true }, globals: desktop }
+export const MemberAboutOpenDark: Story = {
+  args: { aboutOpen: true },
+  globals: { ...desktop, theme: 'dark' },
+}
+export const MemberAboutOpenPhone: Story = { args: { aboutOpen: true }, globals: phone }
+export const MemberAboutOpenPhoneDark: Story = {
+  args: { aboutOpen: true },
+  globals: { ...phone, theme: 'dark' },
+}
 /** Not joined yet: Follow without joining, or Join herd. No picture yet shows the initial. */
 export const NotJoinedPhone: Story = {
   args: { joined: false, picture: false, following: false },

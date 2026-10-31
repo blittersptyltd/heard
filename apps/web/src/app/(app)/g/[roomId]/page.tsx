@@ -248,6 +248,9 @@ export default function GroupPage() {
                 membersHref={
                   membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
                 }
+                settingsHref={
+                  membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
+                }
                 open={aboutOpen}
                 onOpenChange={setAboutOpen}
                 action={
@@ -313,7 +316,6 @@ export default function GroupPage() {
                 }
                 about={
                   <>
-                    <p className="mt-1 text-sm text-gray-500">A feed for everyone in this herd.</p>
                     {room ? (
                       <HerdProfileSummary
                         profile={herdProfile(room)}
