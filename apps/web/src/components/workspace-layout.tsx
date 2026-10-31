@@ -20,12 +20,6 @@ export const SETTINGS_SECTIONS: WorkspaceSection[] = [
   { href: '/security', label: 'Security', testId: 'security-link' },
   { href: '/settings/data', label: 'Your data', testId: 'data-link' },
 ]
-/** Added to the Settings nav for heard operators only. */
-export const ADMIN_SECTION: WorkspaceSection = {
-  href: '/operator',
-  label: 'heard admin',
-  testId: 'admin-link',
-}
 
 /** Presentational page frame: stories and real pages share the same layout. */
 export function WorkspaceLayout({

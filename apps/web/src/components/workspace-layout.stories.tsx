@@ -1,10 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import {
-  ADMIN_SECTION,
-  SETTINGS_SECTIONS,
-  WorkspaceLayout,
-  SettingsSection,
-} from './workspace-layout'
+import { WorkspaceLayout, SettingsSection } from './workspace-layout'
 import { Field, PrimaryButton, FormError } from './auth-form'
 import { AppearanceSelector } from './appearance'
 import { NotificationSettings } from './notifications-toggle'
@@ -45,44 +40,6 @@ type Story = StoryObj<typeof meta>
  */
 export const Overview: Story = {
   args: {
-    children: (
-      <div className="space-y-6">
-        <AppearanceSelector />
-        <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-          <input type="checkbox" className="mt-1 h-5 w-5" />
-          <span>
-            <span className="block font-medium">Public profile</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">
-              Off. Only connections can read your posts.
-            </span>
-          </span>
-        </label>
-        <NotificationSettings
-          state="off"
-          preferences={DEFAULT_PUSH_PREFERENCES}
-          loading={false}
-          onToggle={() => undefined}
-          onChange={() => undefined}
-        />
-        <SettingsSection
-          title="Your account"
-          description="Signed in as @alex:heardme.app. Share your profile link so people can connect with you."
-        >
-          <button
-            type="button"
-            className="min-h-11 rounded-full border border-gray-300 px-4 py-2 dark:border-gray-700"
-          >
-            Sign out
-          </button>
-        </SettingsSection>
-      </div>
-    ),
-  },
-}
-/** heard operators also get heard admin in the Settings nav. */
-export const OverviewOperator: Story = {
-  args: {
-    sections: [...SETTINGS_SECTIONS, ADMIN_SECTION],
     children: (
       <div className="space-y-6">
         <AppearanceSelector />

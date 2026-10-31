@@ -11,6 +11,7 @@ import {
 } from '@heard/core'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { HeardMark } from '@/components/heard-mark'
+import { OperationsLink, useIsOperator } from '@/components/operations-link'
 import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
@@ -18,11 +19,16 @@ import { localpart, type OwnProfile } from '@/lib/client/profile'
 export function AppHeader({
   heard,
   profile,
+  operator,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
+  /** Overrides the operator check (stories and tests). */
+  operator?: boolean
 }) {
   const roomsVersion = useRoomsVersion(heard)
+  const detected = useIsOperator(operator === undefined ? heard : null)
+  const showOperations = operator ?? detected
   const path = usePathname()
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -53,14 +59,17 @@ export function AppHeader({
   return (
     <header className="app-header">
       <DeviceApprovalBanner heard={heard} />
-      <Link
-        href="/home"
-        aria-label="heard"
-        className="flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight"
-      >
-        <HeardMark size={24} />
-        <span>heard</span>
-      </Link>
+      <div className="app-brand">
+        <Link
+          href="/home"
+          aria-label="heard"
+          className="flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight"
+        >
+          <HeardMark size={24} />
+          <span>heard</span>
+        </Link>
+        {showOperations && <OperationsLink active={path?.startsWith('/operator') ?? false} />}
+      </div>
       <nav ref={navigation} aria-label="Main navigation" className="app-nav">
         <Link href="/home" aria-current={path === '/home' ? 'page' : undefined}>
           Home
