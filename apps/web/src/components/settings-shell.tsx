@@ -5,7 +5,7 @@ import Link from 'next/link'
 import type { HeardClient } from '@heard/core'
 import { AppHeader } from './app-header'
 import { HeardMark } from './heard-mark'
-import { WorkspaceLayout } from './workspace-layout'
+import { WorkspaceLayout, type WorkspaceSection } from './workspace-layout'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 
 export function SettingsShell({
@@ -15,6 +15,8 @@ export function SettingsShell({
   active,
   children,
   leading,
+  sections,
+  navLabel,
 }: {
   heard: HeardClient | null
   title: ReactNode
@@ -22,6 +24,8 @@ export function SettingsShell({
   active?: string
   children: ReactNode
   leading?: ReactNode
+  sections?: WorkspaceSection[]
+  navLabel?: string
 }) {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   useEffect(() => {
@@ -46,6 +50,8 @@ export function SettingsShell({
       intro={intro}
       active={active}
       leading={leading}
+      sections={sections}
+      navLabel={navLabel}
       header={
         heard ? (
           <AppHeader heard={heard} profile={profile} />

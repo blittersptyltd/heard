@@ -1,7 +1,12 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
-export const SETTINGS_SECTIONS = [
+export interface WorkspaceSection {
+  href: string
+  label: string
+}
+
+export const SETTINGS_SECTIONS: WorkspaceSection[] = [
   { href: '/settings', label: 'Overview' },
   { href: '/settings/profile', label: 'Profile' },
   { href: '/settings/devices', label: 'Devices' },
@@ -19,6 +24,8 @@ export function WorkspaceLayout({
   active,
   children,
   leading,
+  sections = SETTINGS_SECTIONS,
+  navLabel = 'Settings',
 }: {
   title: ReactNode
   intro?: string
@@ -26,6 +33,9 @@ export function WorkspaceLayout({
   active?: string
   children: ReactNode
   leading?: ReactNode
+  /** Section nav; defaults to the account settings pages. `#id` links jump within the page. */
+  sections?: WorkspaceSection[]
+  navLabel?: string
 }) {
   return (
     <div className="workspace-shell">
@@ -35,18 +45,28 @@ export function WorkspaceLayout({
       {header}
       <div className={`workspace-grid ${active ? '' : 'workspace-grid-single'}`}>
         {active && (
-          <nav aria-label="Settings sections" className="workspace-sections">
-            <p className="workspace-nav-label">Settings</p>
+          <nav aria-label={`${navLabel} sections`} className="workspace-sections">
+            <p className="workspace-nav-label">{navLabel}</p>
             <div>
-              {SETTINGS_SECTIONS.map((section) => (
-                <Link
-                  key={section.href}
-                  href={section.href}
-                  aria-current={active === section.href ? 'page' : undefined}
-                >
-                  {section.label}
-                </Link>
-              ))}
+              {sections.map((section) =>
+                section.href.startsWith('#') ? (
+                  <a
+                    key={section.href}
+                    href={section.href}
+                    aria-current={active === section.href ? 'page' : undefined}
+                  >
+                    {section.label}
+                  </a>
+                ) : (
+                  <Link
+                    key={section.href}
+                    href={section.href}
+                    aria-current={active === section.href ? 'page' : undefined}
+                  >
+                    {section.label}
+                  </Link>
+                ),
+              )}
             </div>
           </nav>
         )}
@@ -67,13 +87,16 @@ export function SettingsSection({
   title,
   description,
   children,
+  id,
 }: {
   title: ReactNode
   description?: string
   children: ReactNode
+  /** Anchor for in-page section nav. */
+  id?: string
 }) {
   return (
-    <section className="settings-section">
+    <section className="settings-section" id={id}>
       <h2>{title}</h2>
       {description && <p className="settings-description">{description}</p>}
       <div className="settings-section-body">{children}</div>
