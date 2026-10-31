@@ -25,6 +25,7 @@ import {
   followedHerds,
   isFollowingHerd,
   setHerdFollow,
+  explicitHerdFollows,
   setHerdPublicHistory,
   groupJoinRequests,
   groupLinkAlias,
@@ -151,20 +152,16 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     await waitFor(async () => !isFavouriteGroup(room))
     expect((await alice.matrix.getRoomTags(roomId)).tags).not.toHaveProperty('m.favourite')
     expect(groupFeed(alice.matrix, true, 'new').some((p) => p.eventId === posted)).toBe(false)
-    // Follow lives in private account data and keeps the old favourite tag in step.
-    await setHerdFollow(alice.matrix, roomId, true)
-    await waitFor(async () => isFollowingHerd(alice.matrix, roomId) && isFavouriteGroup(room))
-    expect(isFollowingHerd(bob.matrix, roomId)).toBe(false)
-    // Following a herd needs no membership (public herds can be followed before joining).
+    // Members follow their herds implicitly; explicit follows (private account data) need no
+    // membership, so a public herd can be followed before joining.
+    expect(isFollowingHerd(alice.matrix, roomId)).toBe(true)
+    expect(isFollowingHerd(bob.matrix, roomId)).toBe(true)
+    expect(explicitHerdFollows(alice.matrix).has(roomId)).toBe(false)
     const elsewhere = '!not-joined:example.org'
     await setHerdFollow(alice.matrix, elsewhere, true)
     await waitFor(async () => followedHerds(alice.matrix).has(elsewhere))
-    await setHerdFollow(alice.matrix, roomId, false)
     await setHerdFollow(alice.matrix, elsewhere, false)
-    await waitFor(async () => {
-      const followed = followedHerds(alice.matrix)
-      return !followed.has(roomId) && !followed.has(elsewhere) && !isFavouriteGroup(room)
-    })
+    await waitFor(async () => !followedHerds(alice.matrix).has(elsewhere))
     // This herd is encrypted, so its history can never be made public.
     await expect(setHerdPublicHistory(alice.matrix, roomId, true)).rejects.toThrow('encrypted')
     await expect(
@@ -256,6 +253,8 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     // bob leaves: the server refuses him the room's later history.
     await leaveGroup(bob.matrix, roomId)
     await waitFor(async () => room.getMember(bob.userId)?.membership === 'leave')
+    // Leaving ends the implicit follow; nothing stale is left behind.
+    await waitFor(async () => !isFollowingHerd(bob.matrix, roomId))
     expect(groupFeed(bob.matrix, true, 'new').some((p) => p.roomId === roomId)).toBe(false)
     expect(groupCoverImage(bob.matrix, roomId)).toBeNull()
     await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this herd')
