@@ -96,11 +96,15 @@ function HerdsContent() {
   const empty =
     filter === 'followed' || filter === 'followed-mix'
       ? followed.size === 0
-        ? 'Follow a herd to see its posts here. Open a herd and select Follow.'
-        : 'No recent posts from the herds you follow.'
+        ? 'Join a herd or follow a public one to see its posts here.'
+        : 'No recent posts from the herds you follow or belong to.'
       : filter === 'random'
         ? 'No posts in the last two weeks. Try Latest.'
-        : 'No herd posts yet. Join a public herd or create one.'
+        : filter === 'liked'
+          ? 'Posts you like show here, most recent first.'
+          : filter === 'trending'
+            ? 'Nothing other people liked or commented on this week. Try All or Latest.'
+            : 'No herd posts yet. Join a public herd or create one.'
 
   return (
     <main className="home-shell group-shell herds-shell">

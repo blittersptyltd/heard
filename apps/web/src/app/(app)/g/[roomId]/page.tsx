@@ -209,7 +209,9 @@ export default function GroupPage() {
                   />
                 }
                 follow={
-                  entry?.listed || joined ? (
+                  // Members follow their herds already; Follow is for public herds you have
+                  // not joined (read-only interest, no membership).
+                  entry?.listed && !joined ? (
                     <FollowButton
                       name={name}
                       following={isFollowing}

@@ -34,12 +34,15 @@ function HerdCard({
         description="Weekend rides, trail conditions and bike fixes. All levels welcome."
         access="Public · Open to join"
         cover={<HerdCoverView src={picture ? COVER : null} name="Mountain Bikers" />}
+        // Members follow their herds already, so only non-members get Follow.
         follow={
-          <FollowButton
-            name="Mountain Bikers"
-            following={following}
-            onToggle={() => setFollowing(!following)}
-          />
+          joined ? null : (
+            <FollowButton
+              name="Mountain Bikers"
+              following={following}
+              onToggle={() => setFollowing(!following)}
+            />
+          )
         }
         memberCount={joined ? 12 : null}
         membersHref={joined ? '/g/x/members' : null}
@@ -81,7 +84,7 @@ function HerdCard({
 const meta = {
   title: 'Heard/Herd card',
   component: HerdCard,
-  args: { joined: true, picture: true, following: true },
+  args: { joined: true, picture: true, following: false },
 } satisfies Meta<typeof HerdCard>
 export default meta
 type Story = StoryObj<typeof meta>
@@ -100,4 +103,9 @@ export const NotJoinedPhone: Story = {
 export const NotJoinedPhoneDark: Story = {
   args: { joined: false, picture: false, following: false },
   globals: { ...phone, theme: 'dark' },
+}
+/** A non-member following a public herd: Following, with Join herd still offered. */
+export const NotJoinedFollowingPhone: Story = {
+  args: { joined: false, picture: true, following: true },
+  globals: phone,
 }
