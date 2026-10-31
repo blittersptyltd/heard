@@ -130,10 +130,12 @@ export function GroupDirectorySettings({
   heard,
   roomId,
   name,
+  id,
 }: {
   heard: HeardClient
   roomId: string
   name: string
+  id?: string
 }) {
   const saving = useRef(false)
   const [value, setValue] = useState<GroupDetails | null>(null)
@@ -180,6 +182,7 @@ export function GroupDirectorySettings({
   }
   return (
     <SettingsSection
+      id={id}
       title="Discovery and privacy"
       description="Choose how people find and join this herd."
     >

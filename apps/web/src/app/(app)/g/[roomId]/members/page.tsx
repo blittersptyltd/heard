@@ -49,6 +49,12 @@ import { handleOf } from '@/lib/client/profile'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
 import { DeleteHerd } from '@/components/delete-herd'
+import { GroupRulesSettings } from '@/components/group-rules'
+import {
+  HerdSettingsOverview,
+  herdSettingsNav,
+  herdSettingsParts,
+} from '@/components/herd-settings'
 import { deleteHerd } from '@/lib/client/delete-herd'
 
 export default function GroupMembersPage() {
@@ -75,7 +81,7 @@ export default function GroupMembersPage() {
   const room = heard?.matrix.getRoom(roomId) ?? null
   if (!heard || !room)
     return (
-      <SettingsShell heard={heard} title="Herd setup">
+      <SettingsShell heard={heard} title="Herd settings">
         <p role="status">Loading herd…</p>
       </SettingsShell>
     )
@@ -95,6 +101,15 @@ export default function GroupMembersPage() {
   const myConnections = connections(heard.matrix)
   const invitableAgents = listInvitableAgents(myAgents, myConnections, inRoom)
   const agentsFull = agentsIn(room).length >= MAX_AGENTS_PER_GROUP
+  const banned = isAdmin ? bannedFromGroup(heard.matrix, roomId) : []
+  const parts = herdSettingsParts({
+    isCreator,
+    isAdmin,
+    canDelete: canDeleteGroup(room, me),
+    members: members.length,
+    requests: isAdmin ? requests.length : 0,
+    banned: banned.length,
+  })
 
   async function run(
     key: string,
@@ -173,11 +188,14 @@ export default function GroupMembersPage() {
     <SettingsShell
       heard={heard}
       title={<span data-testid="group-name">{room.name}</span>}
-      intro="Manage this herd’s details, invitations, agents and members."
+      intro="Herd settings: details, rules, invitations, agents and members."
+      navLabel="Herd settings"
+      sections={herdSettingsNav(parts)}
+      active="#herd-overview"
       leading={
         <Link
           href={`/g/${encodeURIComponent(roomId)}`}
-          className="mb-2 inline-flex min-h-11 items-center self-start text-sm text-gray-500"
+          className="mb-2 inline-flex min-h-11 items-center self-start text-sm text-gray-600 dark:text-gray-400"
         >
           ← Back to herd
         </Link>
@@ -189,10 +207,19 @@ export default function GroupMembersPage() {
         </p>
       ) : null}
 
-      {isCreator && <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} />}
-      {isCreator && <HerdProfileSettings heard={heard} roomId={roomId} />}
+      <HerdSettingsOverview parts={parts} />
+
+      {isCreator && (
+        <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} id="herd-details" />
+      )}
+      {isCreator && <HerdProfileSettings heard={heard} roomId={roomId} id="herd-profile" />}
+      {isCreator && <GroupRulesSettings heard={heard} roomId={roomId} id="herd-rules" />}
       {isAdmin && !isCreator ? (
-        <SettingsSection title="Herd name" description="Choose the name members see.">
+        <SettingsSection
+          id="herd-details"
+          title="Herd name"
+          description="Choose the name members see."
+        >
           {name === null ? (
             <button
               type="button"
@@ -222,6 +249,7 @@ export default function GroupMembersPage() {
       ) : null}
       {isAdmin ? (
         <SettingsSection
+          id="herd-invite"
           title="Invite people"
           description="Share a private link or invite someone by username."
         >
@@ -280,6 +308,7 @@ export default function GroupMembersPage() {
       ) : null}
 
       <SettingsSection
+        id="herd-agents"
         title="Agents"
         description="Choose whether AI assistants can participate in this herd."
       >
@@ -348,6 +377,7 @@ export default function GroupMembersPage() {
 
       {isAdmin && requests.length > 0 ? (
         <SettingsSection
+          id="herd-requests"
           title={`Requests (${requests.length})`}
           description="Approve or decline people waiting to join."
         >
@@ -389,7 +419,7 @@ export default function GroupMembersPage() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={`Members (${members.length})`}>
+      <SettingsSection id="herd-members" title={`Members (${members.length})`}>
         <ul
           data-testid="group-members"
           className="mt-2 divide-y divide-gray-200 dark:divide-gray-800"
@@ -472,10 +502,14 @@ export default function GroupMembersPage() {
         </ul>
       </SettingsSection>
 
-      {isAdmin && bannedFromGroup(heard.matrix, roomId).length > 0 ? (
-        <SettingsSection title="Banned" description="People who cannot rejoin this herd.">
+      {banned.length > 0 ? (
+        <SettingsSection
+          id="herd-banned"
+          title="Banned"
+          description="People who cannot rejoin this herd."
+        >
           <ul data-testid="banned" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-            {bannedFromGroup(heard.matrix, roomId).map((b) => (
+            {banned.map((b) => (
               <PersonRow
                 key={b.userId}
                 heard={heard}
@@ -500,6 +534,7 @@ export default function GroupMembersPage() {
       ) : null}
 
       <SettingsSection
+        id="herd-leave"
         title="Leave herd"
         description="You will stop receiving this herd’s posts and messages."
       >
@@ -513,7 +548,7 @@ export default function GroupMembersPage() {
               router.replace('/home')
             })
           }}
-          className="h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800"
+          className="h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800 dark:text-red-400"
         >
           Leave herd
         </button>
@@ -521,6 +556,7 @@ export default function GroupMembersPage() {
 
       {canDeleteGroup(room, me) ? (
         <SettingsSection
+          id="herd-delete"
           title="Delete herd"
           description="Close this herd for everyone and remove all its members. Only the herd’s creator can do this."
         >

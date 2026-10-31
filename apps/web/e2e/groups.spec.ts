@@ -146,12 +146,27 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.getByRole('button', { name: 'Delete post', exact: true }).click()
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
 
-  // Creator updates rules; a member must accept the new version before posting.
-  // Rules live in the collapsed "About this herd" section.
+  // Creator updates rules in Herd settings (linked under "About this herd"); the card only shows
+  // them. A member must accept the new version before posting.
   await cara.getByTestId('group-about-toggle').click()
-  await cara.getByText('Edit herd rules', { exact: true }).click()
-  await cara.getByLabel('Rules (optional)').fill('Be kind. Keep family photos private. No spam.')
+  await expect(cara.getByTestId('herd-rules-text')).toHaveText(
+    'Be kind. Keep family photos private.',
+  )
+  await expect(cara.getByTestId('group-about').getByLabel('Rules (optional)')).toHaveCount(0)
+  await cara.getByTestId('herd-settings-link').click()
+  await expect(cara).toHaveURL(/\/members$/)
+  await expect(cara.getByRole('navigation', { name: 'Herd settings sections' })).toBeVisible()
+  await cara.getByTestId('herd-settings-card-herd-rules').click()
+  const rulesInput = cara.getByLabel('Rules (optional)')
+  await expect(rulesInput).toHaveValue('Be kind. Keep family photos private.')
+  await rulesInput.fill('Be kind. Keep family photos private. No spam.')
   await cara.getByRole('button', { name: 'Save rules' }).click()
+  await expect(cara.getByText('Rules saved.', { exact: false })).toBeVisible()
+  await cara.getByRole('link', { name: '← Back to herd' }).click()
+  await cara.getByTestId('group-about-toggle').click()
+  await expect(cara.getByTestId('herd-rules-text')).toHaveText(
+    'Be kind. Keep family photos private. No spam.',
+  )
   await dan.reload()
   await expect(dan.getByLabel('Share something')).toHaveCount(0)
   await expect(dan.getByTestId('rules-prompt')).toBeVisible()
@@ -162,7 +177,8 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await dan.getByLabel('I accept these herd rules').check()
   await dan.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(dan.getByTestId('create-post')).toBeVisible()
-  await expect(dan.getByText('Edit herd rules', { exact: true })).toHaveCount(0)
+  // Members have no rules editor, on the card or in Herd settings.
+  await expect(dan.getByLabel('Rules (optional)')).toHaveCount(0)
 
   // Roles: Dan is a member and cannot rename; Cara promotes him.
   await cara.getByTestId('members-link').click()

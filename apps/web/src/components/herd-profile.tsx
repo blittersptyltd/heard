@@ -131,7 +131,15 @@ export function HerdProfileSummary({
 }
 
 /** The creator edits the profile on the herd's setup page. */
-export function HerdProfileSettings({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+export function HerdProfileSettings({
+  heard,
+  roomId,
+  id,
+}: {
+  heard: HeardClient
+  roomId: string
+  id?: string
+}) {
   const room = heard.matrix.getRoom(roomId)
   const [value, setValue] = useState<HerdProfile>(() =>
     room ? herdProfile(room) : { ...DEFAULT_HERD_PROFILE },
@@ -141,6 +149,7 @@ export function HerdProfileSettings({ heard, roomId }: { heard: HeardClient; roo
   const encrypted = Boolean(room?.hasEncryptionStateEvent())
   return (
     <SettingsSection
+      id={id}
       title="Herd profile"
       description="Topic, allowed posts and AI posting. People and agents read this before posting."
     >
