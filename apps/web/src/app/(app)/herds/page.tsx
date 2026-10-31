@@ -97,7 +97,7 @@ function HerdsContent() {
     filter === 'followed' || filter === 'followed-mix'
       ? followed.size === 0
         ? 'Join a herd or follow a public one to see its posts here.'
-        : 'No recent posts from the herds you follow or belong to.'
+        : 'No recent posts from the herds you follow.'
       : filter === 'random'
         ? 'No posts in the last two weeks. Try Latest.'
         : filter === 'liked'
