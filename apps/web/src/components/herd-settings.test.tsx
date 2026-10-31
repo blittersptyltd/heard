@@ -1,0 +1,105 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { HerdSettingsOverview, herdSettingsNav, herdSettingsParts } from './herd-settings'
+import { GroupRulesEditor } from './group-rules'
+import { GroupHeader } from './group-header'
+
+const ids = (parts: { id: string }[]) => parts.map((p) => p.id)
+
+describe('Herd settings sections', () => {
+  it('gives the creator every section, in page order, with delete last', () => {
+    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true, members: 3 })
+    expect(ids(parts)).toEqual([
+      'herd-details',
+      'herd-profile',
+      'herd-rules',
+      'herd-invite',
+      'herd-agents',
+      'herd-members',
+      'herd-leave',
+      'herd-delete',
+    ])
+    expect(parts.find((p) => p.id === 'herd-details')?.label).toBe('Discovery and privacy')
+    expect(herdSettingsNav(parts)[0]).toEqual({ href: '#herd-overview', label: 'Overview' })
+    expect(herdSettingsNav(parts).map((s) => s.href)).toContain('#herd-rules')
+  })
+
+  it('gives an admin the name, invitations and requests but not the profile, rules or delete', () => {
+    const parts = herdSettingsParts({
+      isCreator: false,
+      isAdmin: true,
+      canDelete: false,
+      members: 5,
+      requests: 2,
+      banned: 1,
+    })
+    expect(ids(parts)).toEqual([
+      'herd-details',
+      'herd-invite',
+      'herd-agents',
+      'herd-requests',
+      'herd-members',
+      'herd-banned',
+      'herd-leave',
+    ])
+    expect(parts[0]!.label).toBe('Herd name')
+    expect(parts.find((p) => p.id === 'herd-requests')?.label).toBe('Requests (2)')
+  })
+
+  it('gives a member agents, members and leave only', () => {
+    const parts = herdSettingsParts({
+      isCreator: false,
+      isAdmin: false,
+      canDelete: false,
+      members: 1,
+    })
+    expect(ids(parts)).toEqual(['herd-agents', 'herd-members', 'herd-leave'])
+    expect(parts.find((p) => p.id === 'herd-members')?.description).toBe('1 member')
+  })
+
+  it('shows overview cards that jump to sections, leaving danger actions to the nav', () => {
+    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true, members: 3 })
+    const html = renderToStaticMarkup(createElement(HerdSettingsOverview, { parts }))
+    expect(html).toContain('id="herd-overview"')
+    expect(html).toContain('href="#herd-rules"')
+    expect(html).not.toContain('href="#herd-delete"')
+    expect(html).not.toContain('href="#herd-leave"')
+  })
+})
+
+describe('Herd rules editing', () => {
+  it('lives in Herd settings: Save rules stays disabled until the rules change', () => {
+    const html = renderToStaticMarkup(
+      createElement(GroupRulesEditor, { rules: 'Be kind.', onSave: () => undefined }),
+    )
+    expect(html).toContain('Rules (optional)')
+    expect(html).toContain('Be kind.')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save rules</)
+    expect(html).toContain('Changes require members to accept again')
+  })
+})
+
+describe('Herd card', () => {
+  const base = {
+    name: 'Mountain Bikers',
+    memberCount: 2,
+    membersHref: '/g/x/members',
+    about: createElement('p', null, 'Mountain biking stuff only!'),
+    onOpenChange: () => {},
+    open: true,
+  }
+  it('links to Herd settings under About this herd, keeping the members link', () => {
+    const html = renderToStaticMarkup(
+      createElement(GroupHeader, { ...base, settingsHref: '/g/x/members' }),
+    )
+    expect(html).toMatch(/data-testid="herd-settings-link"[^>]*>Herd settings/)
+    const about = html.slice(html.indexOf('data-testid="group-about"'))
+    expect(about).toContain('herd-settings-link')
+    expect(html).toContain('data-testid="members-link"')
+  })
+  it('has no settings link for people who cannot open them', () => {
+    const html = renderToStaticMarkup(createElement(GroupHeader, { ...base, settingsHref: null }))
+    expect(html).not.toContain('herd-settings-link')
+  })
+})
