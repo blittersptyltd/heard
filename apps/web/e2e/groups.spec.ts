@@ -110,27 +110,24 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.screenshot({ path: '/tmp/heard-group-desktop.png', fullPage: true })
   await dan.screenshot({ path: '/tmp/heard-group-mobile.png', fullPage: true })
 
-  // A favourite feed includes everyone's group posts, unlike Home's own-group-post scope.
-  const favouriteGroupUrl = dan.url()
-  await dan.goto('/herds')
-  await dan
-    .getByTestId('groups')
-    .getByRole('button', { name: 'Favourite Family', exact: true })
-    .click()
-  await expect(
-    dan.getByTestId('groups').getByRole('button', { name: 'Favourite Family', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await dan.getByRole('link', { name: 'Favourites (1)', exact: true }).click()
-  await expect(dan.getByTestId('posts')).toContainText(hello)
-  await expect(dan.getByTestId('posts')).toContainText(reply)
-  await dan.goto(favouriteGroupUrl)
-
-  // Home includes our group posts, but My page is profile-only.
+  // Follow (on the herd card at the top of the herd page) brings everyone's posts into Followed.
   const danGroupUrl = dan.url()
-  await dan.goto('/home')
-  await expect(dan.getByTestId('posts')).toContainText(hello)
-  await expect(dan.getByTestId('posts')).not.toContainText(reply)
+  const follow = dan.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd')
+  await expect(follow).toHaveText('Follow')
+  await follow.click()
+  await expect(follow).toHaveAttribute('aria-pressed', 'true')
+  await expect(follow).toHaveText('Following')
+  await dan.goto('/herds?filter=followed')
+  await expect(dan.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
+  await expect(dan.getByTestId('posts')).toContainText(hello, { timeout: 30_000 })
+  await expect(dan.getByTestId('posts')).toContainText(reply)
   await expect(dan.getByTestId('post-group-link').first()).toHaveText('In Family')
+
+  // Home leaves herd posts out (they live in Herds), and My page is profile-only.
+  await dan.goto('/home')
+  await expect(dan.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  await expect(dan.getByText(hello)).toHaveCount(0)
+  await expect(dan.getByText(reply)).toHaveCount(0)
   await dan.getByRole('link', { name: 'Your profile', exact: true }).click()
   await expect(dan).toHaveURL(/\/u\//)
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
@@ -235,7 +232,7 @@ test('direct group invitation requires rules acceptance and can be declined', as
     { id: roomId, user: `@guest_${stamp}:localhost` },
   )
   await guest.getByTestId('groups-link').click()
-  await guest.getByRole('link', { name: /Review invitation/ }).click()
+  await guest.getByTestId('your-herds').getByRole('link', { name: /Invitation/ }).click()
   await expect(guest.getByRole('button', { name: 'Join herd', exact: true })).toBeDisabled()
   // Rules sit in the collapsed "About this herd" section; the prompt opens it.
   await expect(guest.getByTestId('rules-prompt')).toBeVisible()
@@ -247,9 +244,10 @@ test('direct group invitation requires rules acceptance and can be declined', as
   for (const page of [owner, guest]) await page.context().close()
 })
 
-test('directory lists only opted-in groups and preserves rules and encrypted membership', async ({
+test('public herds are searchable and readable before joining; private herds stay members-only', async ({
   browser,
 }) => {
+  test.setTimeout(300_000)
   const stamp = Date.now().toString(36)
   const owner = await person(browser, `dir_owner_${stamp}`, 'Directory owner')
   const guest = await person(browser, `dir_guest_${stamp}`, 'Directory guest')
@@ -258,9 +256,15 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await owner.getByLabel('Herd visibility').selectOption('private')
   await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText(`Hidden ${stamp}`)
+  const hiddenPost = `Private herd post ${stamp}`
+  await owner.getByTestId('create-post').click()
+  await owner.getByLabel('Share something').fill(hiddenPost)
+  await owner.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(owner.getByTestId('posts')).toContainText(hiddenPost)
   await guest.goto('/herds')
-  await guest.getByLabel('Search herds').fill(stamp)
+  await guest.getByLabel('Find herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByTestId('discover-empty')).toBeVisible()
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
 
   await owner.goto('/herds/new')
@@ -280,26 +284,90 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
-  const privatePost = `Only members ${stamp}`
+  const publicPost = `Readable before joining ${stamp}`
   await owner.getByTestId('create-post').click()
-  await owner.getByLabel('Share something').fill(privatePost)
+  await owner.getByLabel('Share something').fill(publicPost)
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
-  await expect(owner.getByTestId('posts')).toContainText(privatePost)
+  await expect(owner.getByTestId('posts')).toContainText(publicPost)
+  const ownerLike = owner
+    .getByTestId('post')
+    .filter({ hasText: publicPost })
+    .getByRole('button', { name: 'React ❤️', exact: true })
+    .first()
+  await ownerLike.click()
+  await expect(ownerLike).toHaveAttribute('aria-pressed', 'true')
 
+  // Search finds it; the result opens the herd page, whose top card is the herd's card.
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  const card = guest.getByTestId('directory-group')
-  await expect(card).toHaveCount(1)
-  await expect(card.locator('img')).toBeVisible()
-  await expect(card).toContainText('A place to share photos and ideas.')
-  // The owner is a member, so the herd is under Your herds only, not again under Discover.
+  const result = guest.getByTestId('directory-group')
+  await expect(result).toHaveCount(1)
+  await expect(result).toContainText(`Listed ${stamp}`)
+  await result.click()
+  await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
+  const card = guest.getByRole('region', { name: 'Herd information' })
+  await expect(card.getByTestId('group-cover')).toBeVisible()
+  await expect(card.getByTestId('herd-description')).toHaveText(
+    'A place to share photos and ideas.',
+  )
+  await expect(card.getByTestId('herd-access')).toHaveText('Public · Open to join')
+  await expect(card.getByTestId('follow-herd')).toHaveText('Follow')
+  await expect(card.getByTestId('join-herd')).toHaveText('Join herd')
+  // A public herd's posts are readable before joining, but liking and commenting need joining.
+  await expect(guest.getByTestId('posts')).toContainText(publicPost, { timeout: 30_000 })
+  const preview = guest.getByTestId('post').filter({ hasText: publicPost })
+  await expect(preview.getByTestId('public-likes')).toHaveText('1')
+  await expect(preview.getByRole('button', { name: 'React ❤️', exact: true })).toHaveCount(0)
+  await card.getByTestId('follow-herd').click()
+  await expect(card.getByTestId('follow-herd')).toHaveText('Following')
+
+  // The herds feed shows it too (Followed, without joining), but never the private herd.
+  await guest.goto('/herds?filter=followed')
+  await expect
+    .poll(
+      async () => {
+        await guest.reload()
+        await expect(guest.getByTestId('herds-header')).toBeVisible()
+        return (
+          (await guest
+            .getByTestId('posts')
+            .textContent()
+            .catch(() => '')) ?? ''
+        )
+      },
+      { timeout: 90_000, intervals: [5_000] },
+    )
+    .toContain(publicPost)
+  await expect(
+    guest.getByTestId('post').filter({ hasText: publicPost }).getByTestId('post-group-link'),
+  ).toHaveText(`In Listed ${stamp}`)
+  await guest.goto('/herds?filter=latest')
+  await expect(guest.getByTestId('posts')).toContainText(publicPost, { timeout: 30_000 })
+  await expect(guest.getByText(hiddenPost)).toHaveCount(0)
+  for (const [width, scheme] of [
+    [1440, 'light'],
+    [1440, 'dark'],
+    [390, 'light'],
+    [390, 'dark'],
+  ] as const) {
+    await guest.setViewportSize({ width, height: 900 })
+    await guest.emulateMedia({ colorScheme: scheme })
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    )
+    await guest.screenshot({ path: `/tmp/heard-herds-feed-${width}-${scheme}.png` })
+  }
+  await guest.emulateMedia({ colorScheme: 'light' })
+
+  // The owner is a member: the herd is under Your herds, not again in search results.
   await owner.goto('/herds')
-  await expect(owner.getByTestId('groups')).toContainText(`Listed ${stamp}`)
-  await owner.getByLabel('Search herds').fill(stamp)
+  await expect(owner.getByTestId('your-herds')).toContainText(`Listed ${stamp}`)
+  await owner.getByLabel('Find herds').fill(stamp)
   await owner.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(owner.getByTestId('discover-empty')).toHaveText(
-    'You are already in every listed herd that matches. Search for another name.',
+    'You are already in every public herd that matches. Search for another name.',
   )
   await expect(owner.getByTestId('directory-group')).toHaveCount(0)
+  await owner.goto(`/g/${encodeURIComponent(roomId)}`)
   for (const [width, scheme] of [
     [1440, 'light'],
     [1440, 'dark'],
@@ -308,26 +376,32 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   ] as const) {
     await owner.setViewportSize({ width, height: 900 })
     await owner.emulateMedia({ colorScheme: scheme })
-    await owner.screenshot({ path: `/tmp/heard-discover-${width}-${scheme}.png`, fullPage: true })
+    await expect(owner.getByTestId('group-cover')).toBeVisible()
+    await owner.screenshot({ path: `/tmp/heard-herd-card-${width}-${scheme}.png` })
   }
-  await owner.goto(`/g/${encodeURIComponent(roomId)}`)
-  await expect(guest.getByText(privatePost)).toHaveCount(0)
-  await guest.setViewportSize({ width: 1440, height: 900 })
-  await guest.screenshot({ path: '/tmp/heard-directory-desktop.png', fullPage: true })
-  await guest.setViewportSize({ width: 390, height: 844 })
-  await guest.screenshot({ path: '/tmp/heard-directory-mobile.png', fullPage: true })
-  await card.getByRole('link', { name: `Join herd: Listed ${stamp}`, exact: true }).click()
+  await owner.emulateMedia({ colorScheme: 'light' })
+
+  // Joining goes through the rules.
+  await guest.goto(`/g/${encodeURIComponent(roomId)}`)
+  await guest.getByTestId('join-herd').click()
   await expect(guest.getByText('Respect each other.', { exact: true })).toBeVisible()
-  await expect(guest.getByText(privatePost)).toHaveCount(0)
   await guest.getByLabel('I accept these herd rules').check()
   await guest.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
-  await expect(guest.getByTestId('posts')).toContainText(privatePost, { timeout: 30_000 })
+  await expect(guest.getByTestId('posts')).toContainText(publicPost, { timeout: 30_000 })
+  await expect(
+    guest
+      .getByTestId('post')
+      .filter({ hasText: publicPost })
+      .getByRole('button', { name: 'React ❤️', exact: true })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 })
   const herdUrl = guest.url()
-  // Once joined, the guest no longer sees it under Discover herds either.
   await guest.goto('/herds')
-  await expect(guest.getByTestId('groups')).toContainText(`Listed ${stamp}`, { timeout: 30_000 })
-  await guest.getByLabel('Search herds').fill(stamp)
+  await expect(guest.getByTestId('your-herds')).toContainText(`Listed ${stamp}`, {
+    timeout: 30_000,
+  })
+  await guest.getByLabel('Find herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(guest.getByTestId('discover-empty')).toBeVisible()
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
@@ -353,97 +427,137 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
     return result.status
   }, roomId)
   expect(denied).toBe(403)
+  // The server never returns the private herd, even when asked for it by id.
+  const hiddenId = await owner.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __heard: { matrix: { getRooms(): { roomId: string; name: string }[] } }
+      }
+    ).__heard
+    return h.matrix.getRooms().find((room) => room.name.startsWith('Hidden '))?.roomId ?? ''
+  })
+  const leaked = await guest.evaluate(async (id) => {
+    const h = (window as unknown as { __heard: { matrix: { getAccessToken(): string } } }).__heard
+    const response = await fetch(`/api/herd-feed?roomId=${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${h.matrix.getAccessToken()}` },
+    })
+    return (await response.json()) as { posts: unknown[]; public?: boolean }
+  }, hiddenId)
+  expect(hiddenId).not.toBe('')
+  expect(leaked).toEqual({ posts: [], public: false })
+
   await owner.getByTestId('members-link').click()
   await owner.getByLabel('Herd visibility').selectOption('private')
   await owner.getByRole('button', { name: 'Save herd details' }).click()
   await expect(owner.getByText('Herd details saved.')).toBeVisible()
   await guest.goto('/herds')
-  await guest.getByLabel('Search herds').fill(stamp)
+  await guest.getByLabel('Find herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
   await owner.context().close()
   await guest.context().close()
 })
 
-test('favourite groups combine posts, persist and support ranking and removal', async ({
+test('herds feed: filters, Follow persists, and Home leaves herd posts out', async ({
   browser,
 }) => {
+  test.setTimeout(300_000)
   const stamp = Date.now().toString(36)
-  const page = await person(browser, `favourite_${stamp}`, 'Group reader')
+  const page = await person(browser, `follow_${stamp}`, 'Herd reader')
   const names = ['Rides', 'Photos', 'Other']
+  const urls: Record<string, string> = {}
   for (const name of names) {
     await page.goto('/herds/new')
     await page.getByLabel('Herd name', { exact: true }).fill(`${name} ${stamp}`)
     await page.getByLabel('Herd description').fill(`${name} with friends`)
     await page.getByRole('button', { name: 'Create herd', exact: true }).click()
     await expect(page.getByTestId('group-title')).toHaveText(`${name} ${stamp}`)
+    urls[name] = page.url()
     await page.getByTestId('create-post').click()
     await page.getByLabel('Share something').fill(`${name} post ${stamp}`)
     await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(page.getByTestId('posts')).toContainText(`${name} post ${stamp}`)
     await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
-  await page.goto('/herds?view=favourites')
-  await expect(page.getByText('Star a herd in Your herds to see its posts here.')).toBeVisible()
-  await page.getByRole('link', { name: 'Your herds', exact: true }).click()
+  await page.goto('/herds?filter=followed')
+  await expect(page.getByTestId('herd-feed-empty')).toHaveText(
+    'Follow a herd to see its posts here. Open a herd and select Follow.',
+  )
   for (const name of names.slice(0, 2)) {
-    const star = page
-      .getByTestId('groups')
-      .getByRole('button', { name: `Favourite ${name} ${stamp}`, exact: true })
-    await star.click()
-    await expect(star).toHaveAttribute('aria-pressed', 'true')
-    // The star is its own control: it never opens the card's group.
-    await expect(page).toHaveURL(/\/herds(\?|$)/)
+    await page.goto(urls[name]!)
+    const follow = page.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd')
+    await follow.click()
+    await expect(follow).toHaveAttribute('aria-pressed', 'true')
   }
-  await expect(page.getByTestId('groups').getByText('Open herd', { exact: true })).toHaveCount(0)
+  await page.goto('/herds?filter=followed')
+  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (2)')
+  const posts = page.getByTestId('posts')
+  await expect(posts).toContainText(`Rides post ${stamp}`, { timeout: 30_000 })
+  await expect(posts).toContainText(`Photos post ${stamp}`)
+  await expect(posts).not.toContainText(`Other post ${stamp}`)
+  // Followed is newest first; Follow persists across a reload.
+  await page.reload()
+  await expect(page.getByTestId('post').first()).toContainText(`Photos post ${stamp}`, {
+    timeout: 30_000,
+  })
+  await expect(page.getByTestId('post-group-link')).toHaveCount(2)
+  // Followed Mix samples only followed herds.
+  await page.getByTestId('herd-filter-followed-mix').click()
+  await expect(page).toHaveURL(/filter=followed-mix/)
+  await expect(posts).toContainText(`Rides post ${stamp}`)
+  await expect(posts).not.toContainText(`Other post ${stamp}`)
+  await page.getByTestId('herd-shuffle').click()
+  await expect(page.getByTestId('post')).toHaveCount(2)
+
+  // A like moves Rides to the top of Liked and Trending; Latest stays newest first.
+  await page.getByTestId('herd-filter-latest').click()
+  await expect(page.getByTestId('post').first()).toContainText(`Other post ${stamp}`, {
+    timeout: 30_000,
+  })
+  const rides = page.getByTestId('post').filter({ hasText: `Rides post ${stamp}` })
+  await rides.getByRole('button', { name: 'React ❤️', exact: true }).first().click()
+  await expect(
+    rides.getByRole('button', { name: 'React ❤️', exact: true }).first(),
+  ).toHaveAttribute('aria-pressed', 'true')
+  for (const filter of ['liked', 'trending'] as const) {
+    await page.getByTestId(`herd-filter-${filter}`).click()
+    await expect(page.getByTestId('herd-filter-help')).not.toBeEmpty()
+    await expect(page.getByTestId('post').filter({ hasText: stamp }).first()).toContainText(
+      `Rides post ${stamp}`,
+    )
+  }
+  await page.getByTestId('herd-filter-random').click()
+  await expect(page.getByTestId('herd-shuffle')).toBeVisible()
+  for (const name of names) await expect(posts).toContainText(`${name} post ${stamp}`)
+  await page.getByTestId('herd-filter-all').click()
+  await expect(page).toHaveURL(/\/herds$/)
+  for (const name of names) await expect(posts).toContainText(`${name} post ${stamp}`)
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: `/tmp/heard-group-cards-${width}.png`, fullPage: true })
+    await page.screenshot({ path: `/tmp/heard-herds-filters-${width}.png` })
   }
-  await page.getByRole('link', { name: 'Favourites (2)', exact: true }).click()
-  await expect(page.getByTestId('posts')).toContainText(`Rides post ${stamp}`, { timeout: 30_000 })
-  await expect(page.getByTestId('posts')).toContainText(`Photos post ${stamp}`)
-  await expect(page.getByTestId('posts')).not.toContainText(`Other post ${stamp}`)
-  await page.reload()
-  await expect(page.getByTestId('posts')).toContainText(`Rides post ${stamp}`)
-  await expect(page.getByTestId('post').first()).toContainText(`Photos post ${stamp}`)
-  const rides = page.getByTestId('post').filter({ hasText: `Rides post ${stamp}` })
-  await rides.getByRole('button', { name: 'React ❤️', exact: true }).click()
-  await expect(rides.getByRole('button', { name: 'React ❤️', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await page.getByLabel('Sort posts').selectOption('top')
-  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
-  await page.getByLabel('Sort posts').selectOption('active')
-  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
-  await page.getByLabel('Sort posts').selectOption('hot')
-  await expect(page.getByTestId('post').first()).toContainText(`Rides post ${stamp}`)
-  await page.getByLabel('Sort posts').selectOption('new')
-  await expect(page.getByTestId('post').first()).toContainText(`Photos post ${stamp}`)
-  for (const width of [320, 390, 820, 1180, 1440]) {
-    await page.setViewportSize({ width, height: 900 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await expect(page.getByTestId('post-group-link')).toHaveCount(2)
-    await page.screenshot({ path: `/tmp/heard-group-favourites-${width}.png`, fullPage: true })
-  }
-  await page.getByRole('link', { name: 'All posts', exact: true }).click()
-  await expect(page.getByTestId('posts')).toContainText(`Other post ${stamp}`)
-  await page.getByRole('link', { name: 'Your herds', exact: true }).click()
-  const star = page
-    .getByTestId('groups')
-    .getByRole('button', { name: `Favourite Rides ${stamp}`, exact: true })
-  await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
-  await page.getByRole('link', { name: 'Favourites (1)', exact: true }).click()
-  await expect(page.getByTestId('posts')).not.toContainText(`Rides post ${stamp}`)
-  await expect(page.getByTestId('posts')).toContainText(`Photos post ${stamp}`)
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // Unfollow on the herd card.
+  await page.goto(urls['Rides']!)
+  const follow = page.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd')
+  await expect(follow).toHaveText('Following')
+  await follow.click()
+  await expect(follow).toHaveText('Follow')
+  await page.goto('/herds?filter=followed')
+  await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
+  await expect(posts).not.toContainText(`Rides post ${stamp}`)
+
+  // Home is for profiles: no herd posts.
+  await page.goto('/home')
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  for (const name of names) await expect(page.getByText(`${name} post ${stamp}`)).toHaveCount(0)
   await page.context().close()
 })
 
-test('group cards use private post photos only for members and prefer admin covers', async ({
+test('the herd card uses post photos only for members and prefers the admin picture', async ({
   browser,
 }) => {
   const stamp = Date.now().toString(36)
@@ -470,16 +584,12 @@ test('group cards use private post photos only for members and prefer admin cove
     .setInputFiles({ name: 'mountain.png', mimeType: 'image/png', buffer: photo })
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(owner.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await owner.goto('/herds')
-  const card = owner.getByTestId('groups').getByTestId('group-card').filter({ hasText: name })
-  const cover = card.getByTestId('group-cover')
-  await expect(cover).toBeVisible()
+  // The herd card is the top of the herd page.
+  const cover = owner.getByRole('region', { name: 'Herd information' }).getByTestId('group-cover')
+  await expect(cover).toBeVisible({ timeout: 30_000 })
   await expect
     .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0)
-  const source = await cover.getAttribute('src')
-  await owner.getByLabel('Sort your herds').selectOption('hot')
-  await expect(cover).toHaveAttribute('src', source!)
   for (const width of [390, 820, 1180, 1440]) {
     await owner.setViewportSize({ width, height: 900 })
     await owner.emulateMedia({ colorScheme: width > 820 ? 'dark' : 'light' })
@@ -488,11 +598,11 @@ test('group cards use private post photos only for members and prefer admin cove
     )
     await owner.screenshot({ path: `/tmp/heard-group-photo-cover-${width}.png`, fullPage: true })
   }
-  await guest.goto('/herds')
-  await guest.getByLabel('Search herds').fill(stamp)
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  const discovery = guest.getByTestId('directory-group').filter({ hasText: name })
-  await expect(discovery).toBeVisible()
+  // Before joining, the card never uses post photos: it shows the herd's initial.
+  await guest.goto(groupUrl)
+  const discovery = guest.getByRole('region', { name: 'Herd information' })
+  await expect(discovery.getByTestId('group-title')).toHaveText(name)
+  await expect(discovery.getByTestId('group-cover-initial')).toBeVisible()
   await expect(discovery.locator('img')).toHaveCount(0)
 
   // A deliberately different admin cover must override the private landscape for everyone.
@@ -508,7 +618,7 @@ test('group cards use private post photos only for members and prefer admin cove
   await expect(owner.getByRole('button', { name: 'Remove herd image' })).toBeVisible()
   await owner.getByRole('button', { name: 'Save herd details' }).click()
   await expect(owner.getByText('Herd details saved.')).toBeVisible()
-  await owner.goto('/herds')
+  await owner.goto(groupUrl)
   await expect(cover).toBeVisible()
   await expect
     .poll(() =>
@@ -521,16 +631,17 @@ test('group cards use private post photos only for members and prefer admin cove
       }),
     )
     .toBeGreaterThan(240)
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(discovery.getByTestId('group-cover')).toBeVisible()
+  await guest.reload()
+  await expect(discovery.getByTestId('group-cover')).toBeVisible({ timeout: 30_000 })
   await owner.goto(groupUrl)
   await owner.getByTestId('members-link').click()
   await owner.getByRole('button', { name: 'Remove herd image' }).click()
   await owner.getByRole('button', { name: 'Save herd details' }).click()
   await expect(owner.getByText('Herd details saved.')).toBeVisible()
-  await owner.goto('/herds')
-  await expect(cover).toBeVisible()
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await owner.goto(groupUrl)
+  await expect(cover).toBeVisible({ timeout: 30_000 })
+  await guest.reload()
+  await expect(discovery.getByTestId('group-cover-initial')).toBeVisible({ timeout: 30_000 })
   await expect(discovery.locator('img')).toHaveCount(0)
   await owner.context().close()
   await guest.context().close()

@@ -22,6 +22,10 @@ import {
   downloadAttachment,
   isFavouriteGroup,
   setGroupFavourite,
+  followedHerds,
+  isFollowingHerd,
+  setHerdFollow,
+  setHerdPublicHistory,
   groupJoinRequests,
   groupLinkAlias,
   groupMembers,
@@ -127,8 +131,14 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
       author: bob.userId,
       wasEncrypted: true,
     })
-    expect(feed(bob.matrix)).toContainEqual(expect.objectContaining({ eventId: posted }))
-    expect(feed(alice.matrix).some((p) => p.eventId === posted)).toBe(false)
+    // Home leaves herd posts out; the option a future setting would use brings back our own.
+    expect(feed(bob.matrix).some((p) => p.eventId === posted)).toBe(false)
+    expect(feed(bob.matrix, { includeHerdPosts: true })).toContainEqual(
+      expect.objectContaining({ eventId: posted }),
+    )
+    expect(feed(alice.matrix, { includeHerdPosts: true }).some((p) => p.eventId === posted)).toBe(
+      false,
+    )
     // Favourites are account-private, persisted by the server and include other members' posts.
     await setGroupFavourite(alice.matrix, roomId, true)
     await waitFor(async () => isFavouriteGroup(room))
@@ -141,9 +151,25 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     await waitFor(async () => !isFavouriteGroup(room))
     expect((await alice.matrix.getRoomTags(roomId)).tags).not.toHaveProperty('m.favourite')
     expect(groupFeed(alice.matrix, true, 'new').some((p) => p.eventId === posted)).toBe(false)
+    // Follow lives in private account data and keeps the old favourite tag in step.
+    await setHerdFollow(alice.matrix, roomId, true)
+    await waitFor(async () => isFollowingHerd(alice.matrix, roomId) && isFavouriteGroup(room))
+    expect(isFollowingHerd(bob.matrix, roomId)).toBe(false)
+    // Following a herd needs no membership (public herds can be followed before joining).
+    const elsewhere = '!not-joined:example.org'
+    await setHerdFollow(alice.matrix, elsewhere, true)
+    await waitFor(async () => followedHerds(alice.matrix).has(elsewhere))
+    await setHerdFollow(alice.matrix, roomId, false)
+    await setHerdFollow(alice.matrix, elsewhere, false)
+    await waitFor(async () => {
+      const followed = followedHerds(alice.matrix)
+      return !followed.has(roomId) && !followed.has(elsewhere) && !isFavouriteGroup(room)
+    })
+    // This herd is encrypted, so its history can never be made public.
+    await expect(setHerdPublicHistory(alice.matrix, roomId, true)).rejects.toThrow('encrypted')
     await expect(
       setGroupFavourite(alice.matrix, await alice.ensureProfileRoom(), true),
-    ).rejects.toThrow('Join this group')
+    ).rejects.toThrow('Join this herd')
 
     await comment(bob.matrix, roomId, posted, 'A reply, not another card')
     await waitFor(async () =>
@@ -232,7 +258,7 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     await waitFor(async () => room.getMember(bob.userId)?.membership === 'leave')
     expect(groupFeed(bob.matrix, true, 'new').some((p) => p.roomId === roomId)).toBe(false)
     expect(groupCoverImage(bob.matrix, roomId)).toBeNull()
-    await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this group')
+    await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this herd')
     await alice.sendText(roomId, 'after bob left')
     const res = await fetch(
       `${HOMESERVER_URL}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=5`,
@@ -242,6 +268,37 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     )
     expect(res.status).toBe(403)
   }, 90_000)
+
+  it('a public herd is readable before joining; making it private stops new posts showing', async () => {
+    const herd = await createGroup(alice.matrix, 'Public trail herd', { publicHistory: true })
+    await expect(
+      createGroup(alice.matrix, 'Never', { encrypted: true, publicHistory: true }),
+    ).rejects.toThrow('encrypted')
+    const visible = await createPost(alice.matrix, herd, 'Readable by anyone signed in')
+    // bob has not joined, yet can read the post (the herds feed server reads the same way).
+    const read = async () =>
+      (
+        (await bob.matrix.http.authedRequest(
+          'GET' as never,
+          `/rooms/${encodeURIComponent(herd)}/messages`,
+          { dir: 'b', limit: '20' },
+        )) as { chunk: { event_id: string }[] }
+      ).chunk.map((event) => event.event_id)
+    expect(await read()).toContain(visible)
+    await waitFor(async () => alice.matrix.getRoom(herd))
+    await setHerdPublicHistory(alice.matrix, herd, false)
+    await waitFor(
+      async () =>
+        alice.matrix
+          .getRoom(herd)
+          ?.currentState.getStateEvents('m.room.history_visibility', '')
+          ?.getContent().history_visibility === 'shared',
+    )
+    const hidden = await createPost(alice.matrix, herd, 'Members only from now on')
+    const after = await read().catch(() => [] as string[])
+    expect(after).not.toContain(hidden)
+    await leaveGroup(alice.matrix, herd).catch(() => undefined)
+  })
 
   it('a herd profile limits content types and is readable from room state', async () => {
     const herd = await createGroup(alice.matrix, 'Text only', {

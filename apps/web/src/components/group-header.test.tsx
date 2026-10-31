@@ -50,4 +50,21 @@ describe('GroupHeader', () => {
     )
     expect(solo).toContain('>1 member<')
   })
+
+  it('carries the herd card: picture, description, access and Follow beside the action', () => {
+    const html = renderToStaticMarkup(
+      createElement(GroupHeader, {
+        ...base,
+        open: false,
+        description: 'Weekend rides',
+        access: 'Public · Open to join',
+        cover: createElement('img', { 'data-testid': 'group-cover', alt: '' }),
+        follow: createElement('button', { 'data-testid': 'follow-herd' }, 'Follow'),
+      }),
+    )
+    expect(html.indexOf('group-cover')).toBeLessThan(html.indexOf('group-title'))
+    expect(html).toMatch(/data-testid="herd-description"[^>]*>Weekend rides</)
+    expect(html).toMatch(/data-testid="herd-access"[^>]*>Public · Open to join</)
+    expect(html.indexOf('follow-herd')).toBeLessThan(html.indexOf('create-post'))
+  })
 })

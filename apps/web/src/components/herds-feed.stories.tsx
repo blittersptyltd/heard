@@ -1,0 +1,166 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import type { HeardClient, HeardPost, HerdFeedFilter } from '@heard/core'
+import { PostList } from './post-list'
+import { HerdsFeedHeader } from './herds-feed-header'
+
+// Not joined to any of these herds: posts arrive from the server with the herd name and counts.
+const heard = {
+  userId: '@brad:heardme.app',
+  matrix: {
+    getRoom: () => null,
+    getRooms: () => [],
+    getUserId: () => '@brad:heardme.app',
+    getProfileInfo: async () => ({}),
+    getAccessToken: () => null,
+    getIgnoredUsers: () => [],
+  },
+} as unknown as HeardClient
+
+const HOUR = 3_600_000
+const NOW = Date.UTC(2026, 9, 31, 7)
+const post = (
+  id: string,
+  herdName: string,
+  authorName: string,
+  body: string,
+  hours: number,
+  likes: number,
+  comments: number,
+): HeardPost => ({
+  roomId: `!${id}:heardme.app`,
+  eventId: `$${id}`,
+  author: `@${authorName.toLowerCase().split(' ')[0]}:heardme.app`,
+  authorName,
+  body,
+  ts: NOW - hours * HOUR,
+  wasEncrypted: false,
+  images: [],
+  mentions: [],
+  herdName,
+  publicCounts: { likes, comments },
+})
+const posts = [
+  post(
+    'mtb',
+    'Mountain Bikers',
+    'Salem Silva',
+    'Who is up for Manly Dam on Sunday morning? Trails are dry after a week of sun.',
+    2,
+    14,
+    6,
+  ),
+  post(
+    'birds',
+    'Backyard Birders',
+    'Kirra Walsh',
+    'A pair of tawny frogmouths on the back fence again tonight.',
+    5,
+    31,
+    9,
+  ),
+  post(
+    'bread',
+    'Sourdough Club',
+    'Tilly Hargreaves',
+    'Is 78% hydration too much for a first loaf? Asking for a friend (me).',
+    9,
+    4,
+    12,
+  ),
+  post(
+    'ai',
+    'AI Image Generation',
+    'Brad Down',
+    'Prompting tip: describe the light before the subject.',
+    20,
+    22,
+    3,
+  ),
+  post(
+    'run',
+    'Parkrun Sydney',
+    'Salem Silva',
+    'New PB at Centennial. 21:04. Coffee is on me.',
+    30,
+    48,
+    15,
+  ),
+]
+
+function HerdsFeed({
+  filter,
+  followCount,
+  empty,
+}: {
+  filter: HerdFeedFilter
+  followCount: number
+  empty?: string
+}) {
+  return (
+    <main className="home-shell group-shell herds-shell">
+      <div className="home-feed">
+        <PostList
+          heard={heard}
+          posts={empty ? [] : posts}
+          roomIds={[]}
+          presentation="home"
+          leading={
+            <>
+              <HerdsFeedHeader
+                filter={filter}
+                followCount={followCount}
+                yourHerds={[
+                  { roomId: '!girls:heardme.app', name: 'The Girls' },
+                  { roomId: '!mtb:heardme.app', name: 'Mountain Bikers' },
+                ]}
+                invitations={[
+                  { roomId: '!choices:heardme.app', name: 'Daily Choices', note: 'Invitation' },
+                ]}
+                results={[
+                  { roomId: '!birds:heardme.app', name: 'Backyard Birders' },
+                  { roomId: '!bread:heardme.app', name: 'Sourdough Club', note: 'Request sent' },
+                  { roomId: '!run:heardme.app', name: 'Parkrun Sydney' },
+                ]}
+                searched=""
+                searching={false}
+                onSearch={() => undefined}
+                onShuffle={() => undefined}
+              />
+              {empty ? (
+                <p className="mt-3 rounded-2xl border border-dashed p-5 text-sm">{empty}</p>
+              ) : null}
+            </>
+          }
+        />
+      </div>
+    </main>
+  )
+}
+
+const meta = {
+  title: 'Heard/Herds feed',
+  component: HerdsFeed,
+  parameters: { layout: 'fullscreen' },
+  args: { filter: 'all', followCount: 2 },
+} satisfies Meta<typeof HerdsFeed>
+export default meta
+type Story = StoryObj<typeof meta>
+
+const desktop = { viewport: { value: 'desktop', isRotated: false } }
+const phone = { viewport: { value: 'phone', isRotated: false } }
+/** All: public herds and yours, popular posts with newer ones weighted higher. */
+export const Desktop: Story = { globals: desktop }
+export const DesktopDark: Story = { globals: { ...desktop, theme: 'dark' } }
+export const Phone: Story = { globals: phone }
+export const PhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
+/** Random shows a Shuffle control. */
+export const RandomPhone: Story = { args: { filter: 'random' }, globals: phone }
+/** Followed with nothing followed yet explains how to follow. */
+export const FollowedEmptyPhone: Story = {
+  args: {
+    filter: 'followed',
+    followCount: 0,
+    empty: 'Follow a herd to see its posts here. Open a herd and select Follow.',
+  },
+  globals: phone,
+}

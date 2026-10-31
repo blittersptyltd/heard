@@ -1202,6 +1202,10 @@ describe('persona herds', () => {
     }
     const types = room.initial_state.map((event) => event.type)
     expect(types).not.toContain('m.room.encryption')
+    // Public herds are readable before joining, for the herds feed.
+    expect(room.initial_state.find((e) => e.type === 'm.room.history_visibility')?.content).toEqual(
+      { history_visibility: 'world_readable' },
+    )
     expect(room.initial_state.find((e) => e.type === 'au.heard.group.profile')?.content).toEqual({
       topic: 'Birdwatching',
       contentTypes: ['text', 'questions'],
@@ -1226,9 +1230,12 @@ describe('persona herds', () => {
     expect(client.createRoom).not.toHaveBeenCalled()
     await actions.createGroup({ ...base, listed: false, encrypted: true })
     const room = (client.createRoom.mock.calls[0] as unknown[])[0] as {
-      initial_state: { type: string }[]
+      initial_state: { type: string; content: unknown }[]
     }
     expect(room.initial_state.map((event) => event.type)).toContain('m.room.encryption')
+    expect(room.initial_state.find((e) => e.type === 'm.room.history_visibility')?.content).toEqual(
+      { history_visibility: 'shared' },
+    )
   })
 
   it('returns the herd profile with the rules once the room is visible', async () => {

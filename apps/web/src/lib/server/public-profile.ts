@@ -21,7 +21,7 @@ export interface PublicProfile {
   details?: PublicProfileDetails
 }
 
-interface PublicEvent {
+export interface PublicEvent {
   event_id: string
   sender: string
   origin_server_ts: number
@@ -165,7 +165,8 @@ async function serviceToken(): Promise<string> {
   return token.value
 }
 
-async function matrixGet(path: string, range?: string): Promise<Response> {
+/** GET as the service account: an ordinary account, so it can only read what is public. */
+export async function matrixGet(path: string, range?: string): Promise<Response> {
   const env = serverEnv()
   return fetch(`${env.HOMESERVER_URL}${path}`, {
     headers: {

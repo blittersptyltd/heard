@@ -1,0 +1,232 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { z } from 'zod'
+import {
+  HERD_FOLLOWS_EVENT_TYPE,
+  followedHerds,
+  joinedHerdFeedItems,
+  mergeHerdFeedItems,
+  rankHerdFeed,
+  setHerdFollow,
+  watchFeed,
+  type HeardClient,
+  type HeardPost,
+  type HerdFeedFilter,
+  type HerdFeedItem,
+} from '@heard/core'
+
+const mxc = z.string().startsWith('mxc://')
+const publicHerdPostSchema = z.object({
+  roomId: z.string().regex(/^![^:]+:.+$/),
+  herdName: z.string().max(64),
+  eventId: z.string(),
+  author: z.string(),
+  authorName: z.string().max(256).optional(),
+  authorAvatarUrl: mxc.nullable().optional(),
+  body: z.string(),
+  ts: z.number(),
+  editedAt: z.number().optional(),
+  question: z.boolean().optional(),
+  mentions: z.array(z.string()),
+  images: z.array(
+    z.object({
+      url: mxc,
+      w: z.number().optional(),
+      h: z.number().optional(),
+      mimetype: z.string(),
+    }),
+  ),
+  videos: z
+    .array(z.object({ url: mxc, duration: z.number(), thumbnailUrl: mxc.optional() }))
+    .optional(),
+  likes: z.number().int().min(0),
+  comments: z.number().int().min(0),
+  recentLikes: z.number().int().min(0),
+  recentComments: z.number().int().min(0),
+  lastActivity: z.number(),
+})
+type PublicHerdPost = z.infer<typeof publicHerdPostSchema>
+
+/** A server post as a HeardPost (unencrypted, with the herd name and counts as fallbacks). */
+export function publicHerdItem(post: PublicHerdPost): HerdFeedItem {
+  const heardPost: HeardPost = {
+    roomId: post.roomId,
+    eventId: post.eventId,
+    author: post.author,
+    body: post.body,
+    ts: post.ts,
+    wasEncrypted: false,
+    images: post.images.map((image) => ({
+      url: image.url,
+      info: { mimetype: image.mimetype, size: 0, w: image.w, h: image.h },
+    })),
+    ...(post.videos?.length
+      ? {
+          videos: post.videos.map((video) => ({
+            url: video.url,
+            info: { mimetype: 'video/mp4', size: 0, duration: video.duration },
+            ...(video.thumbnailUrl
+              ? {
+                  thumbnail: { url: video.thumbnailUrl, info: { mimetype: 'image/jpeg', size: 0 } },
+                }
+              : {}),
+          })),
+        }
+      : {}),
+    ...(post.editedAt === undefined ? {} : { editedAt: post.editedAt }),
+    mentions: post.mentions,
+    ...(post.authorName ? { authorName: post.authorName } : {}),
+    authorAvatarUrl: post.authorAvatarUrl ?? null,
+    ...(post.question ? { question: true } : {}),
+    herdName: post.herdName,
+    publicCounts: { likes: post.likes, comments: post.comments },
+  }
+  return {
+    post: heardPost,
+    stats: {
+      likes: post.likes,
+      comments: post.comments,
+      recentLikes: post.recentLikes,
+      recentComments: post.recentComments,
+      lastActivity: post.lastActivity,
+    },
+  }
+}
+
+/** Public herd posts from the server: every listed public herd, or one when roomId is given. */
+export async function loadPublicHerdFeed(
+  heard: HeardClient,
+  roomId?: string,
+): Promise<{ items: HerdFeedItem[]; isPublic: boolean }> {
+  const response = await fetch(
+    `/api/herd-feed${roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''}`,
+    { headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` } },
+  )
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Could not load public herd posts.')
+  const data = z
+    .object({ posts: z.array(z.unknown()), public: z.boolean().optional() })
+    .parse(await response.json())
+  // One malformed post must not hide the rest.
+  const items = data.posts.flatMap((raw) => {
+    const parsed = publicHerdPostSchema.safeParse(raw)
+    return parsed.success ? [publicHerdItem(parsed.data)] : []
+  })
+  return { items, isPublic: data.public ?? true }
+}
+
+/** Followed herds, live across devices, with an optimistic toggle. */
+export function useHerdFollows(heard: HeardClient | null): {
+  followed: ReadonlySet<string>
+  setFollow: (roomId: string, follow: boolean) => Promise<void>
+} {
+  const [version, setVersion] = useState(0)
+  const [pending, setPending] = useState<Map<string, boolean>>(new Map())
+  useEffect(() => {
+    if (!heard) return
+    // matrix-js-sdk's ClientEvent.AccountData and RoomEvent.Tags (re-emitted by the client).
+    const onData = (event: { getType(): string }) => {
+      if (event.getType() !== HERD_FOLLOWS_EVENT_TYPE) return
+      // Synced account data is the truth again.
+      setPending(new Map())
+      setVersion((v) => v + 1)
+    }
+    const onTags = () => setVersion((v) => v + 1)
+    const matrix = heard.matrix as unknown as {
+      on(name: string, listener: (...args: never[]) => void): void
+      off(name: string, listener: (...args: never[]) => void): void
+    }
+    matrix.on('accountData', onData)
+    matrix.on('Room.tags', onTags)
+    return () => {
+      matrix.off('accountData', onData)
+      matrix.off('Room.tags', onTags)
+    }
+  }, [heard])
+  const followed = useMemo(() => {
+    void version
+    const set = heard ? followedHerds(heard.matrix) : new Set<string>()
+    for (const [roomId, follow] of pending) {
+      if (follow) set.add(roomId)
+      else set.delete(roomId)
+    }
+    return set
+  }, [heard, version, pending])
+  const setFollow = useCallback(
+    async (roomId: string, follow: boolean) => {
+      if (!heard) return
+      setPending((old) => new Map(old).set(roomId, follow))
+      try {
+        await setHerdFollow(heard.matrix, roomId, follow)
+      } catch (error) {
+        setPending((old) => {
+          const next = new Map(old)
+          next.delete(roomId)
+          return next
+        })
+        throw error
+      }
+    },
+    [heard],
+  )
+  return { followed, setFollow }
+}
+
+/**
+ * The /herds feed: public herds from the server merged with joined herds read on this device
+ * (where encrypted herds are decrypted), ranked by the chosen filter. Refreshes every minute and
+ * whenever a joined herd changes.
+ */
+export function useHerdFeed(
+  heard: HeardClient | null,
+  filter: HerdFeedFilter,
+  seed: string,
+  followed: ReadonlySet<string>,
+): { posts: HeardPost[]; loading: boolean; error: string } {
+  const [remote, setRemote] = useState<HerdFeedItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  // Bumped on every refresh, so time decay and live counts move on together.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    const load = () =>
+      loadPublicHerdFeed(heard)
+        .then(({ items }) => {
+          if (!active) return
+          setRemote(items)
+          setError('')
+        })
+        .catch(() => {
+          if (active) setError('Could not load posts from public herds. Your herds still show.')
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    void load()
+    const update = () => setNow(Date.now())
+    const stop = watchFeed(heard.matrix, update)
+    const timer = window.setInterval(() => {
+      update()
+      void load()
+    }, 60_000)
+    return () => {
+      active = false
+      stop()
+      window.clearInterval(timer)
+    }
+  }, [heard])
+  const posts = useMemo(() => {
+    if (!heard) return []
+    const ignored = new Set(heard.matrix.getIgnoredUsers())
+    const items = mergeHerdFeedItems(
+      heard.matrix,
+      joinedHerdFeedItems(heard.matrix, now),
+      remote,
+    ).filter((item) => !ignored.has(item.post.author))
+    return rankHerdFeed(items, filter, { now, seed, followed })
+  }, [heard, remote, filter, seed, followed, now])
+  return { posts, loading, error }
+}

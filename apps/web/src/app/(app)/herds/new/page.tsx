@@ -44,6 +44,8 @@ export default function NewHerdPage() {
         (await createGroup(heard.matrix, trimmed, {
           encrypted: privateHerd && encrypted,
           profile,
+          // Public herds can be read before joining, which puts their posts in the herds feed.
+          publicHistory: !privateHerd,
         }))
       setCreatedRoom(roomId)
       await groupRulesRequest(heard, roomId, { action: 'save', rules })

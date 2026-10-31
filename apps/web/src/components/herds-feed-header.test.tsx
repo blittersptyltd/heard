@@ -1,0 +1,69 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { HerdsFeedHeader } from './herds-feed-header'
+
+const base = {
+  filter: 'all' as const,
+  followCount: 0,
+  yourHerds: [{ roomId: '!mtb:local', name: 'Mountain Bikers' }],
+  invitations: [],
+  results: [{ roomId: '!birds:local', name: 'Backyard Birders', note: 'Request sent' }],
+  searched: '',
+  searching: false,
+  onSearch: () => undefined,
+}
+
+describe('HerdsFeedHeader', () => {
+  it('offers every filter with Herd and Follow wording, marking the current one', () => {
+    const html = renderToStaticMarkup(
+      createElement(HerdsFeedHeader, { ...base, filter: 'trending', followCount: 3 }),
+    )
+    for (const label of [
+      'All',
+      'Trending',
+      'Liked',
+      'Latest',
+      'Random',
+      'Followed (3)',
+      'Followed Mix',
+    ])
+      expect(html).toContain(`>${label}</a>`)
+    expect(html).toMatch(/aria-current="page"[^>]*data-testid="herd-filter-trending"/)
+    expect(html).toContain('href="/herds"')
+    expect(html).toContain('href="/herds?filter=followed-mix"')
+    expect(html).toContain('Most likes and comments in the last 48 hours.')
+    expect(html).not.toMatch(/owned|favourite/i)
+  })
+
+  it('shows Shuffle only for Random and Followed Mix', () => {
+    const shuffle = { ...base, onShuffle: () => undefined }
+    expect(renderToStaticMarkup(createElement(HerdsFeedHeader, shuffle))).not.toContain(
+      'herd-shuffle',
+    )
+    expect(
+      renderToStaticMarkup(createElement(HerdsFeedHeader, { ...shuffle, filter: 'random' })),
+    ).toContain('herd-shuffle')
+    expect(
+      renderToStaticMarkup(createElement(HerdsFeedHeader, { ...shuffle, filter: 'followed-mix' })),
+    ).toContain('herd-shuffle')
+  })
+
+  it('links your herds and search results to herd pages, and New herd', () => {
+    const html = renderToStaticMarkup(createElement(HerdsFeedHeader, base))
+    expect(html).toContain('href="/g/!mtb%3Alocal"')
+    expect(html).toMatch(/data-testid="directory-group"[^>]*>.*Backyard Birders.*Request sent/)
+    expect(html).toContain('href="/herds/new"')
+  })
+
+  it('explains an empty search', () => {
+    const none = renderToStaticMarkup(
+      createElement(HerdsFeedHeader, { ...base, results: [], searched: 'kayak' }),
+    )
+    expect(none).toContain('No public herds match.')
+    const joined = renderToStaticMarkup(
+      createElement(HerdsFeedHeader, { ...base, results: [], searched: 'moun', allJoined: true }),
+    )
+    expect(joined).toContain('You are already in every public herd that matches.')
+  })
+})

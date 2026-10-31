@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { HeardClient } from '@heard/core'
 import { AiDiscoveryCard } from './ai-discovery-card'
-import { GroupCardView } from './group-card'
 import { PeopleCard } from './people-card'
 import { PostAuthor } from './post-list'
 
@@ -67,33 +66,6 @@ describe('PeopleCard', () => {
     const html = renderToStaticMarkup(createElement(PeopleCard, { profile: 'Ben' }))
     expect(links(html)).toHaveLength(0)
     expect(html).not.toContain('tap-card')
-  })
-})
-
-describe('GroupCardView', () => {
-  const base = {
-    name: 'Rides',
-    description: 'Weekend rides',
-    access: 'Listed · Admin approval',
-    href: '/g/%21rides',
-    action: 'Open herd',
-  }
-  it('opens the herd from the whole card with no Open herd button and a separate star', () => {
-    const html = renderToStaticMarkup(
-      createElement(GroupCardView, { ...base, favourite: false, onFavourite: () => undefined }),
-    )
-    expect(cardLink(html)).toEqual({ href: '/g/%21rides', label: 'Open herd: Rides' })
-    expect(links(html)).toHaveLength(1)
-    expect(html).not.toMatch(/>Open herd</)
-    expect(html).toContain('aria-label="Favourite Rides"')
-    expect(html).not.toContain('group-card-hint')
-  })
-  it('names the join step quietly for herds you have not joined', () => {
-    const html = renderToStaticMarkup(
-      createElement(GroupCardView, { ...base, href: '/g/join/x', action: 'Join herd' }),
-    )
-    expect(cardLink(html).label).toBe('Join herd: Rides')
-    expect(html).toMatch(/data-testid="group-card-hint"[^>]*>Join herd →<\/p>/)
   })
 })
 

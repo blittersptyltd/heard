@@ -344,13 +344,17 @@ body {
   border-top: 1px solid #d9d4cc;
   padding-top: 0.5rem;
   font-size: 0.875rem;
-  color: #6b7280;
+  color: #57534e;
 }
 .dark .group-header-toggle {
   border-color: #3f3a33;
   color: #a8a29e;
 }
-@media (min-width: 640px) {
+/* Side by side only when the card itself is wide; in the desktop feed column it stacks. */
+.group-header {
+  container-type: inline-size;
+}
+@container (min-width: 560px) {
   .group-header-row {
     flex-direction: row;
     align-items: flex-end;
@@ -359,6 +363,8 @@ body {
   .group-header-action {
     flex-shrink: 0;
   }
+}
+@media (min-width: 640px) {
   .group-header-action [data-testid='create-post'] {
     width: auto;
     padding: 0 1.5rem;
@@ -1573,4 +1579,58 @@ body {
 }
 .chat-message-row.continues {
   margin-top: -0.625rem;
+}
+
+/* The herd card lives at the top of the herd page: the feature picture runs edge to edge. */
+.group-header-cover {
+  margin: -1.25rem -1.25rem 1rem;
+  overflow: hidden;
+  border-radius: 1.25rem 1.25rem 0 0;
+}
+.herd-cover {
+  display: block;
+  width: 100%;
+  height: 10rem;
+  object-fit: cover;
+}
+.herd-cover-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e7e5e4;
+  color: #78716c;
+  font-size: 3rem;
+}
+.dark .herd-cover-initial {
+  background: #1f2937;
+  color: #a8a29e;
+}
+.group-header-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+@media (min-width: 1024px) {
+  .herd-cover {
+    height: 12rem;
+  }
+}
+
+/* Herds feed filters scroll sideways on a phone rather than wrapping into several rows. */
+.herd-filters {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -0.25rem;
+  padding: 0.125rem 0.25rem;
+}
+.herd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.herds-header {
+  padding: 1.25rem;
 }

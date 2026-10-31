@@ -753,7 +753,10 @@ export class PersonaActions {
         {
           type: 'm.room.history_visibility',
           state_key: '',
-          content: { history_visibility: 'shared' },
+          // A public herd is readable before joining, which puts its posts in the herds feed.
+          content: {
+            history_visibility: input.listed && !input.encrypted ? 'world_readable' : 'shared',
+          },
         },
       ],
       power_level_content_override: {
