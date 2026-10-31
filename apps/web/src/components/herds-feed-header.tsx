@@ -10,8 +10,8 @@ export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdFeedFilter, string> = {
   liked: 'Posts you liked, most recently liked first.',
   latest: 'Newest posts first.',
   random: 'A shuffle of posts from the last two weeks. Find something new.',
-  followed: 'Newest posts from herds you belong to or follow.',
-  'followed-mix': 'A random mix of popular posts from herds you belong to or follow.',
+  followed: 'Newest posts from herds you follow. Herds you join are followed until you unfollow.',
+  'followed-mix': 'A random mix of popular posts from herds you follow.',
 }
 
 const BROWSE_LIMIT = 8

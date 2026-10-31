@@ -110,11 +110,11 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.screenshot({ path: '/tmp/heard-group-desktop.png', fullPage: true })
   await dan.screenshot({ path: '/tmp/heard-group-mobile.png', fullPage: true })
 
-  // Members follow their herd already (no Follow button), so its posts are in Followed.
+  // Joining follows the herd by default, so its posts are in Followed.
   const danGroupUrl = dan.url()
   await expect(
     dan.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd'),
-  ).toHaveCount(0)
+  ).toHaveText('Following')
   await dan.goto('/herds?filter=followed')
   await expect(dan.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
   await expect(dan.getByTestId('posts')).toContainText(hello, { timeout: 30_000 })
@@ -397,10 +397,10 @@ test('public herds are searchable and readable before joining; private herds sta
       .getByRole('button', { name: 'React ❤️', exact: true })
       .first(),
   ).toBeVisible({ timeout: 30_000 })
-  // Now a member: Follow is gone (membership includes following).
+  // Now a member, still following.
   await expect(
     guest.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd'),
-  ).toHaveCount(0)
+  ).toHaveText('Following')
   const herdUrl = guest.url()
   await guest.goto('/herds')
   await expect(guest.getByTestId('your-herds')).toContainText(`Listed ${stamp}`, {
@@ -479,10 +479,10 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
     await page.getByRole('button', { name: 'Create herd', exact: true }).click()
     await expect(page.getByTestId('group-title')).toHaveText(`${name} ${stamp}`)
     urls[name] = page.url()
-    // Members follow their herds already: no Follow button on a herd you belong to.
+    // Creating (joining) a herd follows it by default.
     await expect(
       page.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd'),
-    ).toHaveCount(0)
+    ).toHaveText('Following')
     await page.getByTestId('create-post').click()
     await page.getByLabel('Share something').fill(`${name} post ${stamp}`)
     await page.getByRole('button', { name: 'Post', exact: true }).click()
@@ -495,6 +495,30 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   const posts = page.getByTestId('posts')
   for (const name of names)
     await expect(posts).toContainText(`${name} post ${stamp}`, { timeout: 30_000 })
+  // A member can unfollow (mute) a herd without leaving it, and follow it again.
+  await page.goto(urls['Other']!)
+  const ownerFollow = page
+    .getByRole('region', { name: 'Herd information' })
+    .getByTestId('follow-herd')
+  await ownerFollow.click()
+  await expect(ownerFollow).toHaveText('Follow')
+  await expect(ownerFollow).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByTestId('create-post')).toBeVisible()
+  await page.goto('/herds?filter=followed')
+  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (2)')
+  await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
+  await expect(posts).not.toContainText(`Other post ${stamp}`)
+  await page.getByTestId('herd-filter-followed-mix').click()
+  await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
+  await expect(posts).not.toContainText(`Other post ${stamp}`)
+  await page.getByTestId('herd-filter-all').click()
+  await expect(posts).toContainText(`Other post ${stamp}`, { timeout: 30_000 })
+  await page.goto(urls['Other']!)
+  await ownerFollow.click()
+  await expect(ownerFollow).toHaveText('Following')
+  await page.goto('/herds?filter=followed')
+  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (3)')
+  await expect(posts).toContainText(`Other post ${stamp}`, { timeout: 30_000 })
 
   // A non-member follows two public herds (read-only interest, no joining).
   const readerPosts = reader.getByTestId('posts')
@@ -568,7 +592,7 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await expect(reader.getByTestId('create-post')).toBeVisible({ timeout: 30_000 })
   await expect(
     reader.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd'),
-  ).toHaveCount(0)
+  ).toHaveText('Following')
   await expect(like(reader, 'Other')).toBeVisible({ timeout: 30_000 })
   await like(reader, 'Other').click()
   await expect(like(reader, 'Other')).toHaveAttribute('aria-pressed', 'true')
