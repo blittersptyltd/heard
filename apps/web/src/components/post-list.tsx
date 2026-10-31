@@ -234,7 +234,8 @@ function PostTile({
   onOpen: (button: HTMLButtonElement) => void
 }) {
   const room = heard.matrix.getRoom(post.roomId)
-  const count = room ? commentCount(room, post.eventId) : 0
+  // A herd this device has not joined: the server's counts, read-only.
+  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
   const canEngage = allowEngagement && room?.getMyMembership() === 'join'
@@ -349,7 +350,8 @@ function FeedPost({
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.authorName ?? localpart(post.author)
-  const count = room ? commentCount(room, post.eventId) : 0
+  // A herd this device has not joined: the server's counts, read-only.
+  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
   const heart = room
     ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
     : undefined
@@ -423,13 +425,13 @@ function FeedPost({
           </span>
         ) : null}
       </div>
-      {room && heardGroupState(room)?.kind === 'shared' && (
+      {((room && heardGroupState(room)?.kind === 'shared') || (!room && post.herdName)) && (
         <Link
           href={`/g/${encodeURIComponent(post.roomId)}`}
           data-testid="post-group-link"
-          className="block px-4 pb-3 text-xs text-gray-500 underline dark:text-gray-400"
+          className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
         >
-          In {room.name || 'Herd'}
+          In {room?.name || post.herdName || 'Herd'}
         </Link>
       )}
       {post.images.length > 0 && (
@@ -491,6 +493,7 @@ function FeedPost({
             <span>❤️</span>
           )}
           <LikePeople heard={heard} roomId={post.roomId} userIds={heart?.userIds ?? []} />
+          <PublicLikes room={room} post={post} />
         </span>
         <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
           {count === 1 ? '1 comment' : `${count} comments`}
@@ -568,6 +571,20 @@ function PostFocus({
         allowEngagement={allowEngagement}
       />
     </dialog>
+  )
+}
+
+/** Like count from the server for a herd this device has not joined (names stay private). */
+function PublicLikes({ room, post }: { room: unknown; post: HeardPost }) {
+  if (room || !post.publicCounts?.likes) return null
+  return (
+    <span
+      data-testid="public-likes"
+      className="ml-1 text-sm"
+      aria-label={`${post.publicCounts.likes} likes`}
+    >
+      {post.publicCounts.likes}
+    </span>
   )
 }
 
@@ -701,7 +718,8 @@ function PostItem({
     onFiles: addPhotos,
   })
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
-  const count = room ? commentCount(room, post.eventId) : 0
+  // A herd this device has not joined: the server's counts, read-only.
+  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
   const list = room && open ? comments(room, post.eventId) : []
   const group = room ? heardGroupState(room) : null
   const commentIds = list.map((item) => item.eventId).join(',')
@@ -902,13 +920,13 @@ function PostItem({
           </span>
         </p>
       )}
-      {inline && room && group?.kind === 'shared' && (
+      {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
         <Link
           href={`/g/${encodeURIComponent(post.roomId)}`}
           data-testid="post-group-link"
-          className="mt-2 block text-sm text-gray-500 underline"
+          className="mt-2 block text-sm text-gray-600 underline dark:text-gray-400"
         >
-          In {room.name || 'Herd'}
+          In {room?.name || post.herdName || 'Herd'}
         </Link>
       )}
       {editing ? (
@@ -959,8 +977,18 @@ function PostItem({
               roomId={post.roomId}
               userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
             />
+            <PublicLikes room={room} post={post} />
           </span>
         )}
+        {!room && post.publicCounts ? (
+          <Link
+            href={`/g/${encodeURIComponent(post.roomId)}`}
+            data-testid="join-to-engage"
+            className="min-h-11 content-center text-sm underline"
+          >
+            Join the herd to like and comment
+          </Link>
+        ) : null}
         {allowEngagement &&
           QUICK_REACTIONS.map((key) => {
             const tally = tallies.find((t) => t.key === key)

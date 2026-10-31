@@ -107,10 +107,12 @@ export async function setGroupFavourite(
 export async function createGroup(
   client: MatrixClient,
   name: string,
-  options: { encrypted?: boolean; profile?: HerdProfile } = {},
+  options: { encrypted?: boolean; profile?: HerdProfile; publicHistory?: boolean } = {},
 ): Promise<string> {
   const userId = client.getUserId()
   if (!userId) throw new Error('heard: no user id')
+  if (options.encrypted && options.publicHistory)
+    throw new Error('An encrypted herd cannot have public history.')
   const state: HeardGroupState = { kind: 'shared', version: 1, allowAgents: true }
   const { room_id } = await client.createRoom({
     name,
@@ -140,7 +142,8 @@ export async function createGroup(
       {
         type: EventType.RoomHistoryVisibility,
         state_key: '',
-        content: { history_visibility: 'shared' },
+        // A public herd is readable before joining, so the herds feed can show its posts.
+        content: { history_visibility: options.publicHistory ? 'world_readable' : 'shared' },
       },
       { type: EventType.RoomJoinRules, state_key: '', content: { join_rule: 'knock' } },
     ],
@@ -190,6 +193,34 @@ export function groupJoinMode(room: Room): GroupJoinMode {
     .getStateEvents(EventType.RoomJoinRules, '')
     ?.getContent<{ join_rule?: string }>().join_rule
   return rule === 'public' ? 'open' : 'approval'
+}
+
+/**
+ * A listed, unencrypted herd is public: signed-in people can read it before joining, which is
+ * what puts its posts in the herds feed. Matrix applies this from now on; posts sent while history
+ * was members-only stay members-only. An encrypted herd is never made readable.
+ */
+export async function setHerdPublicHistory(
+  client: MatrixClient,
+  roomId: string,
+  isPublic: boolean,
+): Promise<void> {
+  const room = client.getRoom(roomId)
+  if (!room || heardGroupState(room)?.kind !== 'shared' || isGroupChat(room))
+    throw new Error('heard: not a herd')
+  if (isPublic && room.hasEncryptionStateEvent())
+    throw new Error('An encrypted herd cannot have public history.')
+  const wanted = isPublic ? 'world_readable' : 'shared'
+  const current = room.currentState
+    .getStateEvents(EventType.RoomHistoryVisibility, '')
+    ?.getContent().history_visibility
+  if (current === wanted) return
+  await client.sendStateEvent(
+    roomId,
+    EventType.RoomHistoryVisibility,
+    { history_visibility: wanted } as never,
+    '',
+  )
 }
 
 /** 'open': anyone with the link joins at once. 'approval': they ask and an admin decides. */

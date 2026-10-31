@@ -4,14 +4,18 @@ import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
 
 /**
- * The compact card at the top of a herd (a shared group in the API): label, name, topic, member
- * count and the main action stay visible; description, rules and other details sit in one
- * "About this herd" disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
+ * The card at the top of a herd (a shared group in the API). It is also the herd's card: feature
+ * picture, name, topic, description, members and access, Follow and the main action stay visible;
+ * the herd profile, rules and other details sit in one "About this herd" disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
  * keeps loading and reporting whether the viewer may post.
  */
 export function GroupHeader({
   name,
   topic,
+  description,
+  access,
+  cover,
+  follow,
   memberCount,
   membersHref,
   action,
@@ -21,6 +25,11 @@ export function GroupHeader({
 }: {
   name: string
   topic?: string
+  description?: string
+  /** e.g. "Public · Open to join". */
+  access?: string
+  cover?: ReactNode
+  follow?: ReactNode
   memberCount: number | null
   membersHref: string | null
   action?: ReactNode
@@ -31,9 +40,10 @@ export function GroupHeader({
   const aboutId = useId()
   return (
     <section className="home-controls group-header" aria-label="Herd information">
+      {cover ? <div className="group-header-cover">{cover}</div> : null}
       <div className="group-header-row">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-widest text-gray-500">Herd</p>
+          <p className="text-xs uppercase tracking-widest text-gray-600 dark:text-gray-400">Herd</p>
           <h1 data-testid="group-title" className="mt-1 break-words text-2xl font-semibold">
             {name}
           </h1>
@@ -42,17 +52,36 @@ export function GroupHeader({
               {topic}
             </p>
           ) : null}
-          {membersHref && memberCount !== null ? (
-            <Link
-              href={membersHref}
-              data-testid="members-link"
-              className="mt-1 inline-flex min-h-8 items-center text-sm underline"
+          {description ? (
+            <p
+              data-testid="herd-description"
+              className="mt-2 text-sm whitespace-pre-wrap text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300"
             >
-              {memberCount} {memberCount === 1 ? 'member' : 'members'}
-            </Link>
+              {description}
+            </p>
           ) : null}
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-gray-600 dark:text-gray-400">
+            {membersHref && memberCount !== null ? (
+              <Link
+                href={membersHref}
+                data-testid="members-link"
+                className="inline-flex min-h-8 items-center text-gray-900 underline dark:text-gray-100"
+              >
+                {memberCount} {memberCount === 1 ? 'member' : 'members'}
+              </Link>
+            ) : null}
+            {membersHref && memberCount !== null && access ? (
+              <span aria-hidden="true">·</span>
+            ) : null}
+            {access ? <span data-testid="herd-access">{access}</span> : null}
+          </p>
         </div>
-        {action ? <div className="group-header-action">{action}</div> : null}
+        {action || follow ? (
+          <div className="group-header-action">
+            {follow}
+            {action}
+          </div>
+        ) : null}
       </div>
       <button
         type="button"

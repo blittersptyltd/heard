@@ -74,6 +74,10 @@ export interface HeardPost {
   legacyMessage?: boolean
   /** The author asked this as a question (a herd content type). */
   question?: boolean
+  /** Herd name from the server when this device has not joined the herd. */
+  herdName?: string
+  /** Like and comment counts from the server when this device has not joined the herd. */
+  publicCounts?: { likes: number; comments: number }
 }
 
 export interface PostContent {
@@ -406,13 +410,23 @@ export function feedRooms(client: MatrixClient): Room[] {
   return [...[own, ownPublic].filter((r): r is Room => r !== null), ...others]
 }
 
-/** Profile feed plus our own group posts, newest first. */
-export function feed(client: MatrixClient): HeardPost[] {
+export interface FeedOptions {
+  /**
+   * Home leaves herd posts out: herds have their own feed at /herds. A future per-user setting can
+   * pass true to bring back the posts we wrote in herds.
+   */
+  includeHerdPosts?: boolean
+}
+
+/** Profile feed (ours and our connections'), newest first. */
+export function feed(client: MatrixClient, options: FeedOptions = {}): HeardPost[] {
   return feedRooms(client)
     .flatMap((room) =>
-      roomPosts(room).filter(
-        (post) => heardGroupState(room)?.kind !== 'shared' || post.author === client.getUserId(),
-      ),
+      heardGroupState(room)?.kind === 'shared'
+        ? options.includeHerdPosts
+          ? roomPosts(room).filter((post) => post.author === client.getUserId())
+          : []
+        : roomPosts(room),
     )
     .sort((a, b) => b.ts - a.ts)
 }

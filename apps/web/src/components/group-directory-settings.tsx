@@ -1,7 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { groupJoinMode, renameGroup, setGroupJoinMode, type HeardClient } from '@heard/core'
+import {
+  groupJoinMode,
+  renameGroup,
+  setGroupJoinMode,
+  setHerdPublicHistory,
+  type HeardClient,
+} from '@heard/core'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { prepareAvatar } from '@/lib/client/images'
 import { useMediaUrl } from '@/lib/client/media'
@@ -15,7 +21,7 @@ export const DEFAULT_GROUP_DETAILS: GroupDetails = {
   listed: false,
   joinMode: 'approval',
 }
-/** New herds start public: listed in Discover herds, open to join, unencrypted. */
+/** New herds start public: findable in Herds search, open to join, unencrypted. */
 export const NEW_HERD_DETAILS: GroupDetails = {
   ...DEFAULT_GROUP_DETAILS,
   listed: true,
@@ -80,7 +86,7 @@ export function GroupDetailsFields({
           onChange={(e) => onChange({ ...value, listed: e.target.value === 'listed' })}
           className="mt-2 w-full rounded-lg border bg-transparent p-3"
         >
-          <option value="listed">Public — listed in Discover herds</option>
+          <option value="listed">Public — anyone signed in can find it and read its posts</option>
           <option value="private">Private — invitation or link only</option>
         </select>
       </label>
@@ -103,7 +109,9 @@ export function GroupDetailsFields({
         shared metadata.{' '}
         {encrypted
           ? 'Posts are end-to-end encrypted and only herd members can read them.'
-          : 'Only herd members see posts in the app. Posts are not end-to-end encrypted.'}
+          : value.listed
+            ? 'Posts are not end-to-end encrypted. Anyone signed in can read them in the Herds feed; only members can post, like and comment.'
+            : 'Only herd members see posts in the app. Posts are not end-to-end encrypted.'}
       </p>
     </div>
   )
@@ -158,6 +166,9 @@ export function GroupDirectorySettings({
       if (!value.listed) await directoryRequest(heard, '', { ...value, roomId })
       await renameGroup(heard.matrix, roomId, value.name.trim())
       await setGroupJoinMode(heard.matrix, roomId, value.joinMode)
+      // A listed, unencrypted herd is readable before joining; making it private stops that.
+      if (room && !room.hasEncryptionStateEvent())
+        await setHerdPublicHistory(heard.matrix, roomId, value.listed)
       await directoryRequest(heard, '', { ...value, roomId })
       setMessage('Herd details saved.')
     } catch {

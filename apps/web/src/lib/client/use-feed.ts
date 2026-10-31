@@ -3,8 +3,6 @@
 import { useEffect, useState } from 'react'
 import {
   feed,
-  groupFeed,
-  type GroupFeedSort,
   roomPosts,
   watchFeed,
   watchRoom,
@@ -12,7 +10,7 @@ import {
   type HeardPost,
 } from '@heard/core'
 
-/** Profile feed and your own group posts, live. PostList loads history as its sentinel enters view. */
+/** Profile feed, live (herd posts live in /herds). PostList loads history as its sentinel enters view. */
 export function useFeed(heard: HeardClient | null): {
   posts: HeardPost[]
 } {
@@ -42,24 +40,4 @@ export function useRoomPosts(heard: HeardClient | null, roomId: string | null): 
     return stop
   }, [heard, roomId])
   return posts
-}
-
-/** Shared group activity updates ranking as replies arrive, decrypt or age. */
-export function useGroupFeed(
-  heard: HeardClient | null,
-  favouritesOnly: boolean,
-  sort: GroupFeedSort,
-): HeardPost[] {
-  const [, refresh] = useState(0)
-  useEffect(() => {
-    if (!heard) return
-    const update = () => refresh((value) => value + 1)
-    const stop = watchFeed(heard.matrix, update)
-    const timer = window.setInterval(update, 60_000)
-    return () => {
-      stop()
-      window.clearInterval(timer)
-    }
-  }, [heard])
-  return heard ? groupFeed(heard.matrix, favouritesOnly, sort) : []
 }

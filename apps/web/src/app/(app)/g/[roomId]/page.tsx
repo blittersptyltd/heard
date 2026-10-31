@@ -1,9 +1,12 @@
 'use client'
 
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
   acceptGroupHistory,
+  groupCoverImage,
+  groupJoinMode,
   herdProfile,
   isGroupChat,
   roomPosts,
@@ -21,6 +24,9 @@ import { CreatePostDialog } from '@/components/create-post-dialog'
 import { GroupRulesPanel } from '@/components/group-rules'
 import { GroupHeader } from '@/components/group-header'
 import { HerdProfileSummary } from '@/components/herd-profile'
+import { FollowButton, HerdCover } from '@/components/herd-cover'
+import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
+import { loadPublicHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 
 export default function GroupPage() {
   const params = useParams<{ roomId: string }>()
@@ -34,8 +40,13 @@ export default function GroupPage() {
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [entry, setEntry] = useState<DirectoryEntry | null>(null)
+  const [publicPosts, setPublicPosts] = useState<HeardPost[]>([])
+  const [following, setFollowing] = useState(false)
+  const { followed, setFollow } = useHerdFollows(heard)
   const room = heard?.matrix.getRoom(roomId) ?? null
   const membership = room?.getMyMembership()
+  const joined = membership === 'join'
   // A Messages group chat is a shared room too; it has no Groups page of its own.
   const chat = room ? isGroupChat(room) : false
   useEffect(() => {
@@ -53,6 +64,34 @@ export default function GroupPage() {
       active = false
     }
   }, [heard])
+  // The herd card: name, description, picture and access from the directory, when listed.
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    directoryRequest(heard, `?roomId=${encodeURIComponent(roomId)}`)
+      .then(({ entry }) => {
+        if (active) setEntry(entry ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [heard, roomId])
+  // Before joining a public herd, its posts come from the server (never for encrypted herds).
+  useEffect(() => {
+    if (!heard || joined || chat) return
+    let active = true
+    loadPublicHerdFeed(heard, roomId)
+      .then(({ items }) => {
+        if (active) setPublicPosts(items.map((item) => item.post).sort((a, b) => b.ts - a.ts))
+      })
+      .catch(() => {
+        if (active) setPublicPosts([])
+      })
+    return () => {
+      active = false
+    }
+  }, [heard, roomId, joined, chat])
   useEffect(() => {
     if (!heard || !room || membership !== 'join') return
     const refresh = () => setPosts(roomPosts(room))
@@ -113,6 +152,32 @@ export default function GroupPage() {
       setBusy(false)
     }
   }
+  const name = room?.name || entry?.name || 'Herd'
+  const mode = entry?.joinMode ?? (room ? groupJoinMode(room) : 'approval')
+  const encrypted = Boolean(room?.hasEncryptionStateEvent())
+  const access = entry
+    ? `${entry.listed ? 'Public' : 'Private'} · ${mode === 'open' ? 'Open to join' : 'Admin approval'}`
+    : room
+      ? `Private${encrypted ? ' · Encrypted' : ''}`
+      : undefined
+  const coverMxc =
+    entry?.imageMxc ??
+    (room?.currentState.getStateEvents('m.room.avatar', '')?.getContent().url as
+      string | undefined) ??
+    null
+  const coverPhoto = !coverMxc && heard && joined ? groupCoverImage(heard.matrix, roomId) : null
+  const isFollowing = followed.has(roomId)
+  async function toggleFollow() {
+    setFollowing(true)
+    setFailure('')
+    try {
+      await setFollow(roomId, !isFollowing)
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'Could not update Follow. Try again.')
+    } finally {
+      setFollowing(false)
+    }
+  }
   return (
     <main className="home-shell group-shell">
       <AppHeader heard={heard} profile={profile} />
@@ -125,13 +190,34 @@ export default function GroupPage() {
         <div className="home-feed">
           <PostList
             heard={heard}
-            posts={membership === 'join' ? posts : []}
-            roomIds={[roomId]}
+            posts={joined ? posts : publicPosts}
+            roomIds={joined ? [roomId] : []}
             presentation="home"
             leading={
               <GroupHeader
-                name={room?.name ?? 'Herd'}
+                name={name}
                 topic={room ? herdProfile(room).topic : undefined}
+                description={entry?.description}
+                access={access}
+                cover={
+                  <HerdCover
+                    key={`${heard.userId}:${roomId}:${coverMxc ?? ''}:${joined}`}
+                    heard={heard}
+                    mxc={coverMxc}
+                    photo={coverPhoto}
+                    name={name}
+                  />
+                }
+                follow={
+                  entry?.listed || joined ? (
+                    <FollowButton
+                      name={name}
+                      following={isFollowing}
+                      busy={following}
+                      onToggle={() => void toggleFollow()}
+                    />
+                  ) : null
+                }
                 memberCount={membership === 'join' ? (room?.getJoinedMemberCount() ?? null) : null}
                 membersHref={
                   membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
@@ -182,6 +268,20 @@ export default function GroupPage() {
                       </CreatePostDialog>
                     ) : (
                       rulesPrompt('Accept the current rules before posting.')
+                    )
+                  ) : entry?.listed && membership !== 'ban' ? (
+                    membership === 'knock' ? (
+                      <span data-testid="join-requested" className="text-sm">
+                        Request sent
+                      </span>
+                    ) : (
+                      <Link
+                        href={`/g/join/${encodeURIComponent(roomId)}`}
+                        data-testid="join-herd"
+                        className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium"
+                      >
+                        {mode === 'open' ? 'Join herd' : 'Request to join'}
+                      </Link>
                     )
                   ) : null
                 }
