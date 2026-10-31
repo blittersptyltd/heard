@@ -407,3 +407,13 @@ export async function clearHerdUnfollow(client: MatrixClient, roomId: string): P
     unfollowed: unfollowed.filter((existing) => existing !== roomId),
   }))
 }
+
+/** Drops a herd from both follow lists (after it was deleted). Writes only when listed. */
+export async function forgetHerdFollow(client: MatrixClient, roomId: string): Promise<void> {
+  const { roomIds, unfollowed } = localFollows(client)
+  if (!roomIds.includes(roomId) && !unfollowed.includes(roomId)) return
+  await updateFollows(client, (follows) => ({
+    roomIds: follows.roomIds.filter((id) => id !== roomId),
+    unfollowed: follows.unfollowed.filter((id) => id !== roomId),
+  }))
+}

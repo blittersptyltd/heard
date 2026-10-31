@@ -65,7 +65,10 @@ export function groups(client: MatrixClient): Room[] {
       (room) =>
         room.getMyMembership() === KnownMembership.Join &&
         heardGroupState(room)?.kind === 'shared' &&
-        !isGroupChat(room),
+        !isGroupChat(room) &&
+        // A deleted herd that someone could not be removed from is not shown as theirs.
+        room.currentState.getStateEvents(HEARD_GROUP_EVENT_TYPE, '')?.getContent().archived !==
+          true,
     )
     .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())
 }
