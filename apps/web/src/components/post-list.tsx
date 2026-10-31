@@ -154,6 +154,17 @@ export function PostList({
         className="feed-scroll min-w-0"
         tabIndex={presentation === 'home' ? 0 : undefined}
         aria-label={presentation === 'home' ? 'Post feed' : undefined}
+        // Tracks how the feed got focus, so taps never draw a ring but keyboard focus does.
+        onPointerDown={(event) => {
+          event.currentTarget.dataset.pointerFocus = ''
+        }}
+        onKeyDown={(event) => {
+          delete event.currentTarget.dataset.pointerFocus
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget)) return
+          delete event.currentTarget.dataset.pointerFocus
+        }}
       >
         <ol ref={grid} data-testid="posts" className="post-grid">
           {leading ? (
@@ -251,7 +262,8 @@ function PostTile({
           />
         ) : (
           <div
-            className={`${photo ? 'post-tile photo-tile' : 'post-tile text-tile'} ${selected ? 'outline-2 outline-indigo-500' : ''}`}
+            data-selected={selected}
+            className={photo ? 'post-tile photo-tile' : 'post-tile text-tile'}
           >
             <button
               type="button"

@@ -5,6 +5,10 @@
 :root {
   --background: #ffffff;
   --foreground: #111827;
+  /* Heard mustard, from the logo mark. */
+  --heard-mustard: #e8a75c;
+  /* The selected-post ring: a deeper mustard keeps 3:1 against white and cream cards. */
+  --selected-ring: #b7791f;
 }
 
 @theme inline {
@@ -17,6 +21,7 @@
 .dark {
   --background: #030712;
   --foreground: #f3f4f6;
+  --selected-ring: var(--heard-mustard);
 }
 
 body {
@@ -64,9 +69,11 @@ body {
   outline: 3px solid #6366f1;
   outline-offset: 3px;
 }
-.post-tile[aria-expanded='true'] {
-  outline: 3px solid #6366f1;
-  outline-offset: 3px;
+@media (min-width: 1024px) {
+  .post-tile[data-selected='true'] {
+    outline: 2px solid var(--selected-ring);
+    outline-offset: 2px;
+  }
 }
 .text-tile {
   background: #f3f1ed;
@@ -617,11 +624,14 @@ body {
   border-color: #484139;
 }
 
-/* Media and captions remain separate at every home-feed size. */
-.feed-post[data-selected='true'] {
-  outline: 3px solid #6366f1;
-  outline-offset: 3px;
+/* Desktop only picks a post out of the grid for the focus column; below 1024px posts open inline. */
+@media (min-width: 1024px) {
+  .feed-post[data-selected='true'] {
+    outline: 2px solid var(--selected-ring);
+    outline-offset: 2px;
+  }
 }
+/* Media and captions remain separate at every home-feed size. */
 .feed-post .mobile-post-meta {
   overflow-wrap: anywhere;
 }
@@ -703,6 +713,15 @@ body {
 
 .feed-post {
   cursor: pointer;
+}
+/* The scrollable feed is focusable for keyboard scrolling; ring it only for keyboard focus,
+   never after a tap or click (iOS draws its own focus ring otherwise). */
+.feed-scroll {
+  outline: none;
+}
+.feed-scroll:focus-visible:not([data-pointer-focus]) {
+  outline: 2px solid #6366f1;
+  outline-offset: -2px;
 }
 .feed-post:has(.feed-open:focus-visible) {
   outline: 3px solid #6366f1;

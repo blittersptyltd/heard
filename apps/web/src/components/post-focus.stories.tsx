@@ -29,7 +29,8 @@ function Focus({ initiallyOpen }: { initiallyOpen: boolean }) {
                 aria-controls={selected === i ? 'post-focus' : undefined}
                 aria-label={`${selected === i ? 'Close' : 'Open'} post: ${body}`}
                 onClick={() => setSelected(selected === i ? null : i)}
-                className={`post-tile text-tile block h-40 w-full p-4 text-left ${selected === i ? 'outline-2 outline-indigo-500' : ''}`}
+                data-selected={selected === i}
+                className="post-tile text-tile block h-40 w-full p-4 text-left"
               >
                 {body}
               </button>
