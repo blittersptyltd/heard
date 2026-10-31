@@ -350,8 +350,13 @@ test('home shows only posts, opens composing from the profile card, and scrolls 
   await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
   await page.getByTestId('settings-link').click()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByTestId('security-link')).toBeVisible()
-  await expect(page.getByTestId('devices-link')).toBeVisible()
+  // The Settings nav is the only way between Settings pages: no cards repeat it on the overview.
+  const settingsNav = page.getByRole('navigation', { name: 'Settings sections' })
+  await expect(settingsNav.getByTestId('security-link')).toBeVisible()
+  await expect(settingsNav.getByTestId('devices-link')).toBeVisible()
+  await expect(page.getByTestId('security-link')).toHaveCount(1)
+  await expect(page.locator('.settings-card-grid')).toHaveCount(0)
+  await expect(page.getByTestId('admin-link')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
 })
 

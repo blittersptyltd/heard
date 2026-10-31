@@ -46,9 +46,9 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   expect(setup).toContain(`@ned_${stamp}:localhost`)
   expect(setup).toContain('Ned’s laptop')
   expect(setup).toContain('currently disabled')
-  expect(setup).toContain('post_as_me does not take a roomId and needs no group invitation')
+  expect(setup).toContain('post_as_me does not take a roomId and needs no herd invitation')
   expect(setup).toContain('An empty list_rooms result does not block profile posting')
-  expect(setup).toContain('Only if I ask to use the agent in a group')
+  expect(setup).toContain('Only if I ask to use the agent in a herd or group chat')
   expect(setup).not.toContain(token)
   await page.evaluate(() => {
     let copied = ''

@@ -4,17 +4,28 @@ import type { ReactNode } from 'react'
 export interface WorkspaceSection {
   href: string
   label: string
+  testId?: string
 }
 
+/**
+ * The account Settings pages. This nav is the only navigation between them: pages don't repeat it
+ * as cards at the top.
+ */
 export const SETTINGS_SECTIONS: WorkspaceSection[] = [
-  { href: '/settings', label: 'Overview' },
-  { href: '/settings/profile', label: 'Profile' },
-  { href: '/settings/devices', label: 'Devices' },
-  { href: '/agents', label: 'Connect an agent' },
-  { href: '/settings/agents', label: 'Your assistants' },
-  { href: '/security', label: 'Security' },
-  { href: '/settings/data', label: 'Your data' },
+  { href: '/settings', label: 'Overview', testId: 'overview-link' },
+  { href: '/settings/profile', label: 'Profile', testId: 'profile-link' },
+  { href: '/settings/devices', label: 'Devices', testId: 'devices-link' },
+  { href: '/agents', label: 'Connect an agent', testId: 'connect-agent-link' },
+  { href: '/settings/agents', label: 'Your assistants', testId: 'agents-link' },
+  { href: '/security', label: 'Security', testId: 'security-link' },
+  { href: '/settings/data', label: 'Your data', testId: 'data-link' },
 ]
+/** Added to the Settings nav for heard operators only. */
+export const ADMIN_SECTION: WorkspaceSection = {
+  href: '/operator',
+  label: 'heard admin',
+  testId: 'admin-link',
+}
 
 /** Presentational page frame: stories and real pages share the same layout. */
 export function WorkspaceLayout({
@@ -33,18 +44,22 @@ export function WorkspaceLayout({
   active?: string
   children: ReactNode
   leading?: ReactNode
-  /** Section nav; defaults to the account settings pages. `#id` links jump within the page. */
+  /**
+   * Section nav; defaults to the account settings pages. `#id` links jump within the page. The
+   * nav shows when `active` is set or custom sections are given.
+   */
   sections?: WorkspaceSection[]
   navLabel?: string
 }) {
+  const nav = Boolean(active) || sections !== SETTINGS_SECTIONS
   return (
     <div className="workspace-shell">
       <a href="#workspace-content" className="workspace-skip">
         Skip to content
       </a>
       {header}
-      <div className={`workspace-grid ${active ? '' : 'workspace-grid-single'}`}>
-        {active && (
+      <div className={`workspace-grid ${nav ? '' : 'workspace-grid-single'}`}>
+        {nav && (
           <nav aria-label={`${navLabel} sections`} className="workspace-sections">
             <p className="workspace-nav-label">{navLabel}</p>
             <div>
@@ -53,7 +68,8 @@ export function WorkspaceLayout({
                   <a
                     key={section.href}
                     href={section.href}
-                    aria-current={active === section.href ? 'page' : undefined}
+                    data-testid={section.testId}
+                    aria-current={active === section.href ? 'location' : undefined}
                   >
                     {section.label}
                   </a>
@@ -61,6 +77,7 @@ export function WorkspaceLayout({
                   <Link
                     key={section.href}
                     href={section.href}
+                    data-testid={section.testId}
                     aria-current={active === section.href ? 'page' : undefined}
                   >
                     {section.label}

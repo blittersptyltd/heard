@@ -51,9 +51,10 @@ import { SettingsSection } from '@/components/workspace-layout'
 import { DeleteHerd } from '@/components/delete-herd'
 import { GroupRulesSettings } from '@/components/group-rules'
 import {
-  HerdSettingsOverview,
+  activeHerdSection,
   herdSettingsNav,
   herdSettingsParts,
+  useLocationHash,
 } from '@/components/herd-settings'
 import { deleteHerd } from '@/lib/client/delete-herd'
 
@@ -66,6 +67,7 @@ export default function GroupMembersPage() {
   void version
   const [busy, setBusy] = useState<string | null>(null)
   const [name, setName] = useState<string | null>(null)
+  const hash = useLocationHash()
   const [inviteId, setInviteId] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [myAgents, setMyAgents] = useState<AgentInfo[]>([])
@@ -106,7 +108,6 @@ export default function GroupMembersPage() {
     isCreator,
     isAdmin,
     canDelete: canDeleteGroup(room, me),
-    members: members.length,
     requests: isAdmin ? requests.length : 0,
     banned: banned.length,
   })
@@ -191,7 +192,7 @@ export default function GroupMembersPage() {
       intro="Herd settings: details, rules, invitations, agents and members."
       navLabel="Herd settings"
       sections={herdSettingsNav(parts)}
-      active="#herd-overview"
+      active={activeHerdSection(parts, hash)}
       leading={
         <Link
           href={`/g/${encodeURIComponent(roomId)}`}
@@ -206,8 +207,6 @@ export default function GroupMembersPage() {
           {notice}
         </p>
       ) : null}
-
-      <HerdSettingsOverview parts={parts} />
 
       {isCreator && (
         <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} id="herd-details" />

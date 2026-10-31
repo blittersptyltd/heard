@@ -156,7 +156,15 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await cara.getByTestId('herd-settings-link').click()
   await expect(cara).toHaveURL(/\/members$/)
   await expect(cara.getByRole('navigation', { name: 'Herd settings sections' })).toBeVisible()
-  await cara.getByTestId('herd-settings-card-herd-rules').click()
+  // No overview cards repeat the nav: the left nav is the way between sections.
+  await expect(cara.getByTestId('herd-settings-overview')).toHaveCount(0)
+  await expect(cara.getByRole('link', { name: 'Overview' })).toHaveCount(0)
+  await cara.getByTestId('herd-settings-nav-herd-rules').click()
+  await expect(cara).toHaveURL(/\/members#herd-rules$/)
+  await expect(cara.getByTestId('herd-settings-nav-herd-rules')).toHaveAttribute(
+    'aria-current',
+    'location',
+  )
   const rulesInput = cara.getByLabel('Rules (optional)')
   await expect(rulesInput).toHaveValue('Be kind. Keep family photos private.')
   await rulesInput.fill('Be kind. Keep family photos private. No spam.')

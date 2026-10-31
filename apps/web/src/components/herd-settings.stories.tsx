@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
-import { HerdSettingsOverview, herdSettingsNav, herdSettingsParts } from './herd-settings'
+import { herdSettingsNav, herdSettingsParts } from './herd-settings'
 import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
 import { HerdProfileFields } from './herd-profile'
 import { GroupRulesEditor } from './group-rules'
@@ -33,7 +33,8 @@ const members = [
 
 /**
  * Herd settings (/g/<room>/members) in the account Settings frame: section nav on the left (a
- * scrolling row on phones), overview cards that jump to each section, then the sections. What
+ * scrolling row on phones) is the only way between sections; no cards repeat it at the top.
+ * The first section is current until a nav link is used. What
  * shows depends on the viewer: the creator manages discovery, profile, rules and deletion;
  * admins invite; everyone sees agents and members and can leave.
  */
@@ -54,7 +55,6 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
     isCreator,
     isAdmin: isCreator,
     canDelete: isCreator,
-    members: members.length,
   })
   return (
     <WorkspaceLayout
@@ -63,7 +63,7 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
       header={header}
       navLabel="Herd settings"
       sections={herdSettingsNav(parts)}
-      active="#herd-overview"
+      active={parts[0] ? `#${parts[0].id}` : undefined}
       leading={
         <a
           href="#back"
@@ -73,7 +73,6 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
         </a>
       }
     >
-      <HerdSettingsOverview parts={parts} />
       {isCreator ? (
         <>
           <SettingsSection
