@@ -9,6 +9,9 @@ import {
   groupJoinMode,
   herdProfile,
   isGroupChat,
+  deletedGroupNotices,
+  isArchivedGroup,
+  localpart,
   roomPosts,
   watchRoom,
   loadOlder,
@@ -25,6 +28,7 @@ import { GroupRulesPanel } from '@/components/group-rules'
 import { GroupHeader } from '@/components/group-header'
 import { HerdProfileSummary } from '@/components/herd-profile'
 import { FollowButton, HerdCover } from '@/components/herd-cover'
+import { DeletedHerdNotice } from '@/components/delete-herd'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { loadPublicHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 
@@ -123,6 +127,24 @@ export default function GroupPage() {
     }
   }, [heard, room, roomId, membership])
   void version
+  // A deleted herd: we were removed from it (or it is archived), so say so instead of the page.
+  const deletion = heard
+    ? deletedGroupNotices(heard.matrix).find((notice) => notice.roomId === roomId)
+    : undefined
+  if (heard && (deletion || (room && isArchivedGroup(room) && membership !== 'join')))
+    return (
+      <main className="home-shell group-shell">
+        <AppHeader heard={heard} profile={profile} />
+        <DeletedHerdNotice
+          name={deletion?.name ?? room?.name ?? null}
+          by={
+            deletion
+              ? (heard.matrix.getUser(deletion.by)?.displayName ?? localpart(deletion.by))
+              : null
+          }
+        />
+      </main>
+    )
   if (chat)
     return (
       <main className="p-6 text-sm text-gray-500 lg:p-8" data-testid="opening-chat">

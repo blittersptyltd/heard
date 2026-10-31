@@ -97,7 +97,9 @@ describe('herd feed server', () => {
     expect(post!.likes).toEqual([{ userId: '@b:local', ts: NOW }])
   })
 
-  function fakeDeps(rooms: Record<string, { encrypted?: boolean; history?: string }>) {
+  function fakeDeps(
+    rooms: Record<string, { encrypted?: boolean; history?: string; archived?: boolean }>,
+  ) {
     const get = vi.fn(async (path: string) => {
       const id = decodeURIComponent(/rooms\/([^/]+)/.exec(path)![1]!)
       const room = rooms[id]!
@@ -107,7 +109,8 @@ describe('herd feed server', () => {
           ? ok({ algorithm: 'm.megolm.v1.aes-sha2' })
           : new Response('{}', { status: 404 })
       if (path.includes('history_visibility')) return ok({ history_visibility: room.history })
-      if (path.includes('au.heard.group')) return ok({ kind: 'shared' })
+      if (path.includes('au.heard.group'))
+        return ok({ kind: 'shared', ...(room.archived ? { archived: true } : {}) })
       if (path.includes('m.room.create')) return ok({})
       if (path.includes('joined_members')) return ok({ joined: {} })
       if (path.includes('/messages'))
@@ -129,6 +132,8 @@ describe('herd feed server', () => {
       '!open:local': { history: 'world_readable' },
       '!secret:local': { encrypted: true, history: 'world_readable' },
       '!members:local': { history: 'shared' },
+      // A deleted herd is archived: never shown, even if still listed.
+      '!deleted:local': { history: 'world_readable', archived: true },
     })
     const posts = await loadHerdFeed(deps)
     expect(posts.map((p) => p.roomId)).toEqual(['!open:local'])

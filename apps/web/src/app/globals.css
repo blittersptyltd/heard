@@ -295,6 +295,9 @@ body {
   max-width: 100%;
   font-size: 1rem;
 }
+.delete-herd-dialog {
+  width: min(34rem, calc(100vw - 2rem));
+}
 .device-approval-dialog {
   width: min(34rem, calc(100vw - 2rem));
   padding: clamp(1.25rem, 4vw, 2rem);

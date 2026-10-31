@@ -4,6 +4,7 @@ import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import {
   blockedByNotices,
+  deletedGroupNotices,
   heardGroupState,
   isGroupChat,
   connectionActivity,
@@ -40,6 +41,7 @@ export default function NotificationsPage() {
   const seenAt = heard ? notificationsSeenAt(heard.matrix) : 0
   const connections = heard ? connectionActivity(heard.matrix) : []
   const blockedBy = heard ? blockedByNotices(heard.matrix) : []
+  const deletedHerds = heard ? deletedGroupNotices(heard.matrix) : []
   const [publicMentions, setPublicMentions] = useState<PublicMentionEntry[]>([])
 
   useEffect(() => {
@@ -70,6 +72,15 @@ export default function NotificationsPage() {
       href: `/u/${encodeURIComponent(localpart(notice.userId))}`,
       userId: notice.userId,
       displayName: `${heard?.matrix.getUser(notice.userId)?.displayName ?? localpart(notice.userId)} blocked you`,
+      avatarUrl: null,
+      ts: notice.ts,
+      unread: notice.ts > seenAt,
+    })),
+    ...deletedHerds.map((notice) => ({
+      key: `herd-deleted:${notice.roomId}`,
+      href: `/g/${encodeURIComponent(notice.roomId)}`,
+      userId: notice.by,
+      displayName: `${heard?.matrix.getUser(notice.by)?.displayName ?? localpart(notice.by)} deleted the herd ${notice.name}`,
       avatarUrl: null,
       ts: notice.ts,
       unread: notice.ts > seenAt,

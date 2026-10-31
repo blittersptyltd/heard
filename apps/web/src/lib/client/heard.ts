@@ -1,6 +1,7 @@
 import {
   HeardClient,
   isPersonaUserId,
+  recordDeletedGroups,
   shareHistoryOnJoin,
   watchRooms,
   type HeardSession,
@@ -73,6 +74,8 @@ function watchProfileInvites(heard: HeardClient): void {
       heard.acceptPendingProfileInvites(),
       heard.acceptConnectedDmInvites(),
       heard.acceptConnectedGroupChatInvites(),
+      // Remember herds deleted while we were in them, for Activity.
+      recordDeletedGroups(heard.matrix),
     ])
       .catch(() => undefined)
       // Connected means following their public posts too; this also backfills older connections.

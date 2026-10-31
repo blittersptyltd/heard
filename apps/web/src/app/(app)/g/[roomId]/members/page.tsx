@@ -30,6 +30,7 @@ import {
   setGroupAllowAgents,
   setGroupJoinMode,
   setGroupRole,
+  canDeleteGroup,
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
@@ -47,6 +48,8 @@ import { AgentBadge } from '@/components/agent-badge'
 import { handleOf } from '@/lib/client/profile'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
+import { DeleteHerd } from '@/components/delete-herd'
+import { deleteHerd } from '@/lib/client/delete-herd'
 
 export default function GroupMembersPage() {
   const params = useParams<{ roomId: string }>()
@@ -515,6 +518,21 @@ export default function GroupMembersPage() {
           Leave herd
         </button>
       </SettingsSection>
+
+      {canDeleteGroup(room, me) ? (
+        <SettingsSection
+          title="Delete herd"
+          description="Close this herd for everyone and remove all its members. Only the herd’s creator can do this."
+        >
+          <DeleteHerd
+            name={room.name}
+            onDelete={async (typed) => {
+              await deleteHerd(heard, roomId, typed)
+              router.replace('/herds')
+            }}
+          />
+        </SettingsSection>
+      ) : null}
     </SettingsShell>
   )
 }
