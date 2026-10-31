@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { HerdSettingsOverview, herdSettingsNav, herdSettingsParts } from './herd-settings'
+import { activeHerdSection, herdSettingsNav, herdSettingsParts } from './herd-settings'
 import { GroupRulesEditor } from './group-rules'
 import { GroupHeader } from './group-header'
 
@@ -9,7 +9,7 @@ const ids = (parts: { id: string }[]) => parts.map((p) => p.id)
 
 describe('Herd settings sections', () => {
   it('gives the creator every section, in page order, with delete last', () => {
-    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true, members: 3 })
+    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true })
     expect(ids(parts)).toEqual([
       'herd-details',
       'herd-profile',
@@ -21,7 +21,11 @@ describe('Herd settings sections', () => {
       'herd-delete',
     ])
     expect(parts.find((p) => p.id === 'herd-details')?.label).toBe('Discovery and privacy')
-    expect(herdSettingsNav(parts)[0]).toEqual({ href: '#herd-overview', label: 'Overview' })
+    expect(herdSettingsNav(parts)[0]).toEqual({
+      href: '#herd-details',
+      label: 'Discovery and privacy',
+      testId: 'herd-settings-nav-herd-details',
+    })
     expect(herdSettingsNav(parts).map((s) => s.href)).toContain('#herd-rules')
   })
 
@@ -30,7 +34,6 @@ describe('Herd settings sections', () => {
       isCreator: false,
       isAdmin: true,
       canDelete: false,
-      members: 5,
       requests: 2,
       banned: 1,
     })
@@ -52,19 +55,23 @@ describe('Herd settings sections', () => {
       isCreator: false,
       isAdmin: false,
       canDelete: false,
-      members: 1,
     })
     expect(ids(parts)).toEqual(['herd-agents', 'herd-members', 'herd-leave'])
-    expect(parts.find((p) => p.id === 'herd-members')?.description).toBe('1 member')
   })
 
-  it('shows overview cards that jump to sections, leaving danger actions to the nav', () => {
-    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true, members: 3 })
-    const html = renderToStaticMarkup(createElement(HerdSettingsOverview, { parts }))
-    expect(html).toContain('id="herd-overview"')
-    expect(html).toContain('href="#herd-rules"')
-    expect(html).not.toContain('href="#herd-delete"')
-    expect(html).not.toContain('href="#herd-leave"')
+  it('has no Overview item or overview cards: the nav is the only way between sections', () => {
+    const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true })
+    const nav = herdSettingsNav(parts)
+    expect(nav.map((s) => s.label)).not.toContain('Overview')
+    expect(nav.map((s) => s.href)).toEqual(parts.map((p) => `#${p.id}`))
+  })
+
+  it('marks the section in the URL hash as current, else the first section', () => {
+    const parts = herdSettingsParts({ isCreator: false, isAdmin: false, canDelete: false })
+    expect(activeHerdSection(parts, '')).toBe('#herd-agents')
+    expect(activeHerdSection(parts, '#herd-members')).toBe('#herd-members')
+    expect(activeHerdSection(parts, '#herd-overview')).toBe('#herd-agents')
+    expect(activeHerdSection([], '')).toBeUndefined()
   })
 })
 

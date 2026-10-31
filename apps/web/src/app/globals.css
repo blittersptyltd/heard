@@ -1002,7 +1002,7 @@ body {
   font-size: 0.875rem;
   white-space: nowrap;
 }
-.workspace-sections a[aria-current='page'] {
+.workspace-sections a[aria-current] {
   background: var(--foreground);
   color: var(--background);
 }
@@ -1021,8 +1021,7 @@ body {
   min-width: 0;
 }
 /* In-page section nav (Herd settings) lands with breathing room above the heading. */
-.settings-section[id],
-.settings-card-grid[id] {
+.settings-section[id] {
   scroll-margin-top: 1.5rem;
 }
 .settings-section h2 {

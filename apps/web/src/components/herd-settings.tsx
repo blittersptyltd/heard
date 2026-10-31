@@ -1,15 +1,13 @@
+'use client'
+
+import { useSyncExternalStore } from 'react'
 import type { WorkspaceSection } from './workspace-layout'
 
-/** One part of Herd settings: its in-page anchor, nav label and overview card text. */
+/** One part of Herd settings: its in-page anchor and nav label. */
 export interface HerdSettingsPart {
   id: string
   label: string
-  description: string
-  /** Shown as an overview card (danger actions are nav only). */
-  card: boolean
 }
-
-export const HERD_OVERVIEW_ID = 'herd-overview'
 
 /**
  * What a member's Herd settings contain, in page order. The creator manages discovery, the herd
@@ -20,111 +18,60 @@ export function herdSettingsParts({
   isCreator,
   isAdmin,
   canDelete,
-  members,
   requests = 0,
   banned = 0,
 }: {
   isCreator: boolean
   isAdmin: boolean
   canDelete: boolean
-  members: number
   requests?: number
   banned?: number
 }): HerdSettingsPart[] {
   const parts: (HerdSettingsPart | false)[] = [
-    isCreator && {
-      id: 'herd-details',
-      label: 'Discovery and privacy',
-      description: 'Name, description, image, visibility and joining',
-      card: true,
-    },
-    isAdmin &&
-      !isCreator && {
-        id: 'herd-details',
-        label: 'Herd name',
-        description: 'The name members see',
-        card: true,
-      },
-    isCreator && {
-      id: 'herd-profile',
-      label: 'Herd profile',
-      description: 'Topic, allowed posts and AI posting',
-      card: true,
-    },
-    isCreator && {
-      id: 'herd-rules',
-      label: 'Herd rules',
-      description: 'What members accept before posting',
-      card: true,
-    },
-    isAdmin && {
-      id: 'herd-invite',
-      label: 'Invitations',
-      description: 'Invite link and invite by username',
-      card: true,
-    },
-    {
-      id: 'herd-agents',
-      label: 'Agents',
-      description: isAdmin ? 'Allow or invite AI assistants' : 'AI assistants in this herd',
-      card: true,
-    },
-    isAdmin &&
-      requests > 0 && {
-        id: 'herd-requests',
-        label: `Requests (${requests})`,
-        description: 'People waiting to join',
-        card: true,
-      },
-    {
-      id: 'herd-members',
-      label: 'Members',
-      description: `${members} ${members === 1 ? 'member' : 'members'}${isAdmin ? ', roles and removal' : ''}`,
-      card: true,
-    },
-    isAdmin &&
-      banned > 0 && {
-        id: 'herd-banned',
-        label: 'Banned',
-        description: 'People who cannot rejoin',
-        card: false,
-      },
-    { id: 'herd-leave', label: 'Leave herd', description: 'Stop getting its posts', card: false },
-    canDelete && {
-      id: 'herd-delete',
-      label: 'Delete herd',
-      description: 'Close it for everyone',
-      card: false,
-    },
+    isCreator && { id: 'herd-details', label: 'Discovery and privacy' },
+    isAdmin && !isCreator && { id: 'herd-details', label: 'Herd name' },
+    isCreator && { id: 'herd-profile', label: 'Herd profile' },
+    isCreator && { id: 'herd-rules', label: 'Herd rules' },
+    isAdmin && { id: 'herd-invite', label: 'Invitations' },
+    { id: 'herd-agents', label: 'Agents' },
+    isAdmin && requests > 0 && { id: 'herd-requests', label: `Requests (${requests})` },
+    { id: 'herd-members', label: 'Members' },
+    isAdmin && banned > 0 && { id: 'herd-banned', label: 'Banned' },
+    { id: 'herd-leave', label: 'Leave herd' },
+    canDelete && { id: 'herd-delete', label: 'Delete herd' },
   ]
   return parts.filter((part): part is HerdSettingsPart => part !== false)
 }
 
-/** Section nav for Herd settings, same frame as account Settings. */
+/**
+ * Section nav for Herd settings, same frame as account Settings. The nav is the only way between
+ * sections: the page doesn't repeat it as cards at the top.
+ */
 export function herdSettingsNav(parts: HerdSettingsPart[]): WorkspaceSection[] {
-  return [
-    { href: `#${HERD_OVERVIEW_ID}`, label: 'Overview' },
-    ...parts.map((part) => ({ href: `#${part.id}`, label: part.label })),
-  ]
+  return parts.map((part) => ({
+    href: `#${part.id}`,
+    label: part.label,
+    testId: `herd-settings-nav-${part.id}`,
+  }))
 }
 
-/** Overview cards that jump to each section, like the account Settings overview. */
-export function HerdSettingsOverview({ parts }: { parts: HerdSettingsPart[] }) {
-  return (
-    <div id={HERD_OVERVIEW_ID} className="settings-card-grid" data-testid="herd-settings-overview">
-      {parts
-        .filter((part) => part.card)
-        .map((part) => (
-          <a
-            key={part.id}
-            href={`#${part.id}`}
-            data-testid={`herd-settings-card-${part.id}`}
-            className="flex flex-col gap-2 rounded-2xl border border-gray-200 p-5 hover:bg-gray-500/5 dark:border-gray-800"
-          >
-            <span className="font-medium">{part.label}</span>
-            <span className="text-sm text-gray-500 dark:text-gray-400">{part.description}</span>
-          </a>
-        ))}
-    </div>
+/** Which nav item is current: the section in the URL hash, else the first section. */
+export function activeHerdSection(parts: HerdSettingsPart[], hash: string): string | undefined {
+  const id = hash.replace(/^#/, '')
+  const part = parts.find((p) => p.id === id) ?? parts[0]
+  return part ? `#${part.id}` : undefined
+}
+
+function subscribeHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange)
+  return () => window.removeEventListener('hashchange', onChange)
+}
+
+/** The URL hash, kept current as in-page nav links are used. */
+export function useLocationHash(): string {
+  return useSyncExternalStore(
+    subscribeHash,
+    () => window.location.hash,
+    () => '',
   )
 }
