@@ -37,3 +37,19 @@ export async function readDirectory(deps: DirectoryDeps, user: string, roomId: s
   if ((await deps.creator(roomId)) !== user) return null
   return entry
 }
+
+export interface ArchiveDeps {
+  mayDelete(roomId: string, user: string): Promise<boolean>
+  unlist(roomId: string): Promise<void>
+}
+/**
+ * Delete herd, server side: unlists the directory row (kept, not deleted, so an operator can undo
+ * within 30 days). Only the creator or someone at power level 100 may, checked from room state.
+ */
+export async function archiveDirectory(deps: ArchiveDeps, user: string, input: unknown) {
+  const { roomId } = z.object({ roomId: directoryInput.shape.roomId }).parse(input)
+  if (!(await deps.mayDelete(roomId, user)))
+    throw new Error('Only the herd creator can delete this herd.')
+  await deps.unlist(roomId)
+  return { roomId }
+}

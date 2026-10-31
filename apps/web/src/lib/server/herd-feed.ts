@@ -58,7 +58,7 @@ async function json<T>(response: Response): Promise<T | null> {
   return (await response.json().catch(() => null)) as T | null
 }
 
-/** True only when the herd is unencrypted, world readable and a herd (not a chat or profile). */
+/** True only for an unencrypted, world readable, not deleted herd (not a chat or profile). */
 export async function isPublicHerd(deps: HerdFeedDeps, roomId: string): Promise<boolean> {
   const [encryption, history, group, create] = await Promise.all([
     deps.get(`${room(roomId)}/state/m.room.encryption/`),
@@ -69,11 +69,13 @@ export async function isPublicHerd(deps: HerdFeedDeps, roomId: string): Promise<
   // Fail closed: only a clear "no encryption state" counts as unencrypted.
   if (encryption.status !== 404) return false
   const visibility = await json<{ history_visibility?: string }>(history)
-  const kind = await json<{ kind?: string }>(group)
+  const kind = await json<{ kind?: string; archived?: unknown }>(group)
   const created = await json<Record<string, unknown>>(create)
   return (
     visibility?.history_visibility === 'world_readable' &&
     kind?.kind === 'shared' &&
+    // A deleted (archived) herd never shows, even if its directory row were still listed.
+    kind.archived !== true &&
     created !== null &&
     created['au.heard.chat'] !== true
   )
