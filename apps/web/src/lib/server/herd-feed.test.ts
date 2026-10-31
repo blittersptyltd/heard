@@ -3,9 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 vi.mock('server-only', () => ({}))
 vi.mock('./env', () => ({ serverEnv: () => ({}) }))
 
-import { herdPostStats } from '@heard/core'
 import {
-  serverHerdPostStats,
   cachedHerdFeed,
   clearHerdFeedCache,
   herdPostsFromEvents,
@@ -74,24 +72,29 @@ describe('herd feed server', () => {
       author: '@salem:local',
       authorName: 'Salem',
       authorAvatarUrl: 'mxc://local/a',
-      likes: 2,
-      comments: 1,
+      // One like per person (Brad's latest reaction), and who commented when.
+      likes: [
+        { userId: '@brad:local', ts: NOW - 100 },
+        { userId: '@tilly:local', ts: NOW - 100 },
+      ],
+      comments: [{ userId: '@tilly:local', ts: NOW - 50 }],
     })
-    expect(posts.find((p) => p.eventId === '$p2')).toMatchObject({ question: true, likes: 0 })
+    expect(posts.find((p) => p.eventId === '$p2')).toMatchObject({ question: true, likes: [] })
   })
 
-  it('counts exactly like the shared ranking in @heard/core', () => {
-    const cases: [number[], number[]][] = [
-      [[], []],
-      [[NOW - 1, NOW + 5000], [NOW - 49 * 3_600_000]],
-      [Array(5).fill(NOW - 3_600_000), [NOW]],
-    ]
-    for (const [likes, comments] of cases) {
-      const post = { ts: NOW - 10_000, editedAt: NOW - 5000 }
-      expect(serverHerdPostStats(post, likes, comments, NOW)).toEqual(
-        herdPostStats(post, likes, comments, NOW),
-      )
-    }
+  it('counts a future-dated reaction as now', () => {
+    const [post] = herdPostsFromEvents(
+      herd,
+      [
+        ev('$p', 'au.heard.post', '@a:local', NOW - 10, { body: 'x' }),
+        ev('$r', 'm.reaction', '@b:local', NOW + 99_999, {
+          'm.relates_to': { rel_type: 'm.annotation', event_id: '$p', key: '❤️' },
+        }),
+      ],
+      {},
+      NOW,
+    )
+    expect(post!.likes).toEqual([{ userId: '@b:local', ts: NOW }])
   })
 
   function fakeDeps(rooms: Record<string, { encrypted?: boolean; history?: string }>) {

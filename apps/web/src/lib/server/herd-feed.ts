@@ -31,42 +31,24 @@ export interface PublicHerdPost extends PublicPost {
   authorName?: string
   authorAvatarUrl?: string | null
   question?: boolean
-  likes: number
-  comments: number
-  recentLikes: number
-  recentComments: number
-  lastActivity: number
+  /**
+   * Who liked (one entry per person, their latest reaction) and who commented, with times. The
+   * browser ranks per viewer (Liked, and Trending without the viewer's or author's own activity).
+   * These are reaction and thread events any signed-in reader of a world_readable herd can see.
+   */
+  likes: Interaction[]
+  comments: Interaction[]
+}
+
+export interface Interaction {
+  userId: string
+  ts: number
 }
 
 export interface HerdFeedDeps {
   listedHerds(limit: number): Promise<PublicHerd[]>
   get(path: string): Promise<Response>
   now(): number
-}
-
-const TRENDING_WINDOW_MS = 48 * 3_600_000
-
-/**
- * The same counts as herdPostStats in @heard/core (a test keeps them equal). Server code cannot
- * import @heard/core: it loads matrix-js-sdk.
- */
-export function serverHerdPostStats(
-  post: { ts: number; editedAt?: number },
-  likeTimes: number[],
-  commentTimes: number[],
-  now: number,
-) {
-  const recent = (ts: number) => ts >= now - TRENDING_WINDOW_MS
-  return {
-    likes: likeTimes.length,
-    comments: commentTimes.length,
-    recentLikes: likeTimes.filter(recent).length,
-    recentComments: commentTimes.filter(recent).length,
-    lastActivity: [...likeTimes, ...commentTimes].reduce(
-      (latest, ts) => Math.max(latest, Math.min(ts, now)),
-      Math.max(post.ts, post.editedAt ?? 0),
-    ),
-  }
 }
 
 const room = (roomId: string) => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`
@@ -110,14 +92,16 @@ export function herdPostsFromEvents(
   now: number,
 ): PublicHerdPost[] {
   const likes = new Map<string, Map<string, number>>()
-  const replies = new Map<string, number[]>()
+  const replies = new Map<string, Interaction[]>()
   for (const event of events) {
     const relation = event.content['m.relates_to'] as Relation | undefined
     if (typeof relation?.event_id !== 'string') continue
     if (event.type === 'm.reaction' && relation.rel_type === 'm.annotation') {
       // One like per person per post, whichever reaction they chose.
       const byUser = likes.get(relation.event_id) ?? new Map<string, number>()
-      byUser.set(event.sender, Math.max(byUser.get(event.sender) ?? 0, event.origin_server_ts))
+      // Future-dated events (clock skew) count as now.
+      const ts = Math.min(event.origin_server_ts, now)
+      byUser.set(event.sender, Math.max(byUser.get(event.sender) ?? 0, ts))
       likes.set(relation.event_id, byUser)
     } else if (
       event.type === 'm.room.message' &&
@@ -126,7 +110,7 @@ export function herdPostsFromEvents(
     ) {
       replies.set(relation.event_id, [
         ...(replies.get(relation.event_id) ?? []),
-        event.origin_server_ts,
+        { userId: event.sender, ts: Math.min(event.origin_server_ts, now) },
       ])
     }
   }
@@ -139,12 +123,6 @@ export function herdPostsFromEvents(
       resolvePublicPosts(events, author).map((post) => {
         const original = events.find((e) => e.event_id === post.eventId)
         const member = members[author]
-        const stats = serverHerdPostStats(
-          post,
-          [...(likes.get(post.eventId)?.values() ?? [])],
-          replies.get(post.eventId) ?? [],
-          now,
-        )
         return {
           ...post,
           roomId: herd.roomId,
@@ -153,7 +131,8 @@ export function herdPostsFromEvents(
           ...(member?.display_name ? { authorName: member.display_name } : {}),
           authorAvatarUrl: member?.avatar_url?.startsWith('mxc://') ? member.avatar_url : null,
           ...(original?.content.question === true ? { question: true } : {}),
-          ...stats,
+          likes: [...(likes.get(post.eventId) ?? [])].map(([userId, ts]) => ({ userId, ts })),
+          comments: replies.get(post.eventId) ?? [],
         }
       }),
     )

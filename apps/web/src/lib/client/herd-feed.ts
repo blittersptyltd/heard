@@ -9,6 +9,7 @@ import {
   mergeHerdFeedItems,
   rankHerdFeed,
   setHerdFollow,
+  uniqueInteractions,
   watchFeed,
   type HeardClient,
   type HeardPost,
@@ -17,6 +18,7 @@ import {
 } from '@heard/core'
 
 const mxc = z.string().startsWith('mxc://')
+const interaction = z.object({ userId: z.string(), ts: z.number() })
 const publicHerdPostSchema = z.object({
   roomId: z.string().regex(/^![^:]+:.+$/),
   herdName: z.string().max(64),
@@ -40,16 +42,14 @@ const publicHerdPostSchema = z.object({
   videos: z
     .array(z.object({ url: mxc, duration: z.number(), thumbnailUrl: mxc.optional() }))
     .optional(),
-  likes: z.number().int().min(0),
-  comments: z.number().int().min(0),
-  recentLikes: z.number().int().min(0),
-  recentComments: z.number().int().min(0),
-  lastActivity: z.number(),
+  likes: z.array(interaction).max(1000),
+  comments: z.array(interaction).max(1000),
 })
 type PublicHerdPost = z.infer<typeof publicHerdPostSchema>
 
 /** A server post as a HeardPost (unencrypted, with the herd name and counts as fallbacks). */
-export function publicHerdItem(post: PublicHerdPost): HerdFeedItem {
+export function publicHerdItem(post: PublicHerdPost, now = Date.now()): HerdFeedItem {
+  const likes = uniqueInteractions(post.likes, now)
   const heardPost: HeardPost = {
     roomId: post.roomId,
     eventId: post.eventId,
@@ -80,18 +80,9 @@ export function publicHerdItem(post: PublicHerdPost): HerdFeedItem {
     authorAvatarUrl: post.authorAvatarUrl ?? null,
     ...(post.question ? { question: true } : {}),
     herdName: post.herdName,
-    publicCounts: { likes: post.likes, comments: post.comments },
+    publicCounts: { likes: likes.length, comments: post.comments.length },
   }
-  return {
-    post: heardPost,
-    stats: {
-      likes: post.likes,
-      comments: post.comments,
-      recentLikes: post.recentLikes,
-      recentComments: post.recentComments,
-      lastActivity: post.lastActivity,
-    },
-  }
+  return { post: heardPost, likes, comments: post.comments }
 }
 
 /** Public herd posts from the server: every listed public herd, or one when roomId is given. */
@@ -125,23 +116,24 @@ export function useHerdFollows(heard: HeardClient | null): {
   const [pending, setPending] = useState<Map<string, boolean>>(new Map())
   useEffect(() => {
     if (!heard) return
-    // matrix-js-sdk's ClientEvent.AccountData and RoomEvent.Tags (re-emitted by the client).
+    // matrix-js-sdk's ClientEvent.AccountData, and RoomEvent.MyMembership (joining or leaving a
+    // herd follows or unfollows it implicitly).
     const onData = (event: { getType(): string }) => {
       if (event.getType() !== HERD_FOLLOWS_EVENT_TYPE) return
       // Synced account data is the truth again.
       setPending(new Map())
       setVersion((v) => v + 1)
     }
-    const onTags = () => setVersion((v) => v + 1)
+    const onMembership = () => setVersion((v) => v + 1)
     const matrix = heard.matrix as unknown as {
       on(name: string, listener: (...args: never[]) => void): void
       off(name: string, listener: (...args: never[]) => void): void
     }
     matrix.on('accountData', onData)
-    matrix.on('Room.tags', onTags)
+    matrix.on('Room.myMembership', onMembership)
     return () => {
       matrix.off('accountData', onData)
-      matrix.off('Room.tags', onTags)
+      matrix.off('Room.myMembership', onMembership)
     }
   }, [heard])
   const followed = useMemo(() => {
@@ -226,7 +218,7 @@ export function useHerdFeed(
       joinedHerdFeedItems(heard.matrix, now),
       remote,
     ).filter((item) => !ignored.has(item.post.author))
-    return rankHerdFeed(items, filter, { now, seed, followed })
+    return rankHerdFeed(items, filter, { now, seed, followed, viewer: heard.userId })
   }, [heard, remote, filter, seed, followed, now])
   return { posts, loading, error }
 }

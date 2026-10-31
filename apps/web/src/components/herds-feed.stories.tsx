@@ -160,7 +160,14 @@ export const FollowedEmptyPhone: Story = {
   args: {
     filter: 'followed',
     followCount: 0,
-    empty: 'Follow a herd to see its posts here. Open a herd and select Follow.',
+    empty: 'Join a herd or follow a public one to see its posts here.',
   },
   globals: phone,
 }
+/** Liked with nothing liked yet. */
+export const LikedEmptyPhone: Story = {
+  args: { filter: 'liked', empty: 'Posts you like show here, most recent first.' },
+  globals: phone,
+}
+/** Trending: what other people are liking and commenting on. */
+export const TrendingPhone: Story = { args: { filter: 'trending' }, globals: phone }

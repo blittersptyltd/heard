@@ -32,7 +32,7 @@ describe('HerdsFeedHeader', () => {
     expect(html).toMatch(/aria-current="page"[^>]*data-testid="herd-filter-trending"/)
     expect(html).toContain('href="/herds"')
     expect(html).toContain('href="/herds?filter=followed-mix"')
-    expect(html).toContain('Most likes and comments in the last 48 hours.')
+    expect(html).toContain('Posts other people are liking and commenting on in the last 48 hours.')
     expect(html).not.toMatch(/owned|favourite/i)
   })
 
