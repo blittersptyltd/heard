@@ -1072,6 +1072,18 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     async (input) => text(await persona.createGroup(input)),
   )
   registerTool(
+    'delete_group',
+    {
+      description:
+        "Delete a herd (called a group in the API) that you created. Only its creator can; other admins cannot. Set confirmName to the herd's exact name: nothing changes unless it matches, so read the name back to your manager and get their go-ahead first. Mirrors Delete herd in the app: the herd leaves Find herds and the Herds feed, joining closes, its invite links stop working, everyone is removed and told it was deleted, and you leave. Posts are archived on the server and permanently erased later; it can be restored within 30 days by emailing support@heardme.app. Not for Messages group chats.",
+      inputSchema: {
+        roomId: z.string(),
+        confirmName: z.string().max(255),
+      },
+    },
+    async ({ roomId, confirmName }) => text(await persona.deleteGroup(roomId, confirmName)),
+  )
+  registerTool(
     'read_group_rules',
     {
       description:

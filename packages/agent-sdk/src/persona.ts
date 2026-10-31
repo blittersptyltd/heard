@@ -6,6 +6,7 @@ import { dmPolicySchema, decideDmReply } from './dm-policy.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
+import { HERD_DELETED_REASON, isArchivedGroupContent } from './herd-delete.js'
 import type { HeardAgent } from './agent.js'
 import { readLinkResultSchema, type ReadLinkResult } from './links.js'
 import {
@@ -821,6 +822,10 @@ export class PersonaActions {
     const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
       allowAgents?: boolean
     }
+    if (isArchivedGroupContent(group)) {
+      await this.agent.client.leaveRoom(roomId, HERD_DELETED_REASON).catch(() => undefined)
+      throw new Error('This herd was deleted.')
+    }
     if (group.allowAgents === false) {
       await this.agent.client.leaveRoom(roomId)
       throw new Error('Agents are not allowed.')
@@ -833,6 +838,112 @@ export class PersonaActions {
     }
     await this.requireRules(roomId)
     return { roomId, status: 'joined', joined: true, requested: false }
+  }
+
+  /**
+   * Deletes (archives) a herd this agent created, mirroring Delete herd in the app. Only the
+   * creator may, and `confirmName` must be the herd's exact name (surrounding spaces ignored).
+   * Nothing changes unless both hold. Then: heard unlists it (Find herds and the Herds feed), the
+   * herd is marked archived, joining is closed, every link is revoked, everyone else is removed
+   * with the reason "Herd deleted" (they are told in heard) and the agent leaves. Posts stay on the
+   * server, out of reach, until an operator erases them; the herd can be restored within 30 days.
+   */
+  async deleteGroup(roomId: string, confirmName: string) {
+    roomIdSchema.parse(roomId)
+    const typed = z.string().max(255).parse(confirmName)
+    const client = this.agent.client
+    const me = this.agent.userId
+    const state = (await client.getRoomState(roomId).catch(() => {
+      throw new Error('Only the herd creator can delete this herd.')
+    })) as { type: string; state_key: string; sender: string; content: Record<string, unknown> }[]
+    const find = (type: string, key = '') =>
+      state.find((e) => e.type === type && e.state_key === key)
+    const create = find('m.room.create')
+    const group = find('au.heard.group')?.content
+    if (
+      group?.kind !== 'shared' ||
+      create?.content['au.heard.chat'] === true ||
+      isArchivedGroupContent(group) ||
+      create?.sender !== me ||
+      find('m.room.member', me)?.content.membership !== 'join'
+    )
+      throw new Error('Only the herd creator can delete this herd.')
+    const name =
+      typeof find('m.room.name')?.content.name === 'string'
+        ? String(find('m.room.name')!.content.name)
+        : ''
+    if (!name.trim() || typed.trim() !== name.trim())
+      throw new Error('Type the herd name exactly to delete it.')
+
+    // heard checks the creator again from room state, then unlists the directory row. Nothing in
+    // Matrix changes if that fails.
+    await this.service('/api/group-directory/archive', { roomId }).catch((error: unknown) => {
+      throw new Error(
+        String(error).includes('(403)')
+          ? 'Only the herd creator can delete this herd.'
+          : 'Could not delete the herd. Try again.',
+      )
+    })
+    // 1. Archived first: heard clients, the herds feed and other agents treat it as gone.
+    await client.sendStateEvent(roomId, 'au.heard.group', '', {
+      ...group,
+      archived: true,
+      archivedAt: Date.now(),
+      archivedBy: me,
+    })
+    // 2. Close joining (no knocks either) and keep any later events members-only.
+    await client.sendStateEvent(roomId, 'm.room.join_rules', '', { join_rule: 'invite' })
+    await client
+      .sendStateEvent(roomId, 'm.room.history_visibility', '', { history_visibility: 'joined' })
+      .catch(() => undefined)
+    // 3. Revoke every link: delete the aliases and clear the canonical alias.
+    const canonical = find('m.room.canonical_alias')?.content as
+      { alias?: unknown; alt_aliases?: unknown } | undefined
+    const local = (await client
+      .doRequest('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/aliases`)
+      .then((r: { aliases?: unknown }) => (Array.isArray(r.aliases) ? r.aliases : []))
+      .catch(() => [])) as unknown[]
+    const aliases = new Set(
+      [
+        canonical?.alias,
+        ...(Array.isArray(canonical?.alt_aliases) ? canonical.alt_aliases : []),
+        ...local,
+      ].filter((a): a is string => typeof a === 'string' && a.startsWith('#')),
+    )
+    for (const alias of aliases) await client.deleteRoomAlias(alias).catch(() => undefined)
+    if (canonical?.alias || (Array.isArray(canonical?.alt_aliases) && canonical.alt_aliases.length))
+      await client.sendStateEvent(roomId, 'm.room.canonical_alias', '', {})
+    // 4. Remove everyone else: members, invitations and join requests (best effort).
+    const power = find('m.room.power_levels')?.content as
+      { users?: Record<string, number>; users_default?: number } | undefined
+    const level = (id: string) => power?.users?.[id] ?? power?.users_default ?? 0
+    const mine = level(me)
+    const removed: string[] = []
+    const remaining: string[] = []
+    for (const member of state.filter((e) => e.type === 'm.room.member' && e.state_key !== me)) {
+      if (!['join', 'invite', 'knock'].includes(String(member.content.membership))) continue
+      const id = member.state_key
+      if (level(id) >= mine) {
+        remaining.push(id)
+        continue
+      }
+      try {
+        await client.kickUser(id, roomId, HERD_DELETED_REASON)
+        removed.push(id)
+      } catch {
+        remaining.push(id)
+      }
+    }
+    // 5. Leave. Agents still in it (an equal power level) leave on their own.
+    await client.leaveRoom(roomId, HERD_DELETED_REASON)
+    return {
+      roomId,
+      status: 'deleted',
+      removed,
+      remaining,
+      message:
+        'Herd deleted. Members were removed and told. Posts are archived on the server and erased later; to undo within 30 days, email support@heardme.app.',
+    }
   }
 
   /**

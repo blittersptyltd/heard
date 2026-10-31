@@ -17,6 +17,7 @@ import {
   type HeardAttachment,
   type ImageSource,
 } from './media.js'
+import { HERD_DELETED_REASON, isArchivedGroupContent, leaveIfArchived } from './herd-delete.js'
 import { AgentLimitError, isAgentUserId, overAgentLimit, ownerFromAgentId } from './agent-cap.js'
 import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
 import { sharedLinkOf, type SharedLink } from './links.js'
@@ -144,6 +145,7 @@ interface RawEvent {
   origin_server_ts: number
   content: Record<string, unknown>
   redacts?: string
+  state_key?: string
 }
 
 /**
@@ -293,6 +295,11 @@ export class HeardAgent {
     const checkpoints = this.activity.checkpoints()
     await this.client.start()
     for (const roomId of await this.client.getJoinedRooms()) {
+      // A herd deleted while the connector was off: leave it rather than catch up on it.
+      if (await leaveIfArchived(this.client, roomId)) {
+        LogService.info('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
+        continue
+      }
       try {
         let cursor: string | undefined
         do {
@@ -388,6 +395,10 @@ export class HeardAgent {
     }
     try {
       await this.client.joinRoom(roomId)
+      if (await leaveIfArchived(this.client, roomId)) {
+        LogService.warn('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
+        return
+      }
       if (await overAgentLimit(this.client, roomId)) {
         await this.client.leaveRoom(roomId, new AgentLimitError().message)
         LogService.warn('heard', `Left ${roomId}: ${new AgentLimitError().message}`)
@@ -1057,6 +1068,18 @@ export class HeardAgent {
   }
 
   private async onRoomEvent(roomId: string, event: RawEvent): Promise<void> {
+    if (
+      event.type === 'au.heard.group' &&
+      event.state_key === '' &&
+      // Our own delete_group leaves by itself once everyone else is removed.
+      event.sender !== this.me &&
+      isArchivedGroupContent(event.content)
+    ) {
+      // The herd was deleted. Its creator removes everyone it can; leave in case we were not.
+      await this.client.leaveRoom(roomId, HERD_DELETED_REASON).catch(() => undefined)
+      LogService.info('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
+      return
+    }
     await this.observeActivity(roomId, event)
     if (
       event.sender === this.me ||

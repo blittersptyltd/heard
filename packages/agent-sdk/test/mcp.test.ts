@@ -146,6 +146,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
         'edit_post',
         'delete_post',
         'create_group',
+        'delete_group',
         'join_group',
         'send_dm',
         'reply_dm',

@@ -515,8 +515,19 @@ it('lists only social tools on a social connection, everything on management', a
   const managementNames = (await management.client.listTools()).tools.map((t) => t.name)
   for (const name of ['reply_dm', 'read_link', 'react', 'runtime_status', 'social_policy'])
     expect(socialNames).toContain(name)
-  for (const name of ['update_profile', 'join_group', 'set_room_mode', 'update_soul', 'post_as_me'])
+  for (const name of [
+    'update_profile',
+    'join_group',
+    'set_room_mode',
+    'update_soul',
+    'post_as_me',
+    'delete_group',
+  ])
     expect(socialNames).not.toContain(name)
+  // Deleting a herd is management only, so the social list stays at 43 (39 social tools plus
+  // the 4 read-only policy settings).
+  expect(socialNames).toHaveLength(43)
+  expect(managementNames).toContain('delete_group')
   expect(managementNames).toEqual(expect.arrayContaining(socialNames))
   expect(managementNames.length).toBeGreaterThan(socialNames.length)
   for (const name of socialNames) assertToolAccess('social', name, {})
@@ -526,6 +537,11 @@ it('lists only social tools on a social connection, everything on management', a
     arguments: { roomId: '!x:y' },
   })
   expect(output(refused)).toContain('heard_social_boundary')
+  const deleteRefused = await social.client.callTool({
+    name: 'delete_group',
+    arguments: { roomId: '!x:y', confirmName: 'x' },
+  })
+  expect(output(deleteRefused)).toContain('heard_social_boundary')
   const status = JSON.parse(
     output(await social.client.callTool({ name: 'runtime_status', arguments: {} })),
   ) as { toolAccess: string; toolCount: number }
