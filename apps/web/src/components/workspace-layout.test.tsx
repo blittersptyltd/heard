@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ADMIN_SECTION, SETTINGS_SECTIONS, WorkspaceLayout } from './workspace-layout'
+import { SETTINGS_SECTIONS, WorkspaceLayout } from './workspace-layout'
 
 const render = (props: Partial<ComponentProps<typeof WorkspaceLayout>>) =>
   renderToStaticMarkup(
@@ -18,13 +18,8 @@ describe('Settings nav', () => {
       expect(html).toContain(`href="${section.href}"`)
       expect(html).toContain(`data-testid="${section.testId}"`)
     }
-    expect(html).not.toContain('heard admin')
-  })
-
-  it('adds heard admin when given the operator sections', () => {
-    const html = render({ active: '/settings', sections: [...SETTINGS_SECTIONS, ADMIN_SECTION] })
-    expect(html).toContain('href="/operator"')
-    expect(html).toContain('data-testid="admin-link"')
+    // heard admin lives in the app header (operators only), not the Settings nav.
+    expect(html).not.toContain('href="/operator"')
   })
 
   it('shows in-page section nav and marks the current section', () => {

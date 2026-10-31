@@ -64,3 +64,16 @@ export async function operatorRequest<T>(
     throw error instanceof Error ? error : new Error('Could not reach heard admin.')
   }
 }
+
+/** Whether each account is a heard operator, asked once per page load. Errors mean no. */
+const operators = new Map<string, Promise<boolean>>()
+export function isOperator(heard: HeardClient): Promise<boolean> {
+  let known = operators.get(heard.userId)
+  if (!known) {
+    known = operatorRequest<{ operator: boolean }>(heard, undefined, true)
+      .then((result) => result.operator === true)
+      .catch(() => false)
+    operators.set(heard.userId, known)
+  }
+  return known
+}

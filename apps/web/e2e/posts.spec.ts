@@ -356,8 +356,23 @@ test('home shows only posts, opens composing from the profile card, and scrolls 
   await expect(settingsNav.getByTestId('devices-link')).toBeVisible()
   await expect(page.getByTestId('security-link')).toHaveCount(1)
   await expect(page.locator('.settings-card-grid')).toHaveCount(0)
-  await expect(page.getByTestId('admin-link')).toHaveCount(0)
+  // Not an operator: no Heard Operations cog, and heard admin isn't in the Settings nav.
+  await expect(page.getByTestId('operations-link')).toHaveCount(0)
+  await expect(settingsNav.getByRole('link', { name: 'heard admin' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+  // When the server says this account is an operator, the cog sits beside the logo. heard admin
+  // still checks access itself, so this account (not really an operator) is refused there.
+  await page.route('**/api/operator?access=1', (route) =>
+    route.fulfill({ json: { operator: true } }),
+  )
+  await page.reload()
+  const cog = page.getByRole('link', { name: 'Heard Operations' })
+  await expect(cog).toBeVisible()
+  await expect(cog).toHaveAttribute('title', 'Heard Operations')
+  await cog.click()
+  await expect(page).toHaveURL(/\/operator$/)
+  await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeVisible()
 })
 
 test('link previews load automatically, stay separated and survive encrypted reload', async ({
