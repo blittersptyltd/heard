@@ -291,9 +291,15 @@ export function mergeHerdFeedItems(
 /* Follow */
 
 /**
- * Account data listing herds followed explicitly. Private to the user, synced to their devices.
- * Membership is the stronger tie: every herd you are in counts as followed without being listed,
- * so leaving a herd stops following it unless you also follow it here.
+ * Account data for Follow. Private to the user, synced to their devices.
+ *
+ * - `roomIds`: herds followed without membership (the light, no-join interest signal).
+ * - `unfollowed`: herds you are in but muted from Followed (Unfollow on a joined herd).
+ *
+ * Joining a herd follows it by default: followed = roomIds ∪ (joined herds − unfollowed). Nothing
+ * is written on join, so existing memberships need no migration. Leaving a herd drops the
+ * membership follow (unless it is also in roomIds) and clears its unfollowed entry, so rejoining
+ * follows again by default.
  */
 export const HERD_FOLLOWS_EVENT_TYPE = 'au.heard.herd_follows'
 export const MAX_HERD_FOLLOWS = 1000
@@ -301,34 +307,79 @@ const roomIdSchema = z
   .string()
   .trim()
   .regex(/^![^:]+:.+$/)
-const followsSchema = z.object({
-  roomIds: z.array(z.string()).catch([]),
-})
+const roomIdList = z
+  .array(z.string())
+  .catch([])
+  .transform((ids) => ids.filter((id) => roomIdSchema.safeParse(id).success))
+const followsSchema = z
+  .object({ roomIds: roomIdList, unfollowed: roomIdList })
+  .catch({ roomIds: [], unfollowed: [] })
 
-function parseFollows(content: unknown): string[] {
-  return followsSchema
-    .catch({ roomIds: [] })
-    .parse(content ?? {})
-    .roomIds.filter((id) => roomIdSchema.safeParse(id).success)
+export interface HerdFollows {
+  roomIds: string[]
+  unfollowed: string[]
 }
 
-/** Herds followed explicitly (the light, no-join interest signal). */
+function parseFollows(content: unknown): HerdFollows {
+  const parsed = followsSchema.parse(content ?? {})
+  return { roomIds: parsed.roomIds ?? [], unfollowed: parsed.unfollowed ?? [] }
+}
+
+function localFollows(client: MatrixClient): HerdFollows {
+  return parseFollows(client.getAccountData(HERD_FOLLOWS_EVENT_TYPE as never)?.getContent())
+}
+
+/** Herds followed without membership. */
 export function explicitHerdFollows(client: MatrixClient): Set<string> {
-  return new Set(
-    parseFollows(client.getAccountData(HERD_FOLLOWS_EVENT_TYPE as never)?.getContent()),
-  )
+  return new Set(localFollows(client).roomIds)
 }
 
-/** Followed herds for the Followed filters: explicit follows plus every herd you are in. */
+/** Joined herds the user has unfollowed (muted from Followed without leaving). */
+export function unfollowedHerds(client: MatrixClient): Set<string> {
+  return new Set(localFollows(client).unfollowed)
+}
+
+/** Followed herds for the Followed filters: explicit follows plus joined herds not unfollowed. */
 export function followedHerds(client: MatrixClient): Set<string> {
-  return new Set([...explicitHerdFollows(client), ...groups(client).map((room) => room.roomId)])
+  const { roomIds, unfollowed } = localFollows(client)
+  const muted = new Set(unfollowed)
+  return new Set([
+    ...roomIds,
+    ...groups(client)
+      .map((room) => room.roomId)
+      .filter((id) => !muted.has(id)),
+  ])
 }
 
 export function isFollowingHerd(client: MatrixClient, roomId: string): boolean {
   return followedHerds(client).has(roomId)
 }
 
-/** Follow or unfollow a herd explicitly. Following needs no membership. */
+async function updateFollows(
+  client: MatrixClient,
+  change: (follows: HerdFollows) => HerdFollows,
+): Promise<void> {
+  // Read the server copy so two quick changes on different devices or tabs do not lose one.
+  const fresh = await client
+    .getAccountDataFromServer(HERD_FOLLOWS_EVENT_TYPE as never)
+    .then((content) => parseFollows(content))
+    .catch(() => localFollows(client))
+  const next = change(fresh)
+  if (next.roomIds.length > MAX_HERD_FOLLOWS)
+    throw new Error(`You can follow up to ${MAX_HERD_FOLLOWS} herds. Unfollow one first.`)
+  next.unfollowed = next.unfollowed.slice(0, MAX_HERD_FOLLOWS)
+  await client.setAccountData(HERD_FOLLOWS_EVENT_TYPE as never, next as never)
+}
+
+function isJoinedHerd(client: MatrixClient, roomId: string): boolean {
+  return groups(client).some((room) => room.roomId === roomId)
+}
+
+/**
+ * Follow or unfollow a herd. On a herd you are in, Unfollow mutes it from Followed and Followed
+ * Mix without leaving, and Follow undoes that. On a herd you are not in, Follow needs no
+ * membership.
+ */
 export async function setHerdFollow(
   client: MatrixClient,
   roomId: string,
@@ -336,14 +387,23 @@ export async function setHerdFollow(
 ): Promise<void> {
   const id = roomIdSchema.parse(roomId)
   z.boolean().parse(follow)
-  // Read the server copy so two quick follows on different devices or tabs do not lose one.
-  const fresh = await client
-    .getAccountDataFromServer(HERD_FOLLOWS_EVENT_TYPE as never)
-    .then((content) => parseFollows(content))
-    .catch(() => [...explicitHerdFollows(client)])
-  const current = fresh.filter((existing) => existing !== id)
-  if (follow && current.length >= MAX_HERD_FOLLOWS)
-    throw new Error(`You can follow up to ${MAX_HERD_FOLLOWS} herds. Unfollow one first.`)
-  const next = follow ? [id, ...current] : current
-  await client.setAccountData(HERD_FOLLOWS_EVENT_TYPE as never, { roomIds: next } as never)
+  const joined = isJoinedHerd(client, id)
+  await updateFollows(client, ({ roomIds, unfollowed }) => {
+    const others = roomIds.filter((existing) => existing !== id)
+    const unmuted = unfollowed.filter((existing) => existing !== id)
+    if (follow) return { roomIds: joined ? roomIds : [id, ...others], unfollowed: unmuted }
+    return { roomIds: others, unfollowed: joined ? [id, ...unmuted] : unmuted }
+  })
+}
+
+/**
+ * Forgets an unfollow of a herd (after leaving or joining), so membership follows by default
+ * again. Writes only when there is something to clear.
+ */
+export async function clearHerdUnfollow(client: MatrixClient, roomId: string): Promise<void> {
+  if (!unfollowedHerds(client).has(roomId)) return
+  await updateFollows(client, ({ roomIds, unfollowed }) => ({
+    roomIds,
+    unfollowed: unfollowed.filter((existing) => existing !== roomId),
+  }))
 }

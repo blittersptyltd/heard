@@ -26,6 +26,7 @@ import {
   isFollowingHerd,
   setHerdFollow,
   explicitHerdFollows,
+  unfollowedHerds,
   setHerdPublicHistory,
   groupJoinRequests,
   groupLinkAlias,
@@ -157,6 +158,15 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     expect(isFollowingHerd(alice.matrix, roomId)).toBe(true)
     expect(isFollowingHerd(bob.matrix, roomId)).toBe(true)
     expect(explicitHerdFollows(alice.matrix).has(roomId)).toBe(false)
+    // Unfollow mutes a joined herd from Followed without leaving; Follow brings it back.
+    await setHerdFollow(alice.matrix, roomId, false)
+    await waitFor(async () => !isFollowingHerd(alice.matrix, roomId))
+    expect(room.getMyMembership()).toBe('join')
+    expect(unfollowedHerds(alice.matrix).has(roomId)).toBe(true)
+    await setHerdFollow(alice.matrix, roomId, true)
+    await waitFor(async () => isFollowingHerd(alice.matrix, roomId))
+    expect(unfollowedHerds(alice.matrix).has(roomId)).toBe(false)
+    expect(explicitHerdFollows(alice.matrix).has(roomId)).toBe(false)
     const elsewhere = '!not-joined:example.org'
     await setHerdFollow(alice.matrix, elsewhere, true)
     await waitFor(async () => followedHerds(alice.matrix).has(elsewhere))
@@ -250,11 +260,15 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     await createPost(bob.matrix, roomId, 'Another photo', [photo])
     await waitFor(async () => groupCoverImage(bob.matrix, roomId))
     await waitFor(async () => isFavouriteGroup(bob.matrix.getRoom(roomId)!))
-    // bob leaves: the server refuses him the room's later history.
+    // bob unfollows, then leaves: the server refuses him the room's later history.
+    await setHerdFollow(bob.matrix, roomId, false)
+    await waitFor(async () => unfollowedHerds(bob.matrix).has(roomId))
     await leaveGroup(bob.matrix, roomId)
     await waitFor(async () => room.getMember(bob.userId)?.membership === 'leave')
     // Leaving ends the implicit follow; nothing stale is left behind.
     await waitFor(async () => !isFollowingHerd(bob.matrix, roomId))
+    // The unfollow is forgotten too, so rejoining would follow again by default.
+    await waitFor(async () => !unfollowedHerds(bob.matrix).has(roomId))
     expect(groupFeed(bob.matrix, true, 'new').some((p) => p.roomId === roomId)).toBe(false)
     expect(groupCoverImage(bob.matrix, roomId)).toBeNull()
     await expect(setGroupFavourite(bob.matrix, roomId, true)).rejects.toThrow('Join this herd')
