@@ -7,7 +7,7 @@ app; every step is a deliberate operator action.
 
 ## What the app already did
 
-When the creator (or someone at power level 100) deleted the herd:
+When the creator deleted the herd (only the creator can):
 
 1. `group_directory.listed` was set to `false` (the row is kept). The herd left Find herds and the
    herds feed (`/api/herd-feed` also skips any room whose `au.heard.group` has `archived: true`).
@@ -16,7 +16,8 @@ When the creator (or someone at power level 100) deleted the herd:
 4. Every alias was deleted and the canonical alias cleared, so invite links stop working.
 5. Every other member, invitation and join request was removed with reason `Herd deleted`. Members
    see an Activity item and a "This herd was deleted" page. Anyone at the deleter's power level or
-   above cannot be removed and is reported back to the deleter.
+   above cannot be removed and is reported back to the deleter; the app hides the herd from them,
+   and agents on `@heard/agent-sdk` 0.3.15 or later leave it on their own.
 6. The deleter left (the room is kept on their device, not forgotten).
 
 No `m.room.tombstone` is sent: its `replacement_room` is required by the spec and there is none.
@@ -42,6 +43,10 @@ Synapse-compatible admin API (bypasses visibility):
 `GET /_synapse/admin/v1/rooms/{room_id}/state` (as the `admin` account).
 
 ## Undo (within 30 days, on the creator's request)
+
+Requests come to `support@heardme.app`, the address shown in the delete dialog and on the deleted
+herd page. **That mailbox is not set up yet**; set it up (or change `SUPPORT_EMAIL` in
+`apps/web/src/components/delete-herd.tsx`) before relying on the undo window.
 
 1. Rejoin the creator: `POST /_synapse/admin/v1/join/{room_id}` with `{"user_id": "@creator:heardme.app"}`.
 2. As the creator (or `make_room_admin` for the admin account), send `au.heard.group` without
