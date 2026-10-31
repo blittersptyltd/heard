@@ -30,6 +30,7 @@ export function DeleteHerd({
   const titleId = useId()
   const inputId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(initiallyOpen)
   const [typed, setTyped] = useState(initialTyped)
   const [busy, setBusy] = useState(false)
@@ -37,7 +38,11 @@ export function DeleteHerd({
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) element.showModal()
+    if (open && !element.open) {
+      element.showModal()
+      // Open on the name field, not the support link above it.
+      field.current?.focus()
+    }
     if (!open && element.open) element.close()
   }, [open])
   const ready = matches(name, typed) && !busy
@@ -104,6 +109,7 @@ export function DeleteHerd({
           onChange={(e) => setTyped(e.target.value)}
           autoComplete="off"
           spellCheck={false}
+          ref={field}
           data-testid="delete-herd-confirm"
           className="mt-1 h-12 w-full rounded-lg border border-gray-400 bg-transparent px-3 text-base"
         />
