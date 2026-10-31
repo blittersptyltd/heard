@@ -1020,6 +1020,11 @@ body {
   padding: 1.25rem;
   min-width: 0;
 }
+/* In-page section nav (Herd settings) lands with breathing room above the heading. */
+.settings-section[id],
+.settings-card-grid[id] {
+  scroll-margin-top: 1.5rem;
+}
 .settings-section h2 {
   font-size: 1.125rem;
   font-weight: 600;
