@@ -60,6 +60,17 @@ export const Discover: Story = {
 export const DiscoverOpen: Story = {
   args: { ...Discover.args, access: 'Listed · Open to join', action: 'Join herd' },
 }
+/**
+ * Asked to join and waiting for an admin. Discover herds keeps the herd findable with this state;
+ * herds you have joined or been invited to are left out of Discover (they have their own sections).
+ */
+export const RequestSent: Story = {
+  args: { ...Discover.args, action: 'Request sent' },
+}
+export const RequestSentPhoneDark: Story = {
+  ...RequestSent,
+  globals: { viewport: { value: 'phone' }, theme: 'dark' },
+}
 export const Invitation: Story = {
   args: { ...Discover.args, access: 'Members only', action: 'Review invitation' },
 }

@@ -14,7 +14,12 @@ import {
 } from '@heard/core'
 import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useGroupFeed } from '@/lib/client/use-feed'
-import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
+import {
+  DIRECTORY_PAGE_SIZE,
+  directoryRequest,
+  discoverEntries,
+  type DirectoryEntry,
+} from '@/lib/client/group-directory'
 import { SettingsShell } from '@/components/settings-shell'
 import { GroupCard } from '@/components/group-card'
 import { PostList } from '@/components/post-list'
@@ -149,6 +154,10 @@ function GroupsContent() {
   }
   const joined = heard ? sortedGroups(heard.matrix, sort.value) : []
   const invitations = conversationInvites(heard, false)
+  // Herds you are in or invited to already have their own section above.
+  const discover = discoverEntries(entries, (roomId) =>
+    heard?.matrix.getRoom(roomId)?.getMyMembership(),
+  )
   return (
     <SettingsShell
       heard={heard}
@@ -268,19 +277,21 @@ function GroupsContent() {
             ) : (
               !failure && (
                 <>
-                  {entries.length === 0 && (
-                    <p>
-                      No listed herds found. Private herds are available through invitations or
-                      links.
+                  {discover.length === 0 && (
+                    <p data-testid="discover-empty">
+                      {entries.length > 0
+                        ? 'You are already in every listed herd that matches. Search for another name.'
+                        : 'No listed herds found. Private herds are available through invitations or links.'}
                     </p>
                   )}
-                  <div className="people-grid">
-                    {entries.map((entry) => (
+                  <div className="people-grid" data-testid="discover-groups">
+                    {discover.map((entry) => (
                       <GroupCard
                         key={entry.roomId}
                         entry={entry}
                         roomId={entry.roomId}
                         heard={heard}
+                        requested={entry.requested}
                       />
                     ))}
                   </div>
@@ -289,16 +300,21 @@ function GroupsContent() {
                       <button
                         className="min-h-11 underline"
                         onClick={() =>
-                          changeSearch({ ...search, offset: Math.max(0, search.offset - 24) })
+                          changeSearch({
+                            ...search,
+                            offset: Math.max(0, search.offset - DIRECTORY_PAGE_SIZE),
+                          })
                         }
                       >
                         Previous
                       </button>
                     )}
-                    {entries.length === 24 && (
+                    {entries.length === DIRECTORY_PAGE_SIZE && (
                       <button
                         className="min-h-11 underline"
-                        onClick={() => changeSearch({ ...search, offset: search.offset + 24 })}
+                        onClick={() =>
+                          changeSearch({ ...search, offset: search.offset + DIRECTORY_PAGE_SIZE })
+                        }
                       >
                         Next
                       </button>

@@ -154,11 +154,14 @@ export function GroupCard({
   roomId,
   entry,
   invitation = false,
+  requested = false,
 }: {
   heard: HeardClient
   roomId: string
   entry?: DirectoryEntry
   invitation?: boolean
+  /** The user has asked to join and is waiting for an admin. */
+  requested?: boolean
 }) {
   const [details, setDetails] = useState<DirectoryEntry | null>(null)
   const [busy, setBusy] = useState(false)
@@ -234,9 +237,11 @@ export function GroupCard({
           ? 'Review invitation'
           : joined
             ? 'Open herd'
-            : mode === 'open'
-              ? 'Join herd'
-              : 'Request to join'
+            : requested
+              ? 'Request sent'
+              : mode === 'open'
+                ? 'Join herd'
+                : 'Request to join'
       }
       favourite={room ? isFavouriteGroup(room) : false}
       onFavourite={joined ? () => void favourite() : undefined}
