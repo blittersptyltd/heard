@@ -291,6 +291,26 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await expect(card).toHaveCount(1)
   await expect(card.locator('img')).toBeVisible()
   await expect(card).toContainText('A place to share photos and ideas.')
+  // The owner is a member, so the herd is under Your herds only, not again under Discover.
+  await owner.goto('/herds')
+  await expect(owner.getByTestId('groups')).toContainText(`Listed ${stamp}`)
+  await owner.getByLabel('Search herds').fill(stamp)
+  await owner.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(owner.getByTestId('discover-empty')).toHaveText(
+    'You are already in every listed herd that matches. Search for another name.',
+  )
+  await expect(owner.getByTestId('directory-group')).toHaveCount(0)
+  for (const [width, scheme] of [
+    [1440, 'light'],
+    [1440, 'dark'],
+    [390, 'light'],
+    [390, 'dark'],
+  ] as const) {
+    await owner.setViewportSize({ width, height: 900 })
+    await owner.emulateMedia({ colorScheme: scheme })
+    await owner.screenshot({ path: `/tmp/heard-discover-${width}-${scheme}.png`, fullPage: true })
+  }
+  await owner.goto(`/g/${encodeURIComponent(roomId)}`)
   await expect(guest.getByText(privatePost)).toHaveCount(0)
   await guest.setViewportSize({ width: 1440, height: 900 })
   await guest.screenshot({ path: '/tmp/heard-directory-desktop.png', fullPage: true })
@@ -303,6 +323,16 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await guest.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   await expect(guest.getByTestId('posts')).toContainText(privatePost, { timeout: 30_000 })
+  const herdUrl = guest.url()
+  // Once joined, the guest no longer sees it under Discover herds either.
+  await guest.goto('/herds')
+  await expect(guest.getByTestId('groups')).toContainText(`Listed ${stamp}`, { timeout: 30_000 })
+  await guest.getByLabel('Search herds').fill(stamp)
+  await guest.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(guest.getByTestId('discover-empty')).toBeVisible()
+  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+  await guest.goto(herdUrl)
+  await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   const denied = await guest.evaluate(async (id) => {
     const h = (window as unknown as { __heard: { matrix: { getAccessToken(): string } } }).__heard
     const result = await fetch('/api/group-directory', {

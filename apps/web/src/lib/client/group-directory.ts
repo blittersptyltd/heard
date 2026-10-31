@@ -26,3 +26,25 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
     throw error instanceof Error ? error : new Error('Could not load herd details.')
   }
 }
+
+/** The directory's page size; a full page means there may be more after it. */
+export const DIRECTORY_PAGE_SIZE = 24
+
+export type DiscoverEntry = DirectoryEntry & { requested: boolean }
+
+/**
+ * Directory results for "Discover herds", minus herds the user already has somewhere else on the
+ * page: joined herds are under "Your herds" and invitations under "Herd invitations". Banned
+ * herds are hidden too, since they cannot be joined. A herd the user has asked to join (Matrix
+ * knock) stays, marked `requested`, so it can still be found.
+ */
+export function discoverEntries(
+  entries: readonly DirectoryEntry[],
+  membershipOf: (roomId: string) => string | undefined | null,
+): DiscoverEntry[] {
+  return entries.flatMap((entry) => {
+    const membership = membershipOf(entry.roomId)
+    if (membership === 'join' || membership === 'invite' || membership === 'ban') return []
+    return [{ ...entry, requested: membership === 'knock' }]
+  })
+}
