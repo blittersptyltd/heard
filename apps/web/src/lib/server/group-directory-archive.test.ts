@@ -3,7 +3,7 @@ import { archiveDirectory } from './group-directory'
 
 describe('archiveDirectory (Delete herd)', () => {
   const roomId = '!herd:heardme.app'
-  it('unlists the herd for its creator or a power-level-100 member', async () => {
+  it('unlists the herd for its creator only', async () => {
     const unlist = vi.fn(async () => undefined)
     const mayDelete = vi.fn(async (_room: string, user: string) => user === '@brad:heardme.app')
     await expect(

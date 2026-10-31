@@ -9,7 +9,7 @@ import {
 
 /**
  * Delete herd from the app: check locally, unlist it on the server (which checks the caller is
- * the creator or at power level 100), then archive it in Matrix and remove everyone. Unlisting
+ * only the creator), then archive it in Matrix and remove everyone. Unlisting
  * first means a failure part way never leaves a deleted herd in Find herds or the feed.
  */
 export async function deleteHerd(

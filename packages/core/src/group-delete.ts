@@ -16,8 +16,6 @@ import { forgetHerdFollow } from './herd-feed.js'
  * the directory, which drops it from Find herds and the herds feed.
  */
 export const GROUP_DELETED_REASON = 'Herd deleted'
-/** Only the creator, or someone at this power level (the creator's), may delete a herd. */
-export const DELETE_GROUP_POWER_LEVEL = 100
 /** Account data remembering herds that were deleted while we were in them (for Activity). */
 export const DELETED_GROUPS_EVENT_TYPE = 'au.heard.deleted_groups'
 export const MAX_DELETED_GROUP_NOTICES = 50
@@ -61,12 +59,15 @@ export function isArchivedGroup(room: Room): boolean {
   return content?.archived === true
 }
 
-/** Whether `userId` may delete this herd: a joined creator or power level 100, and not yet. */
+/**
+ * Whether `userId` may delete this herd: only its creator (the sender of m.room.create), while
+ * joined, and only once. Other admins, even at power level 100, cannot.
+ */
 export function canDeleteGroup(room: Room, userId: string): boolean {
   if (heardGroupState(room)?.kind !== 'shared' || isGroupChat(room) || isArchivedGroup(room))
     return false
   if (room.getMember(userId)?.membership !== KnownMembership.Join) return false
-  return groupCreator(room) === userId || levelOf(room, userId) >= DELETE_GROUP_POWER_LEVEL
+  return groupCreator(room) === userId
 }
 
 /** The typed confirmation must be the herd's name exactly (surrounding spaces ignored). */

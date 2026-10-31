@@ -2,6 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 
+/** Where to ask for a deleted herd back (within 30 days). The mailbox is not set up yet. */
+export const SUPPORT_EMAIL = 'support@heardme.app'
+
 /** Same rule as deleteNameMatches in @heard/core (kept here so Storybook needs no client). */
 function matches(name: string, typed: string): boolean {
   return name.trim().length > 0 && typed.trim() === name.trim()
@@ -86,7 +89,11 @@ export function DeleteHerd({
         <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
           A herd can’t be erased instantly. Its posts are archived on the Heard server, out of
           everyone’s reach, and permanently erased later. Copies people already saved on their
-          devices can’t be recalled. If this is a mistake, contact Heard support within 30 days.
+          devices can’t be recalled. If this is a mistake, email{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
+            {SUPPORT_EMAIL}
+          </a>{' '}
+          within 30 days.
         </p>
         <label htmlFor={inputId} className="mt-4 block text-sm font-medium">
           Type <span className="font-semibold">{name}</span> to confirm
@@ -139,6 +146,13 @@ export function DeletedHerdNotice({ name, by }: { name: string | null; by: strin
       <p className="mt-2 text-sm">
         {name ? `${name} was deleted` : 'It was deleted'}
         {by ? ` by ${by}` : ''}. Its posts are no longer available.
+      </p>
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+        Think this was a mistake? Email{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
+          {SUPPORT_EMAIL}
+        </a>
+        .
       </p>
       <a href="/herds" className="mt-3 inline-flex min-h-11 items-center text-sm underline">
         Go to Herds

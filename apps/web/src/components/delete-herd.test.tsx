@@ -24,12 +24,13 @@ describe('DeleteHerd', () => {
     expect(html).toContain('its invite links stop working')
     expect(html).toContain('can’t be erased instantly')
     expect(html).toContain('within 30 days')
+    expect(html).toContain('href="mailto:support@heardme.app"')
   })
-  it('tells members who deleted it', () => {
-    expect(
-      renderToStaticMarkup(
-        createElement(DeletedHerdNotice, { name: 'Mountain Bikers', by: 'Brad' }),
-      ),
-    ).toContain('Mountain Bikers was deleted by Brad.')
+  it('tells members who deleted it and where to ask', () => {
+    const html = renderToStaticMarkup(
+      createElement(DeletedHerdNotice, { name: 'Mountain Bikers', by: 'Brad' }),
+    )
+    expect(html).toContain('Mountain Bikers was deleted by Brad.')
+    expect(html).toContain('href="mailto:support@heardme.app"')
   })
 })

@@ -65,6 +65,7 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
   const alice = new HeardClient(opts)
   const bob = new HeardClient(opts)
   let roomId = ''
+  let coOwned = ''
 
   beforeAll(async () => {
     await Promise.all([
@@ -74,10 +75,11 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
   })
   afterAll(async () => {
     for (const c of [bob, alice])
-      await c.matrix
-        .leave(roomId)
-        .then(() => c.matrix.forget(roomId))
-        .catch(() => undefined)
+      for (const id of [roomId, coOwned].filter(Boolean))
+        await c.matrix
+          .leave(id)
+          .then(() => c.matrix.forget(id))
+          .catch(() => undefined)
     await Promise.all([alice.logout(), bob.logout()])
   })
 
@@ -92,7 +94,7 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
     await setHerdFollow(bob.matrix, roomId, false)
     await waitFor(async () => !followedHerds(bob.matrix).has(roomId))
 
-    // An admin at 50 cannot delete; only the creator (or power level 100) can.
+    // An admin at 50 cannot delete; only the creator can.
     await setGroupRole(alice.matrix, roomId, bob.userId, 'admin')
     await waitFor(async () => {
       const bobRoom = bob.matrix.getRoom(roomId)
@@ -145,5 +147,28 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
       .getStateEvent(roomId, 'm.room.join_rules', '')
       .catch(() => null)) as { join_rule?: string } | null
     if (state) expect(state.join_rule).toBe('invite')
+  })
+
+  it('a co-owner at power level 100 still cannot delete; only the creator can', async () => {
+    const name = `Co-owned ${Date.now().toString(36)}`
+    coOwned = await createGroup(alice.matrix, name)
+    await setGroupJoinMode(alice.matrix, coOwned, 'open')
+    expect((await joinGroupById(bob.matrix, coOwned)).status).toBe('joined')
+    await alice.waitForMember(coOwned, bob.userId)
+    await alice.matrix.setPowerLevel(coOwned, bob.userId, 100)
+    await waitFor(
+      async () => bob.matrix.getRoom(coOwned)?.getMember(bob.userId)?.powerLevel === 100,
+    )
+    expect(canDeleteGroup(bob.matrix.getRoom(coOwned)!, bob.userId)).toBe(false)
+    await expect(deleteGroup(bob.matrix, coOwned, name)).rejects.toThrow('creator')
+    expect(isArchivedGroup(bob.matrix.getRoom(coOwned)!)).toBe(false)
+    // The creator can; Matrix will not let them remove an equal, who is reported as remaining.
+    expect(await deleteGroup(alice.matrix, coOwned, name)).toEqual({
+      removed: [],
+      remaining: [bob.userId],
+    })
+    // The co-owner still sees it as gone.
+    await waitFor(async () => isArchivedGroup(bob.matrix.getRoom(coOwned)!))
+    expect(groups(bob.matrix).some((r) => r.roomId === coOwned)).toBe(false)
   })
 })

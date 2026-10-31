@@ -44,7 +44,7 @@ export interface ArchiveDeps {
 }
 /**
  * Delete herd, server side: unlists the directory row (kept, not deleted, so an operator can undo
- * within 30 days). Only the creator or someone at power level 100 may, checked from room state.
+ * within 30 days). Only the creator may, checked from room state.
  */
 export async function archiveDirectory(deps: ArchiveDeps, user: string, input: unknown) {
   const { roomId } = z.object({ roomId: directoryInput.shape.roomId }).parse(input)
