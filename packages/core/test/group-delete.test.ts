@@ -107,7 +107,9 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
 
     const result = await deleteGroup(alice.matrix, roomId, name)
     expect(result).toEqual({ removed: [bob.userId], remaining: [] })
-    expect(alice.matrix.getRoom(roomId)?.getMyMembership() ?? 'leave').not.toBe('join')
+    // The creator has left (the room is kept, not forgotten, so reloads stay correct).
+    await waitFor(async () => alice.matrix.getRoom(roomId)?.getMyMembership() === 'leave')
+    expect(groups(alice.matrix).some((r) => r.roomId === roomId)).toBe(false)
 
     // bob is removed with the deleted reason and gets a notice that survives in account data.
     await waitFor(async () => bob.matrix.getRoom(roomId)?.getMyMembership() === 'leave')
