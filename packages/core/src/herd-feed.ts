@@ -7,14 +7,13 @@ import {
 } from 'matrix-js-sdk'
 import { z } from 'zod'
 import { comments } from './comments.js'
-import { groups, isFavouriteGroup } from './groups.js'
-import { heardGroupState } from './heard-rooms.js'
+import { groups } from './groups.js'
 import { roomPosts, type HeardPost } from './posts.js'
 
 /**
  * The /herds feed: posts from public herds (read by the server for everyone) plus the herds this
  * user is in (read and decrypted on this device). Each filter is a pure function of the posts and
- * their like and comment counts, so the client and a future server index rank the same way.
+ * who liked and commented when, so the client and a future server index rank the same way.
  */
 export const HERD_FEED_FILTERS = [
   'all',
@@ -41,72 +40,118 @@ export function isHerdFeedFilter(value: unknown): value is HerdFeedFilter {
   return typeof value === 'string' && (HERD_FEED_FILTERS as readonly string[]).includes(value)
 }
 
-/** Like and comment counts for one post; "recent" means the last 48 hours. */
-export interface HerdPostStats {
-  likes: number
-  comments: number
-  recentLikes: number
-  recentComments: number
-  lastActivity: number
+/** One like (any reaction) or comment: who and when. */
+export interface HerdInteraction {
+  userId: string
+  ts: number
 }
 
 export interface HerdFeedItem {
   post: HeardPost
-  stats: HerdPostStats
+  /** One entry per person who reacted (their latest reaction). */
+  likes: HerdInteraction[]
+  comments: HerdInteraction[]
+}
+
+/** Counts for one post as seen by one viewer. */
+export interface HerdPostStats {
+  /** Everyone's likes and comments (All uses these). */
+  likes: number
+  comments: number
+  /** Likes and comments by other people: not the viewer and not the post's author. */
+  otherLikes: number
+  otherComments: number
+  /** When the viewer liked it, if they did. */
+  likedByMeAt: number | null
 }
 
 const HOUR = 3_600_000
 export const HERD_TRENDING_WINDOW_MS = 48 * HOUR
+/** Trending widens to a week when fewer than this many posts had engagement in 48 hours. */
+export const HERD_TRENDING_FALLBACK_MS = 7 * 24 * HOUR
+export const HERD_TRENDING_MIN_POSTS = 5
 /** Random and Followed Mix draw from posts this recent, so a shuffle still feels current. */
 export const HERD_RANDOM_WINDOW_MS = 14 * 24 * HOUR
 /** Followed Mix samples from the most popular posts of followed herds. */
 export const HERD_MIX_POOL = 60
 
-/** Counts from the times of likes and comments. Future events (clock skew) count as now. */
+/** Collapse to one like per person (their latest), ignoring future-dated events (clock skew). */
+export function uniqueInteractions(events: HerdInteraction[], now: number): HerdInteraction[] {
+  const latest = new Map<string, number>()
+  for (const event of events) {
+    const ts = Math.min(event.ts, now)
+    latest.set(event.userId, Math.max(latest.get(event.userId) ?? 0, ts))
+  }
+  return [...latest].map(([userId, ts]) => ({ userId, ts }))
+}
+
+function others(item: HerdFeedItem, viewer: string | null, events: HerdInteraction[]) {
+  return events.filter((e) => e.userId !== viewer && e.userId !== item.post.author)
+}
+
 export function herdPostStats(
-  post: Pick<HeardPost, 'ts' | 'editedAt'>,
-  likeTimes: number[],
-  commentTimes: number[],
+  item: HerdFeedItem,
+  viewer: string | null,
   now: number,
 ): HerdPostStats {
-  const recent = (ts: number) => ts >= now - HERD_TRENDING_WINDOW_MS
+  const mine = item.likes.filter((like) => like.userId === viewer)
   return {
-    likes: likeTimes.length,
-    comments: commentTimes.length,
-    recentLikes: likeTimes.filter(recent).length,
-    recentComments: commentTimes.filter(recent).length,
-    lastActivity: [...likeTimes, ...commentTimes].reduce(
-      (latest, ts) => Math.max(latest, Math.min(ts, now)),
-      Math.max(post.ts, post.editedAt ?? 0),
-    ),
+    likes: item.likes.length,
+    comments: item.comments.length,
+    otherLikes: others(item, viewer, item.likes).length,
+    otherComments: others(item, viewer, item.comments).length,
+    likedByMeAt: mine.length ? Math.min(now, Math.max(...mine.map((like) => like.ts))) : null,
   }
 }
 
-/** Comments count twice: they take more effort than a like. */
-export function herdEngagement(stats: Pick<HerdPostStats, 'likes' | 'comments'>): number {
-  return stats.likes + 2 * stats.comments
+/** Other people's engagement since a time; comments count twice, they take more effort. */
+export function otherEngagementSince(
+  item: HerdFeedItem,
+  viewer: string | null,
+  since: number,
+): number {
+  const recent = (e: HerdInteraction) => e.ts >= since
+  return (
+    others(item, viewer, item.likes).filter(recent).length +
+    2 * others(item, viewer, item.comments).filter(recent).length
+  )
 }
 
 function ageHours(post: HeardPost, now: number): number {
   return Math.max(0, now - post.ts) / HOUR
 }
 
-/** All: total engagement with a gentle time decay, so good older posts still surface. */
+/** All: everyone's engagement with a gentle time decay, so good older posts still surface. */
 export function herdBestScore(item: HerdFeedItem, now: number): number {
-  return (1 + herdEngagement(item.stats)) / Math.pow(2 + ageHours(item.post, now), 0.8)
+  return (
+    (1 + item.likes.length + 2 * item.comments.length) / Math.pow(2 + ageHours(item.post, now), 0.8)
+  )
 }
 
-/** Trending: engagement from the last 48 hours with a steep decay (the existing Hot formula). */
-export function herdTrendingScore(item: HerdFeedItem, now: number): number {
-  const recent = item.stats.recentLikes + 2 * item.stats.recentComments
-  return (1 + recent) / Math.pow(2 + ageHours(item.post, now), 1.5)
+/** Popular for Followed Mix: other people's engagement with the same gentle decay as All. */
+export function herdPopularScore(item: HerdFeedItem, viewer: string | null, now: number): number {
+  return (1 + otherEngagementSince(item, viewer, 0)) / Math.pow(2 + ageHours(item.post, now), 0.8)
+}
+
+/**
+ * The Trending window: 48 hours, widened to 7 days when fewer than HERD_TRENDING_MIN_POSTS posts
+ * had any engagement from other people in the last 48 hours.
+ */
+export function herdTrendingWindow(
+  items: HerdFeedItem[],
+  viewer: string | null,
+  now: number,
+): number {
+  const active = items.filter(
+    (item) => otherEngagementSince(item, viewer, now - HERD_TRENDING_WINDOW_MS) > 0,
+  ).length
+  return active >= HERD_TRENDING_MIN_POSTS ? HERD_TRENDING_WINDOW_MS : HERD_TRENDING_FALLBACK_MS
 }
 
 /** A stable 32-bit hash; the same seed and post always give the same position. */
 function hash(text: string): number {
   let h = 2166136261
   for (const char of text) h = Math.imul(h ^ char.charCodeAt(0), 16777619) >>> 0
-  // One round of mixing spreads nearby seeds.
   h ^= h >>> 16
   h = Math.imul(h, 2246822507) >>> 0
   h ^= h >>> 13
@@ -129,11 +174,13 @@ export interface HerdRankOptions {
   now?: number
   /** Random and Followed Mix order; a new seed reshuffles. */
   seed?: string
-  /** Room ids of followed herds. */
+  /** Room ids of followed herds (explicit follows plus herds the viewer is in). */
   followed?: ReadonlySet<string>
+  /** The viewer, for Liked and for leaving their own activity out of Trending. */
+  viewer?: string | null
 }
 
-/** Orders (and for Followed, Random and Mix, narrows) the feed. Duplicates keep the first copy. */
+/** Orders (and for most filters, narrows) the feed. Duplicates keep the first copy. */
 export function rankHerdFeed(
   items: HerdFeedItem[],
   filter: HerdFeedFilter,
@@ -142,6 +189,7 @@ export function rankHerdFeed(
   const now = options.now ?? Date.now()
   const seed = options.seed ?? ''
   const followed = options.followed ?? new Set<string>()
+  const viewer = options.viewer ?? null
   const seen = new Set<string>()
   const unique = items.filter((item) => {
     const id = key(item.post)
@@ -155,15 +203,25 @@ export function rankHerdFeed(
     case 'all':
       ordered = [...unique].sort(byScore((item) => herdBestScore(item, now)))
       break
-    case 'trending':
-      ordered = [...unique].sort(byScore((item) => herdTrendingScore(item, now)))
+    case 'trending': {
+      // Posts other people liked and commented on lately; the viewer's and author's own activity
+      // does not count. Hot decay keeps it moving.
+      const since = now - herdTrendingWindow(unique, viewer, now)
+      const score = (item: HerdFeedItem) =>
+        otherEngagementSince(item, viewer, since) / Math.pow(2 + ageHours(item.post, now), 1.5)
+      ordered = unique
+        .filter((item) => otherEngagementSince(item, viewer, since) > 0)
+        .sort(byScore(score))
       break
-    case 'liked':
-      ordered = [...unique].sort(
-        (a, b) =>
-          b.stats.likes - a.stats.likes || b.stats.comments - a.stats.comments || byNewest(a, b),
-      )
+    }
+    case 'liked': {
+      // Posts the viewer liked, most recently liked first.
+      const likedAt = (item: HerdFeedItem) => herdPostStats(item, viewer, now).likedByMeAt
+      ordered = unique
+        .filter((item) => likedAt(item) !== null)
+        .sort((a, b) => likedAt(b)! - likedAt(a)! || byNewest(a, b))
       break
+    }
     case 'latest':
       ordered = [...unique].sort(byNewest)
       break
@@ -178,11 +236,11 @@ export function rankHerdFeed(
     case 'followed-mix': {
       const pool = unique
         .filter((item) => followed.has(item.post.roomId) && recent(item))
-        .sort(byScore((item) => herdBestScore(item, now)))
+        .sort(byScore((item) => herdPopularScore(item, viewer, now)))
         .slice(0, HERD_MIX_POOL)
       // Weighted random order (Efraimidis-Spirakis): popular posts tend to come first, not always.
       const weighted = (item: HerdFeedItem) =>
-        Math.pow(unit(seed, key(item.post)), 1 / (1 + herdEngagement(item.stats)))
+        Math.pow(unit(seed, key(item.post)), 1 / (1 + otherEngagementSince(item, viewer, 0)))
       ordered = pool.sort((a, b) => weighted(b) - weighted(a) || byNewest(a, b))
       break
     }
@@ -190,21 +248,24 @@ export function rankHerdFeed(
   return ordered.map((item) => item.post)
 }
 
-/** Counts from this device's copy of a joined herd. Private content never leaves the device. */
+/** Likes and comments from this device's copy of a joined herd. Private content stays here. */
 export function localHerdFeedItems(room: Room, now = Date.now()): HerdFeedItem[] {
   return roomPosts(room).map((post) => {
-    const likeTimes =
+    const likes =
       room.relations
         .getChildEventsForEvent(post.eventId, RelationType.Annotation, EventType.Reaction)
         ?.getRelations()
-        .filter((event) => !event.isRedacted())
-        .map((event) => event.getTs()) ?? []
-    const commentTimes = comments(room, post.eventId).map((comment) => comment.ts)
-    return { post, stats: herdPostStats(post, likeTimes, commentTimes, now) }
+        .filter((event) => !event.isRedacted() && event.getSender())
+        .map((event) => ({ userId: event.getSender()!, ts: event.getTs() })) ?? []
+    return {
+      post,
+      likes: uniqueInteractions(likes, now),
+      comments: comments(room, post.eventId).map((c) => ({ userId: c.sender, ts: c.ts })),
+    }
   })
 }
 
-/** Every joined herd's posts, with counts. */
+/** Every joined herd's posts, with likes and comments. */
 export function joinedHerdFeedItems(client: MatrixClient, now = Date.now()): HerdFeedItem[] {
   return groups(client).flatMap((room) => localHerdFeedItems(room, now))
 }
@@ -229,7 +290,11 @@ export function mergeHerdFeedItems(
 
 /* Follow */
 
-/** Account data listing followed herds. Private to the user, synced to their devices. */
+/**
+ * Account data listing herds followed explicitly. Private to the user, synced to their devices.
+ * Membership is the stronger tie: every herd you are in counts as followed without being listed,
+ * so leaving a herd stops following it unless you also follow it here.
+ */
 export const HERD_FOLLOWS_EVENT_TYPE = 'au.heard.herd_follows'
 export const MAX_HERD_FOLLOWS = 1000
 const roomIdSchema = z
@@ -247,31 +312,23 @@ function parseFollows(content: unknown): string[] {
     .roomIds.filter((id) => roomIdSchema.safeParse(id).success)
 }
 
-function storedFollows(client: MatrixClient): string[] {
-  return parseFollows(client.getAccountData(HERD_FOLLOWS_EVENT_TYPE as never)?.getContent())
+/** Herds followed explicitly (the light, no-join interest signal). */
+export function explicitHerdFollows(client: MatrixClient): Set<string> {
+  return new Set(
+    parseFollows(client.getAccountData(HERD_FOLLOWS_EVENT_TYPE as never)?.getContent()),
+  )
 }
 
-/**
- * Followed herds: the account data list, plus joined herds starred as favourites before Follow
- * existed (the Matrix m.favourite tag), so nothing anyone starred is lost.
- */
+/** Followed herds for the Followed filters: explicit follows plus every herd you are in. */
 export function followedHerds(client: MatrixClient): Set<string> {
-  return new Set([
-    ...storedFollows(client),
-    ...groups(client)
-      .filter(isFavouriteGroup)
-      .map((room) => room.roomId),
-  ])
+  return new Set([...explicitHerdFollows(client), ...groups(client).map((room) => room.roomId)])
 }
 
 export function isFollowingHerd(client: MatrixClient, roomId: string): boolean {
   return followedHerds(client).has(roomId)
 }
 
-/**
- * Follow or unfollow a herd. Following needs no membership, so anyone can follow a public herd.
- * The favourite tag on a joined herd is kept in step for older clients.
- */
+/** Follow or unfollow a herd explicitly. Following needs no membership. */
 export async function setHerdFollow(
   client: MatrixClient,
   roomId: string,
@@ -283,19 +340,10 @@ export async function setHerdFollow(
   const fresh = await client
     .getAccountDataFromServer(HERD_FOLLOWS_EVENT_TYPE as never)
     .then((content) => parseFollows(content))
-    .catch(() => storedFollows(client))
+    .catch(() => [...explicitHerdFollows(client)])
   const current = fresh.filter((existing) => existing !== id)
   if (follow && current.length >= MAX_HERD_FOLLOWS)
     throw new Error(`You can follow up to ${MAX_HERD_FOLLOWS} herds. Unfollow one first.`)
   const next = follow ? [id, ...current] : current
   await client.setAccountData(HERD_FOLLOWS_EVENT_TYPE as never, { roomIds: next } as never)
-  const room = client.getRoom(id)
-  if (
-    room &&
-    room.getMyMembership() === KnownMembership.Join &&
-    heardGroupState(room)?.kind === 'shared'
-  ) {
-    if (follow && !isFavouriteGroup(room)) await client.setRoomTag(id, 'm.favourite', {})
-    if (!follow && isFavouriteGroup(room)) await client.deleteRoomTag(id, 'm.favourite')
-  }
 }
