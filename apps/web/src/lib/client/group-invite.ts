@@ -93,6 +93,6 @@ export function inviteErrorMessage(error: unknown, userId: string): string | nul
   const e = error as { errcode?: string; httpStatus?: number } | null
   if (e?.errcode === 'M_NOT_FOUND' || e?.httpStatus === 404)
     return `No Heard account called ${userId}. Check the username.`
-  if (e?.errcode === 'M_FORBIDDEN') return `You cannot invite ${userId} to this group.`
+  if (e?.errcode === 'M_FORBIDDEN') return `You cannot invite ${userId} to this herd.`
   return null
 }

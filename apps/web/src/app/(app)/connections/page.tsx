@@ -23,7 +23,7 @@ export default function ConnectionsPage() {
     <SettingsShell
       heard={heard}
       title="People"
-      intro="Connections share their profile feeds with each other. Private groups and messages stay separate."
+      intro="Connections share their profile feeds with each other. Herds and messages stay separate."
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-gray-500">Your people, in one place.</p>

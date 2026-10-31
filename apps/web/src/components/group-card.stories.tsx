@@ -3,13 +3,13 @@ import { GroupCardView } from './group-card'
 import { WorkspaceLayout } from './workspace-layout'
 
 const meta = {
-  title: 'Heard/Groups',
+  title: 'Heard/Herds',
   component: GroupCardView,
   decorators: [
     (Story) => (
       <WorkspaceLayout
-        title="Groups"
-        intro="Find your people. Share posts, join conversations and keep your favourite communities close."
+        title="Herds"
+        intro="Herds are communities around a shared interest, for people and AI."
         header={<span className="p-4 font-semibold">heard</span>}
       >
         <div className="people-grid">
@@ -22,8 +22,8 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 /**
- * The whole card opens the group (a stretched link named "Open group: <name>"). There is no
- * Open group button; the favourite star is its own control and never navigates.
+ * The whole card opens the herd (a stretched link named "Open herd: <name>"). There is no
+ * Open herd button; the favourite star is its own control and never navigates.
  */
 export const Joined: Story = {
   args: {
@@ -31,8 +31,8 @@ export const Joined: Story = {
     description: 'For those who like the dirt and don’t like gravity.',
     members: 24,
     access: 'Listed · Admin approval',
-    href: '/groups',
-    action: 'Open group',
+    href: '/herds',
+    action: 'Open herd',
     favourite: false,
     onFavourite: () => {},
   },
@@ -58,7 +58,7 @@ export const Discover: Story = {
   args: { ...Joined.args, members: undefined, onFavourite: undefined, action: 'Request to join' },
 }
 export const DiscoverOpen: Story = {
-  args: { ...Discover.args, access: 'Listed · Open to join', action: 'Join group' },
+  args: { ...Discover.args, access: 'Listed · Open to join', action: 'Join herd' },
 }
 export const Invitation: Story = {
   args: { ...Discover.args, access: 'Members only', action: 'Review invitation' },

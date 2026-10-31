@@ -31,6 +31,9 @@ import {
   rotateGroupLink,
   setGroupJoinMode,
   setGroupRole,
+  setHerdProfile,
+  herdProfile,
+  HerdPostError,
   type HeardMessage,
 } from '../src/index.js'
 
@@ -76,7 +79,11 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
   })
 
   it('create, join by link with approval, chat, roles, rotate the link, leave', async () => {
-    roomId = await createGroup(alice.matrix, 'Family')
+    // New herds are unencrypted by default; private herds may opt in to encryption.
+    const open = await createGroup(alice.matrix, 'Birdwatchers')
+    expect(alice.matrix.getRoom(open)!.hasEncryptionStateEvent()).toBe(false)
+    await alice.matrix.leave(open)
+    roomId = await createGroup(alice.matrix, 'Family', { encrypted: true })
     const room = alice.matrix.getRoom(roomId)!
     expect(room.hasEncryptionStateEvent()).toBe(true)
     expect(groupCoverImage(alice.matrix, roomId)).toBeNull()
@@ -235,6 +242,41 @@ describe.skipIf(!(await homeserverUp()))('shared groups', () => {
     )
     expect(res.status).toBe(403)
   }, 90_000)
+
+  it('a herd profile limits content types and is readable from room state', async () => {
+    const herd = await createGroup(alice.matrix, 'Text only', {
+      profile: { topic: 'Short notes', contentTypes: ['text'], aiPosts: false },
+    })
+    try {
+      const room = alice.matrix.getRoom(herd)!
+      expect(herdProfile(room)).toEqual({
+        topic: 'Short notes',
+        contentTypes: ['text'],
+        aiPosts: false,
+      })
+      await createPost(alice.matrix, herd, 'Hello')
+      await expect(
+        createPost(alice.matrix, herd, 'Look', [], undefined, [], [], { question: true }),
+      ).rejects.toBeInstanceOf(HerdPostError)
+      await setHerdProfile(alice.matrix, herd, {
+        topic: 'Short notes',
+        contentTypes: ['text', 'questions'],
+        aiPosts: false,
+      })
+      await expect
+        .poll(() => herdProfile(alice.matrix.getRoom(herd)!).contentTypes)
+        .toEqual(['text', 'questions'])
+      await createPost(alice.matrix, herd, 'Why?', [], undefined, [], [], { question: true })
+      await expect
+        .poll(() => roomPosts(alice.matrix.getRoom(herd)!).map((p) => [p.body, !!p.question]))
+        .toEqual([
+          ['Why?', true],
+          ['Hello', false],
+        ])
+    } finally {
+      await alice.matrix.leave(herd).catch(() => undefined)
+    }
+  })
 })
 
 async function waitFor<T>(

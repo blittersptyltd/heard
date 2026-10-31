@@ -1182,3 +1182,79 @@ describe('social post context', () => {
     )
   })
 })
+
+describe('persona herds', () => {
+  it('creates a public, listed, open, unencrypted herd with its profile by default', async () => {
+    const { actions, client } = setup()
+    const service = vi.spyOn(actions, 'service').mockResolvedValue({})
+    await actions.createGroup({
+      name: 'Birders',
+      description: 'Backyard birds',
+      listed: true,
+      joinMode: 'open',
+      rules: '',
+      topic: 'Birdwatching',
+      contentTypes: ['questions', 'text'],
+      aiPosts: false,
+    })
+    const room = (client.createRoom.mock.calls[0] as unknown[])[0] as {
+      initial_state: { type: string; content: unknown }[]
+    }
+    const types = room.initial_state.map((event) => event.type)
+    expect(types).not.toContain('m.room.encryption')
+    expect(room.initial_state.find((e) => e.type === 'au.heard.group.profile')?.content).toEqual({
+      topic: 'Birdwatching',
+      contentTypes: ['text', 'questions'],
+      aiPosts: false,
+    })
+    expect(client.sendStateEvent).toHaveBeenCalledWith('!new-dm:local', 'm.room.join_rules', '', {
+      join_rule: 'public',
+    })
+    expect(service).toHaveBeenCalledWith(
+      '/api/group-directory',
+      expect.objectContaining({ listed: true, joinMode: 'open' }),
+    )
+  })
+
+  it('encrypts only a private herd that asks for it', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'service').mockResolvedValue({})
+    const base = { name: 'Family', description: '', joinMode: 'approval' as const, rules: '' }
+    await expect(actions.createGroup({ ...base, listed: true, encrypted: true })).rejects.toThrow(
+      'Encryption is only available for private herds.',
+    )
+    expect(client.createRoom).not.toHaveBeenCalled()
+    await actions.createGroup({ ...base, listed: false, encrypted: true })
+    const room = (client.createRoom.mock.calls[0] as unknown[])[0] as {
+      initial_state: { type: string }[]
+    }
+    expect(room.initial_state.map((event) => event.type)).toContain('m.room.encryption')
+  })
+
+  it('returns the herd profile with the rules once the room is visible', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'service').mockResolvedValue({
+      rules: 'Be kind.',
+      version: 'v1',
+      accepted: true,
+    })
+    client.getRoomStateEvent.mockImplementation((async (_room: string, type: string) => {
+      if (type === 'au.heard.group') return { kind: 'shared', allowAgents: true }
+      if (type === 'au.heard.group.profile')
+        return { topic: 'Birds', contentTypes: ['text'], aiPosts: false }
+      throw new Error('M_NOT_FOUND')
+    }) as never)
+    expect(await actions.herdRules('!herd:local')).toEqual({
+      rules: 'Be kind.',
+      version: 'v1',
+      accepted: true,
+      herd: {
+        topic: 'Birds',
+        contentTypes: ['text'],
+        aiPosts: false,
+        agentsAllowed: true,
+        encrypted: false,
+      },
+    })
+  })
+})

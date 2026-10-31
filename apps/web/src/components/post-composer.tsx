@@ -2,8 +2,13 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  HERD_CONTENT_LABELS,
+  HerdPostError,
   MAX_POST_LENGTH,
   heardGroupState,
+  herdProfile,
+  herdRoomPostProblem,
+  isHerd,
   mediaUploadLimit,
   firstPostLink,
   type LinkPreview,
@@ -89,6 +94,12 @@ export function PostComposer({
   const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files])
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
   const target = audiences[Math.min(audience, audiences.length - 1)]
+  const targetRoom = target ? heard.matrix.getRoom(target.roomId) : null
+  // A herd's profile decides which kinds of posts it takes; other rooms take everything.
+  const profile = targetRoom && isHerd(targetRoom) ? herdProfile(targetRoom) : null
+  const allows = (type: 'photos' | 'video' | 'questions') =>
+    !profile || profile.contentTypes.includes(type)
+  const [question, setQuestion] = useState(post?.question ?? false)
 
   const drop = useFileDrop({ disabled: busy !== null, onFiles: (dropped) => dropFiles(dropped) })
 
@@ -123,6 +134,23 @@ export function PostComposer({
       !target
     )
       return
+    const problem =
+      targetRoom &&
+      herdRoomPostProblem(
+        targetRoom,
+        {
+          body,
+          images: [...existingImages, ...files.filter((f) => !isVideoFile(f))],
+          videos: [...existingVideos, ...files.filter((f) => isVideoFile(f))],
+          preview: activePreview ?? undefined,
+          question: question && allows('questions'),
+        },
+        heard.userId,
+      )
+    if (problem) {
+      setError(problem)
+      return
+    }
     setError(null)
     setBusy('Preparing…')
     try {
@@ -162,6 +190,7 @@ export function PostComposer({
             preview,
             videos,
             activeMentions,
+            { question: question && allows('questions') },
           )
       if (heardGroupState(room)?.audience === 'everyone') {
         try {
@@ -176,12 +205,15 @@ export function PostComposer({
       setText('')
       setMentions([])
       setFiles([])
+      setQuestion(false)
       onPosted?.()
     } catch (err) {
       setError(
         err instanceof UploadTooLargeError
           ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : err instanceof VideoInputError || err instanceof GroupRulesRequiredError
+          : err instanceof VideoInputError ||
+              err instanceof GroupRulesRequiredError ||
+              err instanceof HerdPostError
             ? err.message
             : post
               ? 'Could not save changes. Try again.'
@@ -368,23 +400,45 @@ export function PostComposer({
           )}
         </div>
       ) : null}
-      <p className="mt-2 text-xs text-gray-500">
-        Videos: MP4, MOV or WebM, up to 3 minutes and 24 MB. Your server may allow less.
-      </p>
+      {profile ? (
+        <p data-testid="herd-allows" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          This herd takes:{' '}
+          {profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}.
+        </p>
+      ) : null}
+      {allows('video') ? (
+        <p className="mt-2 text-xs text-gray-500">
+          Videos: MP4, MOV or WebM, up to 3 minutes and 24 MB. Your server may allow less.
+        </p>
+      ) : null}
       {error ? (
         <p data-testid="composer-error" className="mt-2 text-sm text-red-600">
           {error}
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <PhotoPicker
-          id={photoInputId}
-          testId="post-photo-input"
-          video
-          multiple
-          disabled={busy !== null}
-          onPick={addFiles}
-        />
+        {allows('photos') || allows('video') ? (
+          <PhotoPicker
+            id={photoInputId}
+            testId="post-photo-input"
+            video={allows('video')}
+            multiple
+            disabled={busy !== null}
+            onPick={addFiles}
+          />
+        ) : null}
+        {profile?.contentTypes.includes('questions') && !post ? (
+          <label className="inline-flex h-10 items-center gap-2 rounded-full border border-gray-300 px-3 text-sm dark:border-gray-700">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={question}
+              disabled={busy !== null}
+              onChange={(e) => setQuestion(e.target.checked)}
+            />
+            Ask as a question
+          </label>
+        ) : null}
         <EmojiPicker
           target={editor}
           value={text}

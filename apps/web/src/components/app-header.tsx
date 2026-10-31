@@ -85,13 +85,13 @@ export function AppHeader({
           )}
         </Link>
         <Link
-          href="/groups"
+          href="/herds"
           data-testid="groups-link"
-          aria-current={path?.startsWith('/groups') || path?.startsWith('/g/') ? 'page' : undefined}
+          aria-current={path?.startsWith('/herds') || path?.startsWith('/g/') ? 'page' : undefined}
         >
-          Groups{' '}
+          Herds{' '}
           {groupRequests > 0 && (
-            <span className="nav-badge" aria-label={`${groupRequests} group invitations`}>
+            <span className="nav-badge" aria-label={`${groupRequests} herd invitations`}>
               {groupRequests}
             </span>
           )}

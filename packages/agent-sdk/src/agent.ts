@@ -20,6 +20,12 @@ import {
 import { AgentLimitError, isAgentUserId, overAgentLimit, ownerFromAgentId } from './agent-cap.js'
 import { postAsMe, type PostAsMeImage, type PostAsMeResult } from './post-as-owner.js'
 import { sharedLinkOf, type SharedLink } from './links.js'
+import {
+  HERD_PROFILE_EVENT_TYPE,
+  herdPostProblem,
+  herdProfileFromContent,
+  type HerdPostDraft,
+} from './herds.js'
 
 // StoreType is a const enum in the native module's types; 0 is Sqlite.
 const SQLITE_STORE = 0 as unknown as StoreType
@@ -774,16 +780,43 @@ export class HeardAgent {
     images: HeardAttachment[] = [],
     mentions: string[] = [],
     actionId?: string,
+    options: { question?: boolean } = {},
   ): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
+    const content = buildPostContent(body, images, mentions)
+    const problem = await this.herdPostProblem(roomId, {
+      body: content.body,
+      images,
+      question: options.question,
+    })
+    if (problem) throw new Error(problem)
     return this.sendAction(
       'post',
       roomId,
       HEARD_POST_EVENT_TYPE,
-      buildPostContent(body, images, mentions),
+      options.question ? { ...content, question: true } : content,
       actionId,
     )
+  }
+
+  /**
+   * The herd profile's refusal for this post, or null. Only herds refuse: profiles, DMs and
+   * Messages group chats take everything. A herd without a profile allows everything.
+   */
+  async herdPostProblem(roomId: string, draft: HerdPostDraft): Promise<string | null> {
+    const state = (await this.client
+      .getRoomStateEvent(roomId, 'au.heard.group', '')
+      .catch(() => null)) as { kind?: string } | null
+    if (state?.kind !== 'shared') return null
+    const create = (await this.client
+      .getRoomStateEvent(roomId, 'm.room.create', '')
+      .catch(() => null)) as Record<string, unknown> | null
+    if (create?.['au.heard.chat'] === true) return null
+    const profile = await this.client
+      .getRoomStateEvent(roomId, HERD_PROFILE_EVENT_TYPE, '')
+      .catch(() => null)
+    return herdPostProblem(herdProfileFromContent(profile), draft, this.userId)
   }
 
   /**

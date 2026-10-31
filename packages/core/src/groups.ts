@@ -14,6 +14,7 @@ import { shareHistoryWith } from './history.js'
 import { agentMarkOf, assertAgentCapacity, isAgentMember, type AgentMark } from './agents.js'
 import { z } from 'zod'
 import { isGroupChat } from './group-chats.js'
+import { HERD_PROFILE_EVENT_TYPE, herdProfileSchema, type HerdProfile } from './herds.js'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -93,13 +94,21 @@ export async function setGroupFavourite(
     room.getMyMembership() !== KnownMembership.Join ||
     heardGroupState(room)?.kind !== 'shared'
   )
-    throw new Error('Join this group before adding it to favourites.')
+    throw new Error('Join this herd before adding it to favourites.')
   if (input.favourite) await client.setRoomTag(input.roomId, 'm.favourite', {})
   else await client.deleteRoomTag(input.roomId, 'm.favourite')
 }
 
-/** Creates an encrypted shared group. The creator is admin; members may invite and chat. */
-export async function createGroup(client: MatrixClient, name: string): Promise<string> {
+/**
+ * Creates a shared group, which people see as a herd. The creator is admin; members may invite
+ * and post. Herds are unencrypted unless `encrypted` is set, which only private herds offer
+ * (Matrix cannot turn encryption off later). `profile` sets topic, content types and AI posts.
+ */
+export async function createGroup(
+  client: MatrixClient,
+  name: string,
+  options: { encrypted?: boolean; profile?: HerdProfile } = {},
+): Promise<string> {
   const userId = client.getUserId()
   if (!userId) throw new Error('heard: no user id')
   const state: HeardGroupState = { kind: 'shared', version: 1, allowAgents: true }
@@ -109,8 +118,25 @@ export async function createGroup(client: MatrixClient, name: string): Promise<s
     preset: Preset.PrivateChat,
     room_alias_name: newGroupAliasLocalpart(),
     initial_state: [
-      { type: EventType.RoomEncryption, state_key: '', content: { algorithm: MEGOLM_ALGORITHM } },
+      ...(options.encrypted
+        ? [
+            {
+              type: EventType.RoomEncryption,
+              state_key: '',
+              content: { algorithm: MEGOLM_ALGORITHM },
+            },
+          ]
+        : []),
       { type: HEARD_GROUP_EVENT_TYPE, state_key: '', content: state },
+      ...(options.profile
+        ? [
+            {
+              type: HERD_PROFILE_EVENT_TYPE,
+              state_key: '',
+              content: herdProfileSchema.parse(options.profile),
+            },
+          ]
+        : []),
       {
         type: EventType.RoomHistoryVisibility,
         state_key: '',

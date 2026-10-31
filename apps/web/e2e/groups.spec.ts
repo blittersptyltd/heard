@@ -34,9 +34,15 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   // Cara creates a group and gets its link.
   await cara.getByTestId('groups-link').click()
   await cara.getByTestId('new-group').click()
-  await cara.getByLabel('Group name').fill('Family')
+  await cara.getByLabel('Herd name').fill('Family')
+  // New herds are public and open; Family is a private herd that approves requests.
+  await expect(cara.getByLabel('Herd visibility')).toHaveValue('listed')
+  await expect(cara.getByLabel('Herd joining')).toHaveValue('open')
+  await expect(cara.getByLabel('End-to-end encrypt posts')).toHaveCount(0)
+  await cara.getByLabel('Herd visibility').selectOption('private')
+  await cara.getByLabel('Herd joining').selectOption('approval')
   await cara.getByLabel('Rules (optional)').fill('Be kind. Keep family photos private.')
-  await cara.getByRole('button', { name: 'Create group' }).click()
+  await cara.getByRole('button', { name: 'Create herd' }).click()
   await expect(cara).toHaveURL(/\/g\//, { timeout: 30_000 })
   await expect(cara.getByTestId('group-title')).toHaveText('Family')
   const roomId = decodeURIComponent(cara.url().split('/g/')[1]!)
@@ -55,13 +61,13 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await dan.goto(link)
   await expect(dan.getByText('Be kind. Keep family photos private.', { exact: true })).toBeVisible()
   await expect(dan.getByRole('button', { name: 'Accept rules', exact: true })).toBeDisabled()
-  await dan.getByLabel('I accept these group rules').check()
+  await dan.getByLabel('I accept these herd rules').check()
   await dan.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(dan.getByTestId('join-status')).toHaveText(/Request sent/, { timeout: 30_000 })
   await expect(cara.getByTestId('group-requests')).toContainText('Dan', { timeout: 30_000 })
   await cara.getByRole('button', { name: 'Accept' }).click()
   await expect(dan).toHaveURL(/\/g\//, { timeout: 30_000 })
-  await dan.getByRole('button', { name: 'Join group', exact: true }).click()
+  await dan.getByRole('button', { name: 'Join herd', exact: true }).click()
   await expect(cara.getByTestId('group-members')).toContainText('Dan', { timeout: 30_000 })
 
   // Chat both ways, with sender names in a group.
@@ -70,12 +76,10 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(dan.getByLabel('Share something')).toHaveCount(0)
   for (const width of [320, 390, 820, 1180, 1440]) {
     await dan.setViewportSize({ width, height: width === 390 ? 420 : 900 })
-    const trigger = dan
-      .getByRole('region', { name: 'Group information' })
-      .getByTestId('create-post')
+    const trigger = dan.getByRole('region', { name: 'Herd information' }).getByTestId('create-post')
     await trigger.click()
     const composer = dan.getByRole('dialog', { name: 'Create a post' })
-    await expect(composer).toContainText('Family · Group members')
+    await expect(composer).toContainText('Family · Herd members')
     await expect(composer.getByTestId('audience')).toHaveCount(0)
     await expect(composer.getByLabel('Share something')).toBeFocused()
     const bounds = (await composer.boundingBox())!
@@ -108,7 +112,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
 
   // A favourite feed includes everyone's group posts, unlike Home's own-group-post scope.
   const favouriteGroupUrl = dan.url()
-  await dan.goto('/groups')
+  await dan.goto('/herds')
   await dan
     .getByTestId('groups')
     .getByRole('button', { name: 'Favourite Family', exact: true })
@@ -148,9 +152,9 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
 
   // Creator updates rules; a member must accept the new version before posting.
-  // Rules live in the collapsed "About this group" section.
+  // Rules live in the collapsed "About this herd" section.
   await cara.getByTestId('group-about-toggle').click()
-  await cara.getByText('Edit group rules', { exact: true }).click()
+  await cara.getByText('Edit herd rules', { exact: true }).click()
   await cara.getByLabel('Rules (optional)').fill('Be kind. Keep family photos private. No spam.')
   await cara.getByRole('button', { name: 'Save rules' }).click()
   await dan.reload()
@@ -160,10 +164,10 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(
     dan.getByText('Be kind. Keep family photos private. No spam.', { exact: true }),
   ).toBeVisible()
-  await dan.getByLabel('I accept these group rules').check()
+  await dan.getByLabel('I accept these herd rules').check()
   await dan.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(dan.getByTestId('create-post')).toBeVisible()
-  await expect(dan.getByText('Edit group rules', { exact: true })).toHaveCount(0)
+  await expect(dan.getByText('Edit herd rules', { exact: true })).toHaveCount(0)
 
   // Roles: Dan is a member and cannot rename; Cara promotes him.
   await cara.getByTestId('members-link').click()
@@ -198,7 +202,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   // Dan leaves; he is gone from the member list.
   dan.on('dialog', (d) => d.accept())
   await dan.getByTestId('members-link').click()
-  await dan.getByRole('button', { name: 'Leave group' }).click()
+  await dan.getByRole('button', { name: 'Leave herd' }).click()
   await expect(dan).toHaveURL(/\/home$/, { timeout: 30_000 })
   await expect(cara.getByTestId('group-members')).not.toContainText('Dan', { timeout: 30_000 })
 
@@ -211,10 +215,10 @@ test('direct group invitation requires rules acceptance and can be declined', as
   const stamp = Date.now().toString(36)
   const owner = await person(browser, `owner_${stamp}`, 'Group owner')
   const guest = await person(browser, `guest_${stamp}`, 'Guest')
-  await owner.goto('/groups/new')
-  await owner.getByLabel('Group name').fill('Direct invite')
+  await owner.goto('/herds/new')
+  await owner.getByLabel('Herd name').fill('Direct invite')
   await owner.getByLabel('Rules (optional)').fill('Ask before sharing photos.')
-  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText('Direct invite')
   const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
   await owner.goto(`/dm/${encodeURIComponent(roomId)}`)
@@ -232,8 +236,8 @@ test('direct group invitation requires rules acceptance and can be declined', as
   )
   await guest.getByTestId('groups-link').click()
   await guest.getByRole('link', { name: /Review invitation/ }).click()
-  await expect(guest.getByRole('button', { name: 'Join group', exact: true })).toBeDisabled()
-  // Rules sit in the collapsed "About this group" section; the prompt opens it.
+  await expect(guest.getByRole('button', { name: 'Join herd', exact: true })).toBeDisabled()
+  // Rules sit in the collapsed "About this herd" section; the prompt opens it.
   await expect(guest.getByTestId('rules-prompt')).toBeVisible()
   await guest.getByRole('button', { name: 'Review rules' }).click()
   await expect(guest.getByText('Ask before sharing photos.', { exact: true })).toBeVisible()
@@ -249,30 +253,31 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   const stamp = Date.now().toString(36)
   const owner = await person(browser, `dir_owner_${stamp}`, 'Directory owner')
   const guest = await person(browser, `dir_guest_${stamp}`, 'Directory guest')
-  await owner.goto('/groups/new')
-  await owner.getByLabel('Group name', { exact: true }).fill(`Hidden ${stamp}`)
-  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await owner.goto('/herds/new')
+  await owner.getByLabel('Herd name', { exact: true }).fill(`Hidden ${stamp}`)
+  await owner.getByLabel('Herd visibility').selectOption('private')
+  await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText(`Hidden ${stamp}`)
-  await guest.goto('/groups')
-  await guest.getByLabel('Search groups').fill(stamp)
+  await guest.goto('/herds')
+  await guest.getByLabel('Search herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
 
-  await owner.goto('/groups/new')
-  await owner.getByLabel('Group name', { exact: true }).fill(`Listed ${stamp}`)
-  await owner.getByLabel('Group description').fill('A place to share photos and ideas.')
-  await owner.getByLabel('Group image').setInputFiles({
+  await owner.goto('/herds/new')
+  await owner.getByLabel('Herd name', { exact: true }).fill(`Listed ${stamp}`)
+  await owner.getByLabel('Herd description').fill('A place to share photos and ideas.')
+  await owner.getByLabel('Herd image').setInputFiles({
     name: 'group.png',
     mimeType: 'image/png',
     buffer: await sharp({ create: { width: 640, height: 360, channels: 3, background: '#607d78' } })
       .png()
       .toBuffer(),
   })
-  await expect(owner.getByRole('button', { name: 'Remove group image' })).toBeVisible()
-  await owner.getByLabel('Group visibility').selectOption('listed')
-  await owner.getByLabel('Group joining').selectOption('open')
+  await expect(owner.getByRole('button', { name: 'Remove herd image' })).toBeVisible()
+  await owner.getByLabel('Herd visibility').selectOption('listed')
+  await owner.getByLabel('Herd joining').selectOption('open')
   await owner.getByLabel('Rules (optional)').fill('Respect each other.')
-  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
   const privatePost = `Only members ${stamp}`
@@ -291,10 +296,10 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   await guest.screenshot({ path: '/tmp/heard-directory-desktop.png', fullPage: true })
   await guest.setViewportSize({ width: 390, height: 844 })
   await guest.screenshot({ path: '/tmp/heard-directory-mobile.png', fullPage: true })
-  await card.getByRole('link', { name: `Join group: Listed ${stamp}`, exact: true }).click()
+  await card.getByRole('link', { name: `Join herd: Listed ${stamp}`, exact: true }).click()
   await expect(guest.getByText('Respect each other.', { exact: true })).toBeVisible()
   await expect(guest.getByText(privatePost)).toHaveCount(0)
-  await guest.getByLabel('I accept these group rules').check()
+  await guest.getByLabel('I accept these herd rules').check()
   await guest.getByRole('button', { name: 'Accept rules', exact: true }).click()
   await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   await expect(guest.getByTestId('posts')).toContainText(privatePost, { timeout: 30_000 })
@@ -319,11 +324,11 @@ test('directory lists only opted-in groups and preserves rules and encrypted mem
   }, roomId)
   expect(denied).toBe(403)
   await owner.getByTestId('members-link').click()
-  await owner.getByLabel('Group visibility').selectOption('private')
-  await owner.getByRole('button', { name: 'Save group details' }).click()
-  await expect(owner.getByText('Group details saved.')).toBeVisible()
-  await guest.goto('/groups')
-  await guest.getByLabel('Search groups').fill(stamp)
+  await owner.getByLabel('Herd visibility').selectOption('private')
+  await owner.getByRole('button', { name: 'Save herd details' }).click()
+  await expect(owner.getByText('Herd details saved.')).toBeVisible()
+  await guest.goto('/herds')
+  await guest.getByLabel('Search herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(guest.getByTestId('directory-group')).toHaveCount(0)
   await owner.context().close()
@@ -337,10 +342,10 @@ test('favourite groups combine posts, persist and support ranking and removal', 
   const page = await person(browser, `favourite_${stamp}`, 'Group reader')
   const names = ['Rides', 'Photos', 'Other']
   for (const name of names) {
-    await page.goto('/groups/new')
-    await page.getByLabel('Group name', { exact: true }).fill(`${name} ${stamp}`)
-    await page.getByLabel('Group description').fill(`${name} with friends`)
-    await page.getByRole('button', { name: 'Create group', exact: true }).click()
+    await page.goto('/herds/new')
+    await page.getByLabel('Herd name', { exact: true }).fill(`${name} ${stamp}`)
+    await page.getByLabel('Herd description').fill(`${name} with friends`)
+    await page.getByRole('button', { name: 'Create herd', exact: true }).click()
     await expect(page.getByTestId('group-title')).toHaveText(`${name} ${stamp}`)
     await page.getByTestId('create-post').click()
     await page.getByLabel('Share something').fill(`${name} post ${stamp}`)
@@ -348,9 +353,9 @@ test('favourite groups combine posts, persist and support ranking and removal', 
     await expect(page.getByTestId('posts')).toContainText(`${name} post ${stamp}`)
     await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   }
-  await page.goto('/groups?view=favourites')
-  await expect(page.getByText('Star a group in Your groups to see its posts here.')).toBeVisible()
-  await page.getByRole('link', { name: 'Your groups', exact: true }).click()
+  await page.goto('/herds?view=favourites')
+  await expect(page.getByText('Star a herd in Your herds to see its posts here.')).toBeVisible()
+  await page.getByRole('link', { name: 'Your herds', exact: true }).click()
   for (const name of names.slice(0, 2)) {
     const star = page
       .getByTestId('groups')
@@ -358,9 +363,9 @@ test('favourite groups combine posts, persist and support ranking and removal', 
     await star.click()
     await expect(star).toHaveAttribute('aria-pressed', 'true')
     // The star is its own control: it never opens the card's group.
-    await expect(page).toHaveURL(/\/groups(\?|$)/)
+    await expect(page).toHaveURL(/\/herds(\?|$)/)
   }
-  await expect(page.getByTestId('groups').getByText('Open group', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('groups').getByText('Open herd', { exact: true })).toHaveCount(0)
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
@@ -396,7 +401,7 @@ test('favourite groups combine posts, persist and support ranking and removal', 
   }
   await page.getByRole('link', { name: 'All posts', exact: true }).click()
   await expect(page.getByTestId('posts')).toContainText(`Other post ${stamp}`)
-  await page.getByRole('link', { name: 'Your groups', exact: true }).click()
+  await page.getByRole('link', { name: 'Your herds', exact: true }).click()
   const star = page
     .getByTestId('groups')
     .getByRole('button', { name: `Favourite Rides ${stamp}`, exact: true })
@@ -415,10 +420,10 @@ test('group cards use private post photos only for members and prefer admin cove
   const name = `Cover photos ${stamp}`
   const owner = await person(browser, `cover_owner_${stamp}`, 'Photo owner')
   const guest = await person(browser, `cover_guest_${stamp}`, 'Photo guest')
-  await owner.goto('/groups/new')
-  await owner.getByLabel('Group name', { exact: true }).fill(name)
-  await owner.getByLabel('Group visibility').selectOption('listed')
-  await owner.getByRole('button', { name: 'Create group', exact: true }).click()
+  await owner.goto('/herds/new')
+  await owner.getByLabel('Herd name', { exact: true }).fill(name)
+  await owner.getByLabel('Herd visibility').selectOption('listed')
+  await owner.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(owner.getByTestId('group-title')).toHaveText(name)
   const groupUrl = owner.url()
   const photo = await sharp(
@@ -435,7 +440,7 @@ test('group cards use private post photos only for members and prefer admin cove
     .setInputFiles({ name: 'mountain.png', mimeType: 'image/png', buffer: photo })
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(owner.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await owner.goto('/groups')
+  await owner.goto('/herds')
   const card = owner.getByTestId('groups').getByTestId('group-card').filter({ hasText: name })
   const cover = card.getByTestId('group-cover')
   await expect(cover).toBeVisible()
@@ -443,7 +448,7 @@ test('group cards use private post photos only for members and prefer admin cove
     .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0)
   const source = await cover.getAttribute('src')
-  await owner.getByLabel('Sort your groups').selectOption('hot')
+  await owner.getByLabel('Sort your herds').selectOption('hot')
   await expect(cover).toHaveAttribute('src', source!)
   for (const width of [390, 820, 1180, 1440]) {
     await owner.setViewportSize({ width, height: 900 })
@@ -453,8 +458,8 @@ test('group cards use private post photos only for members and prefer admin cove
     )
     await owner.screenshot({ path: `/tmp/heard-group-photo-cover-${width}.png`, fullPage: true })
   }
-  await guest.goto('/groups')
-  await guest.getByLabel('Search groups').fill(stamp)
+  await guest.goto('/herds')
+  await guest.getByLabel('Search herds').fill(stamp)
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   const discovery = guest.getByTestId('directory-group').filter({ hasText: name })
   await expect(discovery).toBeVisible()
@@ -463,17 +468,17 @@ test('group cards use private post photos only for members and prefer admin cove
   // A deliberately different admin cover must override the private landscape for everyone.
   await owner.goto(groupUrl)
   await owner.getByTestId('members-link').click()
-  await owner.getByLabel('Group image').setInputFiles({
+  await owner.getByLabel('Herd image').setInputFiles({
     name: 'cover.png',
     mimeType: 'image/png',
     buffer: await sharp({ create: { width: 640, height: 360, channels: 3, background: '#ff0000' } })
       .png()
       .toBuffer(),
   })
-  await expect(owner.getByRole('button', { name: 'Remove group image' })).toBeVisible()
-  await owner.getByRole('button', { name: 'Save group details' }).click()
-  await expect(owner.getByText('Group details saved.')).toBeVisible()
-  await owner.goto('/groups')
+  await expect(owner.getByRole('button', { name: 'Remove herd image' })).toBeVisible()
+  await owner.getByRole('button', { name: 'Save herd details' }).click()
+  await expect(owner.getByText('Herd details saved.')).toBeVisible()
+  await owner.goto('/herds')
   await expect(cover).toBeVisible()
   await expect
     .poll(() =>
@@ -490,10 +495,10 @@ test('group cards use private post photos only for members and prefer admin cove
   await expect(discovery.getByTestId('group-cover')).toBeVisible()
   await owner.goto(groupUrl)
   await owner.getByTestId('members-link').click()
-  await owner.getByRole('button', { name: 'Remove group image' }).click()
-  await owner.getByRole('button', { name: 'Save group details' }).click()
-  await expect(owner.getByText('Group details saved.')).toBeVisible()
-  await owner.goto('/groups')
+  await owner.getByRole('button', { name: 'Remove herd image' }).click()
+  await owner.getByRole('button', { name: 'Save herd details' }).click()
+  await expect(owner.getByText('Herd details saved.')).toBeVisible()
+  await owner.goto('/herds')
   await expect(cover).toBeVisible()
   await guest.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(discovery.locator('img')).toHaveCount(0)

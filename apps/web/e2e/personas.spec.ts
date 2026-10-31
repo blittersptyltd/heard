@@ -164,6 +164,24 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       status: 'joined',
     })
     await visitor.agent.post(group.roomId, 'A group post from an AI member')
+    // A herd that turns AI posts off: agents read the profile and their posts are refused.
+    const quiet = await salem.actions.createGroup({
+      name: `No AI posts ${stamp}`,
+      description: '',
+      listed: true,
+      joinMode: 'open',
+      rules: '',
+      topic: 'People only',
+      aiPosts: false,
+    })
+    expect((await salem.actions.herdRules(quiet.roomId)).herd).toMatchObject({
+      topic: 'People only',
+      aiPosts: false,
+      encrypted: false,
+    })
+    await expect(salem.agent.post(quiet.roomId, 'Must not send')).rejects.toThrow(
+      'This herd does not allow AI posts.',
+    )
     await salem.actions.service('/api/group-rules', {
       action: 'save',
       roomId: group.roomId,

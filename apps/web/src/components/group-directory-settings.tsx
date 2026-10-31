@@ -15,24 +15,33 @@ export const DEFAULT_GROUP_DETAILS: GroupDetails = {
   listed: false,
   joinMode: 'approval',
 }
+/** New herds start public: listed in Discover herds, open to join, unencrypted. */
+export const NEW_HERD_DETAILS: GroupDetails = {
+  ...DEFAULT_GROUP_DETAILS,
+  listed: true,
+  joinMode: 'open',
+}
 
 export function GroupDetailsFields({
   value,
   onChange,
   onImage,
   busy = false,
+  encrypted = false,
 }: {
   value: GroupDetails
   onChange(value: GroupDetails): void
   onImage(file: File): Promise<void>
   busy?: boolean
+  /** Whether posts in this herd are end-to-end encrypted. */
+  encrypted?: boolean
 }) {
   return (
     <div className="space-y-4">
       <label className="block text-sm">
         Description
         <textarea
-          aria-label="Group description"
+          aria-label="Herd description"
           maxLength={1000}
           value={value.description}
           onChange={(e) => onChange({ ...value, description: e.target.value })}
@@ -40,9 +49,9 @@ export function GroupDetailsFields({
         />
       </label>
       <label className="block text-sm">
-        Group image (optional)
+        Herd image (optional)
         <input
-          aria-label="Group image"
+          aria-label="Herd image"
           type="file"
           accept="image/*"
           disabled={busy}
@@ -60,25 +69,25 @@ export function GroupDetailsFields({
           className="text-sm underline"
           onClick={() => onChange({ ...value, imageMxc: null })}
         >
-          Remove group image
+          Remove herd image
         </button>
       )}
       <label className="block text-sm">
         Visibility
         <select
-          aria-label="Group visibility"
+          aria-label="Herd visibility"
           value={value.listed ? 'listed' : 'private'}
           onChange={(e) => onChange({ ...value, listed: e.target.value === 'listed' })}
           className="mt-2 w-full rounded-lg border bg-transparent p-3"
         >
+          <option value="listed">Public — listed in Discover herds</option>
           <option value="private">Private — invitation or link only</option>
-          <option value="listed">Listed — appear in Discover groups</option>
         </select>
       </label>
       <label className="block text-sm">
         Joining
         <select
-          aria-label="Group joining"
+          aria-label="Herd joining"
           value={value.joinMode}
           onChange={(e) =>
             onChange({ ...value, joinMode: e.target.value === 'open' ? 'open' : 'approval' })
@@ -89,9 +98,12 @@ export function GroupDetailsFields({
           <option value="open">Anyone with access to the link can join</option>
         </select>
       </label>
-      <p className="text-xs text-gray-500">
-        Listed names, descriptions and images are visible to signed-in members. Group images are
-        shared metadata. Posts remain encrypted and only group members can read them.
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Listed names, descriptions and images are visible to signed-in members. Herd images are
+        shared metadata.{' '}
+        {encrypted
+          ? 'Posts are end-to-end encrypted and only herd members can read them.'
+          : 'Only herd members see posts in the app. Posts are not end-to-end encrypted.'}
       </p>
     </div>
   )
@@ -101,7 +113,7 @@ export async function uploadGroupImage(heard: HeardClient, file: File): Promise<
   const image = await prepareAvatar(file)
   const result = await heard.matrix.uploadContent(image.blob, {
     type: image.mimetype,
-    name: 'group.jpg',
+    name: 'herd.jpg',
     includeFilename: false,
   })
   return result.content_uri
@@ -130,7 +142,7 @@ export function GroupDirectorySettings({
         if (active) setValue({ ...(entry ?? DEFAULT_GROUP_DETAILS), name, joinMode: mode })
       })
       .catch(() => {
-        if (active) setMessage('Could not load group details. Reload to try again.')
+        if (active) setMessage('Could not load herd details. Reload to try again.')
       })
     return () => {
       active = false
@@ -147,9 +159,9 @@ export function GroupDirectorySettings({
       await renameGroup(heard.matrix, roomId, value.name.trim())
       await setGroupJoinMode(heard.matrix, roomId, value.joinMode)
       await directoryRequest(heard, '', { ...value, roomId })
-      setMessage('Group details saved.')
+      setMessage('Herd details saved.')
     } catch {
-      setMessage('Could not save all group details. Try again.')
+      setMessage('Could not save all herd details. Try again.')
     } finally {
       saving.current = false
       setBusy(false)
@@ -158,18 +170,18 @@ export function GroupDirectorySettings({
   return (
     <SettingsSection
       title="Discovery and privacy"
-      description="Choose how people find and join this group. Posts remain private to members."
+      description="Choose how people find and join this herd."
     >
       {value && (
         <div className="workspace-form space-y-4">
           {image && value.imageMxc && (
             // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL
-            <img src={image} alt="Group" className="h-28 w-full rounded-lg object-cover" />
+            <img src={image} alt="Herd" className="h-28 w-full rounded-lg object-cover" />
           )}
           <label className="block text-sm">
-            Group name
+            Herd name
             <input
-              aria-label="Directory group name"
+              aria-label="Directory herd name"
               maxLength={64}
               value={value.name}
               onChange={(e) => setValue({ ...value, name: e.target.value })}
@@ -180,13 +192,14 @@ export function GroupDirectorySettings({
             value={value}
             onChange={setValue}
             busy={busy}
+            encrypted={Boolean(room?.hasEncryptionStateEvent())}
             onImage={async (file) => {
               setBusy(true)
               try {
                 const imageMxc = await uploadGroupImage(heard, file)
                 setValue((old) => (old ? { ...old, imageMxc } : old))
               } catch {
-                setMessage('Could not upload group image.')
+                setMessage('Could not upload herd image.')
               } finally {
                 setBusy(false)
               }
@@ -198,7 +211,7 @@ export function GroupDirectorySettings({
             onClick={() => void save()}
             className="rounded-full bg-gray-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-white dark:text-gray-900"
           >
-            Save group details
+            Save herd details
           </button>
         </div>
       )}

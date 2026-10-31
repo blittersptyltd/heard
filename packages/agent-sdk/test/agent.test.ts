@@ -74,7 +74,7 @@ describe.skipIf(!(await homeserverUp()))('heard agent', () => {
   })
 
   it('joins when invited, answers a mention with decrypted text, and survives a restart', async () => {
-    roomId = await createGroup(alice.matrix, 'Family with agent')
+    roomId = await createGroup(alice.matrix, 'Family with agent', { encrypted: true })
 
     agent = new HeardAgent({
       homeserverUrl: HOMESERVER_URL,

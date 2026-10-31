@@ -83,7 +83,7 @@ export function agentCount(userIds: readonly string[]): number {
 
 /**
  * Creates an encrypted group chat and invites everyone in one request. Same room shape as a
- * Groups-area group (megolm, shared history, members may chat and invite, admins manage) but
+ * herd (encrypted like a private herd: megolm, shared history, members may chat and invite, admins manage) but
  * invite-only with no link alias, so the only way in is an invitation from a member.
  */
 export async function createGroupChat(

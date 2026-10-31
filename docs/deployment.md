@@ -133,21 +133,21 @@ Then, in the dashboard:
 1. The project `heard` exists in the Blitters Vercel team with `blittersptyltd/heard` connected (`vercel link --project heard --scope blitters-540bbe21` in `apps/web`, then `vercel git connect https://github.com/blittersptyltd/heard`). Two settings have no CLI and were set through the REST API (`PATCH /v9/projects/heard`; the dashboard equivalent is Settings, General): Root Directory `apps/web` and Framework Preset Next.js. The build command lives in `apps/web/vercel.json`: `cd ../.. && pnpm turbo run build --filter=web`, so the workspace packages (`@heard/core`, `@heard/ui`) build before the app. Vercel reads `packageManager` from the root `package.json`, so pnpm 11 is used without extra settings. Production deploys come from `main` after that.
 2. Set the Production environment variables. Every key in `apps/web/.env.example` is required; the service refuses to start with a missing one and names the key, never the value.
 
-   | Variable                                            | Production value                                            |
-   | --------------------------------------------------- | ----------------------------------------------------------- |
-   | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heardme.app`                                |
-   | `ACCOUNT_SECURITY_APP_URL`                         | `https://heardme.app` (trusted origin for recovery-email links) |
-   | `NEXT_PUBLIC_SERVER_NAME`                           | `heardme.app`                                               |
-   | `HOMESERVER_REGISTRATION_TOKEN`                     | The Tuwunel token                                           |
-   | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`         | From step 1                                                 |
-   | `IP_HASH_SALT`                                      | `openssl rand -hex 24`                                      |
-   | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)              |
-   | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                  |
-   | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                      |
-   | `OPERATOR_USER_IDS`                                 | `@braddown:heardme.app` only (sole heard app administrator)             |
-   | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once |
-   | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                           |
-   | `PUSH_GATEWAY_URL`                                  | `https://heardme.app/api/push/_matrix/push/v1/notify`       |
+   | Variable                                            | Production value                                                |
+   | --------------------------------------------------- | --------------------------------------------------------------- |
+   | `NEXT_PUBLIC_HOMESERVER_URL`, `HOMESERVER_URL`      | `https://matrix.heardme.app`                                    |
+   | `ACCOUNT_SECURITY_APP_URL`                          | `https://heardme.app` (trusted origin for recovery-email links) |
+   | `NEXT_PUBLIC_SERVER_NAME`                           | `heardme.app`                                                   |
+   | `HOMESERVER_REGISTRATION_TOKEN`                     | The Tuwunel token                                               |
+   | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`         | From step 1                                                     |
+   | `IP_HASH_SALT`                                      | `openssl rand -hex 24`                                          |
+   | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)                  |
+   | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                      |
+   | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                          |
+   | `OPERATOR_USER_IDS`                                 | `@braddown:heardme.app` only (sole heard app administrator)     |
+   | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once     |
+   | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                               |
+   | `PUSH_GATEWAY_URL`                                  | `https://heardme.app/api/push/_matrix/push/v1/notify`           |
 
    From a terminal in `apps/web` after linking, each value goes in with `printf '%s' "<value>" | vercel env add <KEY> production`.
 
@@ -174,7 +174,7 @@ On an iPhone in Safari:
 
 1. Open `https://heardme.app/signup`, use an invite code, write down the recovery key. Land on `/home`.
 2. Add to Home Screen, open from there, turn on Notifications on `/home` (Web Push on iOS works only for the installed app over HTTPS).
-3. From a second account: connect, accept, send a DM, post with a reaction and a comment, create a group and join by link, invite an agent (`heard-mcp`) and see it answer.
+3. From a second account: connect, accept, send a DM, post with a reaction and a comment, create a herd and join by link, invite an agent (`heard-mcp`) and see it answer.
 4. Sign out, sign in on a second browser: approve the device from the first, or use the recovery key.
 5. Close the app; send a DM from the other account; a notification arrives; tapping it opens the DM.
 6. Export and delete a throwaway account from `/settings/data`; confirm the homeserver and Supabase hold nothing for it.

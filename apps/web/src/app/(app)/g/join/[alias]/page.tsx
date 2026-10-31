@@ -56,7 +56,7 @@ export default function JoinGroupPage() {
         if (next.status === 'joined' || next.status === 'already')
           router.replace(`/g/${encodeURIComponent(next.roomId)}`)
       } catch (e) {
-        if (active) setFailure(e instanceof Error ? e.message : 'Could not join group.')
+        if (active) setFailure(e instanceof Error ? e.message : 'Could not join herd.')
       }
     }
     void join()
@@ -73,7 +73,7 @@ export default function JoinGroupPage() {
   }, [heard, result, router, version])
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
-      <h1 className="text-2xl font-semibold">Join group</h1>
+      <h1 className="text-2xl font-semibold">Join herd</h1>
       {heard && roomId && <GroupRulesPanel heard={heard} roomId={roomId} onReady={setReady} />}
       <p data-testid="join-status" className="mt-4">
         {error ||
@@ -83,9 +83,9 @@ export default function JoinGroupPage() {
             : result?.status === 'requested'
               ? 'Request sent. An admin will let you in.'
               : result?.status === 'refused'
-                ? 'You cannot join this group.'
+                ? 'You cannot join this herd.'
                 : !ready
-                  ? 'Read and accept any group rules to continue.'
+                  ? 'Read and accept any herd rules to continue.'
                   : 'Joining…')}
       </p>
       <Link href="/home" className="mt-8 underline">

@@ -297,6 +297,14 @@ function PostTile({
                 <span data-testid="public-badge">Public</span>
               ) : null}
               {post.via ? <ViaChip via={post.via} /> : null}
+              {post.question ? (
+                <span
+                  data-testid="question-badge"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                >
+                  Question
+                </span>
+              ) : null}
               {post.videos?.length ? <span>▶ Video</span> : null}
               {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
             </span>
@@ -406,6 +414,14 @@ function FeedPost({
           </span>
         )}
         {post.via && <ViaChip via={post.via} />}
+        {post.question ? (
+          <span
+            data-testid="question-badge"
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          >
+            Question
+          </span>
+        ) : null}
       </div>
       {room && heardGroupState(room)?.kind === 'shared' && (
         <Link
@@ -413,7 +429,7 @@ function FeedPost({
           data-testid="post-group-link"
           className="block px-4 pb-3 text-xs text-gray-500 underline dark:text-gray-400"
         >
-          In {room.name || 'Group'}
+          In {room.name || 'Herd'}
         </Link>
       )}
       {post.images.length > 0 && (
@@ -851,6 +867,14 @@ function PostItem({
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium">{name}</span>
               {post.via ? <ViaChip via={post.via} /> : null}
+              {post.question ? (
+                <span
+                  data-testid="question-badge"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                >
+                  Question
+                </span>
+              ) : null}
             </span>
             <span className="block text-xs text-gray-500 dark:text-gray-400">
               {isPersonaUserId(post.author) ? 'AI · ' : ''}
@@ -863,6 +887,14 @@ function PostItem({
       ) : (
         <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
           {post.via ? <ViaChip via={post.via} /> : null}
+          {post.question ? (
+            <span
+              data-testid="question-badge"
+              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+            >
+              Question
+            </span>
+          ) : null}
           <span>
             {isPersonaUserId(post.author) ? 'AI · ' : ''}
             {when(post.ts)}
@@ -876,7 +908,7 @@ function PostItem({
           data-testid="post-group-link"
           className="mt-2 block text-sm text-gray-500 underline"
         >
-          In {room.name || 'Group'}
+          In {room.name || 'Herd'}
         </Link>
       )}
       {editing ? (

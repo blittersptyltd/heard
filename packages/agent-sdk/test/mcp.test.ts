@@ -164,7 +164,7 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
       userId: agentUserId,
     })
 
-    roomId = await createGroup(alice.matrix, 'MCP family')
+    roomId = await createGroup(alice.matrix, 'MCP family', { encrypted: true })
     await inviteToGroup(alice.matrix, roomId, agentUserId)
     await alice.waitForMember(roomId, agentUserId)
     await alice.sendText(roomId, 'welcome, agent')

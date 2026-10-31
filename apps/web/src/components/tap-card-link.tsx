@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 /**
  * The stretched link that makes a whole `.tap-card` the tap target. It is empty, so it never
- * nests other controls, and its label names the card ("View profile: Ben", "Open group: Rides").
+ * nests other controls, and its label names the card ("View profile: Ben", "Open herd: Rides").
  */
 export function TapCardLink({ href, label }: { href: string; label: string }) {
   return <Link href={href} aria-label={label} className="tap-card-link" data-testid="card-link" />

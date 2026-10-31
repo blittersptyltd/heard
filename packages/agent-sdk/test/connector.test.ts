@@ -109,7 +109,7 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
       content: { text: string }[]
     }
     expect(JSON.parse(who.content[0]!.text).userId).toBe(userId)
-    roomId = await createGroup(alice.matrix, 'Persistent connector DM')
+    roomId = await createGroup(alice.matrix, 'Persistent connector DM', { encrypted: true })
     await alice.matrix.sendStateEvent(
       roomId,
       'au.heard.group' as never,

@@ -163,7 +163,7 @@ test('group chat activity opens Messages with context; the chat has no Groups pa
   await expect(ann).toHaveURL(/\/messages\//, { timeout: 30_000 })
   await expect(ann.getByTestId('group-chat-heading')).toContainText(name)
   await expect(ann.getByTestId('posts')).toHaveCount(0)
-  await ann.goto('/groups')
+  await ann.goto('/herds')
   await expect(ann.getByText(name)).toHaveCount(0)
   await ann.goto(`/open/${encodeURIComponent(roomId)}`)
   await expect(ann).toHaveURL(/\/messages\//, { timeout: 30_000 })

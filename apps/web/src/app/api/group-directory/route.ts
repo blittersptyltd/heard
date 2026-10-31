@@ -34,7 +34,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         listed: entry.listed,
         join_mode: entry.joinMode,
       })
-      if (error) throw new Error('Could not save group details.')
+      if (error) throw new Error('Could not save herd details.')
     },
     async read(id) {
       const { data, error } = await db
@@ -42,7 +42,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         .select('*')
         .eq('room_id', id)
         .maybeSingle()
-      if (error) throw new Error('Could not read group details.')
+      if (error) throw new Error('Could not read herd details.')
       return data ? fromRow(data) : null
     },
     async search(query, offset) {
@@ -53,7 +53,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         .order('name')
         .order('room_id')
         .range(offset, offset + 23)
-      if (error) throw new Error('Could not load groups.')
+      if (error) throw new Error('Could not load herds.')
       return (data ?? []).map(fromRow)
     },
   }
@@ -79,19 +79,19 @@ export async function GET(req: NextRequest) {
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch {
-    return NextResponse.json({ error: 'Could not load groups.' }, { status: 503 })
+    return NextResponse.json({ error: 'Could not load herds.' }, { status: 503 })
   }
 }
 export async function POST(req: NextRequest) {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   const input = directoryInput.safeParse(await req.json().catch(() => null))
-  if (!input.success) return NextResponse.json({ error: 'Invalid group details.' }, { status: 400 })
+  if (!input.success) return NextResponse.json({ error: 'Invalid herd details.' }, { status: 400 })
   try {
     return NextResponse.json({ entry: await saveDirectory(realDeps(req), me, input.data) })
   } catch {
     return NextResponse.json(
-      { error: 'Could not save. Only the group creator can change its listing.' },
+      { error: 'Could not save. Only the herd creator can change its listing.' },
       { status: 403 },
     )
   }
