@@ -8,6 +8,12 @@ export {
 } from './runtime.js'
 export { commandRuntimeAdapter, httpRuntimeAdapter } from './runtime-adapter.js'
 export { startConnector } from './connector.js'
+export {
+  HERD_DELETED_REASON,
+  isArchivedGroupContent,
+  isArchivedHerd,
+  leaveIfArchived,
+} from './herd-delete.js'
 export { ACTION_CEILINGS, ActionLimits } from './action-limits.js'
 export {
   RoomModes,
