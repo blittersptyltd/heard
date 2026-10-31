@@ -15,6 +15,7 @@ import { agentMarkOf, assertAgentCapacity, isAgentMember, type AgentMark } from 
 import { z } from 'zod'
 import { isGroupChat } from './group-chats.js'
 import { HERD_PROFILE_EVENT_TYPE, herdProfileSchema, type HerdProfile } from './herds.js'
+import { clearHerdUnfollow } from './herd-feed.js'
 
 /** Power level at and above which a member manages the group. The creator is 100. */
 export const ADMIN_POWER_LEVEL = 50
@@ -267,6 +268,9 @@ export async function joinGroupById(
   }
   try {
     await client.joinRoom(roomId)
+    // Joining follows a herd by default, even if it was unfollowed during an earlier membership.
+    if (membership !== KnownMembership.Join)
+      await clearHerdUnfollow(client, roomId).catch(() => undefined)
     return { status: membership === KnownMembership.Join ? 'already' : 'joined', roomId }
   } catch {
     try {
@@ -380,4 +384,6 @@ export async function inviteToGroup(
 export async function leaveGroup(client: MatrixClient, roomId: string): Promise<void> {
   await client.leave(roomId)
   await client.forget(roomId).catch(() => undefined)
+  // Leaving ends the membership follow; forget any unfollow so a later rejoin follows again.
+  await clearHerdUnfollow(client, roomId).catch(() => undefined)
 }
