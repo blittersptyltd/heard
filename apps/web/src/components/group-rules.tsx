@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 import { groupRulesRequest, type GroupRules } from '@/lib/client/group-rules'
 
-/** Rules are onboarding metadata, visible to anyone with the group link. */
+/** Rules are onboarding metadata, visible to anyone with the herd link. */
 export function GroupRulesPanel({
   heard,
   roomId,
@@ -31,7 +31,7 @@ export function GroupRulesPanel({
         onReady?.(next.accepted)
       } catch {
         if (active) {
-          setError('Could not load group rules. Retrying…')
+          setError('Could not load herd rules. Retrying…')
           onReady?.(false)
         }
       }
@@ -67,10 +67,10 @@ export function GroupRulesPanel({
   }
   return (
     <section
-      aria-label="Group rules"
+      aria-label="Herd rules"
       className="mt-4 space-y-3 border-t border-gray-300 pt-4 dark:border-gray-700"
     >
-      <h2 className="font-medium">Group rules</h2>
+      <h2 className="font-medium">Herd rules</h2>
       {!rules ? (
         <p>Loading rules…</p>
       ) : (
@@ -84,7 +84,7 @@ export function GroupRulesPanel({
                   checked={checked}
                   onChange={(e) => setCheckedVersion(e.target.checked ? rules.version : null)}
                 />
-                I accept these group rules
+                I accept these herd rules
               </label>
               <button
                 type="button"
@@ -98,7 +98,7 @@ export function GroupRulesPanel({
           )}
           {rules.canEdit && (
             <details>
-              <summary className="cursor-pointer text-sm underline">Edit group rules</summary>
+              <summary className="cursor-pointer text-sm underline">Edit herd rules</summary>
               <label className="mt-3 block text-sm">
                 Rules (optional)
                 <textarea
@@ -110,8 +110,8 @@ export function GroupRulesPanel({
                 />
               </label>
               <p className="text-xs text-gray-500">
-                Shown before joining to anyone with the group link. Changes require members to
-                accept again before posting.
+                Shown before joining to anyone with the herd link. Changes require members to accept
+                again before posting.
               </p>
               <button
                 type="button"

@@ -91,3 +91,4 @@ export {
   type ReadLinkResult,
   type SharedLink,
 } from './links.js'
+export * from './herds.js'

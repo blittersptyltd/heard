@@ -184,7 +184,7 @@ test('group messaging (desktop): + menu, new group with 2 connections, everyone 
   await ann.screenshot({ path: `${SHOTS}/e2e-desktop-chat.png` })
 
   // It is a Messages chat, not a Groups-area group.
-  await ann.goto('/groups')
+  await ann.goto('/herds')
   await expect(ann.getByText(name)).toHaveCount(0)
 })
 

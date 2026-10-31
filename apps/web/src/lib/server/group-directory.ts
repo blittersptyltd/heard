@@ -26,7 +26,7 @@ export interface DirectoryDeps {
 export async function saveDirectory(deps: DirectoryDeps, user: string, input: unknown) {
   const entry = directoryInput.parse(input)
   if ((await deps.creator(entry.roomId)) !== user)
-    throw new Error('Only the group creator can change its listing.')
+    throw new Error('Only the herd creator can change its listing.')
   await deps.save(entry, user)
   return entry
 }

@@ -21,6 +21,7 @@ import { getProfileRoom, heardGroupState, isValidPost } from './heard-rooms.js'
 import { isGroupChat } from './group-chats.js'
 import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
+import { herdProfileSince, herdRoomPostProblem } from './herds.js'
 import {
   videoInfoSchema,
   imageAttachmentOf,
@@ -71,6 +72,8 @@ export interface HeardPost {
   authorAvatarUrl?: string | null
   /** Original chat event displayed as a card, not editable as a post. */
   legacyMessage?: boolean
+  /** The author asked this as a question (a herd content type). */
+  question?: boolean
 }
 
 export interface PostContent {
@@ -81,6 +84,8 @@ export interface PostContent {
   via?: PostVia
   preview?: LinkPreview
   'm.mentions'?: { user_ids: string[] }
+  /** Set on the original post only; edits keep it. */
+  question?: true
 }
 
 export const MAX_POST_LENGTH = 25_000
@@ -126,6 +131,7 @@ export async function createPost(
   preview?: LinkPreview,
   videos: Attachment[] = [],
   mentions: string[] = [],
+  options: { question?: boolean } = {},
 ): Promise<string> {
   const mentionedUserIds = validMentionUserIds(mentions)
   const content: PostContent = {
@@ -135,7 +141,17 @@ export async function createPost(
     ...(images.length ? { images } : {}),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
     ...(mentionedUserIds.length ? { 'm.mentions': { user_ids: mentionedUserIds } } : {}),
+    ...(options.question ? { question: true as const } : {}),
   }
+  const room = client.getRoom(roomId)
+  const problem =
+    room &&
+    herdRoomPostProblem(
+      room,
+      { body: content.body, images, videos, preview, question: options.question },
+      client.getUserId() ?? '',
+    )
+  if (problem) throw new HerdPostError(problem)
   const { event_id } = await client.sendEvent(
     roomId,
     HEARD_POST_EVENT_TYPE as never,
@@ -171,6 +187,12 @@ export async function editPost(
   const validatedImages = z.array(PREVIEW_IMAGE).max(6).parse(images)
   if (room.hasEncryptionStateEvent() && validatedImages.some((image) => !image.file))
     throw new Error('Private photos must be encrypted.')
+  const problem = herdRoomPostProblem(
+    room,
+    { body: text, images, videos, preview, question: post.question },
+    client.getUserId() ?? '',
+  )
+  if (problem) throw new HerdPostError(problem)
   const content: PostContent = {
     body: text,
     version: 1,
@@ -197,6 +219,9 @@ export async function editPost(
   )
   return event_id
 }
+
+/** The herd's profile refuses this post; the message says why and what it allows. */
+export class HerdPostError extends Error {}
 
 function replacementTarget(event: MatrixEvent): string | undefined {
   const relation = event.getOriginalContent()['m.relates_to']
@@ -297,6 +322,26 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
   }
   const via = viaFromContent(original)
   const preview = linkPreviewSchema.safeParse(content.preview)
+  const question = original.question === true
+  // heard clients refuse posts the herd's profile does not allow; hide any sent around that
+  // (an older or modified client). Posts from before the current profile stay visible.
+  const since = herdProfileSince(room)
+  if (
+    since !== null &&
+    Math.max(event.getTs(), editedAt ?? 0) >= since &&
+    herdRoomPostProblem(
+      room,
+      {
+        body: content.body ?? '',
+        images: content.images,
+        videos: content.videos,
+        preview: preview.success ? preview.data : undefined,
+        question,
+      },
+      event.getSender() ?? '',
+    )
+  )
+    return null
   return {
     roomId: room.roomId,
     eventId: event.getId() ?? '',
@@ -317,6 +362,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     ...(preview.success ? { preview: preview.data } : {}),
     ...(editedAt !== undefined ? { editedAt } : {}),
     mentions: mentionsFromContent(content),
+    ...(question ? { question: true } : {}),
   }
 }
 

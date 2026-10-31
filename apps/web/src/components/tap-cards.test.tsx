@@ -76,24 +76,24 @@ describe('GroupCardView', () => {
     description: 'Weekend rides',
     access: 'Listed · Admin approval',
     href: '/g/%21rides',
-    action: 'Open group',
+    action: 'Open herd',
   }
-  it('opens the group from the whole card with no Open group button and a separate star', () => {
+  it('opens the herd from the whole card with no Open herd button and a separate star', () => {
     const html = renderToStaticMarkup(
       createElement(GroupCardView, { ...base, favourite: false, onFavourite: () => undefined }),
     )
-    expect(cardLink(html)).toEqual({ href: '/g/%21rides', label: 'Open group: Rides' })
+    expect(cardLink(html)).toEqual({ href: '/g/%21rides', label: 'Open herd: Rides' })
     expect(links(html)).toHaveLength(1)
-    expect(html).not.toMatch(/>Open group</)
+    expect(html).not.toMatch(/>Open herd</)
     expect(html).toContain('aria-label="Favourite Rides"')
     expect(html).not.toContain('group-card-hint')
   })
-  it('names the join step quietly for groups you have not joined', () => {
+  it('names the join step quietly for herds you have not joined', () => {
     const html = renderToStaticMarkup(
-      createElement(GroupCardView, { ...base, href: '/g/join/x', action: 'Join group' }),
+      createElement(GroupCardView, { ...base, href: '/g/join/x', action: 'Join herd' }),
     )
-    expect(cardLink(html).label).toBe('Join group: Rides')
-    expect(html).toMatch(/data-testid="group-card-hint"[^>]*>Join group →<\/p>/)
+    expect(cardLink(html).label).toBe('Join herd: Rides')
+    expect(html).toMatch(/data-testid="group-card-hint"[^>]*>Join herd →<\/p>/)
   })
 })
 

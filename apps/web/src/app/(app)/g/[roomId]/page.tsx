@@ -4,6 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
   acceptGroupHistory,
+  herdProfile,
   isGroupChat,
   roomPosts,
   watchRoom,
@@ -19,6 +20,7 @@ import { PostComposer } from '@/components/post-composer'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { GroupRulesPanel } from '@/components/group-rules'
 import { GroupHeader } from '@/components/group-header'
+import { HerdProfileSummary } from '@/components/herd-profile'
 
 export default function GroupPage() {
   const params = useParams<{ roomId: string }>()
@@ -106,7 +108,7 @@ export default function GroupPage() {
       await requireGroupRules(heard, roomId)
       await heard.matrix.joinRoom(roomId)
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : 'Could not join group.')
+      setFailure(e instanceof Error ? e.message : 'Could not join herd.')
     } finally {
       setBusy(false)
     }
@@ -128,7 +130,8 @@ export default function GroupPage() {
             presentation="home"
             leading={
               <GroupHeader
-                name={room?.name ?? 'Group'}
+                name={room?.name ?? 'Herd'}
+                topic={room ? herdProfile(room).topic : undefined}
                 memberCount={membership === 'join' ? (room?.getJoinedMemberCount() ?? null) : null}
                 membersHref={
                   membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
@@ -143,7 +146,7 @@ export default function GroupPage() {
                         onClick={() => void acceptInvite()}
                         className="min-h-11 rounded-full border px-4 disabled:opacity-50"
                       >
-                        Join group
+                        Join herd
                       </button>
                       <button
                         disabled={busy}
@@ -161,18 +164,18 @@ export default function GroupPage() {
                       >
                         Decline
                       </button>
-                      {!ready ? rulesPrompt('Accept the group rules to join.') : null}
+                      {!ready ? rulesPrompt('Accept the herd rules to join.') : null}
                     </div>
                   ) : membership === 'join' ? (
                     ready ? (
                       <CreatePostDialog
                         key={roomId}
-                        context={`${room?.name ?? 'Group'} · Group members`}
+                        context={`${room?.name ?? 'Herd'} · Herd members`}
                       >
                         {(close) => (
                           <PostComposer
                             heard={heard}
-                            audiences={[{ roomId, label: 'Group members' }]}
+                            audiences={[{ roomId, label: 'Herd members' }]}
                             onPosted={close}
                           />
                         )}
@@ -184,9 +187,13 @@ export default function GroupPage() {
                 }
                 about={
                   <>
-                    <p className="mt-1 text-sm text-gray-500">
-                      A private feed for everyone in this group.
-                    </p>
+                    <p className="mt-1 text-sm text-gray-500">A feed for everyone in this herd.</p>
+                    {room ? (
+                      <HerdProfileSummary
+                        profile={herdProfile(room)}
+                        encrypted={room.hasEncryptionStateEvent()}
+                      />
+                    ) : null}
                     <GroupRulesPanel
                       key={roomId}
                       heard={heard}

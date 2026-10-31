@@ -88,7 +88,7 @@ export function GroupCardView({
             {error}
           </p>
         )}
-        {action !== 'Open group' ? (
+        {action !== 'Open herd' ? (
           // Joining is a different step from opening, so say so quietly. The card is the link.
           <p
             aria-hidden="true"
@@ -187,7 +187,7 @@ export function GroupCard({
     room?.currentState.getStateEvents('m.room.avatar', '')?.getContent().url ??
     null
   const photo = !assignedMxc && room ? groupCoverImage(heard.matrix, roomId) : null
-  const name = room?.name || metadata?.name || 'Group'
+  const name = room?.name || metadata?.name || 'Herd'
   const mode = metadata?.joinMode ?? (room ? groupJoinMode(room) : 'approval')
   async function favourite() {
     if (!room) return
@@ -233,9 +233,9 @@ export function GroupCard({
         invitation
           ? 'Review invitation'
           : joined
-            ? 'Open group'
+            ? 'Open herd'
             : mode === 'open'
-              ? 'Join group'
+              ? 'Join herd'
               : 'Request to join'
       }
       favourite={room ? isFavouriteGroup(room) : false}

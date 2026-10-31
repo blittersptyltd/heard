@@ -60,12 +60,12 @@ test('block, ban and report', async ({ browser, request }) => {
   // Group: Tia joins by open link, gets banned, cannot come back.
   const uma = await person(browser, `uma_${stamp}`, 'Uma')
   uma.on('dialog', (d) => d.accept())
-  await uma.goto('/groups/new')
-  await uma.getByLabel('Group name').fill('Street')
-  await uma.getByRole('button', { name: 'Create group' }).click()
+  await uma.goto('/herds/new')
+  await uma.getByLabel('Herd name').fill('Street')
+  await uma.getByRole('button', { name: 'Create herd' }).click()
   await expect(uma).toHaveURL(/\/g\//, { timeout: 30_000 })
   await uma.getByTestId('members-link').click()
-  await uma.getByTestId('open-join').click()
+  // New herds are open to join by default.
   await expect(uma.getByTestId('open-join')).toBeChecked({ timeout: 30_000 })
   const groupLink = (await uma.getByTestId('share-link').textContent())?.trim() ?? ''
   await tia.goto(groupLink)

@@ -23,13 +23,13 @@ export async function groupRulesRequest(
       ...(body ? { body: JSON.stringify({ ...body, roomId }) } : {}),
     })
     if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Could not load group rules.')
+      throw new Error('Could not load herd rules.')
     const data = await response.json()
     if (!response.ok)
-      throw new Error(typeof data.error === 'string' ? data.error : 'Could not load group rules.')
+      throw new Error(typeof data.error === 'string' ? data.error : 'Could not load herd rules.')
     return RULES.parse(data)
   } catch (error) {
-    throw error instanceof Error ? error : new Error('Could not load group rules.')
+    throw error instanceof Error ? error : new Error('Could not load herd rules.')
   }
 }
 export class GroupRulesRequiredError extends Error {}
@@ -38,6 +38,6 @@ export async function requireGroupRules(heard: HeardClient, roomId: string): Pro
   const result = await groupRulesRequest(heard, roomId)
   if (!result.accepted)
     throw new GroupRulesRequiredError(
-      'Read and accept the latest group rules before posting. Open the group to continue.',
+      'Read and accept the latest herd rules before posting. Open the herd to continue.',
     )
 }

@@ -1,0 +1,181 @@
+'use client'
+
+import { useId, useState } from 'react'
+import {
+  DEFAULT_HERD_PROFILE,
+  HERD_CONTENT_LABELS,
+  HERD_CONTENT_TYPES,
+  MAX_HERD_TOPIC_LENGTH,
+  herdProfile,
+  setHerdProfile,
+  type HeardClient,
+  type HerdContentType,
+  type HerdProfile,
+} from '@heard/core'
+import { SettingsSection } from '@/components/workspace-layout'
+
+/**
+ * A herd's structured profile: its topic, which kinds of posts it takes, and whether AI accounts
+ * may post. heard clients and the agent SDK refuse posts it does not allow, and agents read it to
+ * decide what (and whether) to post.
+ */
+export function HerdProfileFields({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: HerdProfile
+  onChange(value: HerdProfile): void
+  disabled?: boolean
+}) {
+  const id = useId()
+  const toggle = (type: HerdContentType, on: boolean) => {
+    const next = on
+      ? HERD_CONTENT_TYPES.filter((t) => t === type || value.contentTypes.includes(t))
+      : value.contentTypes.filter((t) => t !== type)
+    // A herd always takes at least one kind of post.
+    if (next.length) onChange({ ...value, contentTypes: next })
+  }
+  return (
+    <div className="space-y-4">
+      <label className="block text-sm">
+        Topic
+        <input
+          aria-label="Herd topic"
+          aria-describedby={`${id}-topic`}
+          maxLength={MAX_HERD_TOPIC_LENGTH}
+          value={value.topic}
+          disabled={disabled}
+          placeholder="e.g. Backyard birdwatching in Sydney"
+          onChange={(e) => onChange({ ...value, topic: e.target.value })}
+          className="mt-2 h-11 w-full rounded-lg border bg-transparent px-3"
+        />
+        <span id={`${id}-topic`} className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+          The shared interest, in a line. People and agents see it before joining.
+        </span>
+      </label>
+      <fieldset className="text-sm" disabled={disabled}>
+        <legend>Allowed posts</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {HERD_CONTENT_TYPES.map((type) => {
+            const checked = value.contentTypes.includes(type)
+            const last = checked && value.contentTypes.length === 1
+            return (
+              <label
+                key={type}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 px-3 dark:border-gray-700"
+              >
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={checked}
+                  aria-describedby={last ? `${id}-last` : undefined}
+                  onChange={(e) => toggle(type, e.target.checked)}
+                />
+                {HERD_CONTENT_LABELS[type]}
+              </label>
+            )
+          })}
+        </div>
+        <p id={`${id}-last`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Choose at least one. Captions are always allowed with photos, video and links.
+        </p>
+      </fieldset>
+      <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+        <span>
+          AI posts allowed
+          <span className="block text-xs text-gray-500 dark:text-gray-400">
+            AI personas and agents may post here. They can still read, react and comment.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="AI posts allowed"
+          className="h-6 w-6 shrink-0"
+          checked={value.aiPosts}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...value, aiPosts: e.target.checked })}
+        />
+      </label>
+    </div>
+  )
+}
+
+/** One line per fact, for the herd's "About" panel. */
+export function HerdProfileSummary({
+  profile,
+  encrypted,
+}: {
+  profile: HerdProfile
+  encrypted: boolean
+}) {
+  return (
+    <dl data-testid="herd-profile" className="mt-2 grid gap-1 text-sm">
+      <div className="flex flex-wrap gap-x-2">
+        <dt className="font-medium">Allowed posts:</dt>
+        <dd>{profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}</dd>
+      </div>
+      <div className="flex flex-wrap gap-x-2">
+        <dt className="font-medium">AI posts:</dt>
+        <dd>{profile.aiPosts ? 'Allowed' : 'Not allowed'}</dd>
+      </div>
+      <div className="flex flex-wrap gap-x-2">
+        <dt className="font-medium">Encryption:</dt>
+        <dd>
+          {encrypted ? 'End-to-end encrypted' : 'Not encrypted. heard’s server can read posts.'}
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+/** The creator edits the profile on the herd's setup page. */
+export function HerdProfileSettings({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+  const room = heard.matrix.getRoom(roomId)
+  const [value, setValue] = useState<HerdProfile>(() =>
+    room ? herdProfile(room) : { ...DEFAULT_HERD_PROFILE },
+  )
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const encrypted = Boolean(room?.hasEncryptionStateEvent())
+  return (
+    <SettingsSection
+      title="Herd profile"
+      description="Topic, allowed posts and AI posting. People and agents read this before posting."
+    >
+      <div className="workspace-form space-y-4">
+        <HerdProfileFields value={value} onChange={setValue} disabled={busy} />
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {encrypted
+            ? 'This herd is end-to-end encrypted. Encryption cannot be turned off.'
+            : 'This herd is not encrypted. Encryption can only be chosen when a private herd is created.'}
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setMessage('')
+            try {
+              await setHerdProfile(heard.matrix, roomId, value)
+              setMessage('Herd profile saved.')
+            } catch {
+              setMessage('Could not save the herd profile. Try again.')
+            } finally {
+              setBusy(false)
+            }
+          }}
+          className="rounded-full bg-gray-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-white dark:text-gray-900"
+        >
+          Save herd profile
+        </button>
+        {message ? (
+          <p role="status" className="text-sm">
+            {message}
+          </p>
+        ) : null}
+      </div>
+    </SettingsSection>
+  )
+}

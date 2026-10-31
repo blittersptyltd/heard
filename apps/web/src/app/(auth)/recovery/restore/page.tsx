@@ -58,7 +58,7 @@ export default function RecoveryRestorePage() {
     return (
       <AuthShell
         title="Start fresh"
-        intro="This creates a new recovery key. Messages sent before today stay unreadable on this device, forever. Your account and groups are unchanged."
+        intro="This creates a new recovery key. Messages sent before today stay unreadable on this device, forever. Your account, herds and group chats are unchanged."
       >
         <form onSubmit={onStartFresh} className="mt-8 space-y-5" noValidate>
           <Field

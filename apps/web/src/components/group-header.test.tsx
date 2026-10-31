@@ -15,7 +15,7 @@ const base = {
 describe('GroupHeader', () => {
   it('keeps the label, name, members link and Create a post visible', () => {
     const html = renderToStaticMarkup(createElement(GroupHeader, { ...base, open: false }))
-    expect(html).toContain('Shared group')
+    expect(html).toContain('>Herd<')
     expect(html).toContain('data-testid="group-title"')
     expect(html).toContain('The Girls')
     expect(html).toMatch(/data-testid="members-link"[^>]*>4 members</)
@@ -28,7 +28,7 @@ describe('GroupHeader', () => {
     const id = html.match(/aria-controls="([^"]+)"/)?.[1]
     expect(id).toBeTruthy()
     expect(html).toContain('aria-expanded="false"')
-    expect(html).toContain('About this group')
+    expect(html).toContain('About this herd')
     expect(html).toMatch(new RegExp(`id="${id}"[^>]*hidden=""`))
     // Mounted (so the rules panel still loads) but hidden.
     expect(html).toContain('Be kind. No spam.')

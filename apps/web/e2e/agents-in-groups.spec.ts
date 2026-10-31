@@ -33,13 +33,13 @@ test('an agent in a group: added by its manager, badged, blocked by the switch, 
   const agentId = `@agent.pat_${stamp}.helper:localhost`
 
   // Pat creates a group and adds the agent from the members page.
-  await page.goto('/groups/new')
-  await page.getByLabel('Group name').fill('Family')
-  await page.getByRole('button', { name: 'Create group' }).click()
+  await page.goto('/herds/new')
+  await page.getByLabel('Herd name').fill('Family')
+  await page.getByRole('button', { name: 'Create herd' }).click()
   await expect(page).toHaveURL(/\/g\//, { timeout: 30_000 })
   await page.getByTestId('members-link').click()
   await expect(page.getByTestId('my-agents')).toContainText('Helper', { timeout: 30_000 })
-  await page.getByRole('button', { name: 'Add to group' }).click()
+  await page.getByRole('button', { name: 'Add to herd' }).click()
   await expect(page.getByTestId('notice')).toHaveText(/Invited Helper/)
 
   // Lists show only the AI label; who manages it is small print on its profile.

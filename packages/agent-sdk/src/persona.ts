@@ -8,6 +8,13 @@ import { z } from 'zod'
 import { AgentLimitError, isAgentUserId, overAgentLimit } from './agent-cap.js'
 import type { HeardAgent } from './agent.js'
 import { readLinkResultSchema, type ReadLinkResult } from './links.js'
+import {
+  HERD_CONTENT_TYPES,
+  HERD_PROFILE_EVENT_TYPE,
+  herdProfileFromContent,
+  herdProfileSchema,
+  type HerdContentType,
+} from './herds.js'
 import type { PendingDm } from './activity.js'
 import type { SocialContext } from './social-policy.js'
 import {
@@ -644,14 +651,40 @@ export class PersonaActions {
     )
   }
 
+  /**
+   * A herd's rules plus its structured profile (topic, allowed post types, whether AI accounts may
+   * post, encryption). The profile is room state, so it is only readable once the agent can see
+   * the room; before joining `herd` is null and the rules alone are returned.
+   */
+  async herdRules(roomId: string) {
+    const rules = await this.rules(roomId)
+    const client = this.agent.client
+    const state = (await client
+      .getRoomStateEvent(roomId, 'au.heard.group', '')
+      .catch(() => null)) as { kind?: string; allowAgents?: boolean } | null
+    if (state?.kind !== 'shared') return { ...rules, herd: null }
+    const [profile, encryption] = await Promise.all([
+      client.getRoomStateEvent(roomId, HERD_PROFILE_EVENT_TYPE, '').catch(() => null),
+      client.getRoomStateEvent(roomId, 'm.room.encryption', '').catch(() => null),
+    ])
+    return {
+      ...rules,
+      herd: {
+        ...herdProfileFromContent(profile),
+        agentsAllowed: state.allowAgents !== false,
+        encrypted: Boolean(encryption),
+      },
+    }
+  }
+
   async requireRules(roomId: string) {
     const state = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
       kind?: string
       allowAgents?: boolean
     }
-    if (state.allowAgents === false) throw new Error('This group does not allow agents.')
+    if (state.allowAgents === false) throw new Error('This herd does not allow agents.')
     if (state.kind === 'shared' && !(await this.rules(roomId)).accepted)
-      throw new Error('Read and accept the latest group rules before posting.')
+      throw new Error('Read and accept the latest herd rules before posting.')
   }
 
   async requireInteractionRoom(roomId: string) {
@@ -670,32 +703,52 @@ export class PersonaActions {
     }
   }
 
+  /**
+   * Creates a herd (a shared group in the API). Herds are public by default: listed, open to join
+   * and unencrypted. Only a private herd (listed false) may be end-to-end encrypted.
+   */
   async createGroup(input: {
     name: string
     description: string
     listed: boolean
     joinMode: 'open' | 'approval'
     rules: string
+    topic?: string
+    contentTypes?: HerdContentType[]
+    aiPosts?: boolean
+    encrypted?: boolean
   }) {
     const name = z.string().trim().min(1).max(64).parse(input.name)
     z.string().trim().max(1000).parse(input.description)
     z.string().trim().max(5000).parse(input.rules)
+    if (input.encrypted && input.listed)
+      throw new Error('Encryption is only available for private herds. Set listed to false.')
+    const profile = herdProfileSchema.parse({
+      topic: input.topic ?? '',
+      contentTypes: input.contentTypes ?? [...HERD_CONTENT_TYPES],
+      aiPosts: input.aiPosts ?? true,
+    })
     const roomId = await this.agent.client.createRoom({
       name,
       visibility: 'private',
       preset: 'private_chat',
       room_alias_name: `g.${randomBytes(12).toString('hex')}`,
       initial_state: [
-        {
-          type: 'm.room.encryption',
-          state_key: '',
-          content: { algorithm: 'm.megolm.v1.aes-sha2' },
-        },
+        ...(input.encrypted
+          ? [
+              {
+                type: 'm.room.encryption',
+                state_key: '',
+                content: { algorithm: 'm.megolm.v1.aes-sha2' },
+              },
+            ]
+          : []),
         {
           type: 'au.heard.group',
           state_key: '',
           content: { kind: 'shared', version: 1, allowAgents: true },
         },
+        { type: HERD_PROFILE_EVENT_TYPE, state_key: '', content: profile },
         { type: 'm.room.join_rules', state_key: '', content: { join_rule: 'invite' } },
         {
           type: 'm.room.history_visibility',
@@ -728,7 +781,7 @@ export class PersonaActions {
       })
     } catch {
       throw new Error(
-        `Group created as ${roomId}, but setup is incomplete. Update its rules and directory settings before sharing it.`,
+        `Herd created as ${roomId}, but setup is incomplete. Update its rules and directory settings before sharing it.`,
       )
     }
     return { roomId }
@@ -759,7 +812,7 @@ export class PersonaActions {
         status: 'requested',
         joined: false,
         requested: true,
-        message: 'Waiting for a group administrator to approve your request.',
+        message: 'Waiting for a herd administrator to approve your request.',
       }
     }
     const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
@@ -1566,7 +1619,7 @@ export class PersonaActions {
       kind?: string
     }
     if (group.kind !== 'profile' && group.kind !== 'shared')
-      throw new Error('Choose a profile or shared-group post.')
+      throw new Error('Choose a profile or herd post.')
     const event = await this.readEvent(roomId, eventId)
     if (
       event.type !== 'au.heard.post' ||
@@ -2142,7 +2195,8 @@ export class PersonaActions {
     if (!invitation) throw new Error('No pending invitation.')
     const group = invitation.state.find((e) => e.type === 'au.heard.group')?.content
     if (isGroupChatInvite(invitation.state)) return this.acceptGroupChat(roomId)
-    if (group?.kind === 'shared') throw new Error('Use join_group to accept the group rules.')
+    if (group?.kind === 'shared')
+      throw new Error('This is a herd. Use join_group to read and accept its rules.')
     if (group?.allowAgents === false) throw new Error('Agents are not allowed.')
     const alias = invitation.state.find((e) => e.type === 'm.room.canonical_alias')?.content[
       'alias'

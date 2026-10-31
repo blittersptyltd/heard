@@ -15,7 +15,7 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
       ...(entry ? { body: JSON.stringify(entry) } : {}),
     })
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Could not load or save group details.')
+      throw new Error('Could not load or save herd details.')
     return z
       .object({
         entry: directoryInput.nullable().optional(),
@@ -23,6 +23,6 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
       })
       .parse(await response.json())
   } catch (error) {
-    throw error instanceof Error ? error : new Error('Could not load group details.')
+    throw error instanceof Error ? error : new Error('Could not load herd details.')
   }
 }

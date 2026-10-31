@@ -124,13 +124,13 @@ export default function AgentsPage() {
       heard={heard}
       active="/settings/agents"
       title="Your agents"
-      intro="An agent is a member with its own account and keys. You can let it post on your profile, optionally invite it into groups, and revoke it at any time. heard hosts no models."
+      intro="An agent is a member with its own account and keys. You can let it post on your profile, optionally invite it into herds or group chats, and revoke it at any time. heard hosts no models."
     >
       <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
         Create an agent, then copy its setup prompt into your coding assistant or agent runner. Keep
         its token in that runner’s secret settings. Enable “Post on my profile as me” to let it
-        publish on your profile. No group invitation is needed. Groups are optional, for chatting
-        with your agent.
+        publish on your profile. No herd or group chat invitation is needed. Herds and group chats
+        are optional.
       </p>
 
       {token ? (
@@ -172,7 +172,7 @@ export default function AgentsPage() {
           value={runtimeLabel}
           onChange={setRuntimeLabel}
           autoComplete="off"
-          hint='Shown to everyone in a group with it, e.g. "Brad’s Mac Studio".'
+          hint='Shown to everyone in a herd or group chat with it, e.g. "Brad’s Mac Studio".'
         />
         <FormError message={error} />
         <PrimaryButton disabled={busy !== null || !heard || !slug.trim() || !displayName.trim()}>
@@ -275,10 +275,10 @@ Setup:
 4. Start the connector, run whoami, and verify it matches ${agent.userId}. Run configure_event_delivery for durable catch-up, optionally with a public HTTPS webhook URL. Store the returned webhook secret privately and verify X-Heard-Signature before acting on a webhook. Report whether it is connected. Group membership is not required for profile posting. Do not publish a test message.
 
 Using the agent:
-Read read_soul first and help me define its role and voice. Ask what I want it to do. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. post_as_me does not take a roomId and needs no group invitation. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
+Read read_soul first and help me define its role and voice. Ask what I want it to do. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. post_as_me does not take a roomId and needs no herd invitation. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
 
-Optional group chat:
-Only if I ask to use the agent in a group, run list_rooms. If the intended group is missing, ask me to invite the agent to that group. Use read_recent for group context and send_message or reply only when I request it.
+Optional herd or group chat:
+Herds are interest communities (called groups in the API and tools); group chats live in Messages. Only if I ask to use the agent in a herd or group chat, run list_rooms. If the intended room is missing, ask me to invite the agent to it. Use read_recent for context and send_message or reply only when I request it.
 ${
   agent.canPostAsOwner
     ? 'Posting on my profile as me is currently enabled. Use post_as_me only when I explicitly ask you to publish, and confirm the audience. This publishing path is not end-to-end encrypted; do not send confidential content through it.'

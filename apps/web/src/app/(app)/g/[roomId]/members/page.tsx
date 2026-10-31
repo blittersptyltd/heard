@@ -40,6 +40,7 @@ import {
   resolveInviteTarget,
 } from '@/lib/client/group-invite'
 import { GroupDirectorySettings } from '@/components/group-directory-settings'
+import { HerdProfileSettings } from '@/components/herd-profile'
 import { PersonRow } from '@/components/person'
 import { ShareLink } from '@/components/share-link'
 import { AgentBadge } from '@/components/agent-badge'
@@ -71,8 +72,8 @@ export default function GroupMembersPage() {
   const room = heard?.matrix.getRoom(roomId) ?? null
   if (!heard || !room)
     return (
-      <SettingsShell heard={heard} title="Group setup">
-        <p role="status">Loading group…</p>
+      <SettingsShell heard={heard} title="Herd setup">
+        <p role="status">Loading herd…</p>
       </SettingsShell>
     )
 
@@ -107,9 +108,9 @@ export default function GroupMembersPage() {
       setNotice(
         explain?.(err) ??
           (err instanceof AgentsNotAllowedError
-            ? 'This group does not allow agents.'
+            ? 'This herd does not allow agents.'
             : err instanceof AgentLimitError
-              ? `This group already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`
+              ? `This herd already has ${MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent before adding another.`
               : 'That did not work. Try again.'),
       )
     } finally {
@@ -146,7 +147,7 @@ export default function GroupMembersPage() {
 
   function invitedNotice(userId: string, name: string): string {
     return isPersonaUserId(userId)
-      ? `Invited ${name}. They join once they accept the group rules.`
+      ? `Invited ${name}. They join once they accept the herd rules.`
       : `Invited ${name}`
   }
 
@@ -169,13 +170,13 @@ export default function GroupMembersPage() {
     <SettingsShell
       heard={heard}
       title={<span data-testid="group-name">{room.name}</span>}
-      intro="Manage this group’s details, invitations, agents and members."
+      intro="Manage this herd’s details, invitations, agents and members."
       leading={
         <Link
           href={`/g/${encodeURIComponent(roomId)}`}
           className="mb-2 inline-flex min-h-11 items-center self-start text-sm text-gray-500"
         >
-          ← Back to group
+          ← Back to herd
         </Link>
       }
     >
@@ -186,20 +187,21 @@ export default function GroupMembersPage() {
       ) : null}
 
       {isCreator && <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} />}
+      {isCreator && <HerdProfileSettings heard={heard} roomId={roomId} />}
       {isAdmin && !isCreator ? (
-        <SettingsSection title="Group name" description="Choose the name members see.">
+        <SettingsSection title="Herd name" description="Choose the name members see.">
           {name === null ? (
             <button
               type="button"
               onClick={() => setName(room.name)}
               className="min-h-11 rounded-full border px-4"
             >
-              Rename group
+              Rename herd
             </button>
           ) : (
             <form onSubmit={onRename} className="workspace-form flex flex-col gap-3 sm:flex-row">
               <input
-                aria-label="Group name"
+                aria-label="Herd name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base dark:border-gray-700 dark:bg-gray-900"
@@ -276,7 +278,7 @@ export default function GroupMembersPage() {
 
       <SettingsSection
         title="Agents"
-        description="Choose whether AI assistants can participate in this group."
+        description="Choose whether AI assistants can participate in this herd."
       >
         {isAdmin ? (
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -290,16 +292,16 @@ export default function GroupMembersPage() {
               }
               className="h-5 w-5"
             />
-            Allow agents in this group
+            Allow agents in this herd
           </label>
         ) : (
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {allowsAgents ? 'Agents are allowed here.' : 'This group does not allow agents.'}
+            {allowsAgents ? 'Agents are allowed here.' : 'This herd does not allow agents.'}
           </p>
         )}
         {allowsAgents && agentsFull ? (
           <p data-testid="agent-limit" className="text-sm text-gray-500 dark:text-gray-400">
-            This group has {MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent to add
+            This herd has {MAX_AGENTS_PER_GROUP} agents, the maximum. Remove an agent to add
             another.
           </p>
         ) : null}
@@ -326,7 +328,7 @@ export default function GroupMembersPage() {
                   }
                   className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
                 >
-                  Add to group
+                  Add to herd
                 </button>
               </PersonRow>
             ))}
@@ -433,7 +435,7 @@ export default function GroupMembersPage() {
                         m.userId,
                         () => removeGroupMember(heard.matrix, roomId, m.userId),
                         m.isAgent
-                          ? 'Agent removed. Its manager can see that in the group.'
+                          ? 'Agent removed. Its manager can see that in the herd.'
                           : undefined,
                       )
                     }
@@ -468,7 +470,7 @@ export default function GroupMembersPage() {
       </SettingsSection>
 
       {isAdmin && bannedFromGroup(heard.matrix, roomId).length > 0 ? (
-        <SettingsSection title="Banned" description="People who cannot rejoin this group.">
+        <SettingsSection title="Banned" description="People who cannot rejoin this herd.">
           <ul data-testid="banned" className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
             {bannedFromGroup(heard.matrix, roomId).map((b) => (
               <PersonRow
@@ -495,14 +497,14 @@ export default function GroupMembersPage() {
       ) : null}
 
       <SettingsSection
-        title="Leave group"
-        description="You will stop receiving this group’s posts and messages."
+        title="Leave herd"
+        description="You will stop receiving this herd’s posts and messages."
       >
         <button
           type="button"
           disabled={busy === 'leave'}
           onClick={() => {
-            if (!window.confirm('Leave this group? You will stop receiving its messages.')) return
+            if (!window.confirm('Leave this herd? You will stop receiving its posts.')) return
             run('leave', async () => {
               await leaveGroup(heard.matrix, roomId)
               router.replace('/home')
@@ -510,7 +512,7 @@ export default function GroupMembersPage() {
           }}
           className="h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800"
         >
-          Leave group
+          Leave herd
         </button>
       </SettingsSection>
     </SettingsShell>

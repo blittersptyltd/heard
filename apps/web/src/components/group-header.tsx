@@ -4,13 +4,14 @@ import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
 
 /**
- * The compact card at the top of a shared group: label, name, member count and the main
- * action stay visible; description, rules and other details sit in one "About this group"
- * disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
+ * The compact card at the top of a herd (a shared group in the API): label, name, topic, member
+ * count and the main action stay visible; description, rules and other details sit in one
+ * "About this herd" disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
  * keeps loading and reporting whether the viewer may post.
  */
 export function GroupHeader({
   name,
+  topic,
   memberCount,
   membersHref,
   action,
@@ -19,6 +20,7 @@ export function GroupHeader({
   onOpenChange,
 }: {
   name: string
+  topic?: string
   memberCount: number | null
   membersHref: string | null
   action?: ReactNode
@@ -28,13 +30,18 @@ export function GroupHeader({
 }) {
   const aboutId = useId()
   return (
-    <section className="home-controls group-header" aria-label="Group information">
+    <section className="home-controls group-header" aria-label="Herd information">
       <div className="group-header-row">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-widest text-gray-500">Shared group</p>
+          <p className="text-xs uppercase tracking-widest text-gray-500">Herd</p>
           <h1 data-testid="group-title" className="mt-1 break-words text-2xl font-semibold">
             {name}
           </h1>
+          {topic ? (
+            <p data-testid="herd-topic" className="mt-1 text-sm break-words">
+              {topic}
+            </p>
+          ) : null}
           {membersHref && memberCount !== null ? (
             <Link
               href={membersHref}
@@ -55,7 +62,7 @@ export function GroupHeader({
         onClick={() => onOpenChange(!open)}
         className="group-header-toggle"
       >
-        <span>About this group</span>
+        <span>About this herd</span>
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"
@@ -74,7 +81,7 @@ export function GroupHeader({
       <div
         id={aboutId}
         role="region"
-        aria-label="About this group"
+        aria-label="About this herd"
         data-testid="group-about"
         hidden={!open}
       >
