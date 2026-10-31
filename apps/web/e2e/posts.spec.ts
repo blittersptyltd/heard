@@ -372,7 +372,7 @@ test('home shows only posts, opens composing from the profile card, and scrolls 
   await cog.click()
   await expect(page).toHaveURL(/\/operator$/)
   await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('This area is for heard operators.')).toBeVisible()
 })
 
 test('link previews load automatically, stay separated and survive encrypted reload', async ({
