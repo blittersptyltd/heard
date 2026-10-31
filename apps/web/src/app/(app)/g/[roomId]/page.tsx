@@ -139,7 +139,9 @@ export default function GroupPage() {
           name={deletion?.name ?? room?.name ?? null}
           by={
             deletion
-              ? (heard.matrix.getUser(deletion.by)?.displayName ?? localpart(deletion.by))
+              ? (deletion.byName ??
+                heard.matrix.getUser(deletion.by)?.displayName ??
+                localpart(deletion.by))
               : null
           }
         />

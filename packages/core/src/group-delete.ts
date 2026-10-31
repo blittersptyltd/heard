@@ -25,8 +25,9 @@ export const MAX_DELETED_GROUP_NOTICES = 50
 export interface DeletedGroupNotice {
   roomId: string
   name: string
-  /** Who deleted it. */
+  /** Who deleted it, and their display name in the herd at the time. */
   by: string
+  byName?: string
   ts: number
 }
 
@@ -155,8 +156,9 @@ export async function deleteGroup(
   }
   // 5. Leave, and clean up our own favourites and follows for it.
   await client.deleteRoomTag(roomId, 'm.favourite').catch(() => undefined)
+  // Not forgotten: a forgotten room's leave never reaches this device's stored sync state, so a
+  // reload would show the herd as still joined. The left room is hidden everywhere anyway.
   await client.leave(roomId)
-  await client.forget(roomId).catch(() => undefined)
   await forgetHerdFollow(client, roomId).catch(() => undefined)
   return result
 }
@@ -169,13 +171,21 @@ export function deletedGroupNotice(room: Room, me: string): DeletedGroupNotice |
   if (!event || !by || by === me) return null
   if (event.getContent<{ reason?: string }>().reason !== GROUP_DELETED_REASON) return null
   if (heardGroupState(room)?.kind !== 'shared') return null
-  return { roomId: room.roomId, name: room.name || 'A herd', by, ts: event.getTs() }
+  const byName = room.getMember(by)?.rawDisplayName
+  return {
+    roomId: room.roomId,
+    name: room.name || 'A herd',
+    by,
+    ...(byName && byName !== by ? { byName: byName.slice(0, 255) } : {}),
+    ts: event.getTs(),
+  }
 }
 
 const noticeSchema = z.object({
   roomId: z.string().regex(/^![^:]+:.+$/),
   name: z.string().max(255),
   by: z.string().max(255),
+  byName: z.string().max(255).optional(),
   ts: z.number(),
 })
 const noticesSchema = z.object({ groups: z.array(z.unknown()).catch([]) }).catch({ groups: [] })
