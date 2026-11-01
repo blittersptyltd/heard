@@ -83,14 +83,15 @@ describe('Herds navigation separation', () => {
       createElement(HerdsNavigation, {
         filter: 'liked',
         onSelect: () => {},
-        onSearch: () => {},
+        onBrowse: () => {},
         onShuffle: () => {},
-        browse: null,
+        browseOpen: false,
       }),
     )
     expect(html).toContain('role="tablist"')
     expect(html).toMatch(/data-testid="view-tab-liked" aria-selected="true"/)
-    expect(html).toContain('Search herd names')
-    expect(html).toContain('Find and manage herds')
+    expect(html).not.toContain('role="search"')
+    expect(html).toContain('Browse herds')
+    expect(html).toContain('aria-expanded="false"')
   })
 })
