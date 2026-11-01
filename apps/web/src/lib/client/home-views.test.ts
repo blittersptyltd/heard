@@ -49,10 +49,10 @@ describe('Home views', () => {
     expect(homeSwipe('following', 'left')).toBe('connections')
     expect(homeSwipe('connections', 'left')).toBeNull()
   })
-  it('swipe right goes back one view; on Main feed it opens You', () => {
+  it('swipe right goes back one view and stops at Main feed', () => {
     expect(homeSwipe('connections', 'right')).toBe('following')
     expect(homeSwipe('following', 'right')).toBe('main')
-    expect(homeSwipe('main', 'right')).toBe('you')
+    expect(homeSwipe('main', 'right')).toBeNull()
   })
   it('Main feed shows everything', () => {
     expect(homeViewPosts(posts, 'main', me, audienceOf).map((p) => p.eventId)).toEqual([

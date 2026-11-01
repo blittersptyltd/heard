@@ -76,21 +76,12 @@ describe('AppHeader avatar', () => {
   beforeEach(() => {
     media.phone = false
   })
-  it('opens You on Home and Herds on phones', () => {
-    media.phone = true
-    const html = renderToStaticMarkup(
-      <AppHeader heard={null} profile={profile} operator={false} onYou={() => undefined} />,
-    )
-    expect(html).toContain('data-testid="you-button"')
-    expect(html).toContain('aria-haspopup="dialog"')
-    expect(html).not.toContain('aria-label="Your profile"')
-  })
-  it('links to your profile page on desktop, even on Home and Herds', () => {
-    const html = renderToStaticMarkup(
-      <AppHeader heard={null} profile={profile} operator={false} onYou={() => undefined} />,
-    )
+  it.each([true, false])('links the avatar to the profile on phone=%s', (phone) => {
+    media.phone = phone
+    const html = renderToStaticMarkup(<AppHeader heard={null} profile={profile} operator={false} />)
     expect(html).not.toContain('data-testid="you-button"')
     expect(html).toContain('aria-label="Your profile"')
+    expect(html).toContain('href="/u/braddown"')
   })
   it('links to your profile elsewhere', () => {
     media.phone = true

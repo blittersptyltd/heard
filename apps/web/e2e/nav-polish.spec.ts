@@ -1,9 +1,10 @@
+import { openProfileComposer } from './posting'
 import { devices, expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 
 /**
- * BLI-1775: Home posts with a plain Post button (no fake text field), the avatar opens the You
- * panel on phones only (desktop goes to your profile page), and the main nav's active pill.
+ * BLI-1775: Desktop Home has a plain Post button; all avatars navigate to the profile.
+ * Mobile posting lives in the profile card, leaving the feed unobstructed.
  * Screenshots go to HEARD_SHOTS_DIR when set (before/after shots for the PR).
  */
 const AFTER = process.env.HEARD_SHOTS_PHASE !== 'before'
@@ -45,7 +46,9 @@ const LONG =
   'Today I choose the end result of being at peace and loving my home and my family. I choose that everything I have and everything I experience is through my own creative power.'
 
 async function post(page: Page, text: string, photo = false): Promise<void> {
-  await page.getByTestId('home-post').click()
+  const homePost = page.getByTestId('home-post')
+  if (await homePost.isVisible()) await homePost.click()
+  else await openProfileComposer(page)
   const dialog = page.getByRole('dialog', { name: 'Create a post' })
   await expect(dialog).toBeVisible()
   if (photo) {
@@ -69,6 +72,7 @@ async function post(page: Page, text: string, photo = false): Promise<void> {
   ).toBeVisible({
     timeout: 30_000,
   })
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
 }
 
 async function seed(page: Page, stamp: string) {
@@ -132,17 +136,12 @@ test.describe('desktop', () => {
   })
 })
 
-test('Phone: floating Post button; avatar and swipe right open a clean You panel', async ({
-  page,
-}) => {
+test('Phone: unobstructed feed; avatar opens profile card and full posts', async ({ page }) => {
   const stamp = Date.now().toString(36)
   await join(page, `navpolish_p_${stamp}`, 'Phone Tester')
   const button = page.getByTestId('home-post')
-  await expect(button).toBeInViewport()
-  if (AFTER) {
-    await expect(button).toHaveAccessibleName('New post')
-    await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
-  }
+  await expect(button).toBeHidden()
+  await expect(page.getByTestId('view-title')).toHaveText('Main feed')
   await seed(page, stamp)
   await shot(page, 'iphone-home')
   const vp = page.viewportSize()!
@@ -155,29 +154,11 @@ test('Phone: floating Post button; avatar and swipe right open a clean You panel
     expect(pill).toBe(30)
   }
 
-  await page.getByTestId('you-button').click()
-  const you = page.getByRole('dialog', { name: 'You' })
-  await expect(you).toBeVisible()
-  await page.waitForTimeout(400)
-  await shot(page, 'iphone-you-panel')
-  if (AFTER) {
-    // Latest posts are links to the post on your profile, each a tidy two-line preview.
-    const latest = you.getByTestId('you-post-link')
-    await expect(latest).toHaveCount(3)
-    await expect(latest.first()).toHaveAttribute('href', /\/u\/navpolish_p_.*\?post=/)
-    await expect(you.getByTestId('you-see-all')).toHaveAttribute('href', /\/u\/navpolish_p_/)
-    for (const link of await latest.all()) {
-      const { clipped, overflow } = await link.evaluate((el) => {
-        const text = el.querySelector('[data-testid="you-post-text"]') as HTMLElement | null
-        if (!text) return { clipped: true, overflow: false }
-        const box = text.getBoundingClientRect()
-        const row = el.getBoundingClientRect()
-        return { clipped: true, overflow: box.bottom > row.bottom + 0.5 }
-      })
-      expect(clipped).toBe(true)
-      expect(overflow).toBe(false)
-    }
-    await latest.first().click()
-    await expect(page).toHaveURL(/\/u\/navpolish_p_.*\?post=/)
-  }
+  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await expect(page).toHaveURL(/\/u\/navpolish_p_/)
+  await expect(page.getByTestId('profile-tile')).toContainText('Phone Tester')
+  await expect(page.getByTestId('create-post')).toHaveText('Post')
+  await expect(page.getByTestId('post')).toHaveCount(3)
+  await expect(page.getByRole('dialog', { name: 'You' })).toHaveCount(0)
+  await shot(page, 'iphone-profile')
 })

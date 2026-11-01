@@ -338,7 +338,7 @@ export default function ProfilePage() {
         }
       >
         {relation === 'self' && heard?.profileRoomId && (
-          <CreatePostDialog context="Your profile">
+          <CreatePostDialog context="Your profile" label="Post">
             {(close) => (
               <PostComposer heard={heard} audiences={ownAudiences(heard)} onPosted={close} />
             )}

@@ -1,3 +1,4 @@
+import { openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 
@@ -102,15 +103,12 @@ test('the feed renders a page of cards at a time and downloads photos only near 
     })
       .png()
       .toBuffer()
-    await page.getByTestId('home-post').click()
+    await openProfileComposer(page)
     await page
       .getByTestId('post-photo-input')
       .setInputFiles({ name: `p${i}.png`, mimeType: 'image/png', buffer })
     await page.getByLabel('Share something').fill(`Page post ${i} ${stamp}`)
-    await page.getByRole('button', { name: 'Post', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible({
-      timeout: 30_000,
-    })
+    await publishAndViewHome(page)
   }
 
   // Photos are fetched, decrypted and cached on this device, so count what each card has

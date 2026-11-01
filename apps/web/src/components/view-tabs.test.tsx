@@ -23,6 +23,9 @@ describe('ViewTabs', () => {
   it('is not a swipe start (the tabs are the tap equivalent)', () => {
     expect(html).toContain('data-swipe-ignore=""')
   })
+  it('shows the active filter beside the dots', () => {
+    expect(html).toContain('data-testid="view-title">People I follow</span>')
+  })
   it('announces the view and its position', () => {
     expect(html).toContain('aria-live="polite"')
     expect(html).toContain('People I follow, 2 of 3')

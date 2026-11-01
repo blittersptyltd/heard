@@ -20,12 +20,12 @@ export function isHomeView(value: unknown): value is HomeView {
 
 /**
  * What a swipe does on Home. Left moves to the next view and stops at My connections (no wrap).
- * Right goes back one view; on Main feed it opens the You panel.
+ * Right goes back one view and stops at Main feed.
  */
-export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeView | 'you' | null {
+export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeView | null {
   const index = HOME_VIEWS.indexOf(view)
   if (direction === 'left') return HOME_VIEWS[index + 1] ?? null
-  return index === 0 ? 'you' : HOME_VIEWS[index - 1]!
+  return HOME_VIEWS[index - 1] ?? null
 }
 
 export type RoomAudience = 'everyone' | 'connections' | null

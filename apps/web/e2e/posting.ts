@@ -1,17 +1,8 @@
 import { expect, type Page } from '@playwright/test'
 
-/**
- * Opens your own profile page. On Home and Herds on phones the avatar opens the You panel, which
- * links to the profile; on desktop and other pages the avatar is the link.
- */
+/** The avatar opens the full profile on every screen size. */
 export async function openOwnProfile(page: Page): Promise<void> {
-  const you = page.getByTestId('you-button')
-  if (await you.isVisible()) {
-    await you.click()
-    await page.getByTestId('you-profile-link').click()
-  } else {
-    await page.getByRole('link', { name: 'Your profile', exact: true }).click()
-  }
+  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
   await expect(page).toHaveURL(/\/u\//)
 }
 

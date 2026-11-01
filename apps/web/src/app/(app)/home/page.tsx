@@ -16,7 +16,6 @@ import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ViewTabs } from '@/components/view-tabs'
 import { FeedSkeleton } from '@/components/feed-loading'
-import { YouPanel } from '@/components/you-panel'
 import { ownAudiences } from '@/lib/client/audiences'
 import {
   HOME_VIEWS,
@@ -46,7 +45,6 @@ export default function HomePage() {
   })
   // Which way the last change went, for the slide (none with reduced motion).
   const [entered, setEntered] = useState<FeedSwipeDirection | null>(null)
-  const [youOpen, setYouOpen] = useState(false)
   const phone = useMediaQuery(SWIPE_QUERY)
 
   const setView = (next: HomeView, from: FeedSwipeDirection | null = null) => {
@@ -56,11 +54,10 @@ export default function HomePage() {
     writeStored(HOME_VIEW_STORAGE_KEY, next)
   }
   const swipe = useFeedSwipe({
-    enabled: phone && !youOpen,
+    enabled: phone,
     onSwipe: (direction) => {
       const next = homeSwipe(view, direction)
-      if (next === 'you') setYouOpen(true)
-      else if (next) setView(next, direction)
+      if (next) setView(next, direction)
     },
   })
   const shown = useMemo(
@@ -108,7 +105,7 @@ export default function HomePage() {
 
   return (
     <main className="home-shell">
-      <AppHeader heard={heard} profile={profile} onYou={() => setYouOpen(true)} />
+      <AppHeader heard={heard} profile={profile} />
       <UnverifiedDeviceBanner heard={heard} />
       <BlockedNotices heard={heard} />
       <p data-testid="sync-state" className="sr-only">
@@ -127,9 +124,7 @@ export default function HomePage() {
           onSelect={(next) => setView(next)}
           testId="home-view-tabs"
         />
-        {/* Posting never needs a swipe or a scroll: a Post button beside the tabs on desktop, and
-            floating above the bottom bar on phones (as on X, Threads and Bluesky). Just a button:
-            the composer is the modal, so nothing here looks like a field you can type in. */}
+        {/* Mobile posting lives on your profile; desktop keeps its tab-row action. */}
         {heard?.profileRoomId ? (
           <CreatePostDialog
             context="Your profile"
@@ -185,14 +180,6 @@ export default function HomePage() {
           </div>
         )}
       </div>
-      {/* You is a phone panel (swipe right on Main feed, or the avatar). Desktop's avatar is a link
-          to your profile page, so the panel never shows there, even after a resize. */}
-      <YouPanel
-        heard={heard}
-        profile={profile}
-        open={phone && youOpen}
-        onClose={() => setYouOpen(false)}
-      />
     </main>
   )
 }

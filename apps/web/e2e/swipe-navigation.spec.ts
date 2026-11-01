@@ -131,7 +131,7 @@ async function photos() {
   ]
 }
 
-test('Home: dots only on phones; swipe right from mid-screen (even on photos) opens You', async ({
+test('Home: labelled filters, bounded swipes and avatar navigation to profile posting', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
@@ -140,56 +140,43 @@ test('Home: dots only on phones; swipe right from mid-screen (even on photos) op
   const tabs = page.getByRole('tablist', { name: 'Home views' })
   const dots = page.getByTestId('home-view-tabs').locator('.view-dots')
 
-  // Phones: the dots are the only visible cue; the tabs are there for screen readers only.
+  // Phones: title and dots identify the filter; tabs remain keyboard accessible.
   await expect(dots).toBeVisible()
   await expect(tabs).toHaveCount(1)
   expect((await tabs.boundingBox())!.width).toBeLessThanOrEqual(1)
   await expect(selected(page)).toHaveText('Main feed')
   await expect(announced(page)).toHaveText('Main feed, 1 of 3')
 
-  // A photo post, so most of the screen is a carousel (as in Brad's feed).
-  const post = page.getByTestId('home-post')
-  await expect(post).toBeInViewport()
-  // Just a button (no text field look-alike); it opens the Create a post modal.
-  await expect(post).toHaveAccessibleName('New post')
-  await expect(post).toHaveText('Post')
-  await post.click()
+  await expect(page.getByTestId('view-title')).toHaveText('Main feed')
+  await expect(page.getByTestId('home-post')).toBeHidden()
+  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
+  await expect(page.getByTestId('create-post')).toHaveText('Post')
+  await page.getByTestId('create-post').click()
   await page.getByTestId('post-photo-input').setInputFiles(await photos())
   await page.getByLabel('Share something').fill(`Swipe post ${stamp}`)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
+  await expect(page.getByTestId('posts')).toContainText(`Swipe post ${stamp}`)
+  await shot(page, 'profile-posts')
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected')
   const card = page.getByTestId('post').filter({ hasText: `Swipe post ${stamp}` })
   await expect(card.getByTestId('image-carousel-count')).toHaveText('1 / 2', { timeout: 30_000 })
   await shot(page, 'home-main')
 
-  // Swipe right from the middle of the screen, starting on the first photo: You opens.
+  // Right swipes on Main feed never open a drawer or leave the feed.
   const carousel = card.getByTestId('image-carousel')
   const photoBox = (await carousel.boundingBox())!
   const mid = { x: 195, y: photoBox.y + Math.min(photoBox.height / 2, 200) }
   await drag(page, mid, { x: 345, y: mid.y + 8 })
   const you = page.getByRole('dialog', { name: 'You' })
-  await expect(you).toBeVisible()
-  await expect(you.getByTestId('you-name')).toHaveText('Swipe tester')
-  await expect(you.getByTestId('you-new-post')).toBeVisible()
-  await expect(you.getByTestId('you-posts')).toContainText(`Swipe post ${stamp}`)
-  await expect(you.getByTestId('you-settings-link')).toHaveAttribute('href', '/settings')
-  await expect(you.getByTestId('you-profile-link')).toHaveAttribute('href', `/u/swipe_${stamp}`)
-  await expect(you.getByTestId('you-operations-link')).toHaveCount(0)
-  await page.waitForTimeout(400) // the sheet slides in
-  await shot(page, 'you-panel')
-  await page.keyboard.press('Escape')
-  await expect(you).not.toBeVisible()
-
-  // Swipe right from mid-screen on a plain part of the feed: You again.
+  await expect(you).toHaveCount(0)
+  await expect(selected(page)).toHaveText('Main feed')
   const box = (await feed.boundingBox())!
-  // The post's author row, above the photos.
   const plainY = Math.max(box.y + 10, (await card.boundingBox())!.y + 24)
   await drag(page, { x: 150, y: plainY }, { x: 330, y: plainY + 6 })
-  await expect(you).toBeVisible()
-  // A left swipe inside the panel closes it.
-  await page.waitForTimeout(400)
-  await drag(page, { x: 300, y: 500 }, { x: 60, y: 505 })
-  await expect(you).not.toBeVisible()
+  await expect(selected(page)).toHaveText('Main feed')
 
   // On the second photo a right swipe belongs to the photos, not the page.
   await card.getByRole('button', { name: 'Next photo', exact: true }).click()
@@ -225,13 +212,12 @@ test('Home: dots only on phones; swipe right from mid-screen (even on photos) op
   await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Main feed')
 
-  // The avatar opens You from any view.
+  // The profile is a normal route from every filter, not a drawer.
   await pick(page, 'connections')
+  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
   await expect(selected(page)).toHaveText('My connections')
-  await page.getByTestId('you-button').click()
-  await expect(you).toBeVisible()
-  await you.getByRole('button', { name: 'Close' }).click()
-  await expect(you).not.toBeVisible()
 
   // Not swipes: from the 24 px edges, mostly vertical, or too short.
   const y = box.y + 120
@@ -256,10 +242,6 @@ test('Home: dots only on phones; swipe right from mid-screen (even on photos) op
   await page.getByTestId('view-tab-main').blur()
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot(page, 'home-main-dark')
-  await page.getByTestId('you-button').click()
-  await page.waitForTimeout(400)
-  await shot(page, 'you-panel-dark')
-  await page.keyboard.press('Escape')
   await page.emulateMedia({ colorScheme: 'light' })
 
   // Desktop is unchanged: visible tabs and the view note, no swipes.
@@ -390,10 +372,11 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
     if (filter === 'trending') await shot(page, 'herds-trending')
   }
 
-  // The avatar opens You on Herds too.
-  await page.getByTestId('you-button').click()
-  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  // Herds uses the same direct profile link.
+  await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toHaveAttribute(
+    'href',
+    `/u/swipe_herd_${stamp}`,
+  )
 
   // Desktop is unchanged: the Herds card with its chips, no compact row.
   await page.setViewportSize({ width: 1440, height: 1000 })
