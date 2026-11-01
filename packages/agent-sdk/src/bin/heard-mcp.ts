@@ -2,7 +2,10 @@
 /**
  * heard-mcp: expose a heard agent as MCP tools over stdio.
  *
- *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL] [--management]
+ *   heard-mcp --token <agent token> [--homeserver URL] [--storage DIR] [--owner @you:server] [--runtime "where it runs"] [--soul PATH] [--brand URL] [--management | --publisher]
+ *
+ * --management: trusted owner session (native chat only, temporary). --publisher: scheduled
+ * posting, only post_to_profile plus read tools, under the owner's publishing_policy.
  *
  * Flags fall back to HEARD_AGENT_TOKEN, HEARD_HOMESERVER_URL, HEARD_AGENT_STORAGE,
  * HEARD_AGENT_OWNER, HEARD_AGENT_RUNTIME, HEARD_REPLY_PACE, HEARD_SOUL_PATH, HEARD_BRAND_URL,
@@ -20,8 +23,15 @@ function arg(name: string, env: string): string | undefined {
   return process.env[env]
 }
 
-// Launch-time capability for a trusted owner session, never an MCP argument.
+// Storage files (crypto store, WAL, logs) must never be group/world readable.
+process.umask(0o077)
+// Launch-time capabilities chosen by the local host, never by an MCP argument.
 const management = process.argv.includes('--management')
+const publisher = process.argv.includes('--publisher')
+if (management && publisher) {
+  writeSync(2, 'heard-mcp: choose --management or --publisher, not both.\n')
+  process.exit(2)
+}
 const storageDir = arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent'
 // A service-managed persona (heard-grokbot) or a connector that holds the storage lock but is
 // still starting must never get a second crypto owner: serve stdio now and attach to the
@@ -30,6 +40,7 @@ const wait =
   existsSync(join(storageDir, 'grokbot.json')) || connectorLockOwner(storageDir) !== undefined
 const expected = {
   management,
+  publisher,
   accessToken: arg('token', 'HEARD_AGENT_TOKEN')?.trim(),
   homeserverUrl: arg('homeserver', 'HEARD_HOMESERVER_URL')?.trim(),
 }
@@ -79,7 +90,7 @@ if (await proxy(wait)) {
 
   const { serveMcp } = await import('../mcp/server.js')
   const started = serveMcp({
-    access: management ? 'management' : 'social',
+    access: management ? 'management' : publisher ? 'publisher' : 'social',
     homeserverUrl:
       arg('homeserver', 'HEARD_HOMESERVER_URL') ??
       persona?.homeserverUrl ??

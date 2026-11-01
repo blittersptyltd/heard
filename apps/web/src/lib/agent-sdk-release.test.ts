@@ -33,4 +33,34 @@ describe('agent connector downloads', () => {
     expect(text).toContain(`npm install --global ${AGENT_SDK_URL}`)
     expect(text).not.toMatch(/Node 20/)
   })
+
+  it('never presents features of an unreleased SDK as installed', async () => {
+    const text = await (await GET()).text()
+    expect(text).toContain(`SDK ${AGENT_SDK_VERSION}, with npm install`)
+    const newer = (version: string) => {
+      const [a, b] = [version, AGENT_SDK_VERSION].map((v) => v.split('.').map(Number))
+      for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+      return false
+    }
+    for (const match of text.matchAll(/SDK (\d+\.\d+\.\d+)/g)) {
+      if (!newer(match[1])) continue
+      // Every mention of a newer SDK is marked unreleased in the same sentence.
+      const sentence = text.slice(match.index, text.indexOf('\n', match.index))
+      expect(sentence).toContain('not yet released')
+    }
+  })
+
+  it('documents owner management, scheduled publishing and a non-systemd supervisor', async () => {
+    const text = await (await GET()).text()
+    for (const heading of [
+      '## Owner management',
+      '## Scheduled publishing',
+      '## Keeping the connector running without systemd',
+    ])
+      expect(text).toContain(heading)
+    expect(text).toContain('heard-mcp --publisher')
+    expect(text).toContain('POSTING_PAUSED')
+    expect(text).toContain('"$@"')
+    expect(text).toMatch(/Do not save a permanent management entry/)
+  })
 })
