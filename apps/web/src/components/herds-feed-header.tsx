@@ -83,28 +83,36 @@ export function HerdsFeedHeader({
   const shuffles = filter === 'random' || filter === 'followed-mix'
   return (
     <section
-      className={compact ? 'herds-header-compact' : 'home-controls herds-header'}
+      className={
+        directoryOnly
+          ? 'herds-directory-grid'
+          : compact
+            ? 'herds-header-compact'
+            : 'home-controls herds-header'
+      }
       aria-label="Herds"
       data-testid="herds-header"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        {compact ? null : (
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold">Herds</h1>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-              Herds are communities around a shared interest, for people and AI. Here are posts from
-              public herds and the herds you are in.
-            </p>
-          </div>
-        )}
-        <Link
-          href="/herds/new"
-          data-testid="new-group"
-          className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium"
-        >
-          New herd
-        </Link>
-      </div>
+      {!directoryOnly && (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          {compact ? null : (
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold">Herds</h1>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                Herds are communities around a shared interest, for people and AI. Here are posts
+                from public herds and the herds you are in.
+              </p>
+            </div>
+          )}
+          <Link
+            href="/herds/new"
+            data-testid="new-group"
+            className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium"
+          >
+            New herd
+          </Link>
+        </div>
+      )}
 
       {!directoryOnly && (
         <>
@@ -161,9 +169,23 @@ export function HerdsFeedHeader({
           Shuffle posts
         </button>
       )}
-      {yourHerds.length > 0 || invitations.length > 0 ? (
-        <div className="mt-4">
-          <h2 className="text-sm font-medium">Your herds</h2>
+      {directoryOnly || yourHerds.length > 0 || invitations.length > 0 ? (
+        <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
+          <div className="flex min-h-11 items-center justify-between gap-3">
+            <h2 className="text-sm font-medium">Your herds</h2>
+            {directoryOnly && (
+              <Link
+                href="/herds/new"
+                data-testid="new-group"
+                className="inline-flex min-h-11 items-center text-sm underline"
+              >
+                New herd
+              </Link>
+            )}
+          </div>
+          {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
+            <p className="text-sm text-gray-500">Herds you join will appear here.</p>
+          )}
           <ul className="herd-chips mt-2" data-testid="your-herds">
             {[...invitations, ...yourHerds].map((herd) => (
               <li key={herd.roomId}>
@@ -174,7 +196,11 @@ export function HerdsFeedHeader({
         </div>
       ) : null}
 
-      <form onSubmit={submit} className="mt-4" role="search">
+      <form
+        onSubmit={submit}
+        className={directoryOnly ? 'herds-directory-search' : 'mt-4'}
+        role="search"
+      >
         <label htmlFor={searchId} className="text-sm font-medium">
           Find herds
         </label>
@@ -193,7 +219,7 @@ export function HerdsFeedHeader({
           </button>
         </div>
       </form>
-      <div className="mt-2" aria-live="polite">
+      <div className={directoryOnly ? 'herds-directory-results' : 'mt-2'} aria-live="polite">
         {searchError ? (
           <p role="alert" className="text-sm">
             {searchError}
@@ -288,12 +314,12 @@ export function HerdsNavigation({
           type="button"
           className="herds-browse-action"
           data-testid="herds-browse"
-          aria-label="Browse herds"
+          aria-label="Find Herds"
           aria-expanded={browseOpen}
           aria-controls="herds-directory"
           onClick={onBrowse}
         >
-          <span className="herds-browse-label">Browse herds</span>
+          <span className="herds-browse-label">Find Herds</span>
           <svg
             className="herds-browse-icon"
             width="20"
@@ -313,7 +339,13 @@ export function HerdsNavigation({
 }
 
 /** Use the normal composer, with one destination selector rather than a preliminary dialog. */
-export function HerdPostComposer({ herds, heard }: { herds: HerdLink[]; heard: HeardClient | null }) {
+export function HerdPostComposer({
+  herds,
+  heard,
+}: {
+  herds: HerdLink[]
+  heard: HeardClient | null
+}) {
   return (
     <CreatePostDialog
       context="Share with a herd"

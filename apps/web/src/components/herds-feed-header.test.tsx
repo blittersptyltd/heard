@@ -91,7 +91,7 @@ describe('Herds navigation separation', () => {
     expect(html).toContain('role="tablist"')
     expect(html).toMatch(/data-testid="view-tab-liked" aria-selected="true"/)
     expect(html).not.toContain('role="search"')
-    expect(html).toContain('Browse herds')
+    expect(html).toContain('Find Herds')
     expect(html).toContain('aria-expanded="false"')
   })
 })
