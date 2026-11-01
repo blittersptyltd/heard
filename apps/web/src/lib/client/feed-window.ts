@@ -11,3 +11,17 @@ export function feedWindow(total: number, limit: number, selectedIndex = -1): nu
   const wanted = selectedIndex >= 0 ? Math.max(limit, selectedIndex + FEED_PAGE) : limit
   return Math.min(total, Math.max(0, wanted))
 }
+
+/**
+ * The element that scrolls `element` vertically (the phone feed scrolls inside its own box), or
+ * null for the page. IntersectionObserver margins only reach past the root, not past an inner
+ * scroller, so prefetching must observe against this.
+ */
+export function scrollRoot(element: Element): Element | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const overflow = getComputedStyle(node).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 1)
+      return node
+  }
+  return null
+}

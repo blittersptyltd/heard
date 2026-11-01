@@ -21,7 +21,7 @@ export default defineConfig({
     // Safari's engine for the swipe gestures: HEARD_E2E_WEBKIT=1 ... --project=iphone-webkit
     // (needs Playwright's WebKit and its system libraries).
     ...(process.env.HEARD_E2E_WEBKIT
-      ? [{ name: 'iphone-webkit', use: { ...devices['iPhone 14'] }, testMatch: /swipe-navigation/ }]
+      ? [{ name: 'iphone-webkit', use: { ...devices['iPhone 14'] }, testMatch: /swipe-navigation|feed-loading/ }]
       : []),
   ],
 })
