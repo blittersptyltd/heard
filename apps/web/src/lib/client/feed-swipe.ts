@@ -22,12 +22,13 @@ export const SWIPE_FAST = 0.4
 export const SWIPE_FAR = 0.3
 
 /**
- * Starts that never become swipes: image carousels, video, text fields, anything marked
- * data-swipe-ignore (filter chips and other sideways scrollers).
+ * Starts that never become swipes: video, text fields, anything marked data-swipe-ignore (filter
+ * chips and other sideways controls). Photo carousels are not here: they are sideways scrollers,
+ * so a swipe on one moves the photos, and passes to the page only once the photos cannot move
+ * that way (right on the first photo, left on the last), as in Instagram and X.
  */
 export const SWIPE_IGNORE_SELECTOR = [
   '[data-swipe-ignore]',
-  '[data-carousel]',
   'input',
   'textarea',
   'select',
@@ -54,6 +55,15 @@ export interface SwipeNode {
   parentElement: SwipeNode | null
   scrollWidth: number
   clientWidth: number
+  scrollLeft: number
+}
+
+/** Where the sideways scroller under a touch was when the touch began. */
+export interface ScrollEdges {
+  /** Showing its first item: nothing more to the left. */
+  atStart: boolean
+  /** Showing its last item: nothing more to the right. */
+  atEnd: boolean
 }
 
 function isSwipeNode(target: unknown): target is SwipeNode {
@@ -71,11 +81,12 @@ const domOverflowX = (node: SwipeNode): string =>
     : ''
 
 /**
- * Whether a touch starting on `target` at x may become an app swipe. Not from the 24 px edges,
- * not from carousels, video, fields or sideways scrollers, and not while a dialog or panel is
- * open (unless this is that panel's own handler).
+ * Whether a touch starting on `target` at x may become an app swipe, and if it is inside a
+ * sideways scroller (a photo carousel), where that scroller was. Not from the 24 px edges, not
+ * from video, fields or chips, and not while a dialog or panel is open (unless this is that
+ * panel's own handler). Returns null when the touch can never be a swipe.
  */
-export function swipeStartAllowed(
+export function swipeStart(
   target: unknown,
   x: number,
   width: number,
@@ -88,18 +99,40 @@ export function swipeStartAllowed(
     dialogOpen?: boolean
     overflowX?: (node: SwipeNode) => string
   } = {},
-): boolean {
-  if (x < SWIPE_EDGE || x > width - SWIPE_EDGE) return false
-  if (dialogOpen && !insideDialog) return false
-  if (!isSwipeNode(target)) return true
-  if (target.closest(SWIPE_IGNORE_SELECTOR)) return false
+): { scroller: ScrollEdges | null } | null {
+  if (x < SWIPE_EDGE || x > width - SWIPE_EDGE) return null
+  if (dialogOpen && !insideDialog) return null
+  if (!isSwipeNode(target)) return { scroller: null }
+  if (target.closest(SWIPE_IGNORE_SELECTOR)) return null
   for (let node: SwipeNode | null = target; node; node = node.parentElement) {
     if (node.hasAttribute('data-swipe-root')) break
     const overflow = overflowX(node)
     if ((overflow === 'auto' || overflow === 'scroll') && node.scrollWidth > node.clientWidth + 1)
-      return false
+      return {
+        scroller: {
+          atStart: node.scrollLeft <= 1,
+          atEnd: node.scrollLeft + node.clientWidth >= node.scrollWidth - 1,
+        },
+      }
   }
-  return true
+  return { scroller: null }
+}
+
+/** Whether a touch on `target` at x may become an app swipe in some direction. */
+export function swipeStartAllowed(...args: Parameters<typeof swipeStart>): boolean {
+  return swipeStart(...args) !== null
+}
+
+/**
+ * Whether a swipe that began inside a sideways scroller belongs to the page: only when the
+ * scroller could not move that way (a right swipe on the first photo, a left on the last).
+ */
+export function swipePassesScroller(
+  direction: FeedSwipeDirection,
+  scroller: ScrollEdges | null,
+): boolean {
+  if (!scroller) return true
+  return direction === 'right' ? scroller.atStart : scroller.atEnd
 }
 
 /** The swipe this touch made, or null when it was a scroll, a tap or too small. */
@@ -121,6 +154,7 @@ export function swipeDirection(
 
 export interface SwipeStart extends SwipePoint {
   target: EventTarget | null
+  scroller: ScrollEdges | null
 }
 
 /**
@@ -146,10 +180,15 @@ export function useFeedSwipe({
         start.current = null
         return
       }
-      start.current = swipeStartAllowed(event.target, touch.clientX, window.innerWidth, {
-        insideDialog,
-      })
-        ? { x: touch.clientX, y: touch.clientY, t: event.timeStamp, target: event.target }
+      const allowed = swipeStart(event.target, touch.clientX, window.innerWidth, { insideDialog })
+      start.current = allowed
+        ? {
+            x: touch.clientX,
+            y: touch.clientY,
+            t: event.timeStamp,
+            target: event.target,
+            scroller: allowed.scroller,
+          }
         : null
     },
     onTouchMove(event: TouchEvent<HTMLElement>) {
@@ -171,7 +210,7 @@ export function useFeedSwipe({
         { x: touch.clientX, y: touch.clientY, t: event.timeStamp },
         window.innerWidth,
       )
-      if (direction) onSwipe(direction, from)
+      if (direction && swipePassesScroller(direction, from.scroller)) onSwipe(direction, from)
     },
   }
 }

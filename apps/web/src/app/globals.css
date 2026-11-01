@@ -1877,3 +1877,46 @@ body {
     transition: none;
   }
 }
+
+/* Phones (BLI-1758): the dots are the only visible cue. The tabs stay for screen readers and
+   reappear when a keyboard focuses them; the view notes are desktop only. */
+@media (max-width: 1023px) {
+  .view-tabs-list:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .home-view-note {
+    display: none;
+  }
+}
+.herds-compact {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding-bottom: 0.5rem;
+}
+.herds-compact .view-tabs {
+  grid-column: 2;
+}
+.herds-compact .view-dots {
+  padding-top: 0;
+}
+.herds-menu-button {
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid #8886;
+  border-radius: 9999px;
+  padding-inline: 0.875rem;
+  font-size: 0.875rem;
+}
+.herds-header-compact {
+  margin-top: 1rem;
+}

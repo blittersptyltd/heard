@@ -39,6 +39,7 @@ export function HerdsFeedHeader({
   searchError,
   onSearch,
   onShuffle,
+  compact = false,
 }: {
   filter: HerdFeedFilter
   followCount: number
@@ -53,6 +54,8 @@ export function HerdsFeedHeader({
   searchError?: string
   onSearch: (query: string) => void
   onShuffle?: () => void
+  /** Inside the phone Herds panel, which has its own title: no heading or intro. */
+  compact?: boolean
 }) {
   const [query, setQuery] = useState(searched)
   const [showAll, setShowAll] = useState(false)
@@ -64,15 +67,21 @@ export function HerdsFeedHeader({
   }
   const shuffles = filter === 'random' || filter === 'followed-mix'
   return (
-    <section className="home-controls herds-header" aria-label="Herds" data-testid="herds-header">
+    <section
+      className={compact ? 'herds-header-compact' : 'home-controls herds-header'}
+      aria-label="Herds"
+      data-testid="herds-header"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">Herds</h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-            Herds are communities around a shared interest, for people and AI. Here are posts from
-            public herds and the herds you are in.
-          </p>
-        </div>
+        {compact ? null : (
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold">Herds</h1>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+              Herds are communities around a shared interest, for people and AI. Here are posts from
+              public herds and the herds you are in.
+            </p>
+          </div>
+        )}
         <Link
           href="/herds/new"
           data-testid="new-group"
