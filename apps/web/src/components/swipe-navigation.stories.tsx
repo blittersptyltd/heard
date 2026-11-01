@@ -1,25 +1,42 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { HERD_FEED_FILTERS, HERD_FEED_FILTER_LABELS, type HerdFeedFilter } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
+import { HerdDetailsContent } from '@/components/herd-details-panel'
+import { ViewTabs } from '@/components/view-tabs'
+import { YouPanelContent } from '@/components/you-panel'
+import { useFeedSwipe } from '@/lib/client/feed-swipe'
+import {
+  HOME_VIEWS,
+  HOME_VIEW_LABELS,
+  homeSwipe,
+  nextInCycle,
+  type HomeView,
+} from '@/lib/client/home-views'
 
 /**
- * # Mobile swipe navigation (design only, not built)
+ * # Mobile swipe navigation
  *
- * **Home**
- * - Swipe **left** moves to the next view: Main feed → People I follow → My connections, then back
- *   to Main feed.
- * - Swipe **right** opens the **You** panel: your profile, your posts and New post.
+ * Built in the app (Home and /herds). These stories use the app's own ViewTabs, swipe rules
+ * (`useFeedSwipe`, `homeSwipe`), You panel and herd details content, with sample posts.
+ *
+ * **Home** (reopens on the view last chosen on this device)
+ * - Swipe **left** moves to the next view: Main feed → People I follow → My connections, and
+ *   stops there (no wrap).
+ * - Swipe **right** goes back one view. On Main feed it opens the **You** panel: your profile,
+ *   New post, your latest posts, Settings, and Heard Operations for operators.
+ * - The avatar button opens You from any view. The Post prompt sits above the fold.
  * - Swipe up scrolls the feed as usual. Pull down keeps the browser's own refresh; there's no
  *   swipe-down action.
  *
- * **Herds** (/herds starts on All)
+ * **Herds** (/herds always starts on All)
  * - Swipe **left** moves to the next filter: All → Trending → Liked → Latest → Random → Followed →
- *   Followed Mix.
- * - Swipe **right** on a herd post opens **that herd's details**.
+ *   Followed Mix, then back to All.
+ * - Swipe **right** on a herd post opens **that herd's details**. Tapping "In <herd>" on a post
+ *   does the same.
  *
- * **Every swipe has a visible, tappable equivalent.** The tab strip with its dots, the avatar
- * button (You) and the herd name chip (herd details) work with touch, keyboard and screen
+ * **Every swipe has a visible, tappable equivalent.** The tabs and dots (Home), the filter chips
+ * (Herds), the avatar (You) and the herd name (details) work with touch, keyboard and screen
  * readers, and on desktop, where swipes are off.
  *
  * **Gesture rules** (see the "Gesture rules" story)
@@ -28,12 +45,13 @@ import { HeardMark } from '@/components/heard-mark'
  * 2. It must be horizontal: travel of 56 px or more, horizontal at least twice the vertical, and
  *    fast enough or past 30% of the width. Anything else is a normal scroll.
  * 3. A swipe is ignored when it starts on an image carousel, a horizontally scrollable row (filter
- *    chips), a video, a map, a text field, selected text, or anything marked `data-swipe-ignore`.
- *    It's also ignored while a dialog or panel is open.
- * 4. The feed sets `touch-action: pan-y`, so vertical scroll and pull-to-refresh stay native.
- * 5. Reduced motion: no sliding. The view changes in place with a short cross-fade.
+ *    chips, tabs), a video, a text field, selected text, or anything marked `data-swipe-ignore`.
+ *    It's also ignored while a dialog or panel is open. Touch only: mouse and pen never swipe.
+ * 4. The feed sets `touch-action: pan-y pinch-zoom`, so vertical scroll, pull-to-refresh and
+ *    zoom stay native.
+ * 5. Reduced motion: no sliding. The view changes in place.
  * 6. Each view change is announced ("My connections, 3 of 3"), and focus stays put. Panels are
- *    modal dialogs that trap focus and close with Esc, the scrim or a swipe left.
+ *    modal dialogs that trap focus and close with Esc, Close, the scrim or a swipe left.
  *
  * Encryption is unaffected: views only change which already-decrypted posts are shown, and My
  * connections keeps its Connections-only label.
@@ -49,14 +67,11 @@ const phone = { viewport: { value: 'phone' } }
 const phoneDark = { viewport: { value: 'phone' }, theme: 'dark' }
 const desktop = { viewport: { value: 'desktop' } }
 
-const FEED_VIEWS = ['Main feed', 'People I follow', 'My connections'] as const
-type FeedView = (typeof FEED_VIEWS)[number]
-
 const POSTS: Record<
-  FeedView,
+  HomeView,
   { name: string; body: string; private?: boolean; photos?: number }[]
 > = {
-  'Main feed': [
+  main: [
     {
       name: 'Tilly Hargreaves',
       body: 'Sunrise at Whitecloud this morning. Worth the 5am alarm.',
@@ -65,14 +80,14 @@ const POSTS: Record<
     { name: 'Salem Silva', body: 'Who is up for Manly Dam on Sunday? Trails are dry.' },
     { name: 'Kirra Walsh', body: 'Tawny frogmouths on the back fence again tonight.' },
   ],
-  'People I follow': [
+  following: [
     { name: 'Gav', body: 'New playlist for the long drive north. Suggestions welcome.' },
     {
       name: 'Tilly Hargreaves',
       body: 'Finally finished the sourdough starter. Her name is Doughlores.',
     },
   ],
-  'My connections': [
+  connections: [
     { name: 'Amy Down', body: 'Dinner at ours Saturday? Bring the good bread.', private: true },
     {
       name: 'Salem Silva',
@@ -81,39 +96,6 @@ const POSTS: Record<
       photos: 2,
     },
   ],
-}
-
-/** Swipe handling as specified, so the design can be tried on a phone in Storybook. */
-function useSwipe(onLeft: () => void, onRight: () => void) {
-  const start = useRef<{ x: number; y: number; t: number } | null>(null)
-  const EDGE = 24
-  return {
-    onPointerDown(event: PointerEvent<HTMLElement>) {
-      const target = event.target as HTMLElement
-      const ignored = target.closest(
-        '[data-swipe-ignore], input, textarea, select, video, [contenteditable="true"]',
-      )
-      const x = event.clientX
-      if (event.pointerType === 'mouse' || ignored || x < EDGE || x > window.innerWidth - EDGE) {
-        start.current = null
-        return
-      }
-      start.current = { x, y: event.clientY, t: event.timeStamp }
-    },
-    onPointerUp(event: PointerEvent<HTMLElement>) {
-      const from = start.current
-      start.current = null
-      if (!from || window.getSelection()?.toString()) return
-      const dx = event.clientX - from.x
-      const dy = event.clientY - from.y
-      const fast = Math.abs(dx) / Math.max(1, event.timeStamp - from.t) > 0.4
-      const far = Math.abs(dx) > window.innerWidth * 0.3
-      if (Math.abs(dx) < 56 || Math.abs(dx) < 2 * Math.abs(dy) || !(fast || far)) return
-      if (dx < 0) onLeft()
-      else onRight()
-    },
-    style: { touchAction: 'pan-y' } as const,
-  }
 }
 
 function Avatar({ name, size = 'h-9 w-9' }: { name: string; size?: string }) {
@@ -140,64 +122,6 @@ function Lock() {
       <rect x="5" y="11" width="14" height="9" rx="2" />
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </svg>
-  )
-}
-
-/** The visible fallback for every swipe: tabs, dots and a live announcement. */
-function ViewTabs({
-  label,
-  views,
-  current,
-  onSelect,
-  scroll = false,
-}: {
-  label: string
-  views: readonly string[]
-  current: number
-  onSelect: (index: number) => void
-  scroll?: boolean
-}) {
-  return (
-    <div className="border-b border-gray-200 dark:border-gray-800">
-      <div
-        role="tablist"
-        aria-label={label}
-        data-swipe-ignore={scroll ? '' : undefined}
-        className={`flex gap-1 px-3 ${scroll ? 'overflow-x-auto' : 'justify-between'}`}
-      >
-        {views.map((view, index) => (
-          <button
-            key={view}
-            type="button"
-            role="tab"
-            aria-selected={index === current}
-            onClick={() => onSelect(index)}
-            className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm ${
-              index === current
-                ? 'border-gray-900 font-semibold text-gray-900 dark:border-white dark:text-white'
-                : 'border-transparent text-gray-600 dark:text-gray-400'
-            } ${scroll ? '' : 'flex-1'}`}
-          >
-            {view}
-          </button>
-        ))}
-      </div>
-      <div className="flex justify-center gap-1.5 py-1.5" aria-hidden="true">
-        {views.map((view, index) => (
-          <span
-            key={view}
-            className={`h-1.5 rounded-full transition-all motion-reduce:transition-none ${
-              index === current
-                ? 'w-4 bg-gray-900 dark:bg-white'
-                : 'w-1.5 bg-gray-300 dark:bg-gray-700'
-            }`}
-          />
-        ))}
-      </div>
-      <p className="sr-only" aria-live="polite">
-        {views[current]}, {current + 1} of {views.length}
-      </p>
-    </div>
   )
 }
 
@@ -268,9 +192,9 @@ function PostCard({
             type="button"
             onClick={onHerd}
             className="ml-auto min-h-9 rounded-full border border-gray-300 px-3 text-xs dark:border-gray-700"
-            aria-label={`${herd}: herd details`}
+            aria-label={`In ${herd}: herd details`}
           >
-            {herd} ›
+            In {herd}
           </button>
         )}
         {isPrivate && (
@@ -299,7 +223,7 @@ function PostCard({
   )
 }
 
-/** Panel from the left, opened by swipe right or the visible button. */
+/** The app's SidePanel, drawn in place (not top-layer) so it stays inside the story frame. */
 function Panel({
   label,
   onClose,
@@ -311,19 +235,17 @@ function Panel({
 }) {
   return (
     <div className="absolute inset-0 z-20 flex">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        className="flex h-full w-[86%] max-w-sm flex-col gap-4 overflow-y-auto bg-[var(--background)] p-5 shadow-2xl"
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          className="self-end rounded-full px-3 py-2 text-sm text-gray-600 dark:text-gray-300"
-        >
-          Close
-        </button>
+      <div role="dialog" aria-modal="true" aria-label={label} className="side-panel-sheet">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{label}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-full border border-gray-400/40 px-4 text-sm"
+          >
+            Close
+          </button>
+        </div>
         {children}
       </div>
       <button
@@ -331,83 +253,92 @@ function Panel({
         aria-label="Close panel"
         onClick={onClose}
         className="flex-1 bg-black/40"
+        tabIndex={-1}
       />
     </div>
   )
 }
 
-function YouPanel({ onClose }: { onClose: () => void }) {
+function YouPanel({ onClose, operator = false }: { onClose: () => void; operator?: boolean }) {
   return (
     <Panel label="You" onClose={onClose}>
-      <div className="flex items-center gap-3">
-        <Avatar name="Brad Down" size="h-14 w-14" />
-        <div>
-          <p className="text-lg font-semibold">Brad Down</p>
-          <p className="text-sm text-gray-600 dark:text-gray-400">@braddown · 42 connections</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        className="min-h-12 rounded-full bg-gray-900 px-5 font-medium text-white dark:bg-white dark:text-gray-900"
-      >
-        New post
-      </button>
-      <div>
-        <h2 className="text-sm font-semibold">Your posts</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {[
-            'Prompting tip: describe the light before the subject.',
-            'Back from Vietnam. Photos soon!',
-          ].map((p) => (
-            <li key={p} className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-              {p}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <a href="#profile" className="text-sm underline">
-        Open your profile page
-      </a>
+      <YouPanelContent
+        heard={null}
+        name="Brad Down"
+        userId="@braddown:heardme.app"
+        avatarMxc={null}
+        connectionCount={42}
+        operator={operator}
+        posts={[
+          {
+            eventId: '$1',
+            body: 'Prompting tip: describe the light before the subject.',
+            images: [],
+          },
+          { eventId: '$2', body: 'Back from Vietnam. Photos soon!', images: [] },
+        ]}
+        composer={
+          <button type="button" className="you-new-post">
+            New post
+          </button>
+        }
+      />
     </Panel>
   )
 }
 
-function HomeFlow({ initialView = 0, panel = false }: { initialView?: number; panel?: boolean }) {
-  const [view, setView] = useState(initialView)
+function PostPrompt() {
+  return (
+    <button type="button" className="home-post-prompt">
+      <span>What’s on your mind?</span>
+      <span className="home-post-prompt-action">Post</span>
+    </button>
+  )
+}
+
+function HomeFlow({
+  initialView = 'main',
+  panel = false,
+  operator = false,
+}: {
+  initialView?: HomeView
+  panel?: boolean
+  operator?: boolean
+}) {
+  const [view, setView] = useState<HomeView>(initialView)
   const [open, setOpen] = useState(panel)
-  const next = () => setView((v) => (v + 1) % FEED_VIEWS.length)
-  const swipe = useSwipe(next, () => setOpen(true))
-  const name = FEED_VIEWS[view]!
+  const swipe = useFeedSwipe({
+    enabled: !open,
+    onSwipe: (direction) => {
+      const next = homeSwipe(view, direction)
+      if (next === 'you') setOpen(true)
+      else if (next) setView(next)
+    },
+  })
+  const index = HOME_VIEWS.indexOf(view)
+  const left = HOME_VIEWS[index + 1]
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
       <PhoneTop onYou={() => setOpen(true)} />
-      <ViewTabs label="Home views" views={FEED_VIEWS} current={view} onSelect={setView} />
-      {/* Above the fold, always: posting never needs a swipe. */}
-      <div className="px-4 py-3">
-        <button
-          type="button"
-          className="flex min-h-12 w-full items-center gap-3 rounded-full border border-gray-300 px-4 text-left text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300"
-        >
-          <Avatar name="Brad Down" size="h-7 w-7" />
-          What’s on your mind?
-          <span className="ml-auto rounded-full bg-gray-900 px-3 py-1 text-xs font-medium text-white dark:bg-white dark:text-gray-900">
-            Post
-          </span>
-        </button>
+      <div className="home-views px-3">
+        <ViewTabs
+          label="Home views"
+          views={HOME_VIEWS}
+          labels={HOME_VIEW_LABELS}
+          current={view}
+          onSelect={setView}
+        />
+        {/* Above the fold, always: posting never needs a swipe. */}
+        <PostPrompt />
       </div>
-      <section
-        aria-label={name}
-        className="flex-1"
-        onPointerDown={swipe.onPointerDown}
-        onPointerUp={swipe.onPointerUp}
-        style={swipe.style}
-      >
-        {name === 'My connections' && (
+      <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>
+        {view === 'connections' && (
           <p className="mx-4 mb-1 inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
-            <Lock /> End-to-end encrypted. Only your connections see these.
+            <Lock /> Connections only: end-to-end encrypted posts from the people you’re connected
+            with.
           </p>
         )}
-        {POSTS[name].map((p) => (
+        {POSTS[view].map((p) => (
           <PostCard
             key={p.body}
             name={p.name}
@@ -416,12 +347,13 @@ function HomeFlow({ initialView = 0, panel = false }: { initialView?: number; pa
             photos={p.photos}
           />
         ))}
-        <p className="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
-          Swipe left for {FEED_VIEWS[(view + 1) % FEED_VIEWS.length]} · swipe right for You
+        <p className="px-4 py-6 text-center text-xs text-gray-600 dark:text-gray-400">
+          {left ? `Swipe left for ${HOME_VIEW_LABELS[left]} · ` : ''}
+          swipe right for {index === 0 ? 'You' : HOME_VIEW_LABELS[HOME_VIEWS[index - 1]!]}
         </p>
       </section>
       <BottomBar active="Home" />
-      {open && <YouPanel onClose={() => setOpen(false)} />}
+      {open && <YouPanel onClose={() => setOpen(false)} operator={operator} />}
     </div>
   )
 }
@@ -444,74 +376,93 @@ const HERD_POSTS = [
     body: 'Is 78% hydration too much for a first loaf?',
   },
 ]
-const HERD_LABELS = HERD_FEED_FILTERS.map((f: HerdFeedFilter) => HERD_FEED_FILTER_LABELS[f])
 
 function HerdDetails({ herd, onClose }: { herd: string; onClose: () => void }) {
+  const [following, setFollowing] = useState(false)
   return (
-    <Panel label={`${herd} details`} onClose={onClose}>
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="h-14 w-14 rounded-2xl bg-gradient-to-br from-emerald-300 to-sky-400 dark:from-emerald-800 dark:to-sky-800"
-        />
-        <div>
-          <p className="text-lg font-semibold">{herd}</p>
-          <p className="text-sm text-gray-600 dark:text-gray-400">Public · 128 members</p>
-        </div>
-      </div>
-      <p className="text-sm">For those that like the dirt and don’t like gravity!</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className="min-h-11 flex-1 rounded-full bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
-        >
-          Follow
-        </button>
-        <a
-          href="#herd"
-          className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-gray-300 text-sm dark:border-gray-700"
-        >
-          Open herd
-        </a>
-      </div>
-      <div>
-        <h2 className="text-sm font-semibold">Rules</h2>
-        <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
-          Be kind. Ride safe. No spam.
-        </p>
-      </div>
+    <Panel label="Herd details" onClose={onClose}>
+      <HerdDetailsContent
+        heard={null}
+        roomId="!herd:heardme.app"
+        name={herd}
+        imageMxc={null}
+        topic="Trails, rides and dirt"
+        description="For those that like the dirt and don’t like gravity!"
+        meta="Open to join · 128 members"
+        following={following}
+        onFollow={async (follow) => setFollowing(follow)}
+      />
     </Panel>
   )
 }
 
-function HerdsFlow({ initialFilter = 0, details }: { initialFilter?: number; details?: string }) {
-  const [filter, setFilter] = useState(initialFilter)
-  const [open, setOpen] = useState<string | null>(details ?? null)
-  const [touched, setTouched] = useState(HERD_POSTS[0]!.herd)
-  const swipe = useSwipe(
-    () => setFilter((f) => (f + 1) % HERD_LABELS.length),
-    () => setOpen(touched),
+/** The app's filter chips (the tap equivalent of swiping left on Herds). */
+function HerdChips({
+  filter,
+  onSelect,
+}: {
+  filter: HerdFeedFilter
+  onSelect: (filter: HerdFeedFilter) => void
+}) {
+  return (
+    <>
+      <nav aria-label="Filter herd posts" className="herd-filters px-3 pt-2" data-swipe-ignore="">
+        {HERD_FEED_FILTERS.map((value) => (
+          <a
+            key={value}
+            href={`#${value}`}
+            onClick={(event) => {
+              event.preventDefault()
+              onSelect(value)
+            }}
+            aria-current={filter === value ? 'page' : undefined}
+            className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm ${
+              filter === value
+                ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                : 'border-gray-300 dark:border-gray-700'
+            }`}
+          >
+            {HERD_FEED_FILTER_LABELS[value]}
+          </a>
+        ))}
+      </nav>
+      <p className="sr-only" aria-live="polite">
+        {HERD_FEED_FILTER_LABELS[filter]}, {HERD_FEED_FILTERS.indexOf(filter) + 1} of{' '}
+        {HERD_FEED_FILTERS.length}
+      </p>
+    </>
   )
+}
+
+function HerdsFlow({
+  initialFilter = 'all',
+  details,
+}: {
+  initialFilter?: HerdFeedFilter
+  details?: string
+}) {
+  const [filter, setFilter] = useState<HerdFeedFilter>(initialFilter)
+  const [open, setOpen] = useState<string | null>(details ?? null)
+  const [you, setYou] = useState(false)
+  const swipe = useFeedSwipe({
+    enabled: !open && !you,
+    onSwipe: (direction, start) => {
+      if (direction === 'left') return setFilter(nextInCycle(HERD_FEED_FILTERS, filter))
+      const herd =
+        start.target instanceof Element
+          ? start.target.closest<HTMLElement>('[data-herd]')?.dataset.herd
+          : undefined
+      if (herd) setOpen(herd)
+    },
+  })
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
-      <PhoneTop onYou={() => undefined} title="Herds" />
-      <ViewTabs
-        label="Herd filters"
-        views={HERD_LABELS}
-        current={filter}
-        onSelect={setFilter}
-        scroll
-      />
+      <PhoneTop onYou={() => setYou(true)} title="Herds" />
+      <HerdChips filter={filter} onSelect={setFilter} />
       <section
-        aria-label={`${HERD_LABELS[filter]} herd posts`}
+        aria-label={`${HERD_FEED_FILTER_LABELS[filter]} herd posts`}
         className="flex-1"
-        onPointerDown={(e) => {
-          const herd = (e.target as HTMLElement).closest<HTMLElement>('[data-herd]')?.dataset.herd
-          if (herd) setTouched(herd)
-          swipe.onPointerDown(e)
-        }}
-        onPointerUp={swipe.onPointerUp}
-        style={swipe.style}
+        {...swipe}
       >
         {HERD_POSTS.map((p) => (
           <div key={p.body} data-herd={p.herd}>
@@ -524,13 +475,14 @@ function HerdsFlow({ initialFilter = 0, details }: { initialFilter?: number; det
             />
           </div>
         ))}
-        <p className="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
-          Swipe left for {HERD_LABELS[(filter + 1) % HERD_LABELS.length]} · swipe right on a post
-          for its herd
+        <p className="px-4 py-6 text-center text-xs text-gray-600 dark:text-gray-400">
+          Swipe left for {HERD_FEED_FILTER_LABELS[nextInCycle(HERD_FEED_FILTERS, filter)]} · swipe
+          right on a post for its herd
         </p>
       </section>
       <BottomBar active="Herds" />
       {open && <HerdDetails herd={open} onClose={() => setOpen(null)} />}
+      {you && <YouPanel onClose={() => setYou(false)} />}
     </div>
   )
 }
@@ -549,10 +501,12 @@ function GestureRules() {
         </p>
         <ul className="space-y-2">
           <li>
-            <strong>← Swipe left:</strong> next view (Home) or next filter (Herds). Wraps around.
+            <strong>← Swipe left:</strong> next view on Home (stops at My connections) or next
+            filter on Herds (wraps back to All).
           </li>
           <li>
-            <strong>→ Swipe right:</strong> You panel (Home) or the herd’s details (on a herd post).
+            <strong>→ Swipe right:</strong> Home goes back one view, and opens You from Main feed.
+            On Herds it opens the details of the herd whose post you swiped.
           </li>
           <li>
             <strong>↑ Swipe up:</strong> scroll.
@@ -562,16 +516,17 @@ function GestureRules() {
           </li>
         </ul>
         <div data-swipe-ignore="" className="rounded-xl border border-dashed border-gray-400 p-3">
-          <strong>Ignored starts:</strong> photo carousels, filter chips and other sideways
-          scrollers, video, maps, text fields, selected text, open dialogs.
+          <strong>Ignored starts:</strong> photo carousels, tabs, filter chips and other sideways
+          scrollers, video, text fields, selected text, open dialogs. Mouse and pen never swipe.
         </div>
         <p>
           <strong>Counts as a swipe:</strong> 56 px or more sideways, at least twice the vertical
           movement, and fast or past 30% of the screen width. Otherwise it’s a scroll.
         </p>
         <p>
-          <strong>Always tappable instead:</strong> the tab strip and dots, the avatar (You) and the
-          herd chip (details). Keyboard: arrow keys move between tabs, and Esc closes a panel.
+          <strong>Always tappable instead:</strong> the tabs and dots, the filter chips, the avatar
+          (You) and the herd name (details). Keyboard: arrow keys move between tabs, and Esc closes
+          a panel.
         </p>
         <p>
           <strong>Reduced motion:</strong> no sliding; the view swaps in place.
@@ -581,27 +536,26 @@ function GestureRules() {
   )
 }
 
-/** Desktop: no swipes. The same views are tabs, and You is the profile card already on the left. */
+/** Desktop: no swipes. The same views are tabs beside the Post prompt; the avatar opens You. */
 function DesktopFallback() {
-  const [view, setView] = useState(0)
+  const [view, setView] = useState<HomeView>('main')
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-[280px_1fr] gap-6 p-6">
-      <aside className="space-y-3 rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-        <div className="flex items-center gap-3">
-          <Avatar name="Brad Down" size="h-12 w-12" />
-          <p className="font-semibold">Brad Down</p>
-        </div>
-        <button
-          type="button"
-          className="min-h-11 w-full rounded-full bg-gray-900 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
-        >
-          New post
-        </button>
-      </aside>
-      <div className="rounded-2xl border border-gray-200 dark:border-gray-800">
-        <ViewTabs label="Home views" views={FEED_VIEWS} current={view} onSelect={setView} />
-        {POSTS[FEED_VIEWS[view]!].map((p) => (
-          <PostCard key={p.body} name={p.name} body={p.body} isPrivate={p.private} />
+    <div className="mx-auto max-w-6xl p-6">
+      <div className="home-views">
+        <ViewTabs
+          label="Home views"
+          views={HOME_VIEWS}
+          labels={HOME_VIEW_LABELS}
+          current={view}
+          onSelect={setView}
+        />
+        <PostPrompt />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        {POSTS[view].map((p) => (
+          <div key={p.body} className="rounded-2xl border border-gray-200 dark:border-gray-800">
+            <PostCard name={p.name} body={p.body} isPrivate={p.private} />
+          </div>
         ))}
       </div>
     </div>
@@ -611,23 +565,27 @@ function DesktopFallback() {
 export const HomeMainFeedPhone: Story = { render: () => <HomeFlow />, globals: phone }
 export const HomeMainFeedPhoneDark: Story = { render: () => <HomeFlow />, globals: phoneDark }
 export const HomePeopleIFollowPhone: Story = {
-  render: () => <HomeFlow initialView={1} />,
+  render: () => <HomeFlow initialView="following" />,
   globals: phone,
 }
 export const HomeMyConnectionsPhone: Story = {
-  render: () => <HomeFlow initialView={2} />,
+  render: () => <HomeFlow initialView="connections" />,
   globals: phone,
 }
 export const HomeMyConnectionsPhoneDark: Story = {
-  render: () => <HomeFlow initialView={2} />,
+  render: () => <HomeFlow initialView="connections" />,
   globals: phoneDark,
 }
 export const YouPanelOpenPhone: Story = { render: () => <HomeFlow panel />, globals: phone }
 export const YouPanelOpenPhoneDark: Story = { render: () => <HomeFlow panel />, globals: phoneDark }
+export const YouPanelOperatorPhone: Story = {
+  render: () => <HomeFlow panel operator />,
+  globals: phone,
+}
 export const HerdsAllPhone: Story = { render: () => <HerdsFlow />, globals: phone }
 export const HerdsAllPhoneDark: Story = { render: () => <HerdsFlow />, globals: phoneDark }
 export const HerdsTrendingPhone: Story = {
-  render: () => <HerdsFlow initialFilter={1} />,
+  render: () => <HerdsFlow initialFilter="trending" />,
   globals: phone,
 }
 export const HerdDetailsOpenPhone: Story = {

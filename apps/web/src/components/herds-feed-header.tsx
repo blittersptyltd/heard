@@ -82,7 +82,12 @@ export function HerdsFeedHeader({
         </Link>
       </div>
 
-      <nav aria-label="Filter herd posts" className="herd-filters mt-4" data-testid="herd-filters">
+      <nav
+        aria-label="Filter herd posts"
+        className="herd-filters mt-4"
+        data-testid="herd-filters"
+        data-swipe-ignore=""
+      >
         {HERD_FEED_FILTERS.map((value) => (
           <Link
             key={value}

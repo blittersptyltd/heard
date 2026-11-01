@@ -4,7 +4,9 @@ import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
 import Link from 'next/link'
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -73,6 +75,38 @@ export function when(ts: number): string {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/**
+ * Where a post's "In <herd>" goes. By default it links to the herd page; the Herds feed provides
+ * a handler so it opens the herd's details panel instead (the tap equivalent of a swipe right).
+ */
+export const HerdLinkContext = createContext<((roomId: string, name: string) => void) | null>(null)
+
+function HerdLink({ post, name, className }: { post: HeardPost; name: string; className: string }) {
+  const openDetails = useContext(HerdLinkContext)
+  if (openDetails)
+    return (
+      <button
+        type="button"
+        data-testid="post-group-link"
+        aria-haspopup="dialog"
+        aria-label={`In ${name}: herd details`}
+        className={className}
+        onClick={() => openDetails(post.roomId, name)}
+      >
+        In {name}
+      </button>
+    )
+  return (
+    <Link
+      href={`/g/${encodeURIComponent(post.roomId)}`}
+      data-testid="post-group-link"
+      className={className}
+    >
+      In {name}
+    </Link>
+  )
 }
 
 const MOBILE_QUERY = '(max-width: 1023px)'
@@ -426,13 +460,11 @@ function FeedPost({
         ) : null}
       </div>
       {((room && heardGroupState(room)?.kind === 'shared') || (!room && post.herdName)) && (
-        <Link
-          href={`/g/${encodeURIComponent(post.roomId)}`}
-          data-testid="post-group-link"
+        <HerdLink
+          post={post}
+          name={room?.name || post.herdName || 'Herd'}
           className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
-        >
-          In {room?.name || post.herdName || 'Herd'}
-        </Link>
+        />
       )}
       {post.images.length > 0 && (
         <div className="mobile-post-media">
@@ -921,13 +953,11 @@ function PostItem({
         </p>
       )}
       {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
-        <Link
-          href={`/g/${encodeURIComponent(post.roomId)}`}
-          data-testid="post-group-link"
-          className="mt-2 block text-sm text-gray-600 underline dark:text-gray-400"
-        >
-          In {room?.name || post.herdName || 'Herd'}
-        </Link>
+        <HerdLink
+          post={post}
+          name={room?.name || post.herdName || 'Herd'}
+          className="mt-2 block text-left text-sm text-gray-600 underline dark:text-gray-400"
+        />
       )}
       {editing ? (
         <div className="mt-4">
