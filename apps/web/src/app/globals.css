@@ -2108,7 +2108,7 @@ body {
   }
 }
 
-/* Herds uses Home's subnav placement, with discovery tools opposite the filters. */
+/* Herds keeps discovery immediately after the feed filters. */
 .herds-navigation {
   display: flex;
   align-items: center;
@@ -2134,8 +2134,8 @@ body {
 }
 .herds-directory {
   position: relative;
-  margin: 0.5rem 0 1rem auto;
-  max-width: 90rem;
+  margin: 0.5rem 0 1rem;
+  width: 100%;
   padding: 0.75rem 3.5rem 1rem 1rem;
   border: 1px solid #8884;
   border-radius: 1rem;
@@ -2221,6 +2221,9 @@ body {
   display: none;
 }
 @media (min-width: 1024px) {
+  .herds-navigation > .view-tabs {
+    flex: 0 1 auto;
+  }
   .herds-navigation .view-position {
     display: none;
   }
