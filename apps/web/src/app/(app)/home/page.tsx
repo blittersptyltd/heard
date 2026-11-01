@@ -15,6 +15,7 @@ import { handleOf } from '@/lib/client/profile'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ViewTabs } from '@/components/view-tabs'
+import { FeedSkeleton } from '@/components/feed-loading'
 import { YouPanel } from '@/components/you-panel'
 import { ownAudiences } from '@/lib/client/audiences'
 import {
@@ -165,12 +166,14 @@ export default function HomePage() {
               }
             />
           </div>
-        ) : (
+        ) : state === 'failed' ? (
           <p role="status" className="p-6">
-            {state === 'failed'
-              ? 'Could not connect. Please reload to try again.'
-              : 'Loading your feed…'}
+            Could not connect. Please reload to try again.
           </p>
+        ) : (
+          <div className="px-1 pt-1">
+            <FeedSkeleton label="Loading your feed…" />
+          </div>
         )}
       </div>
       <YouPanel heard={heard} profile={profile} open={youOpen} onClose={() => setYouOpen(false)} />

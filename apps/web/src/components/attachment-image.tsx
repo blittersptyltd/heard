@@ -1,11 +1,16 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
 
 const cache = new Map<string, string>()
+/** Photos download (and decrypt) once they come this close to the screen, not before. */
+export const PHOTO_PREFETCH = '800px'
 
-/** Renders an attachment through the authenticated media API, decrypting on the device. */
+/**
+ * Renders an attachment through the authenticated media API, decrypting on the device. Offscreen
+ * photos wait (a placeholder of the right shape holds their place) until they near the screen.
+ */
 export function AttachmentImage({
   heard,
   attachment,
@@ -29,9 +34,28 @@ export function AttachmentImage({
   const source = fullResolution || full || !attachment.thumbnail ? attachment : attachment.thumbnail
   const key = source.file?.url ?? source.url ?? ''
   const src = cache.get(key) ?? loaded[key] ?? null
+  const placeholder = useRef<HTMLDivElement>(null)
+  // The full-size viewer is already on screen; everything else waits until it is near.
+  const [near, setNear] = useState(
+    () => fullResolution || typeof IntersectionObserver === 'undefined',
+  )
+  useEffect(() => {
+    const element = placeholder.current
+    if (near || !element) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+      },
+      { rootMargin: PHOTO_PREFETCH },
+    )
+    // A carousel's later photos sit clipped beside the first, so watch the whole carousel: its
+    // photos load together as it nears the screen and are ready when swiped to.
+    observer.observe(element.closest('[data-carousel]') ?? element)
+    return () => observer.disconnect()
+  }, [near, src])
 
   useEffect(() => {
-    if (cache.has(key)) return
+    if (cache.has(key) || !near) return
     let cancelled = false
     downloadAttachment(heard.matrix, source)
       .then((blob) => {
@@ -44,11 +68,12 @@ export function AttachmentImage({
     return () => {
       cancelled = true
     }
-  }, [heard, source, key])
+  }, [heard, source, key, near])
 
   if (!src) {
     return (
       <div
+        ref={placeholder}
         data-testid="attachment-loading"
         style={{
           aspectRatio:
@@ -66,6 +91,7 @@ export function AttachmentImage({
       src={src}
       alt={alt}
       data-testid="attachment-image"
+      decoding="async"
       onClick={() => setFull((v) => !v)}
       className={`cursor-zoom-in ${
         fit === 'contain' ? 'h-full w-full object-contain' : 'w-full rounded-lg object-cover'

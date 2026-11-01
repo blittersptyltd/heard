@@ -59,6 +59,8 @@ import { EmojiPicker } from '@/components/emoji-picker'
 import { DropHint } from '@/components/drop-hint'
 import { PhotoPicker } from '@/components/photo-picker'
 import { prepareImage } from '@/lib/client/images'
+import { FeedSkeleton, Spinner } from '@/components/feed-loading'
+import { FEED_PAGE, FEED_PREFETCH, feedWindow } from '@/lib/client/feed-window'
 import {
   pastedImages,
   rejectedFilesMessage,
@@ -127,6 +129,7 @@ export function PostList({
   presentation = 'profile',
   allowEdit = true,
   allowEngagement = true,
+  loading = false,
 }: {
   heard: HeardClient
   posts: HeardPost[]
@@ -136,6 +139,8 @@ export function PostList({
   presentation?: 'home' | 'profile' | 'stream'
   allowEdit?: boolean
   allowEngagement?: boolean
+  /** The caller is still fetching posts (Herds: public herds from the server). */
+  loading?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
@@ -147,6 +152,31 @@ export function PostList({
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('post'),
   )
   const selected = posts.find((post) => post.eventId === selectedId)
+  // Progressive rendering: a page of cards at first, more as the end nears the screen.
+  const [limit, setLimit] = useState(FEED_PAGE)
+  const shownCount = feedWindow(
+    posts.length,
+    limit,
+    posts.findIndex((post) => post.eventId === selectedId),
+  )
+  const shown = shownCount < posts.length ? posts.slice(0, shownCount) : posts
+  const more = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = more.current
+    if (!element || shownCount >= posts.length) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setLimit((l) => l + FEED_PAGE)
+      },
+      { rootMargin: FEED_PREFETCH },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [shownCount, posts.length])
+  const [history, setHistory] = useState<HistoryState | 'starting'>('starting')
+  const waiting =
+    posts.length === 0 &&
+    (loading || (scope !== '[]' && (history === 'starting' || history === 'loading')))
   const trigger = useRef<HTMLButtonElement | null>(null)
   const close = useCallback(() => {
     setSelectedId(null)
@@ -154,7 +184,7 @@ export function PostList({
   }, [])
   const grid = useRef<HTMLOListElement>(null)
   const hasLeading = Boolean(leading)
-  const postKeys = posts.map((post) => post.eventId).join(',')
+  const postKeys = shown.map((post) => post.eventId).join(',')
   useLayoutEffect(() => {
     if (presentation !== 'home' || !grid.current) return
     const desktop = window.matchMedia('(min-width: 1024px)')
@@ -200,13 +230,13 @@ export function PostList({
           delete event.currentTarget.dataset.pointerFocus
         }}
       >
-        <ol ref={grid} data-testid="posts" className="post-grid">
+        <ol ref={grid} data-testid="posts" className="post-grid" aria-busy={waiting || undefined}>
           {leading ? (
             <li className="min-w-0 leading-tile">
               <div className="masonry-content">{leading}</div>
             </li>
           ) : null}
-          {posts.map((post) => (
+          {shown.map((post) => (
             <PostTile
               key={post.eventId}
               heard={heard}
@@ -226,10 +256,17 @@ export function PostList({
             />
           ))}
         </ol>
-        {posts.length === 0 ? (
+        {waiting ? (
+          <FeedSkeleton />
+        ) : posts.length === 0 ? (
           <p className="mt-4 text-sm text-gray-500">Nothing here yet.</p>
         ) : null}
-        <PostHistory key={scope} heard={heard} scope={scope} />
+        {shownCount < posts.length ? (
+          <div ref={more} data-testid="feed-more" aria-hidden="true" className="h-px" />
+        ) : (
+          // Older posts from the server only once every post we have is on the page.
+          <PostHistory key={scope} heard={heard} scope={scope} onState={setHistory} />
+        )}
       </div>
       {selected && !mobile ? (
         <PostFocus
@@ -620,12 +657,25 @@ function PublicLikes({ room, post }: { room: unknown; post: HeardPost }) {
   )
 }
 
+type HistoryState = 'idle' | 'loading' | 'error' | 'done'
+
 /** One loader per room set. Errors pause automatic loading until an explicit retry. */
-function PostHistory({ heard, scope }: { heard: HeardClient; scope: string }) {
+function PostHistory({
+  heard,
+  scope,
+  onState,
+}: {
+  heard: HeardClient
+  scope: string
+  onState?: (state: HistoryState) => void
+}) {
   const sentinel = useRef<HTMLDivElement>(null)
   const loading = useRef(false)
   const initialized = useRef(new Set<string>())
-  const [state, setState] = useState<'idle' | 'loading' | 'error' | 'done'>('idle')
+  const [state, setState] = useState<HistoryState>('idle')
+  useEffect(() => {
+    onState?.(state)
+  }, [state, onState])
 
   const next = useCallback(async () => {
     if (loading.current) return
@@ -669,14 +719,14 @@ function PostHistory({ heard, scope }: { heard: HeardClient; scope: string }) {
 
   return (
     <div ref={sentinel} data-testid="post-history" className="py-6 text-center text-sm">
-      <p role="status">
-        {state === 'loading'
-          ? 'Loading older posts…'
-          : state === 'done'
-            ? 'You’re up to date.'
-            : ''}
-        {state === 'error' ? 'Could not load older posts.' : ''}
-      </p>
+      {state === 'loading' ? (
+        <Spinner label="Loading older posts…" testId="history-spinner" />
+      ) : (
+        <p role="status">
+          {state === 'done' ? 'You’re up to date.' : ''}
+          {state === 'error' ? 'Could not load older posts.' : ''}
+        </p>
+      )}
       {state === 'idle' || state === 'error' ? (
         <button type="button" onClick={() => void next()} className="mt-2 underline">
           {state === 'error' ? 'Try again' : 'Load older'}
