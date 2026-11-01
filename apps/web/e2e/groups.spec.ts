@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { openOwnProfile } from './posting'
+import { herdsTools } from './herds-tools'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -34,7 +35,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
 
   // Cara creates a group and gets its link.
   await cara.getByTestId('groups-link').click()
-  await cara.getByTestId('new-group').click()
+  await (await herdsTools(cara)).getByTestId('new-group').click()
   await cara.getByLabel('Herd name').fill('Family')
   // New herds are public and open; Family is a private herd that approves requests.
   await expect(cara.getByLabel('Herd visibility')).toHaveValue('listed')
@@ -117,7 +118,10 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
     dan.getByRole('region', { name: 'Herd information' }).getByTestId('follow-herd'),
   ).toHaveText('Following')
   await dan.goto('/herds?filter=followed')
-  await expect(dan.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
+  await expect((await herdsTools(dan)).getByTestId('herd-filter-followed')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(dan.getByTestId('posts')).toContainText(hello, { timeout: 30_000 })
   await expect(dan.getByTestId('posts')).toContainText(reply)
   await expect(dan.getByTestId('post-group-link').first()).toHaveText('In Family')
@@ -287,10 +291,10 @@ test('public herds are searchable and readable before joining; private herds sta
   await owner.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(owner.getByTestId('posts')).toContainText(hiddenPost)
   await guest.goto('/herds')
-  await guest.getByLabel('Find herds').fill(stamp)
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(guest.getByTestId('discover-empty')).toBeVisible()
-  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+  await (await herdsTools(guest)).getByLabel('Find herds').fill(stamp)
+  await (await herdsTools(guest)).getByRole('button', { name: 'Search', exact: true }).click()
+  await expect((await herdsTools(guest)).getByTestId('discover-empty')).toBeVisible()
+  await expect((await herdsTools(guest)).getByTestId('directory-group')).toHaveCount(0)
 
   await owner.goto('/herds/new')
   await owner.getByLabel('Herd name', { exact: true }).fill(`Listed ${stamp}`)
@@ -323,8 +327,8 @@ test('public herds are searchable and readable before joining; private herds sta
   await expect(ownerLike).toHaveAttribute('aria-pressed', 'true')
 
   // Search finds it; the result opens the herd page, whose top card is the herd's card.
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  const result = guest.getByTestId('directory-group')
+  await (await herdsTools(guest)).getByRole('button', { name: 'Search', exact: true }).click()
+  const result = (await herdsTools(guest)).getByTestId('directory-group')
   await expect(result).toHaveCount(1)
   await expect(result).toContainText(`Listed ${stamp}`)
   await result.click()
@@ -351,7 +355,7 @@ test('public herds are searchable and readable before joining; private herds sta
     .poll(
       async () => {
         await guest.reload()
-        await expect(guest.getByTestId('herds-header')).toBeVisible()
+        await expect(guest.getByTestId('herds-feed')).toBeVisible()
         return (
           (await guest
             .getByTestId('posts')
@@ -385,13 +389,13 @@ test('public herds are searchable and readable before joining; private herds sta
 
   // The owner is a member: the herd is under Your herds, not again in search results.
   await owner.goto('/herds')
-  await expect(owner.getByTestId('your-herds')).toContainText(`Listed ${stamp}`)
-  await owner.getByLabel('Find herds').fill(stamp)
-  await owner.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(owner.getByTestId('discover-empty')).toHaveText(
+  await expect((await herdsTools(owner)).getByTestId('your-herds')).toContainText(`Listed ${stamp}`)
+  await (await herdsTools(owner)).getByLabel('Find herds').fill(stamp)
+  await (await herdsTools(owner)).getByRole('button', { name: 'Search', exact: true }).click()
+  await expect((await herdsTools(owner)).getByTestId('discover-empty')).toHaveText(
     'You are already in every public herd that matches. Search for another name.',
   )
-  await expect(owner.getByTestId('directory-group')).toHaveCount(0)
+  await expect((await herdsTools(owner)).getByTestId('directory-group')).toHaveCount(0)
   await owner.goto(`/g/${encodeURIComponent(roomId)}`)
   for (const [width, scheme] of [
     [1440, 'light'],
@@ -427,13 +431,16 @@ test('public herds are searchable and readable before joining; private herds sta
   ).toHaveText('Following')
   const herdUrl = guest.url()
   await guest.goto('/herds')
-  await expect(guest.getByTestId('your-herds')).toContainText(`Listed ${stamp}`, {
-    timeout: 30_000,
-  })
-  await guest.getByLabel('Find herds').fill(stamp)
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(guest.getByTestId('discover-empty')).toBeVisible()
-  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+  await expect((await herdsTools(guest)).getByTestId('your-herds')).toContainText(
+    `Listed ${stamp}`,
+    {
+      timeout: 30_000,
+    },
+  )
+  await (await herdsTools(guest)).getByLabel('Find herds').fill(stamp)
+  await (await herdsTools(guest)).getByRole('button', { name: 'Search', exact: true }).click()
+  await expect((await herdsTools(guest)).getByTestId('discover-empty')).toBeVisible()
+  await expect((await herdsTools(guest)).getByTestId('directory-group')).toHaveCount(0)
   await guest.goto(herdUrl)
   await expect(guest.getByTestId('group-title')).toHaveText(`Listed ${stamp}`)
   const denied = await guest.evaluate(async (id) => {
@@ -480,9 +487,9 @@ test('public herds are searchable and readable before joining; private herds sta
   await owner.getByRole('button', { name: 'Save herd details' }).click()
   await expect(owner.getByText('Herd details saved.')).toBeVisible()
   await guest.goto('/herds')
-  await guest.getByLabel('Find herds').fill(stamp)
-  await guest.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(guest.getByTestId('directory-group')).toHaveCount(0)
+  await (await herdsTools(guest)).getByLabel('Find herds').fill(stamp)
+  await (await herdsTools(guest)).getByRole('button', { name: 'Search', exact: true }).click()
+  await expect((await herdsTools(guest)).getByTestId('directory-group')).toHaveCount(0)
   await owner.context().close()
   await guest.context().close()
 })
@@ -515,7 +522,9 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   }
   // The owner's herds are all in Followed without following anything.
   await page.goto('/herds?filter=followed')
-  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (3)')
+  await expect((await herdsTools(page)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (3)',
+  )
   const posts = page.getByTestId('posts')
   for (const name of names)
     await expect(posts).toContainText(`${name} post ${stamp}`, { timeout: 30_000 })
@@ -529,19 +538,23 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await expect(ownerFollow).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByTestId('create-post')).toBeVisible()
   await page.goto('/herds?filter=followed')
-  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (2)')
+  await expect((await herdsTools(page)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (2)',
+  )
   await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
   await expect(posts).not.toContainText(`Other post ${stamp}`)
-  await page.getByTestId('herd-filter-followed-mix').click()
+  await (await herdsTools(page)).getByTestId('herd-filter-followed-mix').click()
   await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
   await expect(posts).not.toContainText(`Other post ${stamp}`)
-  await page.getByTestId('herd-filter-all').click()
+  await (await herdsTools(page)).getByTestId('herd-filter-all').click()
   await expect(posts).toContainText(`Other post ${stamp}`, { timeout: 30_000 })
   await page.goto(urls['Other']!)
   await ownerFollow.click()
   await expect(ownerFollow).toHaveText('Following')
   await page.goto('/herds?filter=followed')
-  await expect(page.getByTestId('herd-filter-followed')).toHaveText('Followed (3)')
+  await expect((await herdsTools(page)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (3)',
+  )
   await expect(posts).toContainText(`Other post ${stamp}`, { timeout: 30_000 })
 
   // A non-member follows two public herds (read-only interest, no joining).
@@ -564,7 +577,7 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
       .poll(
         async () => {
           await reader.goto(`/herds?filter=${filter}`)
-          await expect(reader.getByTestId('herds-header')).toBeVisible()
+          await expect(reader.getByTestId('herds-feed')).toBeVisible()
           await reader.waitForTimeout(1500)
           return (await readerPosts.textContent().catch(() => '')) ?? ''
         },
@@ -573,7 +586,9 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
       .toContain(`Photos post ${stamp}`)
   }
   await readerFeed('followed')
-  await expect(reader.getByTestId('herd-filter-followed')).toHaveText('Followed (2)')
+  await expect((await herdsTools(reader)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (2)',
+  )
   await expect(readerPosts).toContainText(`Rides post ${stamp}`)
   await expect(readerPosts).not.toContainText(`Other post ${stamp}`)
   // Followed is newest first and persists across a reload.
@@ -583,15 +598,15 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   })
   await expect(reader.getByTestId('post-group-link')).toHaveCount(2)
   // Followed Mix samples only followed herds.
-  await reader.getByTestId('herd-filter-followed-mix').click()
+  await (await herdsTools(reader)).getByTestId('herd-filter-followed-mix').click()
   await expect(reader).toHaveURL(/filter=followed-mix/)
   await expect(readerPosts).toContainText(`Rides post ${stamp}`)
   await expect(readerPosts).not.toContainText(`Other post ${stamp}`)
-  await reader.getByTestId('herd-shuffle').click()
+  await (await herdsTools(reader)).getByTestId('herd-shuffle').click()
   await expect(reader.getByTestId('post')).toHaveCount(2)
 
   // Liked is the posts you liked. The owner likes Rides (their own post).
-  await page.getByTestId('herd-filter-latest').click()
+  await (await herdsTools(page)).getByTestId('herd-filter-latest').click()
   await expect(page.getByTestId('post').first()).toContainText(`Other post ${stamp}`, {
     timeout: 30_000,
   })
@@ -603,8 +618,8 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
       .first()
   await like(page, 'Rides').click()
   await expect(like(page, 'Rides')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByTestId('herd-filter-liked').click()
-  await expect(page.getByTestId('herd-filter-help')).toHaveText(
+  await (await herdsTools(page)).getByTestId('herd-filter-liked').click()
+  await expect((await herdsTools(page)).getByTestId('herd-filter-help')).toHaveText(
     'Posts you liked, most recently liked first.',
   )
   await expect(page.getByTestId('post').filter({ hasText: stamp })).toHaveCount(1)
@@ -627,7 +642,7 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
     .poll(
       async () => {
         await page.goto('/herds?filter=trending')
-        await expect(page.getByTestId('herds-header')).toBeVisible()
+        await expect(page.getByTestId('herds-feed')).toBeVisible()
         await page.waitForTimeout(1500)
         return (await posts.textContent().catch(() => '')) ?? ''
       },
@@ -635,10 +650,10 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
     )
     .toContain(`Other post ${stamp}`)
   await expect(posts).not.toContainText(`Rides post ${stamp}`)
-  await page.getByTestId('herd-filter-random').click()
-  await expect(page.getByTestId('herd-shuffle')).toBeVisible()
+  await (await herdsTools(page)).getByTestId('herd-filter-random').click()
+  await expect((await herdsTools(page)).getByTestId('herd-shuffle')).toBeVisible()
   for (const name of names) await expect(posts).toContainText(`${name} post ${stamp}`)
-  await page.getByTestId('herd-filter-all').click()
+  await (await herdsTools(page)).getByTestId('herd-filter-all').click()
   await expect(page).toHaveURL(/\/herds$/)
   for (const name of names) await expect(posts).toContainText(`${name} post ${stamp}`)
   for (const width of [320, 390, 820, 1180, 1440]) {
@@ -651,10 +666,13 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
 
   // The reader is a member of Other now, so it is in their Followed; their Liked has it.
   await reader.goto('/herds?filter=followed')
-  await expect(reader.getByTestId('herd-filter-followed')).toHaveText('Followed (3)', {
-    timeout: 30_000,
-  })
-  await reader.getByTestId('herd-filter-liked').click()
+  await expect((await herdsTools(reader)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (3)',
+    {
+      timeout: 30_000,
+    },
+  )
+  await (await herdsTools(reader)).getByTestId('herd-filter-liked').click()
   await expect(reader.getByTestId('post').first()).toContainText(`Other post ${stamp}`, {
     timeout: 30_000,
   })
@@ -665,9 +683,12 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await reader.getByRole('button', { name: 'Leave herd' }).click()
   await expect(reader).toHaveURL(/\/home$/, { timeout: 30_000 })
   await reader.goto('/herds?filter=followed')
-  await expect(reader.getByTestId('herd-filter-followed')).toHaveText('Followed (2)', {
-    timeout: 30_000,
-  })
+  await expect((await herdsTools(reader)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (2)',
+    {
+      timeout: 30_000,
+    },
+  )
 
   // Unfollow on the herd card.
   await reader.goto(urls['Rides']!)
@@ -676,7 +697,9 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await follow.click()
   await expect(follow).toHaveText('Follow')
   await readerFeed('followed')
-  await expect(reader.getByTestId('herd-filter-followed')).toHaveText('Followed (1)')
+  await expect((await herdsTools(reader)).getByTestId('herd-filter-followed')).toHaveText(
+    'Followed (1)',
+  )
   await expect(readerPosts).not.toContainText(`Rides post ${stamp}`)
 
   // Home is for profiles: no herd posts.
