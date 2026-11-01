@@ -20,9 +20,12 @@ export function AppHeader({
   heard,
   profile,
   operator,
+  onYou,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
+  /** Home and Herds: the avatar opens the You panel instead of linking to your profile. */
+  onYou?: () => void
   /** Overrides the operator check (stories and tests). */
   operator?: boolean
 }) {
@@ -147,27 +150,54 @@ export function AppHeader({
           Settings
         </Link>
       </nav>
-      <Link
-        href={myPage}
-        className="profile-nav-link flex min-h-11 shrink-0 items-center gap-3 rounded-full px-2"
-        aria-label="Your profile"
-        aria-current={heard && path === myPage ? 'page' : undefined}
-      >
-        <span
-          data-testid="display-name"
-          className="max-w-32 truncate text-sm text-gray-700 dark:text-gray-200"
+      {onYou ? (
+        <button
+          type="button"
+          onClick={onYou}
+          data-testid="you-button"
+          className="profile-nav-link flex min-h-11 shrink-0 items-center gap-3 rounded-full px-2"
+          aria-label={profile?.displayName ? `You, ${profile.displayName}` : 'You'}
+          aria-haspopup="dialog"
+          title="You: profile, posts and New post"
         >
-          {profile?.displayName ?? profile?.userId ?? ''}
-        </span>
-        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
-          {avatar ? (
-            // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
-            <img src={avatar} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initial
-          )}
-        </span>
-      </Link>
+          <span
+            data-testid="display-name"
+            className="max-w-32 truncate text-sm text-gray-700 dark:text-gray-200"
+          >
+            {profile?.displayName ?? profile?.userId ?? ''}
+          </span>
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+            {avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
+              <img src={avatar} alt="" className="h-full w-full object-cover" />
+            ) : (
+              initial
+            )}
+          </span>
+        </button>
+      ) : (
+        <Link
+          href={myPage}
+          className="profile-nav-link flex min-h-11 shrink-0 items-center gap-3 rounded-full px-2"
+          aria-label="Your profile"
+          aria-current={heard && path === myPage ? 'page' : undefined}
+        >
+          <span
+            data-testid="display-name"
+            className="max-w-32 truncate text-sm text-gray-700 dark:text-gray-200"
+          >
+            {profile?.displayName ?? profile?.userId ?? ''}
+          </span>
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+            {avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
+              <img src={avatar} alt="" className="h-full w-full object-cover" />
+            ) : (
+              initial
+            )}
+          </span>
+        </Link>
+      )}
     </header>
   )
 }

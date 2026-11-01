@@ -1,4 +1,4 @@
-import { openProfileComposer, publishAndViewHome } from './posting'
+import { openOwnProfile, openProfileComposer, publishAndViewHome } from './posting'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { readFile } from 'node:fs/promises'
@@ -730,7 +730,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
   await publishAndViewHome(page)
   await expect(page.getByTestId('posts')).toContainText('A post for my page')
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await openOwnProfile(page)
   await expect(page).toHaveURL(new RegExp('/u/' + username + '$'))
   await expect(page.getByTestId('profile-name')).toHaveText('Profile viewer')
   await page.evaluate(() => {

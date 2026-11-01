@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
+import { openOwnProfile } from './posting'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -126,8 +127,7 @@ test('a group: create, join by link with approval, chat, roles, revoke link, lea
   await expect(dan.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
   await expect(dan.getByText(hello)).toHaveCount(0)
   await expect(dan.getByText(reply)).toHaveCount(0)
-  await dan.getByRole('link', { name: 'Your profile', exact: true }).click()
-  await expect(dan).toHaveURL(/\/u\//)
+  await openOwnProfile(dan)
   await expect(dan.getByTestId('posts')).not.toContainText(hello)
   await dan.goto(danGroupUrl)
 

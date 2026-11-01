@@ -1,7 +1,22 @@
 import { expect, type Page } from '@playwright/test'
 
+/**
+ * Opens your own profile page. On Home and Herds the avatar opens the You panel, which links to
+ * the profile; elsewhere the avatar is the link.
+ */
+export async function openOwnProfile(page: Page): Promise<void> {
+  const you = page.getByTestId('you-button')
+  if (await you.isVisible()) {
+    await you.click()
+    await page.getByTestId('you-profile-link').click()
+  } else {
+    await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  }
+  await expect(page).toHaveURL(/\/u\//)
+}
+
 export async function openProfileComposer(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await openOwnProfile(page)
   await page.getByTestId('profile-tile').getByTestId('create-post').click()
   await expect(page.getByRole('dialog', { name: 'Create a post' })).toBeVisible()
 }

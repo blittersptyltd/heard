@@ -6,9 +6,19 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 export function CreatePostDialog({
   context,
   children,
+  label = 'Create a post',
+  triggerLabel,
+  triggerClassName = 'inline-flex min-h-11 w-full items-center justify-center rounded-full border border-gray-400/40 px-4 text-sm',
+  testId = 'create-post',
 }: {
   context: string
   children: (close: () => void) => ReactNode
+  /** What the trigger shows. Defaults to "Create a post". */
+  label?: ReactNode
+  /** Accessible name when the label is not plain text. */
+  triggerLabel?: string
+  triggerClassName?: string
+  testId?: string
 }) {
   const titleId = useId()
   const contextId = useId()
@@ -49,12 +59,13 @@ export function CreatePostDialog({
     <>
       <button
         type="button"
-        data-testid="create-post"
-        className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-gray-400/40 px-4 text-sm"
+        data-testid={testId}
+        className={triggerClassName}
         aria-haspopup="dialog"
+        aria-label={triggerLabel}
         onClick={() => setOpen(true)}
       >
-        Create a post
+        {label}
       </button>
       <dialog
         ref={dialog}
