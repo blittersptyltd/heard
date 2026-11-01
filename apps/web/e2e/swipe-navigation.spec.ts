@@ -3,9 +3,15 @@ import sharp from 'sharp'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
-  await page.getByLabel('Invite code').fill('heard-dev-invite')
-  await page.getByLabel('Username').fill(username)
-  await page.getByLabel('Password').fill('a long enough password')
+  // WebKit can take the typing before the form hydrates; refill until it sticks.
+  await expect(async () => {
+    await page.getByLabel('Invite code').fill('heard-dev-invite')
+    await page.getByLabel('Username').fill(username)
+    await page.getByLabel('Password').fill('a long enough password')
+    await page.waitForTimeout(200)
+    await expect(page.getByLabel('Invite code')).toHaveValue('heard-dev-invite', { timeout: 500 })
+    await expect(page.getByLabel('Username')).toHaveValue(username, { timeout: 500 })
+  }).toPass({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page).toHaveURL(/\/recovery\/setup$/, { timeout: 60_000 })
   await page.getByRole('checkbox').check()
@@ -35,18 +41,30 @@ async function drag(
     await page.evaluate(
       async ({ from, to, durationMs, steps }) => {
         const target = document.elementFromPoint(from.x, from.y) ?? document.body
-        const touch = (x: number, y: number) =>
-          new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x, pageY: y })
-        const fire = (type: string, point: Touch, down: boolean) =>
-          target.dispatchEvent(
-            new TouchEvent(type, {
-              bubbles: true,
-              cancelable: true,
-              touches: down ? [point] : [],
-              targetTouches: down ? [point] : [],
-              changedTouches: [point],
-            }),
-          )
+        // WebKit on Linux has no Touch constructor (Safari neither); touch points are plain
+        // objects on a touch-typed event, which is what the page's handlers read.
+        const touch = (x: number, y: number) => ({
+          identifier: 1,
+          target,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+          screenX: x,
+          screenY: y,
+        })
+        type Point = ReturnType<typeof touch>
+        const fire = (type: string, point: Point, down: boolean) => {
+          const event = new Event(type, { bubbles: true, cancelable: true })
+          const list = (points: Point[]) =>
+            Object.assign(points, { item: (i: number) => points[i] ?? null })
+          Object.defineProperties(event, {
+            touches: { value: list(down ? [point] : []) },
+            targetTouches: { value: list(down ? [point] : []) },
+            changedTouches: { value: list([point]) },
+          })
+          target.dispatchEvent(event)
+        }
         fire('touchstart', touch(from.x, from.y), true)
         let last = touch(from.x, from.y)
         for (let i = 1; i <= steps; i++) {
