@@ -60,7 +60,7 @@ import { DropHint } from '@/components/drop-hint'
 import { PhotoPicker } from '@/components/photo-picker'
 import { prepareImage } from '@/lib/client/images'
 import { FeedSkeleton, Spinner } from '@/components/feed-loading'
-import { FEED_PAGE, FEED_PREFETCH, feedWindow } from '@/lib/client/feed-window'
+import { FEED_PAGE, FEED_PREFETCH, feedWindow, scrollRoot } from '@/lib/client/feed-window'
 import {
   pastedImages,
   rejectedFilesMessage,
@@ -168,7 +168,7 @@ export function PostList({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setLimit((l) => l + FEED_PAGE)
       },
-      { rootMargin: FEED_PREFETCH },
+      { root: scrollRoot(element), rootMargin: FEED_PREFETCH },
     )
     observer.observe(element)
     return () => observer.disconnect()

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
+import { scrollRoot } from '@/lib/client/feed-window'
 
 const cache = new Map<string, string>()
 /** Photos download (and decrypt) once they come this close to the screen, not before. */
@@ -42,15 +43,16 @@ export function AttachmentImage({
   useEffect(() => {
     const element = placeholder.current
     if (near || !element) return
+    const target = element.closest('[data-carousel]') ?? element
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setNear(true)
       },
-      { rootMargin: PHOTO_PREFETCH },
+      { root: scrollRoot(target), rootMargin: PHOTO_PREFETCH },
     )
     // A carousel's later photos sit clipped beside the first, so watch the whole carousel: its
     // photos load together as it nears the screen and are ready when swiped to.
-    observer.observe(element.closest('[data-carousel]') ?? element)
+    observer.observe(target)
     return () => observer.disconnect()
   }, [near, src])
 
