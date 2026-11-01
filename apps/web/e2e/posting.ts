@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test'
 
 /**
- * Opens your own profile page. On Home and Herds the avatar opens the You panel, which links to
- * the profile; elsewhere the avatar is the link.
+ * Opens your own profile page. On Home and Herds on phones the avatar opens the You panel, which
+ * links to the profile; on desktop and other pages the avatar is the link.
  */
 export async function openOwnProfile(page: Page): Promise<void> {
   const you = page.getByTestId('you-button')

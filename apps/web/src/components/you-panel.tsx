@@ -11,13 +11,15 @@ import { ownAudiences } from '@/lib/client/audiences'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf, localpart, type OwnProfile } from '@/lib/client/profile'
 import { useFeed } from '@/lib/client/use-feed'
+import { when } from '@/components/post-list'
 
 /** How many of your latest posts the panel lists before "Your profile". */
 export const YOU_PANEL_POSTS = 3
 
 /**
- * You: opened by the avatar button anywhere on Home and Herds, or a swipe right on Main feed.
- * Your profile, New post, your latest posts, Settings, and for operators Heard Operations.
+ * You, on phones: opened by a swipe right on Main feed or the avatar on Home and Herds. (Desktop's
+ * avatar goes straight to your profile page.) Your profile, New post, your latest posts as links
+ * to each post, Settings, and for operators Heard Operations.
  */
 export function YouPanel({
   heard,
@@ -79,6 +81,17 @@ function YouPanelBody({
   )
 }
 
+/** One line of a latest post: its words, or what it carries when it has none. */
+export function youPostSummary(post: Pick<HeardPost, 'body' | 'images' | 'videos'>): string {
+  const text = post.body.replace(/\s+/g, ' ').trim()
+  if (text) return text
+  const photos = post.images.length
+  const videos = post.videos?.length ?? 0
+  if (videos) return videos === 1 ? 'Video' : `${videos} videos`
+  if (photos) return photos === 1 ? 'Photo' : `${photos} photos`
+  return 'Post'
+}
+
 /** The panel's contents, separate from data loading so stories and tests can render it. */
 export function YouPanelContent({
   heard,
@@ -95,7 +108,7 @@ export function YouPanelContent({
   userId: string
   avatarMxc: string | null
   connectionCount: number
-  posts: readonly Pick<HeardPost, 'eventId' | 'body' | 'images'>[]
+  posts: readonly Pick<HeardPost, 'eventId' | 'body' | 'images' | 'videos' | 'ts'>[]
   operator: boolean
   composer: ReactNode
 }) {
@@ -104,7 +117,8 @@ export function YouPanelContent({
   const profilePath = `/u/${encodeURIComponent(localpart(userId))}`
   return (
     <div className="mt-4 flex flex-col gap-5">
-      <div className="flex items-center gap-3">
+      {/* Your profile, the swipe-right destination: tapping it opens the full profile page. */}
+      <Link href={profilePath} className="you-profile-card" data-testid="you-profile-card">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-lg font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
           {avatar ? (
             // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
@@ -113,28 +127,50 @@ export function YouPanelContent({
             name.replace(/^@/, '').charAt(0).toUpperCase()
           )}
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-lg font-semibold" data-testid="you-name">
+        <span className="min-w-0">
+          <span className="block truncate text-lg font-semibold" data-testid="you-name">
             {name}
-          </p>
-          <p className="truncate text-sm text-gray-600 dark:text-gray-400">
+          </span>
+          <span className="block truncate text-sm text-gray-600 dark:text-gray-400">
             {handle} · {connectionCount} {connectionCount === 1 ? 'connection' : 'connections'}
-          </p>
-        </div>
-      </div>
+          </span>
+        </span>
+      </Link>
       {composer}
       <section aria-labelledby="you-posts-heading">
-        <h3 id="you-posts-heading" className="text-sm font-semibold">
-          Your posts
-        </h3>
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 id="you-posts-heading" className="text-sm font-semibold">
+            Your latest posts
+          </h3>
+          {posts.length ? (
+            <Link
+              href={profilePath}
+              className="text-sm text-gray-600 underline-offset-4 hover:underline dark:text-gray-400"
+              data-testid="you-see-all"
+            >
+              See all
+            </Link>
+          ) : null}
+        </div>
         {posts.length ? (
-          <ul className="mt-2 space-y-2 text-sm" data-testid="you-posts">
+          <ul className="mt-2 flex flex-col gap-2" data-testid="you-posts">
             {posts.map((post) => (
-              <li
-                key={post.eventId}
-                className="line-clamp-3 rounded-xl border border-gray-200 p-3 [overflow-wrap:anywhere] dark:border-gray-800"
-              >
-                {post.body || (post.images.length ? 'Photo' : 'Post')}
+              <li key={post.eventId}>
+                <Link
+                  href={`${profilePath}?post=${encodeURIComponent(post.eventId)}`}
+                  className="you-post"
+                  data-testid="you-post-link"
+                >
+                  <span className="you-post-text" data-testid="you-post-text">
+                    {youPostSummary(post)}
+                  </span>
+                  <span className="you-post-meta">
+                    {when(post.ts)}
+                    {post.body.trim() && post.images.length
+                      ? ` · ${post.images.length === 1 ? 'Photo' : `${post.images.length} photos`}`
+                      : ''}
+                  </span>
+                </Link>
               </li>
             ))}
           </ul>

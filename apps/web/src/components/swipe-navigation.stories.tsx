@@ -24,16 +24,19 @@ import {
  * **Home** (reopens on the view last chosen on this device)
  * - Swipe **left** moves to the next view: Main feed → People I follow → My connections, and
  *   stops there (no wrap).
- * - Swipe **right** goes back one view. On Main feed it opens the **You** panel: your profile,
- *   New post, your latest posts, Settings, and Heard Operations for operators.
+ * - Swipe **right** goes back one view. On Main feed it opens the **You** panel (phones only):
+ *   your profile (tap it for the full profile page), New post, your three latest posts as tidy
+ *   two-line links to each post, Settings, and Heard Operations for operators.
  * - Phones show only the page dots as the cue (no text tabs, no description box). The tabs are
  *   still there for screen readers, and appear when a keyboard focuses them. Desktop keeps
  *   visible tabs.
  * - Swipe right works from anywhere mid-screen, including on a post's photos when the first
  *   photo is showing (the photos only keep the swipe while they can still move that way).
- * - The avatar button opens You from any view. Posting never needs a swipe or a scroll: a
- *   floating Post button above the bottom bar on phones (as on X, Threads and Bluesky), and a
- *   "What's on your mind?" prompt beside the tabs on desktop.
+ * - On phones the avatar button opens You from any view. On desktop the avatar and your name go
+ *   straight to your profile page; there is no You panel on desktop.
+ * - Posting never needs a swipe or a scroll: a **Post** button, never a text field look-alike.
+ *   It floats above the bottom bar on phones (as on X, Threads and Bluesky) and sits beside the
+ *   tabs on desktop. Either opens the Create a post modal.
  * - Swipe up scrolls the feed as usual. Pull down keeps the browser's own refresh; there's no
  *   swipe-down action.
  *
@@ -168,11 +171,16 @@ function BottomBar({ active }: { active: 'Home' | 'Herds' }) {
           key={item}
           href="#nav"
           aria-current={item === active ? 'page' : undefined}
-          className={`flex min-h-11 items-center rounded-full px-3 text-xs ${
-            item === active ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : ''
-          }`}
+          className="flex min-h-11 items-center text-xs"
         >
-          {item}
+          {/* The active pill hugs the label (as in the app's bottom bar), inside a 44px target. */}
+          <span
+            className={`rounded-full px-2.5 py-1.5 ${
+              item === active ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : ''
+            }`}
+          >
+            {item}
+          </span>
         </a>
       ))}
     </nav>
@@ -284,10 +292,17 @@ function YouPanel({ onClose, operator = false }: { onClose: () => void; operator
         posts={[
           {
             eventId: '$1',
-            body: 'Prompting tip: describe the light before the subject.',
+            body: 'Today I choose the end result of being at peace and loving my home and my family. I choose that everything I have and everything I experience is through my own creative power.',
             images: [],
+            ts: Date.UTC(2026, 9, 31),
           },
-          { eventId: '$2', body: 'Back from Vietnam. Photos soon!', images: [] },
+          {
+            eventId: '$2',
+            body: 'Back from Vietnam. Photos soon!',
+            images: [photo('mxc://x/1'), photo('mxc://x/2')],
+            ts: Date.UTC(2026, 9, 30),
+          },
+          { eventId: '$3', body: '', images: [photo('mxc://x/3')], ts: Date.UTC(2026, 9, 28) },
         ]}
         composer={
           <button type="button" className="you-new-post">
@@ -299,11 +314,16 @@ function YouPanel({ onClose, operator = false }: { onClose: () => void; operator
   )
 }
 
-function PostPrompt() {
+const photo = (url: string) => ({ url, info: { mimetype: 'image/jpeg', size: 1 } })
+
+/** The app's Post button: just a button that opens the Create a post modal. */
+function PostButton() {
   return (
-    <button type="button" className="home-post-prompt">
-      <span className="home-post-prompt-text">What’s on your mind?</span>
-      <span className="home-post-prompt-action">Post</span>
+    <button type="button" className="home-post-button" aria-label="New post" aria-haspopup="dialog">
+      <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
+        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+      Post
     </button>
   )
 }
@@ -339,7 +359,7 @@ function HomeFlow({
           onSelect={setView}
         />
         {/* A floating Post button on phones: posting never needs a swipe or a scroll. */}
-        <PostPrompt />
+        <PostButton />
       </div>
       <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>
         {POSTS[view].map((p) => (
@@ -568,7 +588,8 @@ function GestureRules() {
   )
 }
 
-/** Desktop: no swipes. The same views are tabs beside the Post prompt; the avatar opens You. */
+/** Desktop: no swipes. The same views are tabs beside the Post button; the avatar links to your
+ * profile page (no You panel on desktop). */
 function DesktopFallback() {
   const [view, setView] = useState<HomeView>('main')
   return (
@@ -581,7 +602,7 @@ function DesktopFallback() {
           current={view}
           onSelect={setView}
         />
-        <PostPrompt />
+        <PostButton />
       </div>
       <div className="grid grid-cols-3 gap-4">
         {POSTS[view].map((p) => (

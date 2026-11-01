@@ -273,7 +273,13 @@ function HerdsContent() {
           <FeedSkeleton label="Loading herds…" />
         </div>
       )}
-      <YouPanel heard={heard} profile={profile} open={youOpen} onClose={() => setYouOpen(false)} />
+      {/* Phones only, as on Home: desktop's avatar links to your profile page. */}
+      <YouPanel
+        heard={heard}
+        profile={profile}
+        open={phone && youOpen}
+        onClose={() => setYouOpen(false)}
+      />
       <SidePanel
         open={phone && herdsOpen}
         title="Herds"
