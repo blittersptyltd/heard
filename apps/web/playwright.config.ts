@@ -16,5 +16,12 @@ export default defineConfig({
     reuseExistingServer: true,
     timeout: 120_000,
   },
-  projects: [{ name: 'iphone', use: { ...devices['iPhone 14'], defaultBrowserType: 'chromium' } }],
+  projects: [
+    { name: 'iphone', use: { ...devices['iPhone 14'], defaultBrowserType: 'chromium' } },
+    // Safari's engine for the swipe gestures: HEARD_E2E_WEBKIT=1 ... --project=iphone-webkit
+    // (needs Playwright's WebKit and its system libraries).
+    ...(process.env.HEARD_E2E_WEBKIT
+      ? [{ name: 'iphone-webkit', use: { ...devices['iPhone 14'] }, testMatch: /swipe-navigation/ }]
+      : []),
+  ],
 })
