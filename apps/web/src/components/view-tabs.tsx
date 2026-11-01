@@ -64,10 +64,15 @@ export function ViewTabs<T extends string>({
           </button>
         ))}
       </div>
-      <div className="view-dots" aria-hidden="true">
-        {views.map((view) => (
-          <span key={view} data-active={view === current ? '' : undefined} />
-        ))}
+      <div className="view-position" aria-hidden="true">
+        <span className="view-title" data-testid="view-title">
+          {labels[current]}
+        </span>
+        <div className="view-dots">
+          {views.map((view) => (
+            <span key={view} data-active={view === current ? '' : undefined} />
+          ))}
+        </div>
       </div>
       <p className="sr-only" aria-live="polite" data-testid="view-announcement">
         {labels[current]}, {index + 1} of {views.length}

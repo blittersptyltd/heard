@@ -22,7 +22,6 @@ import { AppHeader } from '@/components/app-header'
 import { HerdLinkContext, PostList } from '@/components/post-list'
 import { HerdsFeedHeader } from '@/components/herds-feed-header'
 import { HerdDetailsPanel, type HerdDetailsTarget } from '@/components/herd-details-panel'
-import { YouPanel } from '@/components/you-panel'
 import { SidePanel } from '@/components/side-panel'
 import { ViewTabs } from '@/components/view-tabs'
 import { FeedSkeleton } from '@/components/feed-loading'
@@ -64,7 +63,6 @@ function HerdsContent() {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const { followed, setFollow } = useHerdFollows(heard)
   const router = useRouter()
-  const [youOpen, setYouOpen] = useState(false)
   const [details, setDetails] = useState<HerdDetailsTarget | null>(null)
   // Phones: New herd, filters, Your herds and Find herds live in this panel, not atop the feed.
   const [herdsOpen, setHerdsOpen] = useState(false)
@@ -130,7 +128,7 @@ function HerdsContent() {
 
   const nameOf = (roomId: string) => heard?.matrix.getRoom(roomId)?.name || undefined
   const swipe = useFeedSwipe({
-    enabled: phone && !youOpen && !details && !herdsOpen,
+    enabled: phone && !details && !herdsOpen,
     onSwipe: (direction, start) => {
       if (direction === 'left') {
         router.replace(filterHref(nextInCycle(HERD_FEED_FILTERS, filter)), { scroll: false })
@@ -191,7 +189,7 @@ function HerdsContent() {
 
   return (
     <main className="home-shell group-shell herds-shell">
-      <AppHeader heard={heard} profile={profile} onYou={() => setYouOpen(true)} />
+      <AppHeader heard={heard} profile={profile} />
       {phone ? null : (
         // Phones announce through the dots' ViewTabs instead.
         <p className="sr-only" aria-live="polite" data-testid="view-announcement">
@@ -273,13 +271,6 @@ function HerdsContent() {
           <FeedSkeleton label="Loading herds…" />
         </div>
       )}
-      {/* Phones only, as on Home: desktop's avatar links to your profile page. */}
-      <YouPanel
-        heard={heard}
-        profile={profile}
-        open={phone && youOpen}
-        onClose={() => setYouOpen(false)}
-      />
       <SidePanel
         open={phone && herdsOpen}
         title="Herds"

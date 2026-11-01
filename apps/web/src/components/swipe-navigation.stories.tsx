@@ -5,7 +5,7 @@ import { HeardMark } from '@/components/heard-mark'
 import { HerdDetailsContent } from '@/components/herd-details-panel'
 import { HerdsFeedHeader } from '@/components/herds-feed-header'
 import { ViewTabs } from '@/components/view-tabs'
-import { YouPanelContent } from '@/components/you-panel'
+import { CreatePostDialog } from '@/components/create-post-dialog'
 import { useFeedSwipe } from '@/lib/client/feed-swipe'
 import {
   HOME_VIEWS,
@@ -19,24 +19,15 @@ import {
  * # Mobile swipe navigation
  *
  * Built in the app (Home and /herds). These stories use the app's own ViewTabs, swipe rules
- * (`useFeedSwipe`, `homeSwipe`), You panel and herd details content, with sample posts.
+ * (`useFeedSwipe`, `homeSwipe`), herd details content, with sample posts.
  *
  * **Home** (reopens on the view last chosen on this device)
  * - Swipe **left** moves to the next view: Main feed → People I follow → My connections, and
  *   stops there (no wrap).
- * - Swipe **right** goes back one view. On Main feed it opens the **You** panel (phones only):
- *   your profile (tap it for the full profile page), New post, your three latest posts as tidy
- *   two-line links to each post, Settings, and Heard Operations for operators.
- * - Phones show only the page dots as the cue (no text tabs, no description box). The tabs are
- *   still there for screen readers, and appear when a keyboard focuses them. Desktop keeps
- *   visible tabs.
- * - Swipe right works from anywhere mid-screen, including on a post's photos when the first
- *   photo is showing (the photos only keep the swipe while they can still move that way).
- * - On phones the avatar button opens You from any view. On desktop the avatar and your name go
- *   straight to your profile page; there is no You panel on desktop.
- * - Posting never needs a swipe or a scroll: a **Post** button, never a text field look-alike.
- *   It floats above the bottom bar on phones (as on X, Threads and Bluesky) and sits beside the
- *   tabs on desktop. Either opens the Create a post modal.
+ * - Swipe **right** goes back one view and stops at Main feed.
+ * - Phones show the current filter title beside the dots. Tabs remain keyboard accessible.
+ * - Tap the avatar to navigate to your profile: profile card, Post button, then full posts.
+ * - Mobile feeds have no floating Post button. Desktop keeps the button beside the tabs.
  * - Swipe up scrolls the feed as usual. Pull down keeps the browser's own refresh; there's no
  *   swipe-down action.
  *
@@ -49,7 +40,7 @@ import {
  *   does the same. Swipe right anywhere else opens the Herds panel.
  * - Desktop is unchanged: the Herds card with its filter chips.
  *
- * **Every swipe has a tappable equivalent.** The avatar (You), the Herds button and its filter
+ * **Every swipe has a tappable equivalent.** The avatar (your profile), the Herds button and its filter
  * chips, the herd name (details), and the tabs for keyboard and screen readers. On desktop,
  * where swipes are off, the tabs are visible.
  *
@@ -146,7 +137,7 @@ function PhoneTop({ onYou, title }: { onYou: () => void; title?: string }) {
       <button
         type="button"
         onClick={onYou}
-        aria-label="You: profile, posts and New post"
+        aria-label="Your profile"
         className="flex min-h-11 min-w-11 items-center justify-center rounded-full"
       >
         <Avatar name="Brad Down" />
@@ -279,42 +270,45 @@ function Panel({
   )
 }
 
-function YouPanel({ onClose, operator = false }: { onClose: () => void; operator?: boolean }) {
+/** Fixture for the existing profile route; the avatar navigates here, never opens a drawer. */
+function ProfilePreview({ onBack }: { onBack: () => void }) {
   return (
-    <Panel label="You" onClose={onClose}>
-      <YouPanelContent
-        heard={null}
-        name="Brad Down"
-        userId="@braddown:heardme.app"
-        avatarMxc={null}
-        connectionCount={42}
-        operator={operator}
-        posts={[
-          {
-            eventId: '$1',
-            body: 'Today I choose the end result of being at peace and loving my home and my family. I choose that everything I have and everything I experience is through my own creative power.',
-            images: [],
-            ts: Date.UTC(2026, 9, 31),
-          },
-          {
-            eventId: '$2',
-            body: 'Back from Vietnam. Photos soon!',
-            images: [photo('mxc://x/1'), photo('mxc://x/2')],
-            ts: Date.UTC(2026, 9, 30),
-          },
-          { eventId: '$3', body: '', images: [photo('mxc://x/3')], ts: Date.UTC(2026, 9, 28) },
-        ]}
-        composer={
-          <button type="button" className="you-new-post">
-            New post
-          </button>
-        }
-      />
-    </Panel>
+    <div className="mx-auto w-full max-w-xl p-3">
+      <button type="button" className="min-h-11 underline" onClick={onBack}>
+        Back to feed
+      </button>
+      <section className="rounded-2xl border border-gray-400/30 p-4">
+        <div className="mb-4 flex items-center gap-3">
+          <Avatar name="Brad Down" size="h-14 w-14" />
+          <div>
+            <h1 className="text-xl font-semibold">Brad Down</h1>
+            <p>@braddown</p>
+          </div>
+        </div>
+        <CreatePostDialog context="Your profile" label="Post">
+          {(close) => (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                close()
+              }}
+            >
+              <label>
+                Share something
+                <textarea className="block w-full rounded border p-3 text-base" />
+              </label>
+              <button className="min-h-11 rounded-full border px-4" type="submit">
+                Post
+              </button>
+            </form>
+          )}
+        </CreatePostDialog>
+      </section>
+      <PostCard name="Brad Down" body="Back from Vietnam. Photos soon!" photos={2} />
+      <PostCard name="Brad Down" body="A quiet morning at home." />
+    </div>
   )
 }
-
-const photo = (url: string) => ({ url, info: { mimetype: 'image/jpeg', size: 1 } })
 
 /** The app's Post button: just a button that opens the Create a post modal. */
 function PostButton() {
@@ -331,11 +325,9 @@ function PostButton() {
 function HomeFlow({
   initialView = 'main',
   panel = false,
-  operator = false,
 }: {
   initialView?: HomeView
   panel?: boolean
-  operator?: boolean
 }) {
   const [view, setView] = useState<HomeView>(initialView)
   const [open, setOpen] = useState(panel)
@@ -343,10 +335,10 @@ function HomeFlow({
     enabled: !open,
     onSwipe: (direction) => {
       const next = homeSwipe(view, direction)
-      if (next === 'you') setOpen(true)
-      else if (next) setView(next)
+      if (next) setView(next)
     },
   })
+  if (open) return <ProfilePreview onBack={() => setOpen(false)} />
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
       <PhoneTop onYou={() => setOpen(true)} />
@@ -358,7 +350,7 @@ function HomeFlow({
           current={view}
           onSelect={setView}
         />
-        {/* A floating Post button on phones: posting never needs a swipe or a scroll. */}
+        {/* Desktop-only action; mobile posting lives on the profile. */}
         <PostButton />
       </div>
       <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>
@@ -373,7 +365,6 @@ function HomeFlow({
         ))}
       </section>
       <BottomBar active="Home" />
-      {open && <YouPanel onClose={() => setOpen(false)} operator={operator} />}
     </div>
   )
 }
@@ -507,6 +498,7 @@ function HerdsFlow({
       else setHerds(true)
     },
   })
+  if (you) return <ProfilePreview onBack={() => setYou(false)} />
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
       <PhoneTop onYou={() => setYou(true)} />
@@ -530,7 +522,6 @@ function HerdsFlow({
       </section>
       <BottomBar active="Herds" />
       {open && <HerdDetails herd={open} onClose={() => setOpen(null)} />}
-      {you && <YouPanel onClose={() => setYou(false)} />}
       {herds && <HerdsPanel filter={filter} onClose={() => setHerds(false)} />}
     </div>
   )
@@ -554,9 +545,9 @@ function GestureRules() {
             filter on Herds (wraps back to All).
           </li>
           <li>
-            <strong>→ Swipe right:</strong> Home goes back one view, and opens You from Main feed.
-            On Herds it opens the details of the herd whose post you swiped, or the Herds panel
-            anywhere else.
+            <strong>→ Swipe right:</strong> Home goes back one view and stops at Main feed. On Herds
+            it opens the details of the herd whose post you swiped, or the Herds panel anywhere
+            else.
           </li>
           <li>
             <strong>↑ Swipe up:</strong> scroll.
@@ -575,10 +566,10 @@ function GestureRules() {
           movement, and fast or past 30% of the screen width. Otherwise it’s a scroll.
         </p>
         <p>
-          <strong>Always tappable instead:</strong> the avatar (You), the Herds button and its
-          filter chips, and the herd name (details). Phones show only the dots; the tabs are there
-          for screen readers and keyboards. Keyboard: arrow keys move between tabs, and Esc closes a
-          panel.
+          <strong>Always tappable instead:</strong> the avatar (your profile), the Herds button and
+          its filter chips, and the herd name (details). Phones show the current filter title beside
+          the dots; the tabs are there for screen readers and keyboards. Keyboard: arrow keys move
+          between tabs, and Esc closes a panel.
         </p>
         <p>
           <strong>Reduced motion:</strong> no sliding; the view swaps in place.
@@ -629,12 +620,8 @@ export const HomeMyConnectionsPhoneDark: Story = {
   render: () => <HomeFlow initialView="connections" />,
   globals: phoneDark,
 }
-export const YouPanelOpenPhone: Story = { render: () => <HomeFlow panel />, globals: phone }
-export const YouPanelOpenPhoneDark: Story = { render: () => <HomeFlow panel />, globals: phoneDark }
-export const YouPanelOperatorPhone: Story = {
-  render: () => <HomeFlow panel operator />,
-  globals: phone,
-}
+export const ProfilePhone: Story = { render: () => <HomeFlow panel />, globals: phone }
+export const ProfilePhoneDark: Story = { render: () => <HomeFlow panel />, globals: phoneDark }
 export const HerdsAllPhone: Story = { render: () => <HerdsFlow />, globals: phone }
 export const HerdsAllPhoneDark: Story = { render: () => <HerdsFlow />, globals: phoneDark }
 export const HerdsTrendingPhone: Story = {
