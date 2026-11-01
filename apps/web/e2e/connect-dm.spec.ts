@@ -254,7 +254,9 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ben.getByTestId('messages')).toContainText(reply)
   await ben.goto('/home')
   await expect(ben.getByTestId('home-controls')).toHaveCount(0)
-  await expect(ben.getByTestId('you-button')).toBeVisible()
+  // Desktop (1440): the avatar links to your profile page; the You panel is phones only.
+  await expect(ben.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
+  await expect(ben.getByTestId('you-button')).toHaveCount(0)
   await expect(ben.getByTestId('people-link')).toBeVisible()
   await ben.screenshot({ path: '/tmp/heard-home-nav-1440.png' })
 

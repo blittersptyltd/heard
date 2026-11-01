@@ -127,17 +127,26 @@ export default function HomePage() {
           onSelect={(next) => setView(next)}
           testId="home-view-tabs"
         />
-        {/* Posting never needs a swipe or a scroll: beside the tabs on desktop, and a floating
-            Post button above the bottom bar on phones (as on X, Threads and Bluesky). */}
+        {/* Posting never needs a swipe or a scroll: a Post button beside the tabs on desktop, and
+            floating above the bottom bar on phones (as on X, Threads and Bluesky). Just a button:
+            the composer is the modal, so nothing here looks like a field you can type in. */}
         {heard?.profileRoomId ? (
           <CreatePostDialog
             context="Your profile"
             testId="home-post"
-            triggerClassName="home-post-prompt"
+            triggerClassName="home-post-button"
+            triggerLabel="New post"
             label={
               <>
-                <span className="home-post-prompt-text">What’s on your mind?</span>
-                <span className="home-post-prompt-action">Post</span>
+                <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
+                  <path
+                    d="M10 4v12M4 10h12"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                Post
               </>
             }
           >
@@ -176,7 +185,14 @@ export default function HomePage() {
           </div>
         )}
       </div>
-      <YouPanel heard={heard} profile={profile} open={youOpen} onClose={() => setYouOpen(false)} />
+      {/* You is a phone panel (swipe right on Main feed, or the avatar). Desktop's avatar is a link
+          to your profile page, so the panel never shows there, even after a resize. */}
+      <YouPanel
+        heard={heard}
+        profile={profile}
+        open={phone && youOpen}
+        onClose={() => setYouOpen(false)}
+      />
     </main>
   )
 }

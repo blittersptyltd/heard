@@ -26,7 +26,10 @@ export function AppHeader({
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
-  /** Home and Herds: the avatar opens the You panel instead of linking to your profile. */
+  /**
+   * Home and Herds on phones: the avatar opens the You panel (as a swipe right on Main feed does).
+   * Desktop always links to your profile page.
+   */
   onYou?: () => void
   /** Overrides the operator check (stories and tests). */
   operator?: boolean
@@ -162,7 +165,7 @@ export function AppHeader({
           Settings
         </Link>
       </nav>
-      {onYou ? (
+      {onYou && tabs ? (
         <button
           type="button"
           onClick={onYou}

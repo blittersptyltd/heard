@@ -5,6 +5,10 @@ import { AppHeader } from './app-header'
  * The main app header. heard operators get a cog right beside the logo, "Heard Operations",
  * that opens heard admin; nobody else sees it. On phones the section links move to the bottom
  * bar, and the logo, cog and avatar stay in the top row.
+ *
+ * The active section is a slim pill that hugs its label (32px tall on desktop, 30px in the phone
+ * bar) inside the full 44px tap target. On Home and Herds the avatar opens the You panel on phones
+ * only; on desktop it always goes to your profile page.
  */
 const meta = {
   title: 'Heard/App header',

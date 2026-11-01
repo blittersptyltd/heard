@@ -150,7 +150,9 @@ test('Home: dots only on phones; swipe right from mid-screen (even on photos) op
   // A photo post, so most of the screen is a carousel (as in Brad's feed).
   const post = page.getByTestId('home-post')
   await expect(post).toBeInViewport()
-  await expect(post).toHaveAccessibleName('What’s on your mind? Post')
+  // Just a button (no text field look-alike); it opens the Create a post modal.
+  await expect(post).toHaveAccessibleName('New post')
+  await expect(post).toHaveText('Post')
   await post.click()
   await page.getByTestId('post-photo-input').setInputFiles(await photos())
   await page.getByLabel('Share something').fill(`Swipe post ${stamp}`)
@@ -264,7 +266,11 @@ test('Home: dots only on phones; swipe right from mid-screen (even on photos) op
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(tabs).toBeVisible()
   expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
-  await expect(page.getByTestId('home-post')).toContainText('What’s on your mind?')
+  await expect(page.getByTestId('home-post')).toHaveText('Post')
+  await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
+  // Desktop has no You panel: the avatar is a link to your profile page.
+  await expect(page.getByTestId('you-button')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('Main feed')
