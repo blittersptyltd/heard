@@ -168,12 +168,17 @@ function HerdsWorkspace() {
       {browseOpen && (
         <section
           id="herds-directory"
-          aria-label="Browse herds"
+          aria-label="Find Herds"
           className="herds-directory"
           data-testid="herds-directory"
         >
-          <button className="min-h-11" onClick={() => setBrowseOpen(false)}>
-            Close
+          <button
+            type="button"
+            aria-label="Close"
+            className="herds-directory-close"
+            onClick={() => setBrowseOpen(false)}
+          >
+            <span aria-hidden="true">×</span>
           </button>
           {browse}
         </section>
