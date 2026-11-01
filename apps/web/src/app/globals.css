@@ -2121,15 +2121,30 @@ body {
 }
 .herds-navigation .view-tabs-list {
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
-.herds-navigation-tools,
-.herds-nav-search {
+.herds-navigation .view-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+.herds-navigation .view-tabs-list [role='tab'] {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+  padding-inline: 1.25rem;
+}
+.herds-directory {
+  margin: 0.5rem 0 1rem;
+  padding: 1rem;
+  border: 1px solid #8884;
+  border-radius: 1.5rem;
+}
+.herds-directory .herds-header-compact {
+  max-width: 48rem;
+}
+.herds-navigation-tools {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-}
-.herds-nav-search input {
-  width: 12rem;
 }
 .herds-browse-action {
   display: inline-flex;
@@ -2158,7 +2173,6 @@ body {
   .herds-navigation-tools {
     gap: 0;
   }
-  .herds-nav-search,
   .herds-browse-label {
     display: none;
   }

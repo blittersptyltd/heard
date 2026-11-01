@@ -1,10 +1,16 @@
 'use client'
 
 import Link from 'next/link'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ViewTabs } from './view-tabs'
 import { CreatePostDialog } from './create-post-dialog'
-import { HERD_FEED_FILTERS, HERD_FEED_FILTER_LABELS, type HerdFeedFilter } from '@heard/core'
+import { PostComposer } from './post-composer'
+import {
+  HERD_FEED_FILTERS,
+  HERD_FEED_FILTER_LABELS,
+  type HerdFeedFilter,
+  type HeardClient,
+} from '@heard/core'
 
 export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdFeedFilter, string> = {
   all: 'Popular posts from every public herd and yours, newer posts weighted higher.',
@@ -244,22 +250,20 @@ function HerdChip({ herd, testId = 'herd-chip' }: { herd: HerdLink; testId?: str
   )
 }
 
-/** Shared desktop subnav and compact mobile filter/browse controls. */
+/** Feed controls stay in the header; discovery expands in the page below it. */
 export function HerdsNavigation({
   filter,
   onSelect,
-  onSearch,
-  browse,
+  browseOpen,
+  onBrowse,
   onShuffle,
 }: {
   filter: HerdFeedFilter
   onSelect: (filter: HerdFeedFilter) => void
-  onSearch: (query: string) => void
-  browse: ReactNode
+  browseOpen: boolean
+  onBrowse: () => void
   onShuffle: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [browseOpen, setBrowseOpen] = useState(false)
   return (
     <div className="herds-navigation">
       <ViewTabs
@@ -280,87 +284,58 @@ export function HerdsNavigation({
             Shuffle
           </button>
         )}
-        <form
-          role="search"
-          className="herds-nav-search"
-          onSubmit={(event) => {
-            event.preventDefault()
-            onSearch(query.trim())
-            setBrowseOpen(true)
-          }}
+        <button
+          type="button"
+          className="herds-browse-action"
+          data-testid="herds-browse"
+          aria-label="Browse herds"
+          aria-expanded={browseOpen}
+          aria-controls="herds-directory"
+          onClick={onBrowse}
         >
-          <input
-            aria-label="Search herd names"
-            type="search"
-            maxLength={100}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search herds"
-            className="min-h-11 min-w-0 rounded-full border border-gray-400/40 bg-transparent px-3 text-base"
-          />
-          <button className="min-h-11 px-3 text-sm">Search</button>
-        </form>
-        <CreatePostDialog
-          title="Herds"
-          context="Find and manage your herds"
-          label={
-            <>
-              <span className="herds-browse-label">Your herds</span>
-              <svg
-                className="herds-browse-icon"
-                width="20"
-                height="20"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="8" cy="8" r="5" />
-                <path d="m12 12 5 5" />
-              </svg>
-            </>
-          }
-          triggerLabel="Find and manage herds"
-          testId="herds-browse"
-          triggerClassName="herds-browse-action"
-          openRequested={browseOpen}
-          onRequestClose={() => setBrowseOpen(false)}
-        >
-          {() => browse}
-        </CreatePostDialog>
+          <span className="herds-browse-label">Browse herds</span>
+          <svg
+            className="herds-browse-icon"
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="5" />
+            <path d="m12 12 5 5" />
+          </svg>
+        </button>
       </div>
     </div>
   )
 }
 
-/** Choose a joined herd, then let its page enforce membership and current rules. */
-export function HerdPostPicker({ herds }: { herds: HerdLink[] }) {
+/** Use the normal composer, with one destination selector rather than a preliminary dialog. */
+export function HerdPostComposer({ herds, heard }: { herds: HerdLink[]; heard: HeardClient | null }) {
   return (
     <CreatePostDialog
-      title="Post to a herd"
-      context="Choose where to share your post"
+      context="Share with a herd"
       label="Post"
       triggerLabel="Post to a herd"
       triggerClassName="profile-post-action"
       testId="herd-post"
     >
-      {() =>
-        herds.length ? (
-          <ul className="space-y-2">
-            {herds.map((herd) => (
-              <li key={herd.roomId}>
-                <Link
-                  href={`/g/${encodeURIComponent(herd.roomId)}?compose=1`}
-                  className="flex min-h-11 items-center rounded-xl border border-gray-400/40 px-4 py-2 [overflow-wrap:anywhere]"
-                >
-                  {herd.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
+      {(close) =>
+        herds.length && heard ? (
+          <PostComposer
+            heard={heard}
+            audiences={herds.map((herd) => ({
+              roomId: herd.roomId,
+              label: herd.name,
+            }))}
+            audienceLabel="Post to herd"
+            onPosted={close}
+          />
         ) : (
           <div className="space-y-3">
-            <p>Join a herd or create one before posting.</p>
+            <p>{heard ? 'Join a herd or create one before posting.' : 'Loading your herds…'}</p>
             <Link href="/herds/new" className="inline-flex min-h-11 items-center underline">
               New herd
             </Link>

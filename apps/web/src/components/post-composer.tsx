@@ -53,11 +53,13 @@ export interface Audience {
 export function PostComposer({
   heard,
   audiences,
+  audienceLabel = 'Who can see this',
   onPosted,
   post,
   onCancel,
 }: {
   heard: HeardClient
+  audienceLabel?: string
   audiences: Audience[]
   post?: HeardPost
   onCancel?: () => void
@@ -451,13 +453,14 @@ export function PostComposer({
           placement="below"
           align="start"
         />
-        {!post && audiences.length > 1 ? (
+        {!post && (audiences.length > 1 || audienceLabel === 'Post to herd') ? (
           <select
-            aria-label="Who can see this"
+            aria-label={audienceLabel}
             data-testid="audience"
+            disabled={busy !== null}
             value={audience}
             onChange={(e) => setAudience(Number(e.target.value))}
-            className="h-10 rounded-full border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900"
+            className="min-h-11 max-w-full rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
           >
             {audiences.map((a, i) => (
               <option key={a.roomId} value={i}>

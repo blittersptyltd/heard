@@ -19,7 +19,7 @@ import {
 import { useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
-import { HerdsFeedHeader, HerdsNavigation, HerdPostPicker } from '@/components/herds-feed-header'
+import { HerdsFeedHeader, HerdsNavigation, HerdPostComposer } from '@/components/herds-feed-header'
 import { FeedSkeleton } from '@/components/feed-loading'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -39,6 +39,7 @@ function HerdsContent() {
   const params = useSearchParams()
   const requested = params.get('filter')
   const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'all'
+  const [browseOpen, setBrowseOpen] = useState(false)
   const [seed, setSeed] = useState(newSeed)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const { followed } = useHerdFollows(heard)
@@ -164,7 +165,8 @@ function HerdsContent() {
         heard={heard}
         profile={profile}
         postAction={
-          <HerdPostPicker
+          <HerdPostComposer
+            heard={heard}
             herds={joined.map((room) => ({ roomId: room.roomId, name: room.name || 'Herd' }))}
           />
         }
@@ -173,16 +175,33 @@ function HerdsContent() {
             <HerdsNavigation
               filter={filter}
               onSelect={(next) => router.replace(filterHref(next), { scroll: false })}
-              onSearch={(query) => {
-                setSearching(true)
-                setSearch({ query })
-              }}
-              browse={herdsHeader}
+              browseOpen={browseOpen}
+              onBrowse={() => setBrowseOpen((open) => !open)}
               onShuffle={() => setSeed(newSeed())}
             />
           </div>
         }
       />
+      {browseOpen && (
+        <section
+          id="herds-directory"
+          aria-label="Browse herds"
+          className="herds-directory"
+          data-testid="herds-directory"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl font-semibold">Browse herds</h1>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border px-4"
+              onClick={() => setBrowseOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+          {herdsHeader}
+        </section>
+      )}
       {(error || feedError || historyError) && (
         <p role="alert" className="p-4 text-sm">
           {error || feedError || historyError}

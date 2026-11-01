@@ -1,15 +1,15 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-/** Search, joined herds and creation share one dialog on mobile and desktop. */
+/** Search, joined herds and creation share one inline directory on mobile and desktop. */
 export async function herdsTools(page: Page): Promise<Locator> {
-  const dialog = page.getByRole('dialog', { name: 'Herds', exact: true })
+  const dialog = page.getByTestId('herds-directory')
   if (!(await dialog.isVisible())) await page.getByTestId('herds-browse').click()
   await expect(dialog).toBeVisible()
   return dialog
 }
 
 export async function pickHerdFilter(page: Page, filter: string): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: 'Herds', exact: true })
+  const dialog = page.getByTestId('herds-directory')
   if (await dialog.isVisible())
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   const tab = page.getByTestId(`view-tab-${filter}`)

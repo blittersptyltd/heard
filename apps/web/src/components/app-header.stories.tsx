@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
-import { HERD_FEED_FILTERS, type HerdFeedFilter } from '@heard/core'
-import { HerdsFeedHeader, HerdsNavigation, HerdPostPicker } from './herds-feed-header'
+import { HERD_FEED_FILTERS, type HerdFeedFilter, type HeardClient } from '@heard/core'
+import { HerdsFeedHeader, HerdsNavigation, HerdPostComposer } from './herds-feed-header'
 import { ViewTabs } from './view-tabs'
 import { HOME_VIEWS, HOME_VIEW_LABELS, homeSwipe, type HomeView } from '@/lib/client/home-views'
 import { useFeedSwipe, SWIPE_QUERY } from '@/lib/client/feed-swipe'
@@ -106,6 +106,7 @@ export const CompactHomeDark: Story = {
 }
 
 function HerdsWorkspace() {
+  const [browseOpen, setBrowseOpen] = useState(false)
   const [filter, setFilter] = useState<HerdFeedFilter>('all')
   const [query, setQuery] = useState('')
   const phone = useMediaQuery(SWIPE_QUERY)
@@ -141,19 +142,42 @@ function HerdsWorkspace() {
         heard={null}
         operator
         profile={{ userId: '@braddown:heardme.app', displayName: 'Brad Down', avatarUrl: null }}
-        postAction={<HerdPostPicker herds={herds} />}
+        postAction={
+          <HerdPostComposer
+            herds={herds}
+            heard={
+              {
+                userId: '@fixture:local',
+                matrix: { getRoom: () => null, getRooms: () => [] },
+              } as unknown as HeardClient
+            }
+          />
+        }
         viewNavigation={
           <div {...swipe}>
             <HerdsNavigation
               filter={filter}
               onSelect={setFilter}
-              onSearch={setQuery}
-              browse={browse}
+              browseOpen={browseOpen}
+              onBrowse={() => setBrowseOpen((open) => !open)}
               onShuffle={() => {}}
             />
           </div>
         }
       />
+      {browseOpen && (
+        <section
+          id="herds-directory"
+          aria-label="Browse herds"
+          className="herds-directory"
+          data-testid="herds-directory"
+        >
+          <button className="min-h-11" onClick={() => setBrowseOpen(false)}>
+            Close
+          </button>
+          {browse}
+        </section>
+      )}
       <article className="rounded-2xl border border-gray-400/30 p-4" data-testid="sample-post">
         <h2 className="font-semibold">Salem Silva</h2>
         <a
