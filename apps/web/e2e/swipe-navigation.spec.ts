@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import sharp from 'sharp'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -16,15 +17,53 @@ async function join(page: Page, username: string, name: string): Promise<void> {
   await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
 }
 
-/** A real one-finger touch drag (touchstart, moves, touchend) through the Chrome DevTools Protocol. */
+/**
+ * A one-finger touch drag (touchstart, moves, touchend). Chromium: real touches through the
+ * DevTools Protocol, so sideways scrollers (photo carousels) scroll natively too. WebKit (the
+ * iPhone engine) has no touch input API in Playwright, so the same touch sequence is dispatched
+ * as TouchEvents at the element under the finger; that checks Safari's touch events, dialog and
+ * handlers, but not native scrolling or iOS system gestures.
+ */
 async function drag(
   page: Page,
   from: { x: number; y: number },
   to: { x: number; y: number },
   durationMs = 120,
 ): Promise<void> {
-  const cdp = await page.context().newCDPSession(page)
   const steps = 8
+  if (page.context().browser()?.browserType().name() !== 'chromium') {
+    await page.evaluate(
+      async ({ from, to, durationMs, steps }) => {
+        const target = document.elementFromPoint(from.x, from.y) ?? document.body
+        const touch = (x: number, y: number) =>
+          new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x, pageY: y })
+        const fire = (type: string, point: Touch, down: boolean) =>
+          target.dispatchEvent(
+            new TouchEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              touches: down ? [point] : [],
+              targetTouches: down ? [point] : [],
+              changedTouches: [point],
+            }),
+          )
+        fire('touchstart', touch(from.x, from.y), true)
+        let last = touch(from.x, from.y)
+        for (let i = 1; i <= steps; i++) {
+          await new Promise((done) => setTimeout(done, durationMs / steps))
+          last = touch(
+            from.x + ((to.x - from.x) * i) / steps,
+            from.y + ((to.y - from.y) * i) / steps,
+          )
+          fire('touchmove', last, true)
+        }
+        fire('touchend', last, false)
+      },
+      { from, to, durationMs, steps },
+    )
+    return
+  }
+  const cdp = await page.context().newCDPSession(page)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
   for (let i = 1; i <= steps; i++) {
     await page.waitForTimeout(durationMs / steps)
@@ -39,6 +78,17 @@ async function drag(
   await cdp.detach()
 }
 
+/** Picks a tab the way a keyboard does (on phones the tabs are visually hidden until focused). */
+async function pick(page: Page, view: string) {
+  await page.getByTestId(`view-tab-${view}`).focus()
+  await page.keyboard.press('Enter')
+}
+
+const shot = (page: Page, name: string) =>
+  page.screenshot({
+    path: `/tmp/heard-swipe-${name}-390${page.context().browser()?.browserType().name() === 'webkit' ? '-webkit' : ''}.png`,
+  })
+
 /** Swipe across the middle of `area` (or from a given y). */
 async function swipe(page: Page, area: Locator, direction: 'left' | 'right', y?: number) {
   const box = (await area.boundingBox())!
@@ -49,52 +99,54 @@ async function swipe(page: Page, area: Locator, direction: 'left' | 'right', y?:
 }
 
 const selected = (page: Page) => page.getByRole('tab', { selected: true })
+const announced = (page: Page) => page.getByTestId('view-announcement')
 
-test('Home: swipe left through views (no wrap), right goes back then opens You', async ({
+/** Two photos, so the post gets a sideways carousel like most of Brad's feed. */
+async function photos() {
+  const make = (background: string) =>
+    sharp({ create: { width: 800, height: 1000, channels: 3, background } })
+      .png()
+      .toBuffer()
+  return [
+    { name: 'one.png', mimeType: 'image/png', buffer: await make('#b32d45') },
+    { name: 'two.png', mimeType: 'image/png', buffer: await make('#438ca3') },
+  ]
+}
+
+test('Home: dots only on phones; swipe right from mid-screen (even on photos) opens You', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
   await join(page, `swipe_${stamp}`, 'Swipe tester')
   const feed = page.getByTestId('home-feed')
   const tabs = page.getByRole('tablist', { name: 'Home views' })
-  await expect(tabs).toBeVisible()
-  await expect(selected(page)).toHaveText('Main feed')
+  const dots = page.getByTestId('home-view-tabs').locator('.view-dots')
 
-  // Posting never needs a swipe or scroll: a floating Post button above the bottom bar on phones.
+  // Phones: the dots are the only visible cue; the tabs are there for screen readers only.
+  await expect(dots).toBeVisible()
+  await expect(tabs).toHaveCount(1)
+  expect((await tabs.boundingBox())!.width).toBeLessThanOrEqual(1)
+  await expect(selected(page)).toHaveText('Main feed')
+  await expect(announced(page)).toHaveText('Main feed, 1 of 3')
+
+  // A photo post, so most of the screen is a carousel (as in Brad's feed).
   const post = page.getByTestId('home-post')
   await expect(post).toBeInViewport()
   await expect(post).toHaveAccessibleName('What’s on your mind? Post')
   await post.click()
+  await page.getByTestId('post-photo-input').setInputFiles(await photos())
   await page.getByLabel('Share something').fill(`Swipe post ${stamp}`)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
-  await expect(page.getByTestId('posts')).toContainText(`Swipe post ${stamp}`)
-  await page.screenshot({ path: '/tmp/heard-swipe-home-main-390.png' })
+  const card = page.getByTestId('post').filter({ hasText: `Swipe post ${stamp}` })
+  await expect(card.getByTestId('image-carousel-count')).toHaveText('1 / 2', { timeout: 30_000 })
+  await shot(page, 'home-main')
 
-  await swipe(page, feed, 'left')
-  await expect(selected(page)).toHaveText('People I follow')
-  await expect(page.getByTestId('view-announcement')).toHaveText('People I follow, 2 of 3')
-  await expect(page.getByTestId('posts')).not.toContainText(`Swipe post ${stamp}`)
-  await swipe(page, feed, 'left')
-  await expect(selected(page)).toHaveText('My connections')
-  await expect(page.getByTestId('home-view-note')).toContainText('end-to-end encrypted')
-  await page.screenshot({ path: '/tmp/heard-swipe-home-connections-390.png' })
-  // No wrap: My connections is the last view.
-  await swipe(page, feed, 'left')
-  await page.waitForTimeout(300)
-  await expect(selected(page)).toHaveText('My connections')
-
-  // Remembered on this device.
-  await page.reload()
-  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
-  await expect(selected(page)).toHaveText('My connections')
-
-  // Swipe right goes back one view, then opens You from Main feed.
-  await swipe(page, feed, 'right')
-  await expect(selected(page)).toHaveText('People I follow')
-  await swipe(page, feed, 'right')
-  await expect(selected(page)).toHaveText('Main feed')
-  await swipe(page, feed, 'right')
+  // Swipe right from the middle of the screen, starting on the first photo: You opens.
+  const carousel = card.getByTestId('image-carousel')
+  const photoBox = (await carousel.boundingBox())!
+  const mid = { x: 195, y: photoBox.y + Math.min(photoBox.height / 2, 200) }
+  await drag(page, mid, { x: 345, y: mid.y + 8 })
   const you = page.getByRole('dialog', { name: 'You' })
   await expect(you).toBeVisible()
   await expect(you.getByTestId('you-name')).toHaveText('Swipe tester')
@@ -104,78 +156,126 @@ test('Home: swipe left through views (no wrap), right goes back then opens You',
   await expect(you.getByTestId('you-profile-link')).toHaveAttribute('href', `/u/swipe_${stamp}`)
   await expect(you.getByTestId('you-operations-link')).toHaveCount(0)
   await page.waitForTimeout(400) // the sheet slides in
-  await page.screenshot({ path: '/tmp/heard-swipe-you-panel-390.png' })
-  // Swipes on the page are off while the panel is open; Esc closes it and focus returns.
+  await shot(page, 'you-panel')
   await page.keyboard.press('Escape')
   await expect(you).not.toBeVisible()
-  await expect(selected(page)).toHaveText('Main feed')
 
-  // A swipe inside the panel closes it with a left swipe.
-  await page.getByTestId('you-button').click()
+  // Swipe right from mid-screen on a plain part of the feed: You again.
+  const box = (await feed.boundingBox())!
+  // The post's author row, above the photos.
+  const plainY = Math.max(box.y + 10, (await card.boundingBox())!.y + 24)
+  await drag(page, { x: 150, y: plainY }, { x: 330, y: plainY + 6 })
   await expect(you).toBeVisible()
-  await page.waitForTimeout(400) // let the sheet finish sliding in
+  // A left swipe inside the panel closes it.
+  await page.waitForTimeout(400)
   await drag(page, { x: 300, y: 500 }, { x: 60, y: 505 })
   await expect(you).not.toBeVisible()
 
+  // On the second photo a right swipe belongs to the photos, not the page.
+  await card.getByRole('button', { name: 'Next photo', exact: true }).click()
+  await expect(card.getByTestId('image-carousel-count')).toHaveText('2 / 2')
+  await page.waitForTimeout(400)
+  await drag(page, mid, { x: 345, y: mid.y + 8 })
+  await page.waitForTimeout(400)
+  await expect(you).not.toBeVisible()
+
+  // Swipe left cycles the views and stops at My connections (no wrap).
+  await swipe(page, feed, 'left', plainY)
+  await expect(selected(page)).toHaveText('People I follow')
+  await expect(announced(page)).toHaveText('People I follow, 2 of 3')
+  await expect(page.getByTestId('posts')).not.toContainText(`Swipe post ${stamp}`)
+  // No dashed description box on phones.
+  await expect(page.getByTestId('home-view-note')).toBeHidden()
+  await swipe(page, feed, 'left', box.y + 120)
+  await expect(selected(page)).toHaveText('My connections')
+  await expect(page.getByTestId('home-view-note')).toBeHidden()
+  await shot(page, 'home-connections')
+  await swipe(page, feed, 'left', box.y + 120)
+  await page.waitForTimeout(300)
+  await expect(selected(page)).toHaveText('My connections')
+
+  // Remembered on this device.
+  await page.reload()
+  await expect(page.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
+  await expect(selected(page)).toHaveText('My connections')
+
+  // Swipe right goes back one view at a time.
+  await swipe(page, feed, 'right', box.y + 120)
+  await expect(selected(page)).toHaveText('People I follow')
+  await swipe(page, feed, 'right', box.y + 120)
+  await expect(selected(page)).toHaveText('Main feed')
+
   // The avatar opens You from any view.
-  await page.getByTestId('view-tab-connections').click()
+  await pick(page, 'connections')
+  await expect(selected(page)).toHaveText('My connections')
   await page.getByTestId('you-button').click()
   await expect(you).toBeVisible()
   await you.getByRole('button', { name: 'Close' }).click()
   await expect(you).not.toBeVisible()
-  await expect(selected(page)).toHaveText('My connections')
 
-  // Not swipes: from the 24 px edges, mostly vertical, too short, or starting on the tabs.
-  const box = (await feed.boundingBox())!
-  const y = box.y + 200
+  // Not swipes: from the 24 px edges, mostly vertical, or too short.
+  const y = box.y + 120
   await drag(page, { x: 10, y }, { x: 300, y })
   await drag(page, { x: 380, y }, { x: 90, y })
   await drag(page, { x: 300, y }, { x: 200, y: y + 120 })
   await drag(page, { x: 300, y }, { x: 260, y }, 60)
-  const tabsBox = (await tabs.boundingBox())!
-  await drag(
-    page,
-    { x: 80, y: tabsBox.y + tabsBox.height / 2 },
-    { x: 340, y: tabsBox.y + tabsBox.height / 2 },
-  )
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('My connections')
   await expect(you).not.toBeVisible()
 
-  // Keyboard: arrow keys move between tabs.
+  // Keyboard: focusing the tabs shows them; arrow keys move between them.
   await page.getByTestId('view-tab-connections').focus()
+  expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
   await page.keyboard.press('ArrowLeft')
   await expect(selected(page)).toHaveText('People I follow')
   await expect(page.getByTestId('view-tab-following')).toBeFocused()
+  await page.getByTestId('view-tab-following').blur()
 
-  // Dark mode screenshot of Main feed.
-  await page.getByTestId('view-tab-main').click()
+  // Dark mode.
+  await pick(page, 'main')
+  await page.getByTestId('view-tab-main').blur()
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.screenshot({ path: '/tmp/heard-swipe-home-main-390-dark.png' })
+  await shot(page, 'home-main-dark')
   await page.getByTestId('you-button').click()
   await page.waitForTimeout(400)
-  await page.screenshot({ path: '/tmp/heard-swipe-you-panel-390-dark.png' })
+  await shot(page, 'you-panel-dark')
   await page.keyboard.press('Escape')
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // Desktop: plain tabs, no swipes.
+  // Desktop is unchanged: visible tabs and the view note, no swipes.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(tabs).toBeVisible()
+  expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
   await expect(page.getByTestId('home-post')).toContainText('What’s on your mind?')
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('Main feed')
   await page.getByTestId('view-tab-following').click()
   await expect(selected(page)).toHaveText('People I follow')
+  await expect(page.getByTestId('home-view-note')).toBeVisible()
 })
 
-test('Herds: swipe left cycles the filters, swipe right on a post opens its herd', async ({
+test('Herds on phones: dots and a Herds panel; swipes cycle filters and open details', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
   await join(page, `swipe_herd_${stamp}`, 'Herd swiper')
   await page.getByTestId('groups-link').click()
-  await page.getByTestId('new-group').click()
+  await expect(page).toHaveURL(/\/herds$/)
+
+  // The big Herds card is gone on phones: dots and a compact Herds button instead.
+  await expect(page.getByTestId('herds-compact')).toBeVisible()
+  await expect(page.getByTestId('herds-header')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Herds', level: 1 })).toHaveCount(0)
+  await expect(announced(page)).toHaveText('All, 1 of 7')
+  await shot(page, 'herds-all')
+
+  // New herd lives in the Herds panel.
+  const menu = page.getByTestId('herds-menu')
+  const panel = page.getByRole('dialog', { name: 'Herds' })
+  await menu.click()
+  await expect(panel).toBeVisible()
+  await panel.getByTestId('new-group').click()
   await page.getByLabel('Herd name', { exact: true }).fill(`Riders ${stamp}`)
   await page.getByLabel('Herd topic').fill('Trails and rides')
   await page.getByRole('button', { name: 'Create herd', exact: true }).click()
@@ -187,19 +287,44 @@ test('Herds: swipe left cycles the filters, swipe right on a post opens its herd
   await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
   await expect(page.getByTestId('posts')).toContainText(`Sunday ride ${stamp}`)
 
-  // Herds always opens on All.
+  // Herds always opens on All. The panel has the filters, Your herds and Find herds.
   await page.goto('/herds')
-  await expect(page.getByTestId('herd-filter-all')).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByTestId('view-announcement')).toHaveText('All, 1 of 7')
-  // Your own herds' posts are read on this device; Followed shows them straight away.
-  await page.getByTestId('herd-filter-followed').click()
+  await expect(announced(page)).toHaveText('All, 1 of 7')
+  await menu.click()
+  await expect(panel).toBeVisible()
+  await expect(panel.getByTestId('herd-filter-all')).toHaveAttribute('aria-current', 'page')
+  await expect(panel.getByTestId('your-herds')).toContainText(`Riders ${stamp}`)
+  await expect(panel.getByLabel('Find herds')).toBeVisible()
+  await expect(panel.getByTestId('new-group')).toBeVisible()
+  await page.waitForTimeout(400) // the sheet slides in
+  await shot(page, 'herds-panel')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, 'herds-panel-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // Swipes starting on the filter chips scroll the chips; they do not close the panel.
+  const chips = panel.getByTestId('herd-filters')
+  const chipsBox = (await chips.boundingBox())!
+  const chipsY = chipsBox.y + chipsBox.height / 2
+  await drag(
+    page,
+    { x: chipsBox.x + chipsBox.width - 20, y: chipsY },
+    { x: chipsBox.x + 20, y: chipsY },
+  )
+  await page.waitForTimeout(300)
+  await expect(panel).toBeVisible()
+  // Picking a filter closes the panel on that feed.
+  await panel.getByTestId('herd-filter-followed').click()
   await expect(page).toHaveURL(/filter=followed$/)
+  await expect(panel).not.toBeVisible()
+  await expect(announced(page)).toHaveText('Followed, 6 of 7')
+
+  // Your own herds' posts are read on this device; Followed shows them straight away.
   const card = page.getByTestId('post').filter({ hasText: `Sunday ride ${stamp}` })
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.scrollIntoViewIfNeeded()
   const cardBox = (await card.boundingBox())!
   const onCard = cardBox.y + Math.min(40, cardBox.height / 2)
-  await page.screenshot({ path: '/tmp/heard-swipe-herds-followed-390.png' })
+  await shot(page, 'herds-followed')
 
   // Swipe right on the post: that herd's details.
   await swipe(page, card, 'right', onCard)
@@ -208,11 +333,8 @@ test('Herds: swipe left cycles the filters, swipe right on a post opens its herd
   await expect(details.getByTestId('herd-details-name')).toHaveText(`Riders ${stamp}`)
   await expect(details.getByTestId('herd-details-open')).toHaveAttribute('href', /\/g\//)
   await expect(details).toContainText('Trails and rides')
-  await page.waitForTimeout(400) // the sheet slides in
-  await page.screenshot({ path: '/tmp/heard-swipe-herd-details-390.png' })
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await page.screenshot({ path: '/tmp/heard-swipe-herd-details-390-dark.png' })
-  await page.emulateMedia({ colorScheme: 'light' })
+  await page.waitForTimeout(400)
+  await shot(page, 'herd-details')
   await page.keyboard.press('Escape')
   await expect(details).not.toBeVisible()
 
@@ -221,32 +343,37 @@ test('Herds: swipe left cycles the filters, swipe right on a post opens its herd
   await expect(details).toBeVisible()
   await details.getByRole('button', { name: 'Close' }).click()
 
+  // Swipe right off a post (on the dots row): the Herds panel.
+  const dotsBox = (await page.getByTestId('herds-compact').boundingBox())!
+  await drag(
+    page,
+    { x: 60, y: dotsBox.y + dotsBox.height / 2 },
+    { x: 300, y: dotsBox.y + dotsBox.height / 2 },
+  )
+  await expect(panel).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).not.toBeVisible()
+
   // Swipe left: the next filter, round all seven (wrapping past Followed Mix to All).
   const feed = page.getByTestId('herds-feed')
   await swipe(page, card, 'left', onCard)
   await expect(page).toHaveURL(/filter=followed-mix$/)
-  await expect(page.getByTestId('view-announcement')).toHaveText('Followed Mix, 7 of 7')
+  await expect(announced(page)).toHaveText('Followed Mix, 7 of 7')
   for (const filter of ['', 'trending', 'liked', 'latest', 'random', 'followed']) {
     const box = (await feed.boundingBox())!
     await swipe(page, feed, 'left', box.y + box.height - 60)
     await expect(page).toHaveURL(filter ? new RegExp(`filter=${filter}$`) : /\/herds$/)
-    if (filter === 'trending')
-      await page.screenshot({ path: '/tmp/heard-swipe-herds-trending-390.png' })
+    if (filter === 'trending') await shot(page, 'herds-trending')
   }
-
-  // Swipes starting on the filter chips scroll the chips instead.
-  const chips = page.getByTestId('herd-filters')
-  await chips.scrollIntoViewIfNeeded()
-  const chipsBox = (await chips.boundingBox())!
-  await drag(
-    page,
-    { x: 340, y: chipsBox.y + chipsBox.height / 2 },
-    { x: 80, y: chipsBox.y + chipsBox.height / 2 },
-  )
-  await page.waitForTimeout(400)
-  await expect(page).toHaveURL(/filter=followed$/)
 
   // The avatar opens You on Herds too.
   await page.getByTestId('you-button').click()
   await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Desktop is unchanged: the Herds card with its chips, no compact row.
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await expect(page.getByTestId('herds-header')).toBeVisible()
+  await expect(page.getByTestId('herds-compact')).toHaveCount(0)
+  await expect(page.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
 })
