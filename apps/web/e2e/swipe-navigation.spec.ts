@@ -147,6 +147,17 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(selected(page)).toHaveText('All')
   await expect(announced(page)).toHaveText('All, 1 of 3')
 
+  // The visible filter indicator is a swipe surface in the same row as Post.
+  const indicator = page.locator('.app-view-navigation .view-position')
+  const position = (await indicator.boundingBox())!
+  const postControl = (await page.getByTestId('profile-post').boundingBox())!
+  expect(Math.abs(position.y - postControl.y)).toBeLessThan(8)
+  const start = { x: position.x + position.width / 2, y: position.y + position.height / 2 }
+  await drag(page, start, { x: start.x - 80, y: start.y }, 100)
+  await expect(page.getByTestId('view-title')).toHaveText('Followed')
+  await drag(page, start, { x: start.x + 80, y: start.y }, 100)
+  await expect(page.getByTestId('view-title')).toHaveText('All')
+
   await expect(page.getByTestId('view-title')).toHaveText('All')
   await expect(page.getByTestId('home-post')).toBeHidden()
   await page.getByTestId('profile-link').click()

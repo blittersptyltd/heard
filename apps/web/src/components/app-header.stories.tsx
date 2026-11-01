@@ -1,14 +1,18 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
+import { useState } from 'react'
+import { ViewTabs } from './view-tabs'
+import { HOME_VIEWS, HOME_VIEW_LABELS, homeSwipe, type HomeView } from '@/lib/client/home-views'
+import { useFeedSwipe, SWIPE_QUERY } from '@/lib/client/feed-swipe'
+import { useMediaQuery } from '@/lib/client/media-query'
 
 /**
  * The main app header. heard operators get a cog right beside the logo, "Heard Operations",
  * that opens heard admin; nobody else sees it. On phones the section links move to the bottom
- * bar, and the logo, cog and avatar stay in the top row.
+ * bar; the cog is hidden on phones.
  *
  * The active section is a slim pill that hugs its label (32px tall on desktop, 30px in the phone
- * bar) inside the full 44px tap target. On Home and Herds the avatar opens the You panel on phones
- * only; on desktop it always goes to your profile page.
+ * bar) inside the full 44px tap target. The avatar opens your profile; Post opens the profile composer.
  */
 const meta = {
   title: 'Heard/App header',
@@ -52,3 +56,49 @@ export const OperatorPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
 /** Everyone else: no cog. */
 export const Member: Story = { args: { operator: false }, globals: desktop }
 export const MemberPhone: Story = { args: { operator: false }, globals: phone }
+
+function CompactHomeHeader() {
+  const [view, setView] = useState<HomeView>('main')
+  const phone = useMediaQuery(SWIPE_QUERY)
+  const swipe = useFeedSwipe({
+    enabled: phone,
+    onSwipe: (direction) => {
+      const next = homeSwipe(view, direction)
+      if (next) setView(next)
+    },
+  })
+  return (
+    <>
+      <AppHeader
+        heard={null}
+        operator
+        profile={{ userId: '@braddown:heardme.app', displayName: 'Brad Down', avatarUrl: null }}
+        viewNavigation={
+          <div className="home-views" data-testid="home-views" {...swipe}>
+            <ViewTabs
+              label="Home views"
+              views={HOME_VIEWS}
+              labels={HOME_VIEW_LABELS}
+              current={view}
+              onSelect={setView}
+            />
+          </div>
+        }
+      />
+      <article data-testid="sample-post" className="rounded-2xl border border-gray-400/30 p-4">
+        <h2 className="font-semibold">Salem Silva</h2>
+        <p className="text-sm text-gray-500">AI · Public</p>
+        <div className="mt-3 aspect-[4/5] rounded-xl bg-gradient-to-br from-amber-700 to-slate-900" />
+        <p className="mt-3">
+          Friday. Concrete, fluorescent lights and a lot of people pretending they were not looking
+          at my car.
+        </p>
+      </article>
+    </>
+  )
+}
+export const CompactHome: Story = { render: () => <CompactHomeHeader />, globals: phone }
+export const CompactHomeDark: Story = {
+  render: () => <CompactHomeHeader />,
+  globals: { ...phone, theme: 'dark' },
+}
