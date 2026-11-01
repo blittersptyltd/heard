@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { HERD_FEED_FILTERS, HERD_FEED_FILTER_LABELS, type HerdFeedFilter } from '@heard/core'
 import { HeardMark } from '@/components/heard-mark'
 import { HerdDetailsContent } from '@/components/herd-details-panel'
+import { HerdsFeedHeader } from '@/components/herds-feed-header'
 import { ViewTabs } from '@/components/view-tabs'
 import { YouPanelContent } from '@/components/you-panel'
 import { useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -25,6 +26,11 @@ import {
  *   stops there (no wrap).
  * - Swipe **right** goes back one view. On Main feed it opens the **You** panel: your profile,
  *   New post, your latest posts, Settings, and Heard Operations for operators.
+ * - Phones show only the page dots as the cue (no text tabs, no description box). The tabs are
+ *   still there for screen readers, and appear when a keyboard focuses them. Desktop keeps
+ *   visible tabs.
+ * - Swipe right works from anywhere mid-screen, including on a post's photos when the first
+ *   photo is showing (the photos only keep the swipe while they can still move that way).
  * - The avatar button opens You from any view. Posting never needs a swipe or a scroll: a
  *   floating Post button above the bottom bar on phones (as on X, Threads and Bluesky), and a
  *   "What's on your mind?" prompt beside the tabs on desktop.
@@ -32,23 +38,27 @@ import {
  *   swipe-down action.
  *
  * **Herds** (/herds always starts on All)
+ * - Phones: no Herds card atop the feed. Just the dots and a compact **Herds** button, which opens
+ *   the **Herds panel**: the filters, New herd, Your herds and Find herds.
  * - Swipe **left** moves to the next filter: All → Trending → Liked → Latest → Random → Followed →
  *   Followed Mix, then back to All.
  * - Swipe **right** on a herd post opens **that herd's details**. Tapping "In <herd>" on a post
- *   does the same.
+ *   does the same. Swipe right anywhere else opens the Herds panel.
+ * - Desktop is unchanged: the Herds card with its filter chips.
  *
- * **Every swipe has a visible, tappable equivalent.** The tabs and dots (Home), the filter chips
- * (Herds), the avatar (You) and the herd name (details) work with touch, keyboard and screen
- * readers, and on desktop, where swipes are off.
+ * **Every swipe has a tappable equivalent.** The avatar (You), the Herds button and its filter
+ * chips, the herd name (details), and the tabs for keyboard and screen readers. On desktop,
+ * where swipes are off, the tabs are visible.
  *
  * **Gesture rules** (see the "Gesture rules" story)
  * 1. A swipe counts only if it starts 24 px or more from both screen edges. The left edge belongs
  *    to iOS and Android back, which web code can't disable in Safari or an installed PWA.
  * 2. It must be horizontal: travel of 56 px or more, horizontal at least twice the vertical, and
  *    fast enough or past 30% of the width. Anything else is a normal scroll.
- * 3. A swipe is ignored when it starts on an image carousel, a horizontally scrollable row (filter
- *    chips, tabs), a video, a text field, selected text, or anything marked `data-swipe-ignore`.
- *    It's also ignored while a dialog or panel is open. Touch only: mouse and pen never swipe.
+ * 3. A swipe is ignored when it starts on filter chips, tabs, a video, a text field, selected
+ *    text, or anything marked `data-swipe-ignore`, and while a dialog or panel is open. On a photo
+ *    carousel the photos move first; the page gets the swipe once they can't (right on the first
+ *    photo, left on the last), as in Instagram and X. Touch only: mouse and pen never swipe.
  * 4. The feed sets `touch-action: pan-y pinch-zoom`, so vertical scroll, pull-to-refresh and
  *    zoom stay native.
  * 5. Reduced motion: no sliding. The view changes in place.
@@ -317,8 +327,6 @@ function HomeFlow({
       else if (next) setView(next)
     },
   })
-  const index = HOME_VIEWS.indexOf(view)
-  const left = HOME_VIEWS[index + 1]
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
       <PhoneTop onYou={() => setOpen(true)} />
@@ -334,12 +342,6 @@ function HomeFlow({
         <PostPrompt />
       </div>
       <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>
-        {view === 'connections' && (
-          <p className="mx-4 mb-1 inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
-            <Lock /> Connections only: end-to-end encrypted posts from the people you’re connected
-            with.
-          </p>
-        )}
         {POSTS[view].map((p) => (
           <PostCard
             key={p.body}
@@ -349,10 +351,6 @@ function HomeFlow({
             photos={p.photos}
           />
         ))}
-        <p className="px-4 py-6 text-center text-xs text-gray-600 dark:text-gray-400">
-          {left ? `Swipe left for ${HOME_VIEW_LABELS[left]} · ` : ''}
-          swipe right for {index === 0 ? 'You' : HOME_VIEW_LABELS[HOME_VIEWS[index - 1]!]}
-        </p>
       </section>
       <BottomBar active="Home" />
       {open && <YouPanel onClose={() => setOpen(false)} operator={operator} />}
@@ -398,56 +396,87 @@ function HerdDetails({ herd, onClose }: { herd: string; onClose: () => void }) {
   )
 }
 
-/** The app's filter chips (the tap equivalent of swiping left on Herds). */
-function HerdChips({
+/** Phones: the dots and a compact Herds button instead of the Herds card. */
+function HerdsCompact({
   filter,
   onSelect,
+  onMenu,
 }: {
   filter: HerdFeedFilter
   onSelect: (filter: HerdFeedFilter) => void
+  onMenu: () => void
 }) {
   return (
-    <>
-      <nav aria-label="Filter herd posts" className="herd-filters px-3 pt-2" data-swipe-ignore="">
-        {HERD_FEED_FILTERS.map((value) => (
-          <a
-            key={value}
-            href={`#${value}`}
-            onClick={(event) => {
-              event.preventDefault()
-              onSelect(value)
-            }}
-            aria-current={filter === value ? 'page' : undefined}
-            className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm ${
-              filter === value
-                ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                : 'border-gray-300 dark:border-gray-700'
-            }`}
-          >
-            {HERD_FEED_FILTER_LABELS[value]}
-          </a>
-        ))}
-      </nav>
-      <p className="sr-only" aria-live="polite">
-        {HERD_FEED_FILTER_LABELS[filter]}, {HERD_FEED_FILTERS.indexOf(filter) + 1} of{' '}
-        {HERD_FEED_FILTERS.length}
-      </p>
-    </>
+    <div className="herds-compact px-3 pt-1">
+      <ViewTabs
+        label="Herd feed filters"
+        views={HERD_FEED_FILTERS}
+        labels={HERD_FEED_FILTER_LABELS}
+        current={filter}
+        onSelect={onSelect}
+      />
+      <button
+        type="button"
+        className="herds-menu-button"
+        aria-label="Herds: filters, your herds, find and new"
+        onClick={onMenu}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
+          <circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <path
+            d="M12.5 12.5 L17 17"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+        Herds
+      </button>
+    </div>
+  )
+}
+
+/** The Herds panel: the app's Herds card content (compact), with sample herds. */
+function HerdsPanel({ filter, onClose }: { filter: HerdFeedFilter; onClose: () => void }) {
+  return (
+    <Panel label="Herds" onClose={onClose}>
+      <HerdsFeedHeader
+        compact
+        filter={filter}
+        followCount={4}
+        yourHerds={[
+          { roomId: '!a', name: 'Mountain Bikers' },
+          { roomId: '!b', name: 'The Girls' },
+          { roomId: '!c', name: 'Daily Choices' },
+        ]}
+        invitations={[]}
+        results={[
+          { roomId: '!d', name: 'Backyard Birders' },
+          { roomId: '!e', name: 'Sourdough Club' },
+        ]}
+        searched=""
+        searching={false}
+        onSearch={() => {}}
+      />
+    </Panel>
   )
 }
 
 function HerdsFlow({
   initialFilter = 'all',
   details,
+  menu = false,
 }: {
   initialFilter?: HerdFeedFilter
   details?: string
+  menu?: boolean
 }) {
   const [filter, setFilter] = useState<HerdFeedFilter>(initialFilter)
   const [open, setOpen] = useState<string | null>(details ?? null)
   const [you, setYou] = useState(false)
+  const [herds, setHerds] = useState(menu)
   const swipe = useFeedSwipe({
-    enabled: !open && !you,
+    enabled: !open && !you && !herds,
     onSwipe: (direction, start) => {
       if (direction === 'left') return setFilter(nextInCycle(HERD_FEED_FILTERS, filter))
       const herd =
@@ -455,12 +484,13 @@ function HerdsFlow({
           ? start.target.closest<HTMLElement>('[data-herd]')?.dataset.herd
           : undefined
       if (herd) setOpen(herd)
+      else setHerds(true)
     },
   })
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
-      <PhoneTop onYou={() => setYou(true)} title="Herds" />
-      <HerdChips filter={filter} onSelect={setFilter} />
+      <PhoneTop onYou={() => setYou(true)} />
+      <HerdsCompact filter={filter} onSelect={setFilter} onMenu={() => setHerds(true)} />
       <section
         aria-label={`${HERD_FEED_FILTER_LABELS[filter]} herd posts`}
         className="flex-1"
@@ -477,14 +507,11 @@ function HerdsFlow({
             />
           </div>
         ))}
-        <p className="px-4 py-6 text-center text-xs text-gray-600 dark:text-gray-400">
-          Swipe left for {HERD_FEED_FILTER_LABELS[nextInCycle(HERD_FEED_FILTERS, filter)]} · swipe
-          right on a post for its herd
-        </p>
       </section>
       <BottomBar active="Herds" />
       {open && <HerdDetails herd={open} onClose={() => setOpen(null)} />}
       {you && <YouPanel onClose={() => setYou(false)} />}
+      {herds && <HerdsPanel filter={filter} onClose={() => setHerds(false)} />}
     </div>
   )
 }
@@ -508,7 +535,8 @@ function GestureRules() {
           </li>
           <li>
             <strong>→ Swipe right:</strong> Home goes back one view, and opens You from Main feed.
-            On Herds it opens the details of the herd whose post you swiped.
+            On Herds it opens the details of the herd whose post you swiped, or the Herds panel
+            anywhere else.
           </li>
           <li>
             <strong>↑ Swipe up:</strong> scroll.
@@ -518,17 +546,19 @@ function GestureRules() {
           </li>
         </ul>
         <div data-swipe-ignore="" className="rounded-xl border border-dashed border-gray-400 p-3">
-          <strong>Ignored starts:</strong> photo carousels, tabs, filter chips and other sideways
-          scrollers, video, text fields, selected text, open dialogs. Mouse and pen never swipe.
+          <strong>Ignored starts:</strong> tabs, filter chips, video, text fields, selected text,
+          open dialogs. Mouse and pen never swipe. <strong>Photo carousels</strong> move their
+          photos first; the page takes the swipe on the first photo (right) or the last (left).
         </div>
         <p>
           <strong>Counts as a swipe:</strong> 56 px or more sideways, at least twice the vertical
           movement, and fast or past 30% of the screen width. Otherwise it’s a scroll.
         </p>
         <p>
-          <strong>Always tappable instead:</strong> the tabs and dots, the filter chips, the avatar
-          (You) and the herd name (details). Keyboard: arrow keys move between tabs, and Esc closes
-          a panel.
+          <strong>Always tappable instead:</strong> the avatar (You), the Herds button and its
+          filter chips, and the herd name (details). Phones show only the dots; the tabs are there
+          for screen readers and keyboards. Keyboard: arrow keys move between tabs, and Esc closes a
+          panel.
         </p>
         <p>
           <strong>Reduced motion:</strong> no sliding; the view swaps in place.
@@ -589,6 +619,14 @@ export const HerdsAllPhoneDark: Story = { render: () => <HerdsFlow />, globals: 
 export const HerdsTrendingPhone: Story = {
   render: () => <HerdsFlow initialFilter="trending" />,
   globals: phone,
+}
+export const HerdsPanelOpenPhone: Story = {
+  render: () => <HerdsFlow menu />,
+  globals: phone,
+}
+export const HerdsPanelOpenPhoneDark: Story = {
+  render: () => <HerdsFlow menu />,
+  globals: phoneDark,
 }
 export const HerdDetailsOpenPhone: Story = {
   render: () => <HerdsFlow details="Mountain Bikers" />,
