@@ -2048,3 +2048,62 @@ body {
     border-right-color: var(--foreground);
   }
 }
+
+/* Home filters share the mobile top row; desktop keeps a full-width tab row. */
+.app-header-with-views {
+  flex-wrap: wrap;
+}
+.app-view-navigation {
+  flex-basis: 100%;
+  order: 4;
+  min-width: 0;
+}
+.app-view-navigation .home-views {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+@media (max-width: 1023px) {
+  .app-header .operations-link {
+    display: none;
+  }
+  .app-header-with-views {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+  .app-view-navigation {
+    order: 0;
+    flex: 1;
+    margin-left: auto;
+  }
+  .app-header-with-views > .profile-nav-link {
+    margin-left: 0;
+  }
+  .app-view-navigation .view-position {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+    min-height: 44px;
+  }
+  .app-view-navigation .view-title {
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .app-view-navigation .view-tabs {
+    position: relative;
+  }
+  .app-view-navigation .view-tabs-list:focus-within {
+    position: absolute;
+    z-index: 40;
+    top: 100%;
+    right: 0;
+    width: max-content;
+    background: var(--background);
+    border: 1px solid #8884;
+    border-radius: 0.5rem;
+  }
+}
+@media (max-width: 359px) {
+  .app-header-with-views .app-brand > a > span {
+    display: none;
+  }
+}

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import {
   unreadDmCount,
@@ -22,11 +22,14 @@ export function AppHeader({
   heard,
   profile,
   operator,
+  viewNavigation,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
   /** Overrides the operator check (stories and tests). */
   operator?: boolean
+  /** Feed navigation shares the mobile header and becomes a desktop subnav row. */
+  viewNavigation?: ReactNode
 }) {
   const roomsVersion = useRoomsVersion(heard)
   const detected = useIsOperator(operator === undefined ? heard : null)
@@ -63,7 +66,7 @@ export function AppHeader({
     }
   }, [heard, roomsVersion])
   return (
-    <header className="app-header">
+    <header className={`app-header${viewNavigation ? ' app-header-with-views' : ''}`}>
       <DeviceApprovalBanner heard={heard} />
       <div className="app-brand">
         <Link
@@ -160,6 +163,7 @@ export function AppHeader({
           Settings
         </Link>
       </nav>
+      {viewNavigation && <div className="app-view-navigation">{viewNavigation}</div>}
       <div
         className="profile-nav-link profile-post-control"
         role="group"

@@ -105,7 +105,22 @@ export default function HomePage() {
 
   return (
     <main className="home-shell">
-      <AppHeader heard={heard} profile={profile} />
+      <AppHeader
+        heard={heard}
+        profile={profile}
+        viewNavigation={
+          <div className="home-views" data-testid="home-views" {...swipe}>
+            <ViewTabs
+              label="Home views"
+              views={HOME_VIEWS}
+              labels={HOME_VIEW_LABELS}
+              current={view}
+              onSelect={(next) => setView(next)}
+              testId="home-view-tabs"
+            />
+          </div>
+        }
+      />
       <UnverifiedDeviceBanner heard={heard} />
       <BlockedNotices heard={heard} />
       <p data-testid="sync-state" className="sr-only">
@@ -114,17 +129,6 @@ export default function HomePage() {
       <p className="sr-only" data-testid="user-id">
         {handleOf(session.userId)}
       </p>
-
-      <div className="home-views" data-testid="home-views">
-        <ViewTabs
-          label="Home views"
-          views={HOME_VIEWS}
-          labels={HOME_VIEW_LABELS}
-          current={view}
-          onSelect={(next) => setView(next)}
-          testId="home-view-tabs"
-        />
-      </div>
 
       <div className="home-feed swipe-area" data-testid="home-feed" data-view={view} {...swipe}>
         {heard ? (
