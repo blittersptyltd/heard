@@ -139,7 +139,7 @@ test('the feed renders a page of cards at a time and downloads photos only near 
       .evaluate((el) => {
         el.scrollTop = el.scrollHeight
       })
-    await page.mouse.wheel(0, 4000)
+    await page.mouse.wheel(0, 4000).catch(() => undefined) // not supported in mobile WebKit
     expect(await cards.count()).toBe(total)
   }).toPass({ timeout: 30_000 })
   await expect.poll(() => photos.count(), { timeout: 30_000 }).toBeGreaterThan(firstPhotos)
