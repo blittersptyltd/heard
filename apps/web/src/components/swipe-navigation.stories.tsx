@@ -135,20 +135,20 @@ function Lock() {
 
 function PhoneTop({ onYou, title }: { onYou: () => void; title?: string }) {
   return (
-    <header className="flex min-h-14 items-center gap-2 px-3">
-      <button
-        type="button"
-        onClick={onYou}
-        aria-label="Your profile"
-        className="flex min-h-11 min-w-11 items-center justify-center rounded-full"
-      >
-        <Avatar name="Brad Down" />
-      </button>
-      <span className="flex flex-1 items-center justify-center gap-2 text-lg font-semibold">
+    <header className="flex min-h-14 items-center justify-between gap-2 px-3">
+      <span className="flex items-center gap-2 text-lg font-semibold">
         <HeardMark size={22} />
         {title ?? 'heard'}
       </span>
-      <span className="w-11" />
+      <button
+        type="button"
+        onClick={onYou}
+        aria-label="Post as Brad Down — your profile"
+        className="profile-post-control"
+      >
+        <Avatar name="Brad Down" />
+        <span>Post</span>
+      </button>
     </header>
   )
 }
@@ -312,18 +312,6 @@ function ProfilePreview({ onBack }: { onBack: () => void }) {
   )
 }
 
-/** The app's Post button: just a button that opens the Create a post modal. */
-function PostButton() {
-  return (
-    <button type="button" className="home-post-button" aria-label="New post" aria-haspopup="dialog">
-      <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
-        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-      Post
-    </button>
-  )
-}
-
 function HomeFlow({
   initialView = 'main',
   panel = false,
@@ -352,8 +340,6 @@ function HomeFlow({
           current={view}
           onSelect={setView}
         />
-        {/* Desktop-only action; mobile posting lives on the profile. */}
-        <PostButton />
       </div>
       <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>
         {POSTS[view].map((p) => (
@@ -580,12 +566,15 @@ function GestureRules() {
   )
 }
 
-/** Desktop: no swipes. The same views are tabs beside the Post button; the avatar links to your
+/** Desktop: no swipes. The same views are tabs; the avatar + Post control links to your
  * profile page (no You panel on desktop). */
 function DesktopFallback() {
   const [view, setView] = useState<HomeView>('main')
+  const [profile, setProfile] = useState(false)
+  if (profile) return <ProfilePreview onBack={() => setProfile(false)} />
   return (
     <div className="mx-auto max-w-6xl p-6">
+      <PhoneTop onYou={() => setProfile(true)} />
       <div className="home-views">
         <ViewTabs
           label="Home views"
@@ -594,7 +583,6 @@ function DesktopFallback() {
           current={view}
           onSelect={setView}
         />
-        <PostButton />
       </div>
       <div className="grid grid-cols-3 gap-4">
         {POSTS[view].map((p) => (

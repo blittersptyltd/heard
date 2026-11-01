@@ -80,12 +80,12 @@ describe('AppHeader avatar', () => {
     media.phone = phone
     const html = renderToStaticMarkup(<AppHeader heard={null} profile={profile} operator={false} />)
     expect(html).not.toContain('data-testid="you-button"')
-    expect(html).toContain('aria-label="Your profile"')
+    expect(html).toContain('aria-label="Post as Brad Down — your profile"')
     expect(html).toContain('href="/u/braddown"')
   })
   it('links to your profile elsewhere', () => {
     media.phone = true
     const html = renderToStaticMarkup(<AppHeader heard={null} profile={profile} operator={false} />)
-    expect(html).toContain('aria-label="Your profile"')
+    expect(html).toContain('aria-label="Post as Brad Down — your profile"')
   })
 })

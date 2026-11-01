@@ -13,11 +13,8 @@ import { useRoomsVersion } from '@/lib/client/use-heard'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
-import { CreatePostDialog } from '@/components/create-post-dialog'
-import { PostComposer } from '@/components/post-composer'
 import { ViewTabs } from '@/components/view-tabs'
 import { FeedSkeleton } from '@/components/feed-loading'
-import { ownAudiences } from '@/lib/client/audiences'
 import {
   HOME_VIEWS,
   HOME_VIEW_LABELS,
@@ -127,51 +124,12 @@ export default function HomePage() {
           onSelect={(next) => setView(next)}
           testId="home-view-tabs"
         />
-        {/* Mobile posting lives on your profile; desktop keeps its tab-row action. */}
-        {heard?.profileRoomId ? (
-          <CreatePostDialog
-            context="Your profile"
-            testId="home-post"
-            triggerClassName="home-post-button"
-            triggerLabel="New post"
-            label={
-              <>
-                <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
-                  <path
-                    d="M10 4v12M4 10h12"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                Post
-              </>
-            }
-          >
-            {(close) => (
-              <PostComposer heard={heard} audiences={ownAudiences(heard)} onPosted={close} />
-            )}
-          </CreatePostDialog>
-        ) : null}
       </div>
 
       <div className="home-feed swipe-area" data-testid="home-feed" data-view={view} {...swipe}>
         {heard ? (
           <div key={view} className="swipe-view" data-entered={entered ?? undefined}>
-            <PostList
-              heard={heard}
-              posts={shown}
-              presentation="home"
-              leading={
-                view === 'main' ? undefined : (
-                  <p className="home-view-note" data-testid="home-view-note">
-                    {view === 'connections'
-                      ? 'Posts from people you’re connected with.'
-                      : 'Posts from people you follow.'}
-                  </p>
-                )
-              }
-            />
+            <PostList heard={heard} posts={shown} presentation="home" />
           </div>
         ) : state === 'failed' ? (
           <p role="status" className="p-6">

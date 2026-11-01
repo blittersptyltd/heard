@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 /** The avatar opens the full profile on every screen size. */
 export async function openOwnProfile(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await page.getByTestId('profile-post').click()
   await expect(page).toHaveURL(/\/u\//)
 }
 

@@ -91,16 +91,14 @@ test.describe('desktop', () => {
     colorScheme: 'dark',
   })
 
-  test('Home: a Post button beside the views; the avatar goes to your profile page', async ({
-    page,
-  }) => {
+  test('Home: avatar and Post share a link to your profile page', async ({ page }) => {
     const stamp = Date.now().toString(36)
     await join(page, `navpolish_d_${stamp}`, 'Desk Tester')
-    const button = page.getByTestId('home-post')
+    const button = page.getByTestId('profile-post')
     if (AFTER) {
-      // Just a button: no text field look-alike, and it opens the same modal.
-      await expect(button).toHaveAccessibleName('New post')
-      await expect(button).toHaveText('Post')
+      // One identity-aware link opens the profile and its posting action.
+      await expect(button).toHaveAccessibleName('Post as Desk Tester — your profile')
+      await expect(button).toContainText('Post')
       await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
       expect((await button.boundingBox())!.width).toBeLessThan(160)
     }
@@ -125,7 +123,7 @@ test.describe('desktop', () => {
     // The name/avatar: your profile page on desktop, not a slide-in.
     if (AFTER) {
       await expect(page.getByTestId('you-button')).toHaveCount(0)
-      await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+      await page.getByTestId('profile-post').click()
       await expect(page).toHaveURL(/\/u\/navpolish_d_/)
       await expect(page.getByRole('dialog', { name: 'You' })).toHaveCount(0)
       await shot(page, 'desktop-1280-avatar-click')
@@ -139,8 +137,9 @@ test.describe('desktop', () => {
 test('Phone: unobstructed feed; avatar opens profile card and full posts', async ({ page }) => {
   const stamp = Date.now().toString(36)
   await join(page, `navpolish_p_${stamp}`, 'Phone Tester')
-  const button = page.getByTestId('home-post')
-  await expect(button).toBeHidden()
+  const button = page.getByTestId('profile-post')
+  await expect(button).toBeVisible()
+  await expect(page.getByTestId('home-post')).toHaveCount(0)
   await expect(page.getByTestId('view-title')).toHaveText('All')
   await seed(page, stamp)
   await shot(page, 'iphone-home')
@@ -154,7 +153,7 @@ test('Phone: unobstructed feed; avatar opens profile card and full posts', async
     expect(pill).toBe(30)
   }
 
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await page.getByTestId('profile-post').click()
   await expect(page).toHaveURL(/\/u\/navpolish_p_/)
   await expect(page.getByTestId('profile-tile')).toContainText('Phone Tester')
   await expect(page.getByTestId('create-post')).toHaveText('Post')
