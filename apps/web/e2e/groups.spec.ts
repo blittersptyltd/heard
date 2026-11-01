@@ -654,6 +654,8 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await expect(posts).not.toContainText(`Rides post ${stamp}`)
   await (await herdsTools(page)).getByTestId('herd-filter-random').click()
   await expect((await herdsTools(page)).getByTestId('herd-shuffle')).toBeVisible()
+  // Random can put these anywhere; the feed renders a page at a time, so scroll to the end.
+  await renderWholeFeed(page)
   for (const name of names) await expect(posts).toContainText(`${name} post ${stamp}`)
   await (await herdsTools(page)).getByTestId('herd-filter-all').click()
   await expect(page).toHaveURL(/\/herds$/)
@@ -801,3 +803,14 @@ test('the herd card uses post photos only for members and prefers the admin pict
   await owner.context().close()
   await guest.context().close()
 })
+
+/** Scrolls until the feed has rendered every loaded post (it renders a page at a time). */
+async function renderWholeFeed(page: Page) {
+  await expect(async () => {
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+      for (const el of document.querySelectorAll('.feed-scroll')) el.scrollTop = el.scrollHeight
+    })
+    await expect(page.getByTestId('feed-more')).toHaveCount(0, { timeout: 500 })
+  }).toPass({ timeout: 20_000 })
+}
