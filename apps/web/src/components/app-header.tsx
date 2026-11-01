@@ -15,6 +15,8 @@ import { OperationsLink, useIsOperator } from '@/components/operations-link'
 import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaUrl } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
+import { useMediaQuery } from '@/lib/client/media-query'
+import { SWIPE_QUERY } from '@/lib/client/feed-swipe'
 
 export function AppHeader({
   heard,
@@ -34,6 +36,9 @@ export function AppHeader({
   const showOperations = operator ?? detected
   const path = usePathname()
   const navigation = useRef<HTMLElement>(null)
+  // Phones: the bottom bar switches tabs like a native app, without stacking history. Then the
+  // iOS edge swipe (history back) has little to go back to, and never to an older page.
+  const tabs = useMediaQuery(SWIPE_QUERY)
   useEffect(() => {
     navigation.current
       ?.querySelector('[aria-current="page"]')
@@ -64,6 +69,7 @@ export function AppHeader({
       <DeviceApprovalBanner heard={heard} />
       <div className="app-brand">
         <Link
+          replace={tabs}
           href="/home"
           aria-label="heard"
           className="flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight"
@@ -74,10 +80,11 @@ export function AppHeader({
         {showOperations && <OperationsLink active={path?.startsWith('/operator') ?? false} />}
       </div>
       <nav ref={navigation} aria-label="Main navigation" className="app-nav">
-        <Link href="/home" aria-current={path === '/home' ? 'page' : undefined}>
+        <Link replace={tabs} href="/home" aria-current={path === '/home' ? 'page' : undefined}>
           Home
         </Link>
         <Link
+          replace={tabs}
           href="/discover/ai"
           aria-label="Discover AI"
           aria-current={path === '/discover/ai' ? 'page' : undefined}
@@ -85,6 +92,7 @@ export function AppHeader({
           Discover
         </Link>
         <Link
+          replace={tabs}
           href="/connections"
           data-testid="people-link"
           aria-current={path === '/connections' || path === '/invites' ? 'page' : undefined}
@@ -97,6 +105,7 @@ export function AppHeader({
           )}
         </Link>
         <Link
+          replace={tabs}
           href="/herds"
           data-testid="groups-link"
           aria-current={path?.startsWith('/herds') || path?.startsWith('/g/') ? 'page' : undefined}
@@ -109,6 +118,7 @@ export function AppHeader({
           )}
         </Link>
         <Link
+          replace={tabs}
           href="/messages"
           data-testid="messages-link"
           aria-current={
@@ -127,6 +137,7 @@ export function AppHeader({
           )}
         </Link>
         <Link
+          replace={tabs}
           href="/notifications"
           data-testid="activity-link"
           aria-current={path === '/notifications' ? 'page' : undefined}
@@ -139,6 +150,7 @@ export function AppHeader({
           )}
         </Link>
         <Link
+          replace={tabs}
           href="/settings"
           data-testid="settings-link"
           aria-current={
