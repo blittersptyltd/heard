@@ -1,3 +1,5 @@
+import { mediaOnlyPosts } from '@/lib/client/herd-feed'
+import type { HeardPost } from '@heard/core'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -86,6 +88,8 @@ describe('Herds navigation separation', () => {
         onBrowse: () => {},
         onShuffle: () => {},
         browseOpen: false,
+        mediaOnly: false,
+        onMediaOnlyChange: () => {},
       }),
     )
     expect(html).toContain('role="tablist"')
@@ -93,5 +97,19 @@ describe('Herds navigation separation', () => {
     expect(html).not.toContain('role="search"')
     expect(html).toContain('Find Herds')
     expect(html).toContain('aria-expanded="false"')
+  })
+})
+
+describe('Media only herd posts', () => {
+  it('keeps photos and videos in feed order and excludes text and empty attachments', () => {
+    const posts = [
+      { eventId: 'text', images: [] },
+      { eventId: 'photo', images: [{}] },
+      { eventId: 'empty', images: [], videos: [] },
+      { eventId: 'video', images: [], videos: [{}] },
+      { eventId: 'link', images: [], preview: { image: 'thumbnail' } },
+    ] as HeardPost[]
+    expect(mediaOnlyPosts(posts).map((post) => post.eventId)).toEqual(['photo', 'video'])
+    expect(posts).toHaveLength(5)
   })
 })

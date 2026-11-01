@@ -17,6 +17,11 @@ import {
   type HerdFeedItem,
 } from '@heard/core'
 
+/** Media means an attached photo or video, not a text post's link preview. */
+export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
+  return posts.filter((post) => post.images.length > 0 || (post.videos?.length ?? 0) > 0)
+}
+
 const mxc = z.string().startsWith('mxc://')
 const interaction = z.object({ userId: z.string(), ts: z.number() })
 const publicHerdPostSchema = z.object({

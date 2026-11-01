@@ -2258,3 +2258,41 @@ body {
     max-width: calc(100vw - 2rem);
   }
 }
+
+.herds-media-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.herds-media-only input {
+  width: 1rem;
+  height: 1rem;
+}
+@media (max-width: 1023px) {
+  .app-header:has(.herds-media-only) {
+    position: relative;
+    padding-bottom: 3rem;
+  }
+  .herds-navigation-tools:has(.herds-media-only) {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    gap: 1rem;
+  }
+  .herds-navigation-tools:has(.herds-media-only) .herds-browse-label {
+    display: inline;
+  }
+  .herds-navigation-tools:has(.herds-media-only) .herds-browse-icon {
+    display: none;
+  }
+  .herds-navigation-tools:has(.herds-media-only) .herds-browse-action {
+    padding-inline: 0.75rem;
+  }
+  .herds-navigation-tools:has(.herds-media-only) .herds-browse-action::before {
+    display: block;
+  }
+}

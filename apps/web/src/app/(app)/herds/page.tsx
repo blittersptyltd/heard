@@ -16,7 +16,7 @@ import {
   discoverEntries,
   type DirectoryEntry,
 } from '@/lib/client/group-directory'
-import { useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
+import { mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { HerdsFeedHeader, HerdsNavigation, HerdPostComposer } from '@/components/herds-feed-header'
@@ -25,8 +25,12 @@ import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
-const filterHref = (filter: HerdFeedFilter) =>
-  filter === 'all' ? '/herds' : `/herds?filter=${filter}`
+const filterHref = (filter: HerdFeedFilter, mediaOnly: boolean) => {
+  const query = new URLSearchParams()
+  if (filter !== 'all') query.set('filter', filter)
+  if (mediaOnly) query.set('media', '1')
+  return `/herds${query.size ? `?${query}` : ''}`
+}
 
 /**
  * Herds: one feed of posts from every public herd and the herds you are in, with filters for
@@ -37,6 +41,7 @@ function HerdsContent() {
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
   const params = useSearchParams()
+  const mediaOnly = params.get('media') === '1'
   const requested = params.get('filter')
   const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'all'
   const [browseOpen, setBrowseOpen] = useState(false)
@@ -46,6 +51,7 @@ function HerdsContent() {
   const router = useRouter()
   const phone = useMediaQuery(SWIPE_QUERY)
   const { posts, loading, error: feedError } = useHerdFeed(heard, filter, seed, followed)
+  const visiblePosts = mediaOnly ? mediaOnlyPosts(posts) : posts
   // A new object each time, so searching the same name again refreshes the results.
   const [search, setSearch] = useState({ query: '' })
   const [entries, setEntries] = useState<DirectoryEntry[]>([])
@@ -109,7 +115,7 @@ function HerdsContent() {
     onSwipe: (direction) => {
       const index = HERD_FEED_FILTERS.indexOf(filter)
       const next = HERD_FEED_FILTERS[index + (direction === 'left' ? 1 : -1)]
-      if (next) router.replace(filterHref(next), { scroll: false })
+      if (next) router.replace(filterHref(next, mediaOnly), { scroll: false })
     },
   })
   const membership = (roomId: string) => heard?.matrix.getRoom(roomId)?.getMyMembership()
@@ -174,7 +180,11 @@ function HerdsContent() {
           <div data-testid="herds-navigation" {...swipe}>
             <HerdsNavigation
               filter={filter}
-              onSelect={(next) => router.replace(filterHref(next), { scroll: false })}
+              onSelect={(next) => router.replace(filterHref(next, mediaOnly), { scroll: false })}
+              mediaOnly={mediaOnly}
+              onMediaOnlyChange={(checked) =>
+                router.replace(filterHref(filter, checked), { scroll: false })
+              }
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen((open) => !open)}
               onShuffle={() => setSeed(newSeed())}
@@ -208,20 +218,22 @@ function HerdsContent() {
       {heard ? (
         <div className="home-feed swipe-area" data-testid="herds-feed" {...swipe}>
           <PostList
-            key={filter}
+            key={`${filter}:${mediaOnly}`}
             heard={heard}
-            posts={posts}
+            posts={visiblePosts}
             roomIds={joined.map((room) => room.roomId)}
             presentation="home"
             loading={loading}
             leading={
               <>
-                {!loading && posts.length === 0 ? (
+                {!loading && visiblePosts.length === 0 ? (
                   <p
                     data-testid="herd-feed-empty"
                     className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
                   >
-                    {empty}
+                    {mediaOnly
+                      ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
+                      : empty}
                   </p>
                 ) : null}
               </>

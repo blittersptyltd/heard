@@ -173,15 +173,6 @@ export function HerdsFeedHeader({
         <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
           <div className="flex min-h-11 items-center justify-between gap-3">
             <h2 className="text-sm font-medium">Your herds</h2>
-            {directoryOnly && (
-              <Link
-                href="/herds/new"
-                data-testid="new-group"
-                className="inline-flex min-h-11 items-center text-sm underline"
-              >
-                New herd
-              </Link>
-            )}
           </div>
           {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
             <p className="text-sm text-gray-500">Herds you join will appear here.</p>
@@ -192,6 +183,17 @@ export function HerdsFeedHeader({
                 <HerdChip herd={herd} />
               </li>
             ))}
+            {directoryOnly && (
+              <li>
+                <Link
+                  href="/herds/new"
+                  data-testid="new-group"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full border border-gray-300 px-3 text-sm dark:border-gray-700"
+                >
+                  <span aria-hidden="true">+</span> Add herd
+                </Link>
+              </li>
+            )}
           </ul>
         </div>
       ) : null}
@@ -281,12 +283,16 @@ export function HerdsNavigation({
   filter,
   onSelect,
   browseOpen,
+  mediaOnly,
+  onMediaOnlyChange,
   onBrowse,
   onShuffle,
 }: {
   filter: HerdFeedFilter
   onSelect: (filter: HerdFeedFilter) => void
   browseOpen: boolean
+  mediaOnly: boolean
+  onMediaOnlyChange: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }) {
@@ -333,6 +339,14 @@ export function HerdsNavigation({
             <path d="m12 12 5 5" />
           </svg>
         </button>
+        <label className="herds-media-only">
+          <input
+            type="checkbox"
+            checked={mediaOnly}
+            onChange={(event) => onMediaOnlyChange(event.target.checked)}
+          />
+          Media only
+        </label>
       </div>
     </div>
   )
