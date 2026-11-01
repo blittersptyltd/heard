@@ -2,13 +2,13 @@ import { expect, type Page } from '@playwright/test'
 
 /** The avatar opens the full profile on every screen size. */
 export async function openOwnProfile(page: Page): Promise<void> {
-  await page.getByTestId('profile-post').click()
+  await page.getByTestId('profile-link').click()
   await expect(page).toHaveURL(/\/u\//)
 }
 
 export async function openProfileComposer(page: Page): Promise<void> {
-  await openOwnProfile(page)
-  await page.getByTestId('profile-tile').getByTestId('create-post').click()
+  await page.getByTestId('profile-post').click()
+  await expect(page).toHaveURL(/\/u\/.*[?&]compose=1/)
   await expect(page.getByRole('dialog', { name: 'Create a post' })).toBeVisible()
 }
 

@@ -133,22 +133,31 @@ function Lock() {
   )
 }
 
-function PhoneTop({ onYou, title }: { onYou: () => void; title?: string }) {
+function PhoneTop({ onYou, title }: { onYou: (compose: boolean) => void; title?: string }) {
   return (
     <header className="flex min-h-14 items-center justify-between gap-2 px-3">
       <span className="flex items-center gap-2 text-lg font-semibold">
         <HeardMark size={22} />
         {title ?? 'heard'}
       </span>
-      <button
-        type="button"
-        onClick={onYou}
-        aria-label="Post as Brad Down — your profile"
-        className="profile-post-control"
-      >
-        <Avatar name="Brad Down" />
-        <span>Post</span>
-      </button>
+      <div className="profile-post-control" role="group" aria-label="Your profile and posting">
+        <button
+          type="button"
+          onClick={() => onYou(false)}
+          aria-label="Your profile"
+          className="profile-post-avatar"
+        >
+          <Avatar name="Brad Down" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onYou(true)}
+          aria-label="Post as Brad Down"
+          className="profile-post-action"
+        >
+          Post
+        </button>
+      </div>
     </header>
   )
 }
@@ -273,7 +282,8 @@ function Panel({
 }
 
 /** Fixture for the existing profile route; the avatar navigates here, never opens a drawer. */
-function ProfilePreview({ onBack }: { onBack: () => void }) {
+function ProfilePreview({ onBack, compose = false }: { onBack: () => void; compose?: boolean }) {
+  const [requested, setRequested] = useState(compose)
   return (
     <div className="mx-auto w-full max-w-xl p-3">
       <button type="button" className="min-h-11 underline" onClick={onBack}>
@@ -287,7 +297,12 @@ function ProfilePreview({ onBack }: { onBack: () => void }) {
             <p>@braddown</p>
           </div>
         </div>
-        <CreatePostDialog context="Your profile" label="Post">
+        <CreatePostDialog
+          context="Your profile"
+          label="Post"
+          openRequested={requested}
+          onRequestClose={() => setRequested(false)}
+        >
           {(close) => (
             <form
               onSubmit={(event) => {
@@ -321,6 +336,7 @@ function HomeFlow({
 }) {
   const [view, setView] = useState<HomeView>(initialView)
   const [open, setOpen] = useState(panel)
+  const [compose, setCompose] = useState(false)
   const swipe = useFeedSwipe({
     enabled: !open,
     onSwipe: (direction) => {
@@ -328,10 +344,15 @@ function HomeFlow({
       if (next) setView(next)
     },
   })
-  if (open) return <ProfilePreview onBack={() => setOpen(false)} />
+  if (open) return <ProfilePreview compose={compose} onBack={() => setOpen(false)} />
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
-      <PhoneTop onYou={() => setOpen(true)} />
+      <PhoneTop
+        onYou={(requested) => {
+          setCompose(requested)
+          setOpen(true)
+        }}
+      />
       <div className="home-views px-3">
         <ViewTabs
           label="Home views"
@@ -473,6 +494,7 @@ function HerdsFlow({
   const [filter, setFilter] = useState<HerdFeedFilter>(initialFilter)
   const [open, setOpen] = useState<string | null>(details ?? null)
   const [you, setYou] = useState(false)
+  const [compose, setCompose] = useState(false)
   const [herds, setHerds] = useState(menu)
   const swipe = useFeedSwipe({
     enabled: !open && !you && !herds,
@@ -486,10 +508,15 @@ function HerdsFlow({
       else setHerds(true)
     },
   })
-  if (you) return <ProfilePreview onBack={() => setYou(false)} />
+  if (you) return <ProfilePreview compose={compose} onBack={() => setYou(false)} />
   return (
     <div className="relative flex min-h-[844px] flex-col overflow-hidden">
-      <PhoneTop onYou={() => setYou(true)} />
+      <PhoneTop
+        onYou={(requested) => {
+          setCompose(requested)
+          setYou(true)
+        }}
+      />
       <HerdsCompact filter={filter} onSelect={setFilter} onMenu={() => setHerds(true)} />
       <section
         aria-label={`${HERD_FEED_FILTER_LABELS[filter]} herd posts`}
@@ -571,10 +598,16 @@ function GestureRules() {
 function DesktopFallback() {
   const [view, setView] = useState<HomeView>('main')
   const [profile, setProfile] = useState(false)
-  if (profile) return <ProfilePreview onBack={() => setProfile(false)} />
+  const [compose, setCompose] = useState(false)
+  if (profile) return <ProfilePreview compose={compose} onBack={() => setProfile(false)} />
   return (
     <div className="mx-auto max-w-6xl p-6">
-      <PhoneTop onYou={() => setProfile(true)} />
+      <PhoneTop
+        onYou={(requested) => {
+          setCompose(requested)
+          setProfile(true)
+        }}
+      />
       <div className="home-views">
         <ViewTabs
           label="Home views"

@@ -149,7 +149,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
 
   await expect(page.getByTestId('view-title')).toHaveText('All')
   await expect(page.getByTestId('home-post')).toBeHidden()
-  await page.getByTestId('profile-post').click()
+  await page.getByTestId('profile-link').click()
   await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
   await expect(page.getByTestId('create-post')).toHaveText('Post')
   await page.getByTestId('create-post').click()
@@ -214,7 +214,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
 
   // The profile is a normal route from every filter, not a drawer.
   await pick(page, 'connections')
-  await page.getByTestId('profile-post').click()
+  await page.getByTestId('profile-link').click()
   await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
   await page.getByRole('link', { name: 'Home', exact: true }).click()
   await expect(selected(page)).toHaveText('Connected')
@@ -249,11 +249,11 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(tabs).toBeVisible()
   expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
   await expect(page.getByTestId('home-post')).toHaveCount(0)
-  await expect(page.getByTestId('profile-post')).toContainText('Post')
+  await expect(page.getByTestId('profile-post')).toHaveText('Post')
   await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
   // Desktop has no You panel: the avatar is a link to your profile page.
   await expect(page.getByTestId('you-button')).toHaveCount(0)
-  await expect(page.getByTestId('profile-post')).toBeVisible()
+  await expect(page.getByTestId('profile-link')).toBeVisible()
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('All')
@@ -374,11 +374,31 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   }
 
   // Herds uses the same direct profile link.
-  await expect(page.getByTestId('profile-post')).toHaveAttribute('href', `/u/swipe_herd_${stamp}`)
+  await expect(page.getByTestId('profile-link')).toHaveAttribute('href', `/u/swipe_herd_${stamp}`)
 
   // Desktop is unchanged: the Herds card with its chips, no compact row.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(page.getByTestId('herds-header')).toBeVisible()
   await expect(page.getByTestId('herds-compact')).toHaveCount(0)
   await expect(page.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
+})
+
+test('Post opens the own-profile composer; avatar opens only the profile', async ({ page }) => {
+  await join(page, `splitpost_${Date.now().toString(36)}`, 'Split Post Tester')
+  await page.getByTestId('profile-link').click()
+  const dialog = page.getByRole('dialog', { name: 'Create a post' })
+  await expect(page.getByTestId('profile-tile')).toBeVisible()
+  await expect(dialog).not.toBeVisible()
+  await page.getByTestId('profile-post').click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(page).not.toHaveURL(/compose=1/)
+  await page.getByTestId('profile-post').click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  await expect(page).not.toHaveURL(/compose=1/)
+  await page.getByTestId('profile-tile').getByTestId('create-post').click()
+  await expect(dialog).toBeVisible()
 })

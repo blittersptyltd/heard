@@ -1,6 +1,6 @@
 'use client'
 
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import {
@@ -120,6 +120,7 @@ const RELATION_TEXT: Record<ProfileRelation, string> = {
 export default function ProfilePage() {
   const params = useParams<{ username: string }>()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { heard, error: startError } = useHeard()
   const version = useRoomsVersion(heard)
   const userId = `@${params.username}:${SERVER_NAME}`
@@ -338,7 +339,16 @@ export default function ProfilePage() {
         }
       >
         {relation === 'self' && heard?.profileRoomId && (
-          <CreatePostDialog context="Your profile" label="Post">
+          <CreatePostDialog
+            context="Your profile"
+            label="Post"
+            openRequested={searchParams.get('compose') === '1'}
+            onRequestClose={() => {
+              const url = new URL(window.location.href)
+              url.searchParams.delete('compose')
+              window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+            }}
+          >
             {(close) => (
               <PostComposer heard={heard} audiences={ownAudiences(heard)} onPosted={close} />
             )}
