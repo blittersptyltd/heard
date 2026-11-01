@@ -283,6 +283,7 @@ function PostCard({
       {photos > 0 && (
         <div
           data-swipe-ignore=""
+          role="group"
           aria-label="Photos, swipe to browse"
           className="mt-2 flex snap-x gap-2 overflow-x-auto"
         >
