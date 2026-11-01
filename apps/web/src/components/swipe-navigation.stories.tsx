@@ -607,33 +607,33 @@ function DesktopFallback() {
   )
 }
 
-export const HomeMainFeed: Story = { render: () => <HomeFlow />, globals: phone }
-export const HomeMainFeedDark: Story = { render: () => <HomeFlow />, globals: phoneDark }
-export const HomePeopleIFollow: Story = {
+export const HomeMainFeedPhone: Story = { render: () => <HomeFlow />, globals: phone }
+export const HomeMainFeedPhoneDark: Story = { render: () => <HomeFlow />, globals: phoneDark }
+export const HomePeopleIFollowPhone: Story = {
   render: () => <HomeFlow initialView={1} />,
   globals: phone,
 }
-export const HomeMyConnections: Story = {
+export const HomeMyConnectionsPhone: Story = {
   render: () => <HomeFlow initialView={2} />,
   globals: phone,
 }
-export const HomeMyConnectionsDark: Story = {
+export const HomeMyConnectionsPhoneDark: Story = {
   render: () => <HomeFlow initialView={2} />,
   globals: phoneDark,
 }
-export const YouPanelOpen: Story = { render: () => <HomeFlow panel />, globals: phone }
-export const YouPanelOpenDark: Story = { render: () => <HomeFlow panel />, globals: phoneDark }
-export const HerdsAll: Story = { render: () => <HerdsFlow />, globals: phone }
-export const HerdsAllDark: Story = { render: () => <HerdsFlow />, globals: phoneDark }
-export const HerdsTrending: Story = {
+export const YouPanelOpenPhone: Story = { render: () => <HomeFlow panel />, globals: phone }
+export const YouPanelOpenPhoneDark: Story = { render: () => <HomeFlow panel />, globals: phoneDark }
+export const HerdsAllPhone: Story = { render: () => <HerdsFlow />, globals: phone }
+export const HerdsAllPhoneDark: Story = { render: () => <HerdsFlow />, globals: phoneDark }
+export const HerdsTrendingPhone: Story = {
   render: () => <HerdsFlow initialFilter={1} />,
   globals: phone,
 }
-export const HerdDetailsOpen: Story = {
+export const HerdDetailsOpenPhone: Story = {
   render: () => <HerdsFlow details="Mountain Bikers" />,
   globals: phone,
 }
-export const HerdDetailsOpenDark: Story = {
+export const HerdDetailsOpenPhoneDark: Story = {
   render: () => <HerdsFlow details="Mountain Bikers" />,
   globals: phoneDark,
 }
