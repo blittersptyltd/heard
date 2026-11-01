@@ -162,14 +162,12 @@ export function AppHeader({
       </nav>
       <Link
         href={myPage}
-        className="profile-nav-link flex min-h-11 shrink-0 items-center gap-3 rounded-full px-2"
-        aria-label="Your profile"
+        className="profile-nav-link profile-post-control"
+        data-testid="profile-post"
+        aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'} — your profile`}
         aria-current={heard && path === myPage ? 'page' : undefined}
       >
-        <span
-          data-testid="display-name"
-          className="max-w-32 truncate text-sm text-gray-700 dark:text-gray-200"
-        >
+        <span data-testid="display-name" className="sr-only">
           {profile?.displayName ?? profile?.userId ?? ''}
         </span>
         <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
@@ -180,6 +178,7 @@ export function AppHeader({
             initial
           )}
         </span>
+        <span>Post</span>
       </Link>
     </header>
   )

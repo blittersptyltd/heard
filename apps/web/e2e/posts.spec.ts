@@ -764,10 +764,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(size)
-    await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    await expect(page.getByTestId('profile-post')).toHaveAttribute('aria-current', 'page')
     if (size.width >= 1024) {
       await page
         .getByTestId('post')

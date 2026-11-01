@@ -1747,25 +1747,25 @@ body {
   width: 1rem;
   background: var(--foreground);
 }
-/* Home's Post button: just a button (the composer is the modal), never a field look-alike. */
-.home-post-button,
+/* The header's avatar + Post link opens the profile and its composer. */
+.profile-post-control,
 .you-new-post {
   border-radius: 9999px;
   background: var(--foreground);
   color: var(--background);
   font-weight: 500;
 }
-.home-post-button {
+.profile-post-control {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
   min-height: 44px;
-  padding: 0 1.125rem;
+  padding: 0.25rem 0.875rem 0.25rem 0.25rem;
   font-size: 0.875rem;
 }
-.home-post-button:focus-visible {
+.profile-post-control:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
 }
@@ -1773,12 +1773,7 @@ body {
   min-height: 48px;
   width: 100%;
 }
-.home-view-note {
-  border: 1px dashed #8886;
-  border-radius: 1rem;
-  padding: 1rem;
-  font-size: 0.875rem;
-}
+
 /* You panel (phones): your profile as a tappable card, and latest posts as tidy two-line links. */
 .you-profile-card {
   display: flex;
@@ -1830,12 +1825,6 @@ body {
 .you-panel-link:hover {
   background: #8882;
 }
-@media (max-width: 1023px) {
-  /* Posting is available from the profile avatar; never cover feed content. */
-  .home-post-button {
-    display: none;
-  }
-}
 @media (min-width: 1024px) {
   .home-views {
     flex-direction: row;
@@ -1850,9 +1839,6 @@ body {
   /* Desktop: plain tabs, no dots. */
   .home-views .view-position {
     display: none;
-  }
-  .home-views .home-post-button {
-    margin-bottom: 0.25rem;
   }
 }
 .swipe-view {
@@ -1928,9 +1914,6 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .home-view-note {
-    display: none;
   }
 }
 .herds-compact {

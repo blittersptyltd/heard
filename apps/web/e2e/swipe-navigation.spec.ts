@@ -149,7 +149,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
 
   await expect(page.getByTestId('view-title')).toHaveText('All')
   await expect(page.getByTestId('home-post')).toBeHidden()
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await page.getByTestId('profile-post').click()
   await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
   await expect(page.getByTestId('create-post')).toHaveText('Post')
   await page.getByTestId('create-post').click()
@@ -192,10 +192,10 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(announced(page)).toHaveText('Followed, 2 of 3')
   await expect(page.getByTestId('posts')).not.toContainText(`Swipe post ${stamp}`)
   // No dashed description box on phones.
-  await expect(page.getByTestId('home-view-note')).toBeHidden()
+  await expect(page.getByTestId('home-view-note')).toHaveCount(0)
   await swipe(page, feed, 'left', box.y + 120)
   await expect(selected(page)).toHaveText('Connected')
-  await expect(page.getByTestId('home-view-note')).toBeHidden()
+  await expect(page.getByTestId('home-view-note')).toHaveCount(0)
   await shot(page, 'home-connections')
   await swipe(page, feed, 'left', box.y + 120)
   await page.waitForTimeout(300)
@@ -214,7 +214,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
 
   // The profile is a normal route from every filter, not a drawer.
   await pick(page, 'connections')
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click()
+  await page.getByTestId('profile-post').click()
   await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
   await page.getByRole('link', { name: 'Home', exact: true }).click()
   await expect(selected(page)).toHaveText('Connected')
@@ -244,21 +244,22 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await shot(page, 'home-main-dark')
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // Desktop is unchanged: visible tabs and the view note, no swipes.
+  // Desktop has visible tabs and the shared profile/Post link, without description cards.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(tabs).toBeVisible()
   expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
-  await expect(page.getByTestId('home-post')).toHaveText('Post')
+  await expect(page.getByTestId('home-post')).toHaveCount(0)
+  await expect(page.getByTestId('profile-post')).toContainText('Post')
   await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
   // Desktop has no You panel: the avatar is a link to your profile page.
   await expect(page.getByTestId('you-button')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
+  await expect(page.getByTestId('profile-post')).toBeVisible()
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('All')
   await page.getByTestId('view-tab-following').click()
   await expect(selected(page)).toHaveText('Followed')
-  await expect(page.getByTestId('home-view-note')).toBeVisible()
+  await expect(page.getByTestId('home-view-note')).toHaveCount(0)
 })
 
 test('Herds on phones: dots and a Herds panel; swipes cycle filters and open details', async ({
@@ -373,10 +374,7 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   }
 
   // Herds uses the same direct profile link.
-  await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toHaveAttribute(
-    'href',
-    `/u/swipe_herd_${stamp}`,
-  )
+  await expect(page.getByTestId('profile-post')).toHaveAttribute('href', `/u/swipe_herd_${stamp}`)
 
   // Desktop is unchanged: the Herds card with its chips, no compact row.
   await page.setViewportSize({ width: 1440, height: 1000 })
