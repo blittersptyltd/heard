@@ -25,6 +25,7 @@ import { HerdDetailsPanel, type HerdDetailsTarget } from '@/components/herd-deta
 import { YouPanel } from '@/components/you-panel'
 import { SidePanel } from '@/components/side-panel'
 import { ViewTabs } from '@/components/view-tabs'
+import { FeedSkeleton } from '@/components/feed-loading'
 import { nextInCycle } from '@/lib/client/home-views'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -212,6 +213,7 @@ function HerdsContent() {
               posts={posts}
               roomIds={joined.map((room) => room.roomId)}
               presentation="home"
+              loading={loading}
               leading={
                 <>
                   {phone ? (
@@ -267,9 +269,9 @@ function HerdsContent() {
           </HerdLinkContext.Provider>
         </div>
       ) : (
-        <p role="status" className="p-6">
-          Loading herds…
-        </p>
+        <div className="px-1 pt-1">
+          <FeedSkeleton label="Loading herds…" />
+        </div>
       )}
       <YouPanel heard={heard} profile={profile} open={youOpen} onClose={() => setYouOpen(false)} />
       <SidePanel
@@ -295,9 +297,9 @@ export default function HerdsPage() {
   return (
     <Suspense
       fallback={
-        <p role="status" className="p-6">
-          Loading herds…
-        </p>
+        <div className="px-4 pt-20">
+          <FeedSkeleton label="Loading herds…" />
+        </div>
       }
     >
       <HerdsContent />

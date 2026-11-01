@@ -1920,3 +1920,89 @@ body {
 .herds-header-compact {
   margin-top: 1rem;
 }
+
+/* Feed loading (BLI-1760): skeleton cards and a spinner. Design: Storybook "Design/Feed loading". */
+.feed-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.skeleton-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  padding: 1rem;
+  background: var(--background);
+}
+.dark .skeleton-card {
+  border-color: #1f2937;
+}
+.skeleton-block {
+  display: block;
+  background: linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 45%, #e5e7eb 65%);
+  background-size: 300% 100%;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+.dark .skeleton-block {
+  background: linear-gradient(90deg, #1f2937 25%, #2b3544 45%, #1f2937 65%);
+  background-size: 300% 100%;
+}
+.skeleton-media {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: 55dvh;
+  border-radius: 0.75rem;
+}
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.spinner-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 1.25rem 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 3px solid #d1d5db;
+  border-top-color: var(--foreground);
+  animation: spinner-turn 0.8s linear infinite;
+}
+.dark .spinner {
+  border-color: #374151;
+  border-top-color: var(--foreground);
+}
+.spinner-lg {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-width: 4px;
+}
+@keyframes spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    background: #e5e7eb;
+  }
+  .dark .skeleton-block {
+    background: #1f2937;
+  }
+  /* A still ring (no spin) still reads as busy beside its label. */
+  .spinner {
+    animation: none;
+    border-top-color: #d1d5db;
+    border-right-color: var(--foreground);
+  }
+}
