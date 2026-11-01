@@ -10,6 +10,8 @@ export function CreatePostDialog({
   triggerLabel,
   triggerClassName = 'inline-flex min-h-11 w-full items-center justify-center rounded-full border border-gray-400/40 px-4 text-sm',
   testId = 'create-post',
+  openRequested = false,
+  onRequestClose,
 }: {
   context: string
   children: (close: () => void) => ReactNode
@@ -19,11 +21,15 @@ export function CreatePostDialog({
   triggerLabel?: string
   triggerClassName?: string
   testId?: string
+  /** Open from a profile navigation action, alongside the normal card trigger. */
+  openRequested?: boolean
+  onRequestClose?: () => void
 }) {
   const titleId = useId()
   const contextId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [open, setOpen] = useState(false)
+  const [localOpen, setOpen] = useState(false)
+  const open = localOpen || openRequested
   useEffect(() => {
     const element = dialog.current
     if (!element) return
@@ -54,7 +60,10 @@ export function CreatePostDialog({
       viewport?.removeEventListener('scroll', resize)
     }
   }, [open])
-  const close = () => setOpen(false)
+  const close = () => {
+    setOpen(false)
+    if (openRequested) onRequestClose?.()
+  }
   return (
     <>
       <button
@@ -72,7 +81,7 @@ export function CreatePostDialog({
         className="post-composer-dialog"
         aria-labelledby={titleId}
         aria-describedby={contextId}
-        onClose={() => setOpen(false)}
+        onClose={close}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -160,26 +160,40 @@ export function AppHeader({
           Settings
         </Link>
       </nav>
-      <Link
-        href={myPage}
+      <div
         className="profile-nav-link profile-post-control"
-        data-testid="profile-post"
-        aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'} — your profile`}
-        aria-current={heard && path === myPage ? 'page' : undefined}
+        role="group"
+        aria-label="Your profile and posting"
       >
-        <span data-testid="display-name" className="sr-only">
-          {profile?.displayName ?? profile?.userId ?? ''}
-        </span>
-        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
-          {avatar ? (
-            // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
-            <img src={avatar} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initial
-          )}
-        </span>
-        <span>Post</span>
-      </Link>
+        <Link
+          href={myPage}
+          data-testid="profile-link"
+          className="profile-post-avatar"
+          aria-label="Your profile"
+          aria-current={heard && path === myPage ? 'page' : undefined}
+        >
+          <span data-testid="display-name" className="sr-only">
+            {profile?.displayName ?? profile?.userId ?? ''}
+          </span>
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+            {avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
+              <img src={avatar} alt="" className="h-full w-full object-cover" />
+            ) : (
+              initial
+            )}
+          </span>
+        </Link>
+        <Link
+          href={`${myPage}?compose=1`}
+          data-testid="profile-post"
+          className="profile-post-action"
+          aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
+          aria-haspopup="dialog"
+        >
+          Post
+        </Link>
+      </div>
     </header>
   )
 }

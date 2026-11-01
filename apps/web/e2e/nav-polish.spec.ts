@@ -97,7 +97,7 @@ test.describe('desktop', () => {
     const button = page.getByTestId('profile-post')
     if (AFTER) {
       // One identity-aware link opens the profile and its posting action.
-      await expect(button).toHaveAccessibleName('Post as Desk Tester — your profile')
+      await expect(button).toHaveAccessibleName('Post as Desk Tester')
       await expect(button).toContainText('Post')
       await expect(page.getByText('What’s on your mind?')).toHaveCount(0)
       expect((await button.boundingBox())!.width).toBeLessThan(160)
@@ -123,7 +123,7 @@ test.describe('desktop', () => {
     // The name/avatar: your profile page on desktop, not a slide-in.
     if (AFTER) {
       await expect(page.getByTestId('you-button')).toHaveCount(0)
-      await page.getByTestId('profile-post').click()
+      await page.getByTestId('profile-link').click()
       await expect(page).toHaveURL(/\/u\/navpolish_d_/)
       await expect(page.getByRole('dialog', { name: 'You' })).toHaveCount(0)
       await shot(page, 'desktop-1280-avatar-click')
@@ -153,7 +153,7 @@ test('Phone: unobstructed feed; avatar opens profile card and full posts', async
     expect(pill).toBe(30)
   }
 
-  await page.getByTestId('profile-post').click()
+  await page.getByTestId('profile-link').click()
   await expect(page).toHaveURL(/\/u\/navpolish_p_/)
   await expect(page.getByTestId('profile-tile')).toContainText('Phone Tester')
   await expect(page.getByTestId('create-post')).toHaveText('Post')
