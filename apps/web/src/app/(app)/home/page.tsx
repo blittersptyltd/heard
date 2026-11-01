@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type UIEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { type HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { loadSession, subscribeSession } from '@/lib/client/session'
@@ -47,26 +47,11 @@ export default function HomePage() {
   const [entered, setEntered] = useState<FeedSwipeDirection | null>(null)
   const [youOpen, setYouOpen] = useState(false)
   const phone = useMediaQuery(SWIPE_QUERY)
-  // Phones: the tabs and Post prompt tuck away while scrolling down the feed and come back on
-  // the way up (as on X and Threads), so posts get the full height.
-  const [tucked, setTucked] = useState(false)
-  const lastScroll = useRef(0)
-  const onFeedScroll = (event: UIEvent<HTMLElement>) => {
-    const target = event.target as HTMLElement
-    if (!target.classList?.contains('feed-scroll')) return
-    const top = target.scrollTop
-    const delta = top - lastScroll.current
-    lastScroll.current = top
-    if (top < 40) setTucked(false)
-    else if (delta > 4) setTucked(true)
-    else if (delta < -8) setTucked(false)
-  }
+
   const setView = (next: HomeView, from: FeedSwipeDirection | null = null) => {
     if (next === view) return
     setEntered(from ?? (HOME_VIEWS.indexOf(next) > HOME_VIEWS.indexOf(view) ? 'left' : 'right'))
     setViewState(next)
-    setTucked(false)
-    lastScroll.current = 0
     writeStored(HOME_VIEW_STORAGE_KEY, next)
   }
   const swipe = useFeedSwipe({
@@ -132,11 +117,7 @@ export default function HomePage() {
         {handleOf(session.userId)}
       </p>
 
-      <div
-        className="home-views"
-        data-testid="home-views"
-        data-tucked={phone && tucked && !youOpen ? '' : undefined}
-      >
+      <div className="home-views" data-testid="home-views">
         <ViewTabs
           label="Home views"
           views={HOME_VIEWS}
@@ -145,7 +126,8 @@ export default function HomePage() {
           onSelect={(next) => setView(next)}
           testId="home-view-tabs"
         />
-        {/* Posting is always above the fold and never needs a swipe. */}
+        {/* Posting never needs a swipe or a scroll: beside the tabs on desktop, and a floating
+            Post button above the bottom bar on phones (as on X, Threads and Bluesky). */}
         {heard?.profileRoomId ? (
           <CreatePostDialog
             context="Your profile"
@@ -153,7 +135,7 @@ export default function HomePage() {
             triggerClassName="home-post-prompt"
             label={
               <>
-                <span>What’s on your mind?</span>
+                <span className="home-post-prompt-text">What’s on your mind?</span>
                 <span className="home-post-prompt-action">Post</span>
               </>
             }
