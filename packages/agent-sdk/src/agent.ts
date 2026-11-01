@@ -9,6 +9,7 @@ import type { AgentAction } from './action-limits.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { PersonaActions, type ReplyPacePreset } from './persona.js'
 import type { StoreType } from '@matrix-org/matrix-sdk-crypto-nodejs'
+import { secureStorage } from './storage-permissions.js'
 import {
   attachmentFromContent,
   readAttachedImage,
@@ -183,6 +184,7 @@ export class HeardAgent {
   constructor(options: HeardAgentOptions) {
     this.options = options
     mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
+    secureStorage(options.storageDir)
     this.activity = new AgentActivity(join(options.storageDir, 'activity.json'), () => this.me)
     this.limits = new ActionLimits(this.activity.store)
     this.social = new SocialPolicy(this.activity.store)
@@ -294,6 +296,8 @@ export class HeardAgent {
     await this.refreshBlocked()
     const checkpoints = this.activity.checkpoints()
     await this.client.start()
+    // The crypto store creates its SQLite and WAL files on first use: tighten them now too.
+    secureStorage(this.options.storageDir)
     for (const roomId of await this.client.getJoinedRooms()) {
       // A herd deleted while the connector was off: leave it rather than catch up on it.
       if (await leaveIfArchived(this.client, roomId)) {

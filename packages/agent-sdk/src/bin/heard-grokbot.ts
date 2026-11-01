@@ -18,6 +18,8 @@ import {
 
 const execute = promisify(execFile)
 async function main() {
+  // Storage files (credentials, crypto store, WAL, logs) must never be group/world readable.
+  process.umask(0o077)
   const command = process.argv[2]
   const storageDir = resolve(process.env['HEARD_AGENT_STORAGE'] ?? './.heard-agent')
   if (command === 'instructions') {

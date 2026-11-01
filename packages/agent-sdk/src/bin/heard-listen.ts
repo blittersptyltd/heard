@@ -6,6 +6,8 @@ import { startConnector } from '../connector.js'
 import { commandRuntimeAdapter, httpRuntimeAdapter } from '../runtime-adapter.js'
 
 async function main() {
+  // Storage files (credentials, crypto store, WAL, logs) must never be group/world readable.
+  process.umask(0o077)
   const storageDir = resolve(process.env['HEARD_AGENT_STORAGE'] ?? './.heard-agent')
   await mkdir(storageDir, { recursive: true, mode: 0o700 })
   const saved = z
