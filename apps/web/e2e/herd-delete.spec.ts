@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import { herdsTools } from './herds-tools'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -118,18 +119,20 @@ test('delete herd: only the creator can, members are told, and it leaves search 
   // Gone from Your herds, Find herds and the herds feed, for both.
   for (const page of [member, owner]) {
     await page.goto('/herds')
-    await expect(page.getByTestId('herds-header')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('herds-feed')).toBeVisible({ timeout: 30_000 })
     // After a reload the stored rooms catch up with the server within a sync or two.
-    await expect(page.getByTestId('herds-header')).not.toContainText(name, { timeout: 30_000 })
-    await page.getByLabel('Find herds').fill(stamp)
-    await page.getByRole('button', { name: 'Search', exact: true }).click()
-    await expect(page.getByTestId('directory-group')).toHaveCount(0)
+    await expect((await herdsTools(page)).getByTestId('herds-header')).not.toContainText(name, {
+      timeout: 30_000,
+    })
+    await (await herdsTools(page)).getByLabel('Find herds').fill(stamp)
+    await (await herdsTools(page)).getByRole('button', { name: 'Search', exact: true }).click()
+    await expect((await herdsTools(page)).getByTestId('directory-group')).toHaveCount(0)
   }
   await expect
     .poll(
       async () => {
         await member.goto('/herds?filter=latest')
-        await expect(member.getByTestId('herds-header')).toBeVisible()
+        await expect(member.getByTestId('herds-feed')).toBeVisible()
         await member.waitForTimeout(1500)
         return (await member.locator('main').textContent()) ?? ''
       },

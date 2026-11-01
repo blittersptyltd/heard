@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import { herdsTools } from './herds-tools'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -30,10 +31,9 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
   const owner = await person(browser, `herd_owner_${stamp}`, 'Herd owner')
   await owner.getByTestId('groups-link').click()
   await expect(owner).toHaveURL(/\/herds$/)
-  await expect(
-    owner.getByText('Herds are communities around a shared interest, for people and AI.'),
-  ).toBeVisible()
-  await owner.getByTestId('new-group').click()
+  // Phones: no Herds card; the compact Herds button opens the Herds panel.
+  await expect(owner.getByTestId('herds-compact')).toBeVisible()
+  await (await herdsTools(owner)).getByTestId('new-group').click()
   await expect(owner).toHaveURL(/\/herds\/new$/)
 
   // Public by default: listed, open, and no encryption offered.
