@@ -23,6 +23,8 @@ import { HerdLinkContext, PostList } from '@/components/post-list'
 import { HerdsFeedHeader } from '@/components/herds-feed-header'
 import { HerdDetailsPanel, type HerdDetailsTarget } from '@/components/herd-details-panel'
 import { YouPanel } from '@/components/you-panel'
+import { SidePanel } from '@/components/side-panel'
+import { ViewTabs } from '@/components/view-tabs'
 import { nextInCycle } from '@/lib/client/home-views'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -43,6 +45,8 @@ function herdUnder(
 }
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
+const filterHref = (filter: HerdFeedFilter) =>
+  filter === 'all' ? '/herds' : `/herds?filter=${filter}`
 
 /**
  * Herds: one feed of posts from every public herd and the herds you are in, with filters for
@@ -61,6 +65,14 @@ function HerdsContent() {
   const router = useRouter()
   const [youOpen, setYouOpen] = useState(false)
   const [details, setDetails] = useState<HerdDetailsTarget | null>(null)
+  // Phones: New herd, filters, Your herds and Find herds live in this panel, not atop the feed.
+  const [herdsOpen, setHerdsOpen] = useState(false)
+  const [shownFilter, setShownFilter] = useState(filter)
+  if (shownFilter !== filter) {
+    // Picking a filter in the panel closes it, so the chosen feed is in view.
+    setShownFilter(filter)
+    setHerdsOpen(false)
+  }
   const phone = useMediaQuery(SWIPE_QUERY)
   const { posts, loading, error: feedError } = useHerdFeed(heard, filter, seed, followed)
   // A new object each time, so searching the same name again refreshes the results.
@@ -123,20 +135,51 @@ function HerdsContent() {
 
   const nameOf = (roomId: string) => heard?.matrix.getRoom(roomId)?.name || undefined
   const swipe = useFeedSwipe({
-    enabled: phone && !youOpen && !details,
+    enabled: phone && !youOpen && !details && !herdsOpen,
     onSwipe: (direction, start) => {
       if (direction === 'left') {
-        const next = nextInCycle(HERD_FEED_FILTERS, filter)
-        router.replace(next === 'all' ? '/herds' : `/herds?filter=${next}`, { scroll: false })
+        router.replace(filterHref(nextInCycle(HERD_FEED_FILTERS, filter)), { scroll: false })
         return
       }
+      // Right on a post: that herd's details. Right anywhere else: the Herds panel.
       const herd = herdUnder(start.target, posts, nameOf)
       if (herd) setDetails(herd)
+      else setHerdsOpen(true)
     },
   })
   const membership = (roomId: string) => heard?.matrix.getRoom(roomId)?.getMyMembership()
   const discover = discoverEntries(entries, membership)
   const invitations = conversationInvites(heard, false)
+  const herdsHeader = (
+    <HerdsFeedHeader
+      compact={phone}
+      filter={filter}
+      followCount={followed.size}
+      yourHerds={joined.map((room) => ({
+        roomId: room.roomId,
+        name: room.name || 'Herd',
+      }))}
+      invitations={invitations.map((room) => ({
+        roomId: room.roomId,
+        name: room.name || 'Herd',
+        note: 'Invitation',
+      }))}
+      results={discover.map((entry) => ({
+        roomId: entry.roomId,
+        name: entry.name,
+        ...(entry.requested ? { note: 'Request sent' } : {}),
+      }))}
+      searched={search.query}
+      allJoined={entries.length > 0 && discover.length === 0}
+      searching={searching}
+      searchError={searchError}
+      onSearch={(query) => {
+        setSearching(true)
+        setSearch({ query })
+      }}
+      onShuffle={() => setSeed(newSeed())}
+    />
+  )
   const empty =
     filter === 'followed' || filter === 'followed-mix'
       ? followed.size === 0
@@ -153,10 +196,13 @@ function HerdsContent() {
   return (
     <main className="home-shell group-shell herds-shell">
       <AppHeader heard={heard} profile={profile} onYou={() => setYouOpen(true)} />
-      <p className="sr-only" aria-live="polite" data-testid="view-announcement">
-        {HERD_FEED_FILTER_LABELS[filter]}, {HERD_FEED_FILTERS.indexOf(filter) + 1} of{' '}
-        {HERD_FEED_FILTERS.length}
-      </p>
+      {phone ? null : (
+        // Phones announce through the dots' ViewTabs instead.
+        <p className="sr-only" aria-live="polite" data-testid="view-announcement">
+          {HERD_FEED_FILTER_LABELS[filter]}, {HERD_FEED_FILTERS.indexOf(filter) + 1} of{' '}
+          {HERD_FEED_FILTERS.length}
+        </p>
+      )}
       {(error || feedError || historyError) && (
         <p role="alert" className="p-4 text-sm">
           {error || feedError || historyError}
@@ -173,33 +219,45 @@ function HerdsContent() {
               presentation="home"
               leading={
                 <>
-                  <HerdsFeedHeader
-                    filter={filter}
-                    followCount={followed.size}
-                    yourHerds={joined.map((room) => ({
-                      roomId: room.roomId,
-                      name: room.name || 'Herd',
-                    }))}
-                    invitations={invitations.map((room) => ({
-                      roomId: room.roomId,
-                      name: room.name || 'Herd',
-                      note: 'Invitation',
-                    }))}
-                    results={discover.map((entry) => ({
-                      roomId: entry.roomId,
-                      name: entry.name,
-                      ...(entry.requested ? { note: 'Request sent' } : {}),
-                    }))}
-                    searched={search.query}
-                    allJoined={entries.length > 0 && discover.length === 0}
-                    searching={searching}
-                    searchError={searchError}
-                    onSearch={(query) => {
-                      setSearching(true)
-                      setSearch({ query })
-                    }}
-                    onShuffle={() => setSeed(newSeed())}
-                  />
+                  {phone ? (
+                    <div className="herds-compact" data-testid="herds-compact">
+                      <ViewTabs
+                        label="Herd feed filters"
+                        views={HERD_FEED_FILTERS}
+                        labels={HERD_FEED_FILTER_LABELS}
+                        current={filter}
+                        onSelect={(next) => router.replace(filterHref(next), { scroll: false })}
+                        testId="herd-view-tabs"
+                      />
+                      <button
+                        type="button"
+                        className="herds-menu-button"
+                        data-testid="herds-menu"
+                        aria-label="Herds: filters, your herds, find and new"
+                        onClick={() => setHerdsOpen(true)}
+                      >
+                        <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4">
+                          <circle
+                            cx="8.5"
+                            cy="8.5"
+                            r="5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                          />
+                          <path
+                            d="M12.5 12.5 L17 17"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        Herds
+                      </button>
+                    </div>
+                  ) : (
+                    herdsHeader
+                  )}
                   {!loading && posts.length === 0 ? (
                     <p
                       data-testid="herd-feed-empty"
@@ -219,6 +277,14 @@ function HerdsContent() {
         </p>
       )}
       <YouPanel heard={heard} profile={profile} open={youOpen} onClose={() => setYouOpen(false)} />
+      <SidePanel
+        open={phone && herdsOpen}
+        title="Herds"
+        onClose={() => setHerdsOpen(false)}
+        testId="herds-panel"
+      >
+        {herdsHeader}
+      </SidePanel>
       <HerdDetailsPanel
         heard={heard}
         herd={details}

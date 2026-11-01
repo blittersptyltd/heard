@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { AppearanceSync } from '@/components/appearance'
+import { FreshBuild } from '@/components/fresh-build'
 import { appearanceScript } from '@/lib/appearance'
 import './globals.css'
 
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body className="antialiased">
         <AppearanceSync />
+        <FreshBuild />
         {children}
       </body>
     </html>
