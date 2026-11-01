@@ -9,6 +9,7 @@ import { AgentRuntime, type RuntimeAdapter } from './runtime.js'
 import { acquireConnectorLock } from './connector-lock.js'
 import { GrokBotRuntime } from './grokbot.js'
 import { defaultSoulPath } from './soul.js'
+import type { McpAccess } from './social-boundary.js'
 
 export {
   proxyConnectorMcp,
@@ -62,7 +63,7 @@ export async function startConnector(
 
 interface Session {
   transport: StreamableHTTPServerTransport
-  management: boolean
+  access: McpAccess
   close: () => Promise<void>
   /** Open HTTP requests, including standing SSE streams. */
   active: number
@@ -85,12 +86,16 @@ async function startOwnedConnector(
   })
   const token = randomBytes(32).toString('base64url')
   const managementToken = randomBytes(32).toString('base64url')
+  // Publisher (scheduled posting) gets its own token and file, so holding the social or
+  // publisher file never grants management, and the social file never grants publishing.
+  const publisherToken = randomBytes(32).toString('base64url')
   const sessions = new Map<string, Session>()
   // Listening starts before the first sync and history backfill so MCP clients can connect
   // (initialize, tools/list) while a busy account catches up. Agent tools wait for `ready`.
   const startup = { ready: false, phase: 'syncing' as 'syncing' | 'ready', since: Date.now() }
   let connectionFile = ''
   let managementFile = ''
+  let publisherFile = ''
 
   const closeSession = async (id: string) => {
     const session = sessions.get(id)
@@ -128,8 +133,15 @@ async function startOwnedConnector(
   const server = createServer(async (req, res) => {
     try {
       const received = Buffer.from(req.headers.authorization ?? '')
-      const management = req.url === '/management/mcp'
-      const expected = Buffer.from(`Bearer ${management ? managementToken : token}`)
+      const access: McpAccess =
+        req.url === '/management/mcp'
+          ? 'management'
+          : req.url === '/publisher/mcp'
+            ? 'publisher'
+            : 'social'
+      const expected = Buffer.from(
+        `Bearer ${access === 'management' ? managementToken : access === 'publisher' ? publisherToken : token}`,
+      )
       if (
         req.headers.origin ||
         received.length !== expected.length ||
@@ -151,14 +163,14 @@ async function startOwnedConnector(
         )
         return
       }
-      if (req.url !== '/mcp' && !management) {
+      if (req.url !== '/mcp' && access === 'social') {
         sendError(res, 404, 'Not found')
         return
       }
       const session = req.headers['mcp-session-id']
       if (typeof session === 'string') {
         const existing = sessions.get(session)
-        if (!existing || existing.management !== management) {
+        if (!existing || existing.access !== access) {
           // Expired, evicted, or from a previous connector process: the client re-initializes.
           sendError(res, 404, 'Session not found. Initialize a new MCP session.', -32001)
           return
@@ -177,9 +189,10 @@ async function startOwnedConnector(
         return
       }
       const mcp = buildMcpServer(agent, {
-        access: management ? 'management' : 'social',
+        access,
         soulPath: options.soulPath ?? defaultSoulPath(options.storageDir),
         credentialsPath: join(options.storageDir, 'persona.json'),
+        storageDir: options.storageDir,
         brandUrl: options.brandUrl,
         brandCachePath: join(options.storageDir, 'brand.md'),
         appUrl: options.appUrl,
@@ -189,7 +202,7 @@ async function startOwnedConnector(
       })
       const entry: Session = {
         transport: undefined as unknown as StreamableHTTPServerTransport,
-        management,
+        access,
         close: () => mcp.close(),
         active: 0,
         lastActive: Date.now(),
@@ -241,6 +254,15 @@ async function startOwnedConnector(
       matrixTokenHash,
       ready: startup.ready,
     })
+    publisherFile = join(options.storageDir, 'connector-publisher.json')
+    await publish(publisherFile, {
+      url: `http://127.0.0.1:${port}/publisher/mcp`,
+      token: publisherToken,
+      pid: process.pid,
+      homeserverUrl: options.homeserverUrl,
+      matrixTokenHash,
+      ready: startup.ready,
+    })
   }
   try {
     await new Promise<void>((resolve, reject) => {
@@ -271,6 +293,7 @@ async function startOwnedConnector(
         await agent.close()
         await unlink(connectionFile).catch(() => undefined)
         await unlink(managementFile).catch(() => undefined)
+        await unlink(publisherFile).catch(() => undefined)
         release()
       },
     }
@@ -279,6 +302,7 @@ async function startOwnedConnector(
     // Unpublish first so proxies stop routing here while the stores close.
     if (connectionFile) await unlink(connectionFile).catch(() => undefined)
     if (managementFile) await unlink(managementFile).catch(() => undefined)
+    if (publisherFile) await unlink(publisherFile).catch(() => undefined)
     for (const id of [...sessions.keys()]) await closeSession(id)
     server.closeAllConnections()
     server.close()

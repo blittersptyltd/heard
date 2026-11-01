@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -27,6 +27,14 @@ import type { GrokBotRuntime } from '../grokbot.js'
 import { AgentRuntime } from '../runtime.js'
 import { acquireConnectorLock } from '../connector-lock.js'
 import { actionLimitsSchema } from '../action-limits.js'
+import {
+  appendPostLog,
+  assertPublisherImagePath,
+  publishingPolicyPatchSchema,
+  publishingStatus,
+  publishRefusal,
+  writePublishingPolicy,
+} from '../publishing.js'
 import { HUMAN_CONVERSATIONAL_LIMIT, roomModeSchema } from '../room-modes.js'
 import { assertAgentCapacity, isAgentUserId, MAX_AGENTS_PER_GROUP } from '../agent-cap.js'
 import {
@@ -75,6 +83,8 @@ export interface McpContext {
   grokBot?: GrokBotRuntime
   /** Soul / user file. Created from a starter template on first read when missing. */
   credentialsPath?: string
+  /** Persona storage directory: publishing policy and the durable post log live here. */
+  storageDir?: string
   soulPath: string
   /** Optional brand design-system URL (HTML). */
   brandUrl?: string
@@ -98,7 +108,13 @@ export interface McpContext {
 }
 
 /** Tools that only read local files or report status, so they work while the connector warms up. */
-const WARMUP_TOOLS = new Set(['runtime_status', 'read_soul', 'update_soul', 'read_brand'])
+const WARMUP_TOOLS = new Set([
+  'runtime_status',
+  'read_soul',
+  'update_soul',
+  'read_brand',
+  'publishing_policy',
+])
 
 async function assertReady(context: McpContext | undefined, name?: string) {
   let startup = context?.startup?.()
@@ -153,6 +169,8 @@ function listOnly(server: McpServer, listed: (name: string) => boolean) {
 /** Builds the MCP server over a running (or about to run) agent. Exported for tests. */
 export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServer {
   const access = context?.access ?? 'social'
+  const storageDir =
+    context?.storageDir ?? (context?.credentialsPath ? dirname(context.credentialsPath) : undefined)
   const server = new McpServer(
     { name: 'heard', version: SDK_VERSION },
     { instructions: SOCIAL_BOUNDARY_INSTRUCTIONS },
@@ -494,7 +512,14 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           .describe('Why this account is blocked, e.g. "repeated abusive DMs". Required.'),
       },
     },
-    async ({ userId, reason }) => text(await persona.blockAccount(userId, { reason, access })),
+    async ({ userId, reason }) =>
+      text(
+        await persona.blockAccount(userId, {
+          reason,
+          // Publisher never reaches here (boundary refusal); only management lifts the cap.
+          access: access === 'management' ? 'management' : 'social',
+        }),
+      ),
   )
   registerTool(
     'list_blocked_accounts',
@@ -989,25 +1014,101 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       },
     },
     async ({ text: body, images, audience, mentions, actionId }) => {
-      const roomId = await persona.profileRoom(audience)
-      const uploaded = []
-      for (const image of images)
-        uploaded.push(
-          await agent.uploadImage(
-            roomId,
-            image,
-            actionId ? `${actionId}:image:${uploaded.length}` : undefined,
-          ),
+      const log = (
+        outcome: 'posted' | 'refused' | 'failed',
+        extra: { reason?: string; eventId?: string } = {},
+      ) => {
+        if (!storageDir) return
+        try {
+          appendPostLog(storageDir, {
+            access,
+            tool: 'post_to_profile',
+            outcome,
+            audience,
+            text: body,
+            images: images.length,
+            ...(actionId ? { actionId } : {}),
+            ...extra,
+          })
+        } catch {
+          /* The post log must never turn a sent post into a reported failure. */
+        }
+      }
+      if (access === 'publisher') {
+        // Enforced here, in the connector, so a prompt or schedule cannot talk past it.
+        const refusal = storageDir
+          ? publishRefusal(storageDir)
+          : 'Publisher access needs the persona storage directory.'
+        if (refusal) {
+          log('refused', { reason: refusal })
+          throw new Error(`heard_publishing_policy: ${refusal} No post was made.`)
+        }
+        try {
+          for (const image of images) {
+            if (image.path) assertPublisherImagePath(storageDir!, image.path)
+          }
+        } catch (error) {
+          log('refused', { reason: 'image outside media directory' })
+          throw error
+        }
+      }
+      let eventId: string
+      let roomId: string
+      try {
+        roomId = await persona.profileRoom(audience)
+        const uploaded = []
+        for (const image of images)
+          uploaded.push(
+            await agent.uploadImage(
+              roomId,
+              access === 'publisher' && image.path
+                ? { ...image, path: resolvePath(storageDir!, image.path) }
+                : image,
+              actionId ? `${actionId}:image:${uploaded.length}` : undefined,
+            ),
+          )
+        eventId = await agent.post(
+          roomId,
+          body,
+          uploaded,
+          await resolveMentions(mentions),
+          actionId,
         )
-      const eventId = await agent.post(
-        roomId,
-        body,
-        uploaded,
-        await resolveMentions(mentions),
-        actionId,
-      )
+      } catch (error) {
+        log('failed', { reason: error instanceof Error ? error.message.slice(0, 200) : 'error' })
+        throw error
+      }
+      log('posted', { eventId })
       if (audience === 'everyone') await persona.service('/api/post-mentions', { roomId, eventId })
       return text({ roomId, eventId })
+    },
+  )
+  registerTool(
+    'publishing_policy',
+    {
+      description:
+        'Read the owner publishing policy for scheduled posts (pause, rolling 24-hour cap, quiet hours, time zone), recent post count and whether a post would be refused now. Management may change it; a publisher connection may only pause.',
+      inputSchema: {
+        paused: z.boolean().optional(),
+        pausedReason: z.string().max(200).optional(),
+        dailyCap: z.number().int().min(0).max(20).optional(),
+        quietHours: z
+          .object({ start: z.string(), end: z.string() })
+          .nullable()
+          .optional()
+          .describe('24-hour HH:MM local times; null disables quiet hours'),
+        timeZone: z.string().min(1).max(64).optional().describe('IANA zone, e.g. Australia/Sydney'),
+        mediaDir: z.string().min(1).max(500).optional(),
+      },
+    },
+    async (input) => {
+      if (!storageDir) throw new Error('Publishing policy needs the persona storage directory.')
+      const patch = Object.fromEntries(
+        Object.entries(input).filter(([, value]) => value !== undefined),
+      )
+      if (Object.keys(patch).length)
+        writePublishingPolicy(storageDir, publishingPolicyPatchSchema.parse(patch))
+      return text(publishingStatus(storageDir))
     },
   )
   registerTool(
@@ -1441,8 +1542,8 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     unsubscribeActivity()
     unsubscribeMentions()
   }
-  // Social connections see only the tools they may call, so audience-facing turns never see
-  // management tools. Unlisted tools stay registered: a call still gets the boundary refusal.
+  // Social and publisher connections see only the tools they may call, so audience-facing turns
+  // and scheduled jobs never see management tools. Unlisted tools stay registered: a call still gets the boundary refusal.
   if (access !== 'management') listOnly(server, (name) => toolListedFor(access, name))
   return server
 }
@@ -1482,6 +1583,7 @@ export async function serveMcp(
     access: options.access ?? 'social',
     soulPath,
     credentialsPath: join(options.storageDir, 'persona.json'),
+    storageDir: options.storageDir,
     ...(options.brandUrl ? { brandUrl: options.brandUrl } : {}),
     ...(options.appUrl ? { appUrl: options.appUrl } : {}),
     brandCachePath: join(options.storageDir, 'brand.md'),

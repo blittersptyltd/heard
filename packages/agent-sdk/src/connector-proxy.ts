@@ -31,6 +31,15 @@ export interface ConnectorExpectation {
   accessToken?: string
   homeserverUrl?: string
   management?: boolean
+  /** Scheduled-posting access (heard-mcp --publisher). Exclusive with management. */
+  publisher?: boolean
+}
+
+type ProxyAccess = 'social' | 'management' | 'publisher'
+function accessOf(expected?: ConnectorExpectation): ProxyAccess {
+  if (expected?.management && expected?.publisher)
+    throw new Error('Choose --management or --publisher, not both.')
+  return expected?.management ? 'management' : expected?.publisher ? 'publisher' : 'social'
 }
 
 export interface ProxyOptions {
@@ -60,18 +69,26 @@ function alive(pid: number): boolean {
   }
 }
 
-function connectionFile(directory: string, management?: boolean) {
-  return join(directory, management ? 'connector-management.json' : 'connector.json')
+function connectionFile(directory: string, access?: boolean | ProxyAccess) {
+  const kind = access === true ? 'management' : access === false || !access ? 'social' : access
+  return join(
+    directory,
+    kind === 'management'
+      ? 'connector-management.json'
+      : kind === 'publisher'
+        ? 'connector-publisher.json'
+        : 'connector.json',
+  )
 }
 
 /** The published connector for this storage, or undefined when none is running. */
 export async function readConnection(
   directory: string,
-  management?: boolean,
+  access?: boolean | ProxyAccess,
 ): Promise<ConnectorConnection | undefined> {
   let raw: string
   try {
-    raw = await readFile(connectionFile(directory, management), 'utf8')
+    raw = await readFile(connectionFile(directory, access), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -146,7 +163,7 @@ const ACTIVITY_RESOURCE = {
 }
 
 /** The package's real tool list, built without a Matrix connection or storage access. */
-async function staticTools(access: 'social' | 'management'): Promise<Tool[]> {
+async function staticTools(access: ProxyAccess): Promise<Tool[]> {
   try {
     const [{ buildMcpServer }, { Client }, { InMemoryTransport }] = await Promise.all([
       import('./mcp/server.js'),
@@ -198,7 +215,7 @@ type Id = string | number
  */
 class ConnectorProxy {
   private readonly local = new StdioServerTransport()
-  private readonly access: 'social' | 'management'
+  private readonly access: ProxyAccess
   private remote?: StreamableHTTPClientTransport
   private connection?: ConnectorConnection
   private remoteInit?: Record<string, unknown>
@@ -228,7 +245,7 @@ class ConnectorProxy {
     private readonly expected: ConnectorExpectation | undefined,
     private readonly options: Required<Omit<ProxyOptions, 'wait'>>,
   ) {
-    this.access = expected?.management ? 'management' : 'social'
+    this.access = accessOf(expected)
   }
 
   async start() {
@@ -483,7 +500,7 @@ class ConnectorProxy {
   }
 
   private async connectOnce() {
-    const connection = await readConnection(this.directory, this.expected?.management)
+    const connection = await readConnection(this.directory, this.access)
     if (!connection) throw new RetryableError('connector not published yet')
     assertConnectionMatches(connection, this.expected)
     const generation = ++this.generation
@@ -552,7 +569,7 @@ class ConnectorProxy {
       if (generation !== this.generation || this.state !== 'connected') return
       let current: ConnectorConnection | undefined
       try {
-        current = await readConnection(this.directory, this.expected?.management)
+        current = await readConnection(this.directory, this.access)
       } catch {
         current = undefined
       }
@@ -616,7 +633,7 @@ export async function proxyConnectorMcp(
   expected?: ConnectorExpectation,
   options: ProxyOptions = {},
 ): Promise<boolean> {
-  const connection = await readConnection(directory, expected?.management)
+  const connection = await readConnection(directory, accessOf(expected))
   if (connection) assertConnectionMatches(connection, expected)
   else if (!options.wait) return false
   const proxy = new ConnectorProxy(directory, expected, {

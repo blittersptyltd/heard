@@ -5,6 +5,8 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 
 async function main() {
+  // Storage files (credentials, crypto store, WAL, logs) must never be group/world readable.
+  process.umask(0o077)
   const directory = process.env['HEARD_AGENT_STORAGE'] ?? './.heard-agent'
   const appUrl = process.env['HEARD_APP_URL'] ?? 'https://heardme.app'
   const origin = new URL(appUrl)
