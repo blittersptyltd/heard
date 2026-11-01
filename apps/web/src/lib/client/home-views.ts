@@ -1,4 +1,11 @@
-import { heardGroupState, type HeardClient, type HeardPost } from '@heard/core'
+import {
+  connections,
+  isPublicProfileRoomOf,
+  profileOwner,
+  unfollowedPublic,
+  type HeardClient,
+  type HeardPost,
+} from '@heard/core'
 import type { FeedSwipeDirection } from '@/lib/client/feed-swipe'
 
 /** Home's three views, in swipe-left order. */
@@ -6,9 +13,9 @@ export const HOME_VIEWS = ['main', 'following', 'connections'] as const
 export type HomeView = (typeof HOME_VIEWS)[number]
 
 export const HOME_VIEW_LABELS: Record<HomeView, string> = {
-  main: 'Main feed',
-  following: 'People I follow',
-  connections: 'My connections',
+  main: 'All',
+  following: 'Followed',
+  connections: 'Connected',
 }
 
 /** Per device: Home reopens on the view last chosen here. */
@@ -19,8 +26,8 @@ export function isHomeView(value: unknown): value is HomeView {
 }
 
 /**
- * What a swipe does on Home. Left moves to the next view and stops at My connections (no wrap).
- * Right goes back one view and stops at Main feed.
+ * What a swipe does on Home. Left moves to the next view and stops at Connected (no wrap).
+ * Right goes back one view and stops at All.
  */
 export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeView | null {
   const index = HOME_VIEWS.indexOf(view)
@@ -28,34 +35,41 @@ export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeVi
   return HOME_VIEWS[index - 1] ?? null
 }
 
-export type RoomAudience = 'everyone' | 'connections' | null
+export interface HomeRelationships {
+  followed: ReadonlySet<string>
+  connected: ReadonlySet<string>
+}
 
-/**
- * The posts one Home view shows, from the already-decrypted Home feed. Encryption is unchanged:
- * views only filter.
- * - Main feed: everything (ours, connections', and public accounts we follow).
- * - People I follow: other people's public posts, from the public profiles we follow.
- * - My connections: other people's Connections-only posts (end-to-end encrypted rooms).
+/** Filter only posts already available to the signed-in client; never expand room access.
+ * Relationships select authors, independently of a post's audience or encryption.
  */
 export function homeViewPosts(
   posts: readonly HeardPost[],
   view: HomeView,
   me: string,
-  audienceOf: (roomId: string) => RoomAudience,
+  relationships: HomeRelationships,
 ): HeardPost[] {
   if (view === 'main') return [...posts]
-  const wanted: RoomAudience = view === 'following' ? 'everyone' : 'connections'
-  return posts.filter((post) => post.author !== me && audienceOf(post.roomId) === wanted)
+  const authors = view === 'following' ? relationships.followed : relationships.connected
+  return posts.filter((post) => post.author !== me && authors.has(post.author))
 }
 
-/** Room audience lookup over the live Matrix client. */
-export function roomAudience(heard: HeardClient): (roomId: string) => RoomAudience {
-  return (roomId) => {
-    const room = heard.matrix.getRoom(roomId)
-    const state = room ? heardGroupState(room) : null
-    if (state?.kind !== 'profile') return null
-    return state.audience === 'everyone' ? 'everyone' : 'connections'
+/** Use the same connection model as People; following means a joined public profile. */
+export function homeRelationships(heard: HeardClient): HomeRelationships {
+  const followed = new Set<string>()
+  const unfollowed = unfollowedPublic(heard.matrix)
+  for (const room of heard.matrix.getRooms()) {
+    const owner = profileOwner(room)
+    if (
+      owner &&
+      owner !== heard.userId &&
+      !unfollowed.has(owner) &&
+      room.getMyMembership() === 'join' &&
+      isPublicProfileRoomOf(room, owner)
+    )
+      followed.add(owner)
   }
+  return { followed, connected: new Set(connections(heard.matrix).map(({ userId }) => userId)) }
 }
 
 /** Herds wraps round its seven filters on swipe left; Home does not. */
