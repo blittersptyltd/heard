@@ -106,6 +106,7 @@ export const CompactHomeDark: Story = {
 }
 
 function HerdsWorkspace() {
+  const [mediaOnly, setMediaOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(false)
   const [filter, setFilter] = useState<HerdFeedFilter>('all')
   const [query, setQuery] = useState('')
@@ -158,6 +159,8 @@ function HerdsWorkspace() {
             <HerdsNavigation
               filter={filter}
               onSelect={setFilter}
+              mediaOnly={mediaOnly}
+              onMediaOnlyChange={setMediaOnly}
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen((open) => !open)}
               onShuffle={() => {}}

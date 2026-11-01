@@ -326,6 +326,15 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   await expect(page.getByRole('tablist', { name: 'Herd feed filters' })).toBeVisible()
   await expect(page.getByTestId('herds-browse')).toBeVisible()
   await expect(page.getByTestId('herds-header')).toHaveCount(0)
+  await page.getByLabel('Media only', { exact: true }).check()
+  await expect(page).toHaveURL(/media=1/)
+  await expect(page.getByTestId('post').filter({ hasText: `Another ride ${stamp}` })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Latest', exact: true }).click()
+  await expect(page.getByLabel('Media only', { exact: true })).toBeChecked()
+  await page.reload()
+  await expect(page.getByLabel('Media only', { exact: true })).toBeChecked()
+  await page.getByLabel('Media only', { exact: true }).uncheck()
+  await expect(page.getByTestId('posts')).toContainText(`Another ride ${stamp}`)
 })
 
 test('Post opens the own-profile composer; avatar opens only the profile', async ({ page }) => {
