@@ -40,6 +40,7 @@ export function HerdsFeedHeader({
   onSearch,
   onShuffle,
   compact = false,
+  onPick,
 }: {
   filter: HerdFeedFilter
   followCount: number
@@ -56,6 +57,8 @@ export function HerdsFeedHeader({
   onShuffle?: () => void
   /** Inside the phone Herds panel, which has its own title: no heading or intro. */
   compact?: boolean
+  /** A filter was tapped (the phone Herds panel closes on the chosen feed). */
+  onPick?: () => void
 }) {
   const [query, setQuery] = useState(searched)
   const [showAll, setShowAll] = useState(false)
@@ -102,6 +105,7 @@ export function HerdsFeedHeader({
             key={value}
             href={value === 'all' ? '/herds' : `/herds?filter=${value}`}
             scroll={false}
+            onClick={onPick}
             aria-current={filter === value ? 'page' : undefined}
             data-testid={`herd-filter-${value}`}
             className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm ${

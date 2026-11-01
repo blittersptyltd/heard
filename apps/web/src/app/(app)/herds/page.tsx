@@ -67,12 +67,6 @@ function HerdsContent() {
   const [details, setDetails] = useState<HerdDetailsTarget | null>(null)
   // Phones: New herd, filters, Your herds and Find herds live in this panel, not atop the feed.
   const [herdsOpen, setHerdsOpen] = useState(false)
-  const [shownFilter, setShownFilter] = useState(filter)
-  if (shownFilter !== filter) {
-    // Picking a filter in the panel closes it, so the chosen feed is in view.
-    setShownFilter(filter)
-    setHerdsOpen(false)
-  }
   const phone = useMediaQuery(SWIPE_QUERY)
   const { posts, loading, error: feedError } = useHerdFeed(heard, filter, seed, followed)
   // A new object each time, so searching the same name again refreshes the results.
@@ -153,6 +147,7 @@ function HerdsContent() {
   const herdsHeader = (
     <HerdsFeedHeader
       compact={phone}
+      onPick={() => setHerdsOpen(false)}
       filter={filter}
       followCount={followed.size}
       yourHerds={joined.map((room) => ({
