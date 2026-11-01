@@ -12,40 +12,64 @@ const sharedMedia = createMediaCache()
  * Servers may refuse unauthenticated media, so <img src> cannot point at mxc directly.
  * Components showing the same image share a single request and object URL.
  */
+
 export function useMediaUrl(
   heard: HeardClient | null,
   mxc: string | null,
   size: number | null = 128,
 ): string | null {
-  const [url, setUrl] = useState<string | null>(null)
+  return useMediaResource(heard, mxc, size).url
+}
+
+/** Exposes loading separately from missing/failed media for avatar placeholders. */
+export function useMediaResource(
+  heard: HeardClient | null,
+  mxc: string | null,
+  size: number | null = 128,
+): { url: string | null; loading: boolean } {
+  const [result, setResult] = useState<{
+    heard: HeardClient
+    mxc: string
+    size: number | null
+    url: string | null
+  } | null>(null)
   useEffect(() => {
     if (!heard || !mxc) return
     let cancelled = false
-    const http = heard.matrix.mxcUrlToHttp(
-      mxc,
-      size ?? undefined,
-      size ?? undefined,
-      size === null ? undefined : 'crop',
-      false,
-      true,
-      true,
-    )
-    if (!http) return
-    const key = `${size ?? 'full'}|${http}`
-    const token = heard.matrix.getAccessToken() ?? ''
-    void sharedMedia
-      .acquire(key, () =>
-        fetch(http, { headers: { Authorization: `Bearer ${token}` } }).then((res) =>
-          res.ok ? res.blob() : null,
-        ),
-      )
-      .then((objectUrl) => {
-        if (!cancelled && objectUrl) setUrl(objectUrl)
-      })
+    let key: string | null = null
+    async function load() {
+      let url: string | null = null
+      try {
+        const http = heard!.matrix.mxcUrlToHttp(
+          mxc!,
+          size ?? undefined,
+          size ?? undefined,
+          size === null ? undefined : 'crop',
+          false,
+          true,
+          true,
+        )
+        if (http) {
+          key = `${size ?? 'full'}|${http}`
+          const token = heard!.matrix.getAccessToken() ?? ''
+          url = await sharedMedia.acquire(key, async () => {
+            const response = await fetch(http, { headers: { Authorization: `Bearer ${token}` } })
+            return response.ok ? await response.blob() : null
+          })
+        }
+      } catch {
+        // A failed image resolves to a placeholder, not a permanent spinner.
+      } finally {
+        if (!cancelled) setResult({ heard: heard!, mxc: mxc!, size, url })
+      }
+    }
+    void load()
     return () => {
       cancelled = true
-      sharedMedia.release(key)
+      if (key) sharedMedia.release(key)
     }
   }, [heard, mxc, size])
-  return url
+  if (!mxc) return { url: null, loading: false }
+  const current = result?.heard === heard && result?.mxc === mxc && result?.size === size
+  return { url: current ? result.url : null, loading: !current }
 }

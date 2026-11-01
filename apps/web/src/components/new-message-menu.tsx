@@ -87,6 +87,7 @@ export function NewMessageMenu({
   onPick,
   busyUserId = null,
   defaultOpen = false,
+  triggerClassName,
 }: {
   heard: HeardClient | null
   contacts: Contact[]
@@ -97,6 +98,7 @@ export function NewMessageMenu({
   busyUserId?: string | null
   /** Starts open (Storybook). */
   defaultOpen?: boolean
+  triggerClassName?: string
 }) {
   const id = useId()
   const menuId = `${id}-menu`
@@ -330,7 +332,10 @@ export function NewMessageMenu({
             show()
           }
         }}
-        className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-900 text-white shadow-sm hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+        className={
+          triggerClassName ??
+          'inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-900 text-white shadow-sm hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200'
+        }
       >
         <PlusIcon />
       </button>

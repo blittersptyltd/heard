@@ -1747,7 +1747,7 @@ body {
   width: 1rem;
   background: var(--foreground);
 }
-/* The header's avatar + Post link opens the profile and its composer. */
+/* Two circular profile/create controls share a quiet pill container. */
 .profile-post-control,
 .you-new-post {
   border-radius: 9999px;
@@ -1756,13 +1756,14 @@ body {
   font-weight: 500;
 }
 .profile-post-control {
+  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: 4px;
   min-height: 44px;
-  padding: 0;
+  padding: 4px;
   font-size: 0.875rem;
 }
 .profile-post-avatar,
@@ -1775,12 +1776,15 @@ body {
   border-radius: 9999px;
 }
 .profile-post-avatar {
-  padding: 4px;
+  padding: 0;
 }
 .profile-post-action {
-  padding: 0 14px 0 10px;
-  border-left: 1px solid #8886;
-  border-radius: 0 9999px 9999px 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--foreground);
 }
 .profile-post-avatar:focus-visible,
 .profile-post-action:focus-visible {
@@ -2295,4 +2299,38 @@ body {
   .herds-navigation-tools:has(.herds-media-only) .herds-browse-action::before {
     display: block;
   }
+}
+
+.profile-avatar-image {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+.profile-avatar-image img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-avatar-image .avatar-pending {
+  opacity: 0;
+}
+.message-create-error {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 50;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.75rem;
+  border: 1px solid #8886;
+  border-radius: 0.75rem;
+  background: var(--background);
+  color: var(--foreground);
 }

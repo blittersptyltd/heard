@@ -80,7 +80,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
   ])
 }
 
-/** The left column: title, the + New message menu, message requests and conversations. */
+/** The left column: title, message requests and conversations. Creation lives in the header. */
 export function MessagesInbox({
   heard,
   error,
@@ -95,23 +95,6 @@ export function MessagesInbox({
   const [failure, setFailure] = useState('')
   const invites = conversationInvites(heard, true)
   const chatInvites = groupChatInvites(heard)
-  const [creating, setCreating] = useState(false)
-  const contacts = heard ? messageContacts(heard) : []
-
-  async function openDm(userId: string) {
-    if (!heard || busy) return
-    setBusy(userId)
-    setFailure('')
-    try {
-      const roomId = heard.findDm(userId)?.roomId ?? (await heard.ensureDm(userId))
-      router.push(messagesHref(roomId))
-    } catch {
-      setFailure('Could not open a conversation. Try again.')
-    } finally {
-      setBusy(null)
-    }
-  }
-
   async function accept(roomId: string, group = false) {
     if (!heard || busy) return
     setBusy(roomId)
@@ -131,35 +114,7 @@ export function MessagesInbox({
     <div className="messenger-list-inner">
       <div className="messenger-list-head">
         <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
-        <NewMessageMenu
-          heard={heard}
-          contacts={contacts}
-          busyUserId={busy}
-          onNewGroup={() => setCreating(true)}
-          onPick={(userId) => void openDm(userId)}
-        />
       </div>
-      {creating && heard && (
-        <NewGroupDialog
-          heard={heard}
-          contacts={contacts}
-          onClose={() => setCreating(false)}
-          onCreate={async (input) => {
-            let roomId: string
-            try {
-              roomId = await startGroupChat(heard, input)
-            } catch (error) {
-              throw new Error(
-                error instanceof Error && /up to|under 10 MB/.test(error.message)
-                  ? error.message
-                  : 'Could not create the group. Try again.',
-              )
-            }
-            setCreating(false)
-            router.push(messagesHref(roomId))
-          }}
-        />
-      )}
       {(error || failure) && (
         <p role="alert" className="text-sm text-red-600">
           {error || failure}
@@ -244,5 +199,68 @@ export function MessagesInbox({
         </section>
       )}
     </div>
+  )
+}
+
+/** Shared inbox/chat header action; the list no longer needs a duplicate create button. */
+export function MessageCreateAction({ heard }: { heard: HeardClient | null }) {
+  const router = useRouter()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [failure, setFailure] = useState('')
+  const [creating, setCreating] = useState(false)
+  const contacts = heard ? messageContacts(heard) : []
+
+  async function openDm(userId: string) {
+    if (!heard || busy) return
+    setBusy(userId)
+    setFailure('')
+    try {
+      const roomId = heard.findDm(userId)?.roomId ?? (await heard.ensureDm(userId))
+      router.push(messagesHref(roomId))
+    } catch {
+      setFailure('Could not open a conversation. Try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <>
+      <NewMessageMenu
+        triggerClassName="profile-post-action"
+        heard={heard}
+        contacts={contacts}
+        busyUserId={busy}
+        onNewGroup={() => setCreating(true)}
+        onPick={(userId) => void openDm(userId)}
+      />
+      {creating && heard && (
+        <NewGroupDialog
+          heard={heard}
+          contacts={contacts}
+          onClose={() => setCreating(false)}
+          onCreate={async (input) => {
+            let roomId: string
+            try {
+              roomId = await startGroupChat(heard, input)
+            } catch (error) {
+              throw new Error(
+                error instanceof Error && /up to|under 10 MB/.test(error.message)
+                  ? error.message
+                  : 'Could not create the group. Try again.',
+              )
+            }
+            setCreating(false)
+            router.push(messagesHref(roomId))
+          }}
+        />
+      )}
+
+      {failure && (
+        <p role="alert" className="message-create-error">
+          {failure}
+        </p>
+      )}
+    </>
   )
 }

@@ -363,8 +363,12 @@ export function HerdPostComposer({
   return (
     <CreatePostDialog
       context="Share with a herd"
-      label="Post"
-      triggerLabel="Post to a herd"
+      label={
+        <span aria-hidden="true" className="text-2xl leading-none">
+          +
+        </span>
+      }
+      triggerLabel="New herd post"
       triggerClassName="profile-post-action"
       testId="herd-post"
     >
