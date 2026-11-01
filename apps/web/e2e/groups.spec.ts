@@ -258,7 +258,9 @@ test('direct group invitation requires rules acceptance and can be declined', as
     { id: roomId, user: `@guest_${stamp}:localhost` },
   )
   await guest.getByTestId('groups-link').click()
-  await guest
+  await (
+    await herdsTools(guest)
+  )
     .getByTestId('your-herds')
     .getByRole('link', { name: /Invitation/ })
     .click()
