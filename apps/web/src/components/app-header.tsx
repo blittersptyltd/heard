@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import {
   unreadDmCount,
@@ -13,7 +13,7 @@ import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { HeardMark } from '@/components/heard-mark'
 import { OperationsLink, useIsOperator } from '@/components/operations-link'
 import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/client/use-heard'
-import { useMediaUrl } from '@/lib/client/media'
+import { useMediaResource } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY } from '@/lib/client/feed-swipe'
@@ -49,11 +49,6 @@ export function AppHeader({
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [path])
-  const avatar = useMediaUrl(heard, profile?.avatarUrl ?? null, 96)
-  const initial = (profile?.displayName ?? profile?.userId ?? '?')
-    .replace(/^@/, '')
-    .charAt(0)
-    .toUpperCase()
   const userId = heard?.userId ?? profile?.userId
   const myPage = userId ? `/u/${encodeURIComponent(localpart(userId))}` : '/home'
   const { connectionRequests, groupRequests, messageNotices, unseen } = useMemo(() => {
@@ -172,7 +167,7 @@ export function AppHeader({
       <div
         className="profile-nav-link profile-post-control"
         role="group"
-        aria-label="Your profile and posting"
+        aria-label="Your profile and create"
       >
         <Link
           href={myPage}
@@ -184,14 +179,7 @@ export function AppHeader({
           <span data-testid="display-name" className="sr-only">
             {profile?.displayName ?? profile?.userId ?? ''}
           </span>
-          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
-            {avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
-              <img src={avatar} alt="" className="h-full w-full object-cover" />
-            ) : (
-              initial
-            )}
-          </span>
+          <HeaderAvatar heard={heard} profile={profile} />
         </Link>
         {postAction ?? (
           <Link
@@ -200,11 +188,50 @@ export function AppHeader({
             className="profile-post-action"
             aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
             aria-haspopup="dialog"
+            title={postHref?.startsWith('/g/') ? 'New herd post' : 'New post'}
           >
-            Post
+            <span aria-hidden="true" className="text-2xl leading-none">
+              +
+            </span>
           </Link>
         )}
       </div>
     </header>
+  )
+}
+
+function HeaderAvatar({
+  heard,
+  profile,
+}: {
+  heard: HeardClient | null
+  profile: OwnProfile | null
+}) {
+  const { url, loading } = useMediaResource(heard, profile?.avatarUrl ?? null, 96)
+  const [settled, setSettled] = useState<{ url: string; failed: boolean } | null>(null)
+  const imageReady = !!url && settled?.url === url
+  const pending = !profile || loading || (!!url && !imageReady)
+  const initial = (profile?.displayName || profile?.userId || '')
+    .replace(/^@/, '')
+    .charAt(0)
+    .toUpperCase()
+  return (
+    <span className="profile-avatar-image" aria-busy={pending}>
+      {url && !(imageReady && settled?.failed) && (
+        // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL
+        <img
+          src={url}
+          alt=""
+          className={imageReady ? 'avatar-ready' : 'avatar-pending'}
+          onLoad={() => setSettled({ url, failed: false })}
+          onError={() => setSettled({ url, failed: true })}
+        />
+      )}
+      {pending ? (
+        <span className="spinner" role="status" aria-label="Loading profile photo" />
+      ) : !url || settled?.failed ? (
+        initial
+      ) : null}
+    </span>
   )
 }

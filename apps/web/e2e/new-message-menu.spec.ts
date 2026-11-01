@@ -88,7 +88,8 @@ test('the + menu renders fully at 1280px, 1920px and on a phone', async ({ brows
   ] as const) {
     await ann.setViewportSize(size)
     await ann.goto('/messages')
-    const plus = ann.getByRole('button', { name: 'New message' })
+    const plus = ann.locator('.app-header').getByRole('button', { name: 'New message' })
+    await expect(ann.getByRole('button', { name: 'New message' })).toHaveCount(1)
     await expect(plus).toBeVisible({ timeout: 30_000 })
     await plus.click()
     await expect(ann.getByRole('menuitem', { name: /Ben Ortiz/ })).toBeVisible()
@@ -115,7 +116,8 @@ test('the + menu renders fully at 1280px, 1920px and on a phone', async ({ brows
   const phone = ann
   await phone.setViewportSize({ width: 390, height: 844 })
   await phone.goto('/messages')
-  const plus = phone.getByRole('button', { name: 'New message' })
+  const plus = phone.locator('.app-header').getByRole('button', { name: 'New message' })
+  await expect(phone.getByRole('button', { name: 'New message' })).toHaveCount(1)
   await expect(plus).toBeVisible({ timeout: 60_000 })
   await plus.click()
   await expect(phone.getByRole('menuitem', { name: /Ben Ortiz/ })).toBeVisible({

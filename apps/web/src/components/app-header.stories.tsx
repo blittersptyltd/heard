@@ -1,3 +1,4 @@
+import { NewMessageMenu } from './new-message-menu'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
@@ -207,3 +208,24 @@ export const Herds: Story = {
 }
 export const HerdsPhone: Story = { ...Herds, globals: phone }
 export const HerdsPhoneDark: Story = { ...Herds, globals: { ...phone, theme: 'dark' } }
+
+export const LoadingProfile: Story = {
+  args: { profile: null },
+  globals: phone,
+}
+
+export const MessagesCreate: Story = {
+  args: {
+    postAction: (
+      <NewMessageMenu
+        heard={null}
+        triggerClassName="profile-post-action"
+        contacts={[{ userId: '@amy:heardme.app', name: 'Amy', avatarMxc: null, isAgent: false }]}
+        onNewGroup={() => {}}
+        onPick={() => {}}
+      />
+    ),
+  },
+  globals: phone,
+  parameters: { nextjs: { navigation: { pathname: '/messages' } } },
+}
