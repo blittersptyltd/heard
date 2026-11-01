@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 /** The same card action and accessible composer surface for profiles and groups. */
 export function CreatePostDialog({
   context,
+  title = 'Create a post',
   children,
   label = 'Create a post',
   triggerLabel,
@@ -14,6 +15,7 @@ export function CreatePostDialog({
   onRequestClose,
 }: {
   context: string
+  title?: string
   children: (close: () => void) => ReactNode
   /** What the trigger shows. Defaults to "Create a post". */
   label?: ReactNode
@@ -86,7 +88,7 @@ export function CreatePostDialog({
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id={titleId} className="text-xl font-semibold">
-              Create a post
+              {title}
             </h2>
             <p id={contextId} className="mt-1 break-words text-sm text-gray-500">
               {context}

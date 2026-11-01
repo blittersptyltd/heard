@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { HerdsFeedHeader } from './herds-feed-header'
+import { HerdsFeedHeader, HerdsNavigation } from './herds-feed-header'
 
 const base = {
   filter: 'all' as const,
@@ -65,5 +65,32 @@ describe('HerdsFeedHeader', () => {
       createElement(HerdsFeedHeader, { ...base, results: [], searched: 'moun', allJoined: true }),
     )
     expect(joined).toContain('You are already in every public herd that matches.')
+  })
+})
+
+describe('Herds navigation separation', () => {
+  it('keeps directory links and search without duplicate feed filters', () => {
+    const html = renderToStaticMarkup(
+      createElement(HerdsFeedHeader, { ...base, compact: true, directoryOnly: true }),
+    )
+    expect(html).toContain('your-herds')
+    expect(html).toContain('Find herds')
+    expect(html).not.toContain('herd-filters')
+    expect(html).not.toContain('herd-filter-help')
+  })
+  it('offers the existing filters as tabs with separate discovery actions', () => {
+    const html = renderToStaticMarkup(
+      createElement(HerdsNavigation, {
+        filter: 'liked',
+        onSelect: () => {},
+        onSearch: () => {},
+        onShuffle: () => {},
+        browse: null,
+      }),
+    )
+    expect(html).toContain('role="tablist"')
+    expect(html).toMatch(/data-testid="view-tab-liked" aria-selected="true"/)
+    expect(html).toContain('Search herd names')
+    expect(html).toContain('Find and manage herds')
   })
 })

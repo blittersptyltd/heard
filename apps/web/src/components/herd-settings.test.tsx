@@ -96,13 +96,13 @@ describe('Herd card', () => {
     onOpenChange: () => {},
     open: true,
   }
-  it('links to Herd settings under About this herd, keeping the members link', () => {
+  it('keeps Herd settings outside collapsed About, alongside the members link', () => {
     const html = renderToStaticMarkup(
-      createElement(GroupHeader, { ...base, settingsHref: '/g/x/members' }),
+      createElement(GroupHeader, { ...base, open: false, settingsHref: '/g/x/members' }),
     )
     expect(html).toMatch(/data-testid="herd-settings-link"[^>]*>Herd settings/)
     const about = html.slice(html.indexOf('data-testid="group-about"'))
-    expect(about).toContain('herd-settings-link')
+    expect(about).not.toContain('herd-settings-link')
     expect(html).toContain('data-testid="members-link"')
   })
   it('has no settings link for people who cannot open them', () => {

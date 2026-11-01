@@ -2107,3 +2107,75 @@ body {
     display: none;
   }
 }
+
+/* Herds uses Home's subnav placement, with discovery tools opposite the filters. */
+.herds-navigation {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+.herds-navigation > .view-tabs {
+  flex: 1;
+  min-width: 0;
+}
+.herds-navigation .view-tabs-list {
+  overflow-x: auto;
+}
+.herds-navigation-tools,
+.herds-nav-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.herds-nav-search input {
+  width: 12rem;
+}
+.herds-browse-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #8886;
+  border-radius: 9999px;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.herds-browse-icon {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .herds-navigation .view-position {
+    display: none;
+  }
+}
+@media (max-width: 1023px) {
+  .herds-navigation {
+    gap: 0.25rem;
+  }
+  .herds-navigation-tools {
+    gap: 0;
+  }
+  .herds-nav-search,
+  .herds-browse-label {
+    display: none;
+  }
+  .herds-browse-icon {
+    display: block;
+  }
+  .herds-browse-action {
+    border: 0;
+    padding: 0;
+  }
+  .herds-navigation .view-dots {
+    gap: 0.25rem;
+  }
+  .herds-navigation .herd-shuffle-action {
+    display: none;
+  }
+  .herds-navigation .view-tabs-list:focus-within {
+    max-width: calc(100vw - 2rem);
+  }
+}
