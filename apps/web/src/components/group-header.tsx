@@ -33,7 +33,7 @@ export function GroupHeader({
   follow?: ReactNode
   memberCount: number | null
   membersHref: string | null
-  /** Herd settings, for whoever can open them (members); shown first under About this herd. */
+  /** Herd settings, for whoever can open them (members); visible above About this herd. */
   settingsHref?: string | null
   action?: ReactNode
   about: ReactNode
@@ -86,6 +86,16 @@ export function GroupHeader({
           </div>
         ) : null}
       </div>
+      {settingsHref ? (
+        <Link
+          href={settingsHref}
+          data-testid="herd-settings-link"
+          className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium underline"
+        >
+          Herd settings
+          <span aria-hidden="true">→</span>
+        </Link>
+      ) : null}
       <button
         type="button"
         data-testid="group-about-toggle"
@@ -117,16 +127,6 @@ export function GroupHeader({
         data-testid="group-about"
         hidden={!open}
       >
-        {settingsHref ? (
-          <Link
-            href={settingsHref}
-            data-testid="herd-settings-link"
-            className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium underline"
-          >
-            Herd settings
-            <span aria-hidden="true">→</span>
-          </Link>
-        ) : null}
         {about}
       </div>
     </section>

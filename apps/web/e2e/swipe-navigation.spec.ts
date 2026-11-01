@@ -281,117 +281,47 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   await page.getByTestId('groups-link').click()
   await expect(page).toHaveURL(/\/herds$/)
 
-  // The big Herds card is gone on phones: dots and a compact Herds button instead.
-  await expect(page.getByTestId('herds-compact')).toBeVisible()
+  await expect(page.getByTestId('herds-navigation')).toBeVisible()
   await expect(page.getByTestId('herds-header')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Herds', level: 1 })).toHaveCount(0)
-  await expect(announced(page)).toHaveText('All, 1 of 7')
-  await shot(page, 'herds-all')
-
-  // New herd lives in the Herds panel.
-  const menu = page.getByTestId('herds-menu')
-  const panel = page.getByRole('dialog', { name: 'Herds' })
-  await menu.click()
-  await expect(panel).toBeVisible()
-  await panel.getByTestId('new-group').click()
+  const browse = page.getByRole('dialog', { name: 'Herds', exact: true })
+  await page.getByTestId('herds-browse').click()
+  await expect(browse).toBeVisible()
+  await browse.getByTestId('new-group').click()
   await page.getByLabel('Herd name', { exact: true }).fill(`Riders ${stamp}`)
   await page.getByLabel('Herd topic').fill('Trails and rides')
   await page.getByRole('button', { name: 'Create herd', exact: true }).click()
   await expect(page.getByTestId('group-title')).toHaveText(`Riders ${stamp}`, { timeout: 30_000 })
-  await page.getByTestId('create-post').click()
-  await page.getByLabel('Share something').fill(`Sunday ride ${stamp}`)
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
-  // The dialog closes once the post is sent; leaving earlier would cancel the send.
-  await expect(page.getByRole('dialog', { name: 'Create a post' })).not.toBeVisible()
+  await expect(page.getByTestId('herd-settings-link')).toBeVisible()
+  await page.getByTestId('profile-post').click()
+  const composer = page.getByRole('dialog', { name: 'Create a post' })
+  await expect(composer).toBeVisible()
+  await composer.getByLabel('Share something').fill(`Sunday ride ${stamp}`)
+  await composer.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(composer).not.toBeVisible()
   await expect(page.getByTestId('posts')).toContainText(`Sunday ride ${stamp}`)
-
-  // Herds always opens on All. The panel has the filters, Your herds and Find herds.
-  await page.goto('/herds')
-  await expect(announced(page)).toHaveText('All, 1 of 7')
-  await menu.click()
-  await expect(panel).toBeVisible()
-  await expect(panel.getByTestId('herd-filter-all')).toHaveAttribute('aria-current', 'page')
-  await expect(panel.getByTestId('your-herds')).toContainText(`Riders ${stamp}`)
-  await expect(panel.getByLabel('Find herds')).toBeVisible()
-  await expect(panel.getByTestId('new-group')).toBeVisible()
-  await page.waitForTimeout(400) // the sheet slides in
-  await shot(page, 'herds-panel')
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await shot(page, 'herds-panel-dark')
-  await page.emulateMedia({ colorScheme: 'light' })
-  // Swipes starting on the filter chips scroll the chips; they do not close the panel.
-  const chips = panel.getByTestId('herd-filters')
-  const chipsBox = (await chips.boundingBox())!
-  const chipsY = chipsBox.y + chipsBox.height / 2
-  await drag(
-    page,
-    { x: chipsBox.x + chipsBox.width - 20, y: chipsY },
-    { x: chipsBox.x + 20, y: chipsY },
-  )
-  await page.waitForTimeout(300)
-  await expect(panel).toBeVisible()
-  // Picking a filter closes the panel on that feed.
-  await panel.getByTestId('herd-filter-followed').click()
-  await expect(page).toHaveURL(/filter=followed$/)
-  await expect(panel).not.toBeVisible()
-  await expect(announced(page)).toHaveText('Followed, 6 of 7')
-
-  // Your own herds' posts are read on this device; Followed shows them straight away.
+  await page.goto('/herds?filter=followed')
   const card = page.getByTestId('post').filter({ hasText: `Sunday ride ${stamp}` })
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.scrollIntoViewIfNeeded()
-  const cardBox = (await card.boundingBox())!
-  const onCard = cardBox.y + Math.min(40, cardBox.height / 2)
-  await shot(page, 'herds-followed')
-
-  // Swipe right on the post: that herd's details.
-  await swipe(page, card, 'right', onCard)
-  const details = page.getByRole('dialog', { name: 'Herd details' })
-  await expect(details).toBeVisible()
-  await expect(details.getByTestId('herd-details-name')).toHaveText(`Riders ${stamp}`)
-  await expect(details.getByTestId('herd-details-open')).toHaveAttribute('href', /\/g\//)
-  await expect(details).toContainText('Trails and rides')
-  await page.waitForTimeout(400)
-  await shot(page, 'herd-details')
-  await page.keyboard.press('Escape')
-  await expect(details).not.toBeVisible()
-
-  // Tapping the herd name opens the same details.
   await card.getByTestId('post-group-link').click()
-  await expect(details).toBeVisible()
-  await details.getByRole('button', { name: 'Close' }).click()
-
-  // Swipe right off a post (on the dots row): the Herds panel.
-  const dotsBox = (await page.getByTestId('herds-compact').boundingBox())!
-  await drag(
-    page,
-    { x: 60, y: dotsBox.y + dotsBox.height / 2 },
-    { x: 300, y: dotsBox.y + dotsBox.height / 2 },
-  )
-  await expect(panel).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(panel).not.toBeVisible()
-
-  // Swipe left: the next filter, round all seven (wrapping past Followed Mix to All).
-  const feed = page.getByTestId('herds-feed')
-  await swipe(page, card, 'left', onCard)
-  await expect(page).toHaveURL(/filter=followed-mix$/)
-  await expect(announced(page)).toHaveText('Followed Mix, 7 of 7')
-  for (const filter of ['', 'trending', 'liked', 'latest', 'random', 'followed']) {
-    const box = (await feed.boundingBox())!
-    await swipe(page, feed, 'left', box.y + box.height - 60)
-    await expect(page).toHaveURL(filter ? new RegExp(`filter=${filter}$`) : /\/herds$/)
-    if (filter === 'trending') await shot(page, 'herds-trending')
-  }
-
-  // Herds uses the same direct profile link.
-  await expect(page.getByTestId('profile-link')).toHaveAttribute('href', `/u/swipe_herd_${stamp}`)
-
-  // Desktop is unchanged: the Herds card with its chips, no compact row.
+  await expect(page.getByTestId('group-title')).toHaveText(`Riders ${stamp}`)
+  await expect(page.getByRole('dialog', { name: 'Herd details' })).toHaveCount(0)
+  await page.goto('/herds')
+  await page.getByTestId('herd-post').click()
+  const picker = page.getByRole('dialog', { name: 'Post to a herd' })
+  await picker.getByRole('link', { name: `Riders ${stamp}` }).click()
+  await expect(composer).toBeVisible()
+  await composer.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.goto('/herds')
+  const indicator = (await page.locator('.view-position').boundingBox())!
+  const start = { x: indicator.x + indicator.width / 2, y: indicator.y + indicator.height / 2 }
+  await drag(page, start, { x: start.x - 80, y: start.y }, 100)
+  await expect(announced(page)).toHaveText('Trending, 2 of 7')
+  await drag(page, start, { x: start.x + 80, y: start.y }, 100)
+  await expect(announced(page)).toHaveText('All, 1 of 7')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await expect(page.getByTestId('herds-header')).toBeVisible()
-  await expect(page.getByTestId('herds-compact')).toHaveCount(0)
-  await expect(page.getByTestId('herd-filter-followed')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('tablist', { name: 'Herd feed filters' })).toBeVisible()
+  await expect(page.getByRole('search')).toBeVisible()
+  await expect(page.getByTestId('herds-header')).toHaveCount(0)
 })
 
 test('Post opens the own-profile composer; avatar opens only the profile', async ({ page }) => {

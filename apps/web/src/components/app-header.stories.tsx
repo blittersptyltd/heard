@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
+import { HERD_FEED_FILTERS, type HerdFeedFilter } from '@heard/core'
+import { HerdsFeedHeader, HerdsNavigation, HerdPostPicker } from './herds-feed-header'
 import { ViewTabs } from './view-tabs'
 import { HOME_VIEWS, HOME_VIEW_LABELS, homeSwipe, type HomeView } from '@/lib/client/home-views'
 import { useFeedSwipe, SWIPE_QUERY } from '@/lib/client/feed-swipe'
@@ -102,3 +104,74 @@ export const CompactHomeDark: Story = {
   render: () => <CompactHomeHeader />,
   globals: { ...phone, theme: 'dark' },
 }
+
+function HerdsWorkspace() {
+  const [filter, setFilter] = useState<HerdFeedFilter>('all')
+  const [query, setQuery] = useState('')
+  const phone = useMediaQuery(SWIPE_QUERY)
+  const swipe = useFeedSwipe({
+    enabled: phone,
+    onSwipe: (direction) => {
+      const next =
+        HERD_FEED_FILTERS[HERD_FEED_FILTERS.indexOf(filter) + (direction === 'left' ? 1 : -1)]
+      if (next) setFilter(next)
+    },
+  })
+  const herds = [
+    { roomId: '!girls:heardme.app', name: 'The Girls' },
+    { roomId: '!bikes:heardme.app', name: 'Mountain Bikers' },
+  ]
+  const browse = (
+    <HerdsFeedHeader
+      compact
+      directoryOnly
+      filter={filter}
+      followCount={2}
+      yourHerds={herds}
+      invitations={[]}
+      results={query ? [{ roomId: '!photo:heardme.app', name: 'Photography' }] : []}
+      searched={query}
+      searching={false}
+      onSearch={setQuery}
+    />
+  )
+  return (
+    <>
+      <AppHeader
+        heard={null}
+        operator
+        profile={{ userId: '@braddown:heardme.app', displayName: 'Brad Down', avatarUrl: null }}
+        postAction={<HerdPostPicker herds={herds} />}
+        viewNavigation={
+          <div {...swipe}>
+            <HerdsNavigation
+              filter={filter}
+              onSelect={setFilter}
+              onSearch={setQuery}
+              browse={browse}
+              onShuffle={() => {}}
+            />
+          </div>
+        }
+      />
+      <article className="rounded-2xl border border-gray-400/30 p-4" data-testid="sample-post">
+        <h2 className="font-semibold">Salem Silva</h2>
+        <a
+          href="/g/!bikes%3Aheardme.app"
+          className="inline-flex min-h-11 items-center text-sm underline"
+        >
+          In Mountain Bikers
+        </a>
+        <div className="aspect-[4/5] max-h-96 rounded-xl bg-gradient-to-br from-amber-800 to-slate-900" />
+        <p className="mt-3">Back on the trails this weekend.</p>
+      </article>
+    </>
+  )
+}
+export const Herds: Story = {
+  render: () => <HerdsWorkspace />,
+  globals: desktop,
+  parameters: { nextjs: { navigation: { pathname: '/herds' } } },
+}
+export const HerdsPhone: Story = { ...Herds, globals: phone }
+export const HerdsPhoneDark: Story = { ...Herds, globals: { ...phone, theme: 'dark' } }

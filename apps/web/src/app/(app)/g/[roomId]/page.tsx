@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
   acceptGroupHistory,
@@ -36,6 +36,8 @@ export default function GroupPage() {
   const params = useParams<{ roomId: string }>()
   const roomId = decodeURIComponent(params.roomId)
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const composeRequested = searchParams.get('compose') === '1'
   const { heard, error } = useHeard()
   const version = useRoomsVersion(heard)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
@@ -134,7 +136,11 @@ export default function GroupPage() {
   if (heard && (deletion || (room && isArchivedGroup(room) && membership !== 'join')))
     return (
       <main className="home-shell group-shell">
-        <AppHeader heard={heard} profile={profile} />
+        <AppHeader
+          heard={heard}
+          profile={profile}
+          postHref={`/g/${encodeURIComponent(roomId)}?compose=1`}
+        />
         <DeletedHerdNotice
           name={deletion?.name ?? room?.name ?? null}
           by={
@@ -204,7 +210,11 @@ export default function GroupPage() {
   }
   return (
     <main className="home-shell group-shell">
-      <AppHeader heard={heard} profile={profile} />
+      <AppHeader
+        heard={heard}
+        profile={profile}
+        postHref={`/g/${encodeURIComponent(roomId)}?compose=1`}
+      />
       {(error || failure) && (
         <p role="alert" className="p-4 text-red-600">
           {error || failure}
@@ -251,7 +261,7 @@ export default function GroupPage() {
                 settingsHref={
                   membership === 'join' ? `/g/${encodeURIComponent(roomId)}/members` : null
                 }
-                open={aboutOpen}
+                open={aboutOpen || (composeRequested && !ready)}
                 onOpenChange={setAboutOpen}
                 action={
                   membership === 'invite' ? (
@@ -285,6 +295,16 @@ export default function GroupPage() {
                     ready ? (
                       <CreatePostDialog
                         key={roomId}
+                        openRequested={composeRequested}
+                        onRequestClose={() => {
+                          const url = new URL(window.location.href)
+                          url.searchParams.delete('compose')
+                          window.history.replaceState(
+                            null,
+                            '',
+                            `${url.pathname}${url.search}${url.hash}`,
+                          )
+                        }}
                         context={`${room?.name ?? 'Herd'} · Herd members`}
                       >
                         {(close) => (

@@ -23,6 +23,8 @@ export function AppHeader({
   profile,
   operator,
   viewNavigation,
+  postAction,
+  postHref,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
@@ -30,6 +32,9 @@ export function AppHeader({
   operator?: boolean
   /** Feed navigation shares the mobile header and becomes a desktop subnav row. */
   viewNavigation?: ReactNode
+  /** Contextual posting for herd feeds/pages; avatar always opens your profile. */
+  postAction?: ReactNode
+  postHref?: string
 }) {
   const roomsVersion = useRoomsVersion(heard)
   const detected = useIsOperator(operator === undefined ? heard : null)
@@ -188,15 +193,17 @@ export function AppHeader({
             )}
           </span>
         </Link>
-        <Link
-          href={`${myPage}?compose=1`}
-          data-testid="profile-post"
-          className="profile-post-action"
-          aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
-          aria-haspopup="dialog"
-        >
-          Post
-        </Link>
+        {postAction ?? (
+          <Link
+            href={postHref ?? `${myPage}?compose=1`}
+            data-testid="profile-post"
+            className="profile-post-action"
+            aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
+            aria-haspopup="dialog"
+          >
+            Post
+          </Link>
+        )}
       </div>
     </header>
   )
