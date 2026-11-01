@@ -25,7 +25,9 @@ import {
  *   stops there (no wrap).
  * - Swipe **right** goes back one view. On Main feed it opens the **You** panel: your profile,
  *   New post, your latest posts, Settings, and Heard Operations for operators.
- * - The avatar button opens You from any view. The Post prompt sits above the fold.
+ * - The avatar button opens You from any view. Posting never needs a swipe or a scroll: a
+ *   floating Post button above the bottom bar on phones (as on X, Threads and Bluesky), and a
+ *   "What's on your mind?" prompt beside the tabs on desktop.
  * - Swipe up scrolls the feed as usual. Pull down keeps the browser's own refresh; there's no
  *   swipe-down action.
  *
@@ -290,7 +292,7 @@ function YouPanel({ onClose, operator = false }: { onClose: () => void; operator
 function PostPrompt() {
   return (
     <button type="button" className="home-post-prompt">
-      <span>What’s on your mind?</span>
+      <span className="home-post-prompt-text">What’s on your mind?</span>
       <span className="home-post-prompt-action">Post</span>
     </button>
   )
@@ -328,7 +330,7 @@ function HomeFlow({
           current={view}
           onSelect={setView}
         />
-        {/* Above the fold, always: posting never needs a swipe. */}
+        {/* A floating Post button on phones: posting never needs a swipe or a scroll. */}
         <PostPrompt />
       </div>
       <section aria-label={HOME_VIEW_LABELS[view]} className="flex-1" {...swipe}>

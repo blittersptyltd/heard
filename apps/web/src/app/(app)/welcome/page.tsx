@@ -24,6 +24,8 @@ export default function WelcomePage() {
   const [identityDirty, setIdentityDirty] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const previewUrl = useRef<string | null>(null)
+  // A name typed before the saved profile arrives must not be overwritten by it.
+  const nameTyped = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -54,7 +56,7 @@ export default function WelcomePage() {
         setExistingAvatarUrl(profile.avatarUrl)
         setCanLeave(hasChosenName(profile))
         setProfileLoaded(true)
-        if (hasChosenName(profile)) setDisplayName(profile.displayName ?? '')
+        if (hasChosenName(profile) && !nameTyped.current) setDisplayName(profile.displayName ?? '')
       })
       .catch(() => setError('Could not connect. Try again shortly.'))
     return () => {
@@ -162,6 +164,7 @@ export default function WelcomePage() {
               id="displayName"
               value={displayName}
               onChange={(value) => {
+                nameTyped.current = true
                 setDisplayName(value)
                 setIdentityDirty(true)
               }}

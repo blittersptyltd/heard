@@ -60,11 +60,10 @@ test('Home: swipe left through views (no wrap), right goes back then opens You',
   await expect(tabs).toBeVisible()
   await expect(selected(page)).toHaveText('Main feed')
 
-  // Posting is above the fold on a phone, with no swipe needed.
+  // Posting never needs a swipe or scroll: a floating Post button above the bottom bar on phones.
   const post = page.getByTestId('home-post')
-  await expect(post).toBeVisible()
-  const postBox = (await post.boundingBox())!
-  expect(postBox.y + postBox.height).toBeLessThan(page.viewportSize()!.height / 2)
+  await expect(post).toBeInViewport()
+  await expect(post).toHaveAccessibleName('What’s on your mind? Post')
   await post.click()
   await page.getByLabel('Share something').fill(`Swipe post ${stamp}`)
   await page.getByRole('button', { name: 'Post', exact: true }).click()
@@ -162,6 +161,7 @@ test('Home: swipe left through views (no wrap), right goes back then opens You',
   // Desktop: plain tabs, no swipes.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(tabs).toBeVisible()
+  await expect(page.getByTestId('home-post')).toContainText('What’s on your mind?')
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
   await expect(selected(page)).toHaveText('Main feed')
