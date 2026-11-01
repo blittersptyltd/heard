@@ -9,6 +9,7 @@ import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/pro
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
+import { useRoomsVersion } from '@/lib/client/use-heard'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
@@ -24,7 +25,7 @@ import {
   homeSwipe,
   homeViewPosts,
   isHomeView,
-  roomAudience,
+  homeRelationships,
   type HomeView,
 } from '@/lib/client/home-views'
 import { readStored, useMediaQuery, writeStored } from '@/lib/client/media-query'
@@ -38,6 +39,7 @@ export default function HomePage() {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const { posts } = useFeed(heard)
+  const roomsVersion = useRoomsVersion(heard)
   const [view, setViewState] = useState<HomeView>(() => {
     if (typeof window === 'undefined') return 'main'
     const stored = readStored(HOME_VIEW_STORAGE_KEY)
@@ -60,10 +62,11 @@ export default function HomePage() {
       if (next) setView(next, direction)
     },
   })
-  const shown = useMemo(
-    () => (heard ? homeViewPosts(posts, view, heard.userId, roomAudience(heard)) : []),
-    [heard, posts, view],
-  )
+  const shown = useMemo(() => {
+    // Matrix mutates memberships in place, so recompute even without a new post.
+    void roomsVersion
+    return heard ? homeViewPosts(posts, view, heard.userId, homeRelationships(heard)) : []
+  }, [heard, posts, view, roomsVersion])
 
   useEffect(() => {
     if (session === null) {
@@ -163,8 +166,8 @@ export default function HomePage() {
                 view === 'main' ? undefined : (
                   <p className="home-view-note" data-testid="home-view-note">
                     {view === 'connections'
-                      ? 'Connections only: end-to-end encrypted posts from the people you’re connected with.'
-                      : 'Public posts from the people you follow.'}
+                      ? 'Posts from people you’re connected with.'
+                      : 'Posts from people you follow.'}
                   </p>
                 )
               }

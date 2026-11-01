@@ -141,7 +141,7 @@ test('Phone: unobstructed feed; avatar opens profile card and full posts', async
   await join(page, `navpolish_p_${stamp}`, 'Phone Tester')
   const button = page.getByTestId('home-post')
   await expect(button).toBeHidden()
-  await expect(page.getByTestId('view-title')).toHaveText('Main feed')
+  await expect(page.getByTestId('view-title')).toHaveText('All')
   await seed(page, stamp)
   await shot(page, 'iphone-home')
   const vp = page.viewportSize()!

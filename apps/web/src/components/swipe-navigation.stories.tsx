@@ -22,9 +22,9 @@ import {
  * (`useFeedSwipe`, `homeSwipe`), herd details content, with sample posts.
  *
  * **Home** (reopens on the view last chosen on this device)
- * - Swipe **left** moves to the next view: Main feed → People I follow → My connections, and
+ * - Swipe **left** moves to the next view: All → Followed → Connected, and
  *   stops there (no wrap).
- * - Swipe **right** goes back one view and stops at Main feed.
+ * - Swipe **right** goes back one view and stops at All.
  * - Phones show the current filter title beside the dots. Tabs remain keyboard accessible.
  * - Tap the avatar to navigate to your profile: profile card, Post button, then full posts.
  * - Mobile feeds have no floating Post button. Desktop keeps the button beside the tabs.
@@ -56,11 +56,11 @@ import {
  * 4. The feed sets `touch-action: pan-y pinch-zoom`, so vertical scroll, pull-to-refresh and
  *    zoom stay native.
  * 5. Reduced motion: no sliding. The view changes in place.
- * 6. Each view change is announced ("My connections, 3 of 3"), and focus stays put. Panels are
+ * 6. Each view change is announced ("Connected, 3 of 3"), and focus stays put. Panels are
  *    modal dialogs that trap focus and close with Esc, Close, the scrim or a swipe left.
  *
  * Encryption is unaffected: views only change which already-decrypted posts are shown, and My
- * connections keeps its Connections-only label.
+ * connections are selected by author, not encryption.
  */
 const meta = {
   title: 'Design/Swipe navigation',
@@ -94,6 +94,8 @@ const POSTS: Record<
     },
   ],
   connections: [
+    { name: 'Tilly Hargreaves', body: 'A new outfit for the weekend.', photos: 1 },
+    { name: 'Kirra Walsh', body: 'Morning coffee and a new design.', photos: 1 },
     { name: 'Amy Down', body: 'Dinner at ours Saturday? Bring the good bread.', private: true },
     {
       name: 'Salem Silva',
@@ -541,13 +543,12 @@ function GestureRules() {
         </p>
         <ul className="space-y-2">
           <li>
-            <strong>← Swipe left:</strong> next view on Home (stops at My connections) or next
-            filter on Herds (wraps back to All).
+            <strong>← Swipe left:</strong> next view on Home (stops at Connected) or next filter on
+            Herds (wraps back to All).
           </li>
           <li>
-            <strong>→ Swipe right:</strong> Home goes back one view and stops at Main feed. On Herds
-            it opens the details of the herd whose post you swiped, or the Herds panel anywhere
-            else.
+            <strong>→ Swipe right:</strong> Home goes back one view and stops at All. On Herds it
+            opens the details of the herd whose post you swiped, or the Herds panel anywhere else.
           </li>
           <li>
             <strong>↑ Swipe up:</strong> scroll.
