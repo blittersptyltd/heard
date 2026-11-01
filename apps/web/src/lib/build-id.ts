@@ -17,3 +17,8 @@ export function runningBuild(env: Record<string, string | undefined> = process.e
 export function isStale(bundled: string, running: string | undefined): boolean {
   return Boolean(bundled && running && bundled !== running)
 }
+
+/** At most one version reload a minute: a deploy that is still settling can't loop the app. */
+export function reloadAllowed(lastReloadAt: number, now: number): boolean {
+  return !(now - lastReloadAt < 60_000 && now >= lastReloadAt)
+}
