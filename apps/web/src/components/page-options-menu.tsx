@@ -1,0 +1,183 @@
+'use client'
+
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+
+export interface PageOption {
+  id: string
+  label: string
+  icon?: ReactNode
+  /** A boolean makes this a checked menu option rather than an action. */
+  checked?: boolean
+  onSelect: () => void
+}
+
+/** Page-level mobile actions. Post/card menus keep their own scope. */
+export function PageOptionsMenu({ options }: { options: PageOption[] }) {
+  const menuId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const lastOnOpen = useRef(false)
+  const [position, setPosition] = useState<{
+    top: number
+    left: number
+    width: number
+    height: number
+    dark: boolean
+  } | null>(null)
+  const active = options.some((option) => option.checked)
+  const open = !!position
+
+  function close(restore = true) {
+    setPosition(null)
+    if (restore) trigger.current?.focus()
+  }
+
+  function show(last = false) {
+    const button = trigger.current
+    if (!button) return
+    const rect = button.getBoundingClientRect()
+    const width = Math.min(288, document.documentElement.clientWidth - 24)
+    const top = rect.bottom + 8
+    lastOnOpen.current = last
+    setPosition({
+      top,
+      width,
+      left: Math.max(
+        12,
+        Math.min(rect.right - width, document.documentElement.clientWidth - width - 12),
+      ),
+      height: window.innerHeight - top - 12,
+      dark: !!button.closest('.dark'),
+    })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const items = panel.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')
+    items?.[lastOnOpen.current ? items.length - 1 : 0]?.focus()
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setPosition(null)
+    }
+    const resize = () => {
+      setPosition(null)
+      trigger.current?.focus()
+    }
+    const scroll = (event: Event) => {
+      if (!panel.current?.contains(event.target as Node)) setPosition(null)
+    }
+    document.addEventListener('scroll', scroll, true)
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('resize', resize)
+    return () => {
+      document.removeEventListener('scroll', scroll, true)
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('resize', resize)
+    }
+  }, [open])
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
+    if (event.key === 'Tab') {
+      // Restore the trigger before the browser advances through the header.
+      close()
+      return
+    }
+    const items = Array.from(
+      panel.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [],
+    )
+    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    let next: number | undefined
+    if (event.key === 'ArrowDown') next = (current + 1) % items.length
+    if (event.key === 'ArrowUp') next = (current - 1 + items.length) % items.length
+    if (event.key === 'Home') next = 0
+    if (event.key === 'End') next = items.length - 1
+    if (next !== undefined) {
+      event.preventDefault()
+      items[next]?.focus()
+    }
+  }
+
+  if (!options.length) return null
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="heard-glass-action page-options-trigger"
+        aria-label={active ? 'Page options, filters active' : 'Page options'}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        data-swipe-ignore=""
+        onClick={() => (open ? close() : show())}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            show(event.key === 'ArrowUp')
+          }
+        }}
+      >
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.7" />
+          <circle cx="12" cy="12" r="1.7" />
+          <circle cx="19" cy="12" r="1.7" />
+        </svg>
+        {active && <span className="page-options-active" aria-hidden="true" />}
+      </button>
+      {position &&
+        createPortal(
+          <div className={position.dark ? 'dark' : undefined}>
+            <div
+              ref={panel}
+              id={menuId}
+              role="menu"
+              aria-label="Page options"
+              className="page-options-menu"
+              data-swipe-ignore=""
+              style={{
+                top: position.top,
+                left: position.left,
+                width: position.width,
+                maxHeight: position.height,
+              }}
+              onKeyDown={navigate}
+            >
+              {options.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  tabIndex={-1}
+                  role={typeof option.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem'}
+                  aria-checked={typeof option.checked === 'boolean' ? option.checked : undefined}
+                  onClick={() => {
+                    close()
+                    option.onSelect()
+                  }}
+                >
+                  {option.icon && (
+                    <span className="page-option-icon" aria-hidden="true">
+                      {option.icon}
+                    </span>
+                  )}
+                  <span>{option.label}</span>
+                  {option.checked && (
+                    <span className="page-option-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
