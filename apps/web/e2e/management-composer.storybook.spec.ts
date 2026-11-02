@@ -47,16 +47,18 @@ test('image-only submission and keyboard controls work in dark mode', async ({ p
   await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
 })
 
-test('shows limits before picking and rejects invalid batches without losing staged images', async ({
+test('shows compact counts only after attaching and rejects invalid batches without losing staged images', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
   const attach = page.getByRole('button', { name: 'Attach photo', exact: true })
-  await expect(attach).toHaveAccessibleDescription(/0\/4 images.*24 MB.*5 MB/)
+  await expect(attach).not.toHaveAttribute('aria-describedby')
+  await expect(page.getByText(/24 MB|No video/)).toHaveCount(0)
   const input = page.getByTestId('chat-photo-input')
   const image = { name: 'valid.png', mimeType: 'image/png', buffer: png }
   await input.setInputFiles(image)
+  await expect(attach).toHaveAccessibleDescription('1/4 images')
   await input.setInputFiles([
     image,
     { name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('test') },
