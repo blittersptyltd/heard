@@ -1,3 +1,4 @@
+import { AppHeader } from './app-header'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { WorkspaceLayout, SettingsSection } from './workspace-layout'
 import { Field, PrimaryButton, FormError } from './auth-form'
@@ -5,20 +6,8 @@ import { AppearanceSelector } from './appearance'
 import { NotificationSettings } from './notifications-toggle'
 import { DEFAULT_PUSH_PREFERENCES } from '@/lib/push-preferences'
 
-const header = (
-  <header className="app-header">
-    <a href="/home" className="font-semibold text-xl">
-      heard
-    </a>
-    <nav className="app-nav" aria-label="Main navigation">
-      <a href="/home">Home</a>
-      <a href="/notifications">Activity</a>
-      <a href="/settings" aria-current="page">
-        Settings
-      </a>
-    </nav>
-  </header>
-)
+const header = <AppHeader heard={null} profile={null} operator={false} />
+
 const meta = {
   title: 'Heard/Account workspace',
   component: WorkspaceLayout,

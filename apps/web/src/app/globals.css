@@ -2508,3 +2508,24 @@ body {
   outline: 2px solid var(--foreground);
   outline-offset: 3px;
 }
+
+/* Desktop workspaces share the feed's edge alignment and use the available screen. */
+@media (min-width: 1024px) {
+  .workspace-shell,
+  .messenger-shell {
+    padding-inline: 1.5rem;
+  }
+  .workspace-shell > .app-header,
+  .workspace-grid,
+  .workspace-grid-single,
+  .dm-workspace .workspace-grid,
+  .messenger-shell > .app-header,
+  .messenger-grid {
+    max-width: none;
+    width: 100%;
+  }
+  .people-grid,
+  .discovery-grid {
+    grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  }
+}

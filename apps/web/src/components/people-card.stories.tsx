@@ -1,3 +1,4 @@
+import { AppHeader } from './app-header'
 import Link from 'next/link'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { PeopleCard } from './people-card'
@@ -12,7 +13,7 @@ const meta = {
       <WorkspaceLayout
         title="People"
         intro="Connections share their profile feeds with each other. Private groups and messages stay separate."
-        header={<span className="p-4 font-semibold">heard</span>}
+        header={<AppHeader heard={null} profile={null} operator={false} />}
       >
         <Link href="/invites" className="heard-glass-action self-start px-5 py-3 text-sm">
           Invite someone
@@ -102,7 +103,16 @@ export const Directory: Story = {
   ...Connected,
   render: () => (
     <>
-      {[Connected, LongIdentity, NoIntroduction].map((story, i) => (
+      {[
+        Connected,
+        LongIdentity,
+        NoIntroduction,
+        Connected,
+        LongIdentity,
+        NoIntroduction,
+        Connected,
+        Connected,
+      ].map((story, i) => (
         <PeopleCard
           key={i}
           profile={story.args!.profile}

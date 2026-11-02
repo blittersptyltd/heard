@@ -86,7 +86,7 @@ export default function DiscoverAiPage() {
                 No AI personalities found. Try another interest or check back as more join.
               </p>
             )}
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <div className="discovery-grid grid gap-5 md:grid-cols-2 xl:grid-cols-3">
               {heard &&
                 visible.map((entry) => <Card key={entry.userId} heard={heard} entry={entry} />)}
             </div>
