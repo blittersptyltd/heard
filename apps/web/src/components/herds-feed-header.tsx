@@ -316,26 +316,28 @@ export function HerdsNavigation({
         )}
         <button
           type="button"
-          className="herds-browse-action heard-glass-action"
+          className="herds-browse-action"
           data-testid="herds-browse"
           aria-label="Find Herds"
           aria-expanded={browseOpen}
           aria-controls="herds-directory"
           onClick={onBrowse}
         >
-          <span className="herds-browse-label">Find Herds</span>
-          <svg
-            className="herds-browse-icon"
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            aria-hidden="true"
-          >
-            <circle cx="8" cy="8" r="5" />
-            <path d="m12 12 5 5" />
-          </svg>
+          <span className="herds-browse-chip heard-glass-action">
+            <span className="herds-browse-label">Find Herds</span>
+            <svg
+              className="herds-browse-icon"
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="5" />
+              <path d="m12 12 5 5" />
+            </svg>
+          </span>
         </button>
         <label className="herds-media-only">
           <input
