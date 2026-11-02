@@ -16,6 +16,7 @@ import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/cl
 import { useMediaResource } from '@/lib/client/media'
 import { localpart, type OwnProfile } from '@/lib/client/profile'
 import { useMediaQuery } from '@/lib/client/media-query'
+import { PageOptionsMenu, type PageOption } from './page-options-menu'
 import { SWIPE_QUERY } from '@/lib/client/feed-swipe'
 
 export function AppHeader({
@@ -25,6 +26,7 @@ export function AppHeader({
   viewNavigation,
   postAction,
   postHref,
+  pageOptions,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
@@ -35,6 +37,8 @@ export function AppHeader({
   /** Contextual posting for herd feeds/pages; avatar always opens your profile. */
   postAction?: ReactNode
   postHref?: string
+  /** Mobile page options, displayed immediately before the profile controls. */
+  pageOptions?: PageOption[]
 }) {
   const roomsVersion = useRoomsVersion(heard)
   const detected = useIsOperator(operator === undefined ? heard : null)
@@ -164,37 +168,40 @@ export function AppHeader({
         </Link>
       </nav>
       {viewNavigation && <div className="app-view-navigation">{viewNavigation}</div>}
-      <div
-        className="profile-nav-link profile-post-control"
-        role="group"
-        aria-label="Your profile and create"
-      >
-        <Link
-          href={myPage}
-          data-testid="profile-link"
-          className="profile-post-avatar"
-          aria-label="Your profile"
-          aria-current={heard && path === myPage ? 'page' : undefined}
+      <div className="app-header-actions">
+        {tabs && pageOptions?.length ? <PageOptionsMenu key={path} options={pageOptions} /> : null}
+        <div
+          className="profile-nav-link profile-post-control"
+          role="group"
+          aria-label="Your profile and create"
         >
-          <span data-testid="display-name" className="sr-only">
-            {profile?.displayName ?? profile?.userId ?? ''}
-          </span>
-          <HeaderAvatar heard={heard} profile={profile} />
-        </Link>
-        {postAction ?? (
           <Link
-            href={postHref ?? `${myPage}?compose=1`}
-            data-testid="profile-post"
-            className="profile-post-action"
-            aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
-            aria-haspopup="dialog"
-            title={postHref?.startsWith('/g/') ? 'New herd post' : 'New post'}
+            href={myPage}
+            data-testid="profile-link"
+            className="profile-post-avatar"
+            aria-label="Your profile"
+            aria-current={heard && path === myPage ? 'page' : undefined}
           >
-            <span aria-hidden="true" className="text-2xl leading-none">
-              +
+            <span data-testid="display-name" className="sr-only">
+              {profile?.displayName ?? profile?.userId ?? ''}
             </span>
+            <HeaderAvatar heard={heard} profile={profile} />
           </Link>
-        )}
+          {postAction ?? (
+            <Link
+              href={postHref ?? `${myPage}?compose=1`}
+              data-testid="profile-post"
+              className="profile-post-action"
+              aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
+              aria-haspopup="dialog"
+              title={postHref?.startsWith('/g/') ? 'New herd post' : 'New post'}
+            >
+              <span aria-hidden="true" className="text-2xl leading-none">
+                +
+              </span>
+            </Link>
+          )}
+        </div>
       </div>
     </header>
   )

@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useId, useState, type FormEvent } from 'react'
+import type { PageOption } from './page-options-menu'
 import { ViewTabs } from './view-tabs'
 import { CreatePostDialog } from './create-post-dialog'
 import { PostComposer } from './post-composer'
@@ -394,4 +395,81 @@ export function HerdPostComposer({
       }
     </CreatePostDialog>
   )
+}
+
+/** Same page actions and state as desktop controls, exposed by the mobile header. */
+export function herdPageOptions({
+  filter,
+  mediaOnly,
+  onMediaOnlyChange,
+  onBrowse,
+  onShuffle,
+}: {
+  filter: HerdFeedFilter
+  mediaOnly: boolean
+  onMediaOnlyChange: (checked: boolean) => void
+  onBrowse: () => void
+  onShuffle: () => void
+}): PageOption[] {
+  return [
+    {
+      id: 'media-only',
+      label: 'Media only',
+      checked: mediaOnly,
+      icon: (
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <circle cx="8" cy="8" r="1.5" />
+          <path d="m3 17 6-6 4 4 3-3 5 5" />
+        </svg>
+      ),
+      onSelect: () => onMediaOnlyChange(!mediaOnly),
+    },
+    {
+      id: 'find-herds',
+      label: 'Find Herds',
+      icon: (
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
+      ),
+      onSelect: onBrowse,
+    },
+    ...(filter === 'random' || filter === 'followed-mix'
+      ? [
+          {
+            id: 'shuffle',
+            label: 'Shuffle',
+            icon: (
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <path d="m17 3 4 4-4 4M3 7h4l10 10h4M3 17h4L17 7h4m-4 6 4 4-4 4" />
+              </svg>
+            ),
+            onSelect: onShuffle,
+          },
+        ]
+      : []),
+  ]
 }

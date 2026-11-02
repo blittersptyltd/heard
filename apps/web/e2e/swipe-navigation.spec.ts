@@ -283,8 +283,9 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
 
   await expect(page.getByTestId('herds-navigation')).toBeVisible()
   await expect(page.getByTestId('herds-header')).toHaveCount(0)
-  const browse = page.getByRole('dialog', { name: 'Herds', exact: true })
-  await page.getByTestId('herds-browse').click()
+  const browse = page.getByTestId('herds-directory')
+  await page.getByRole('button', { name: 'Page options', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Find Herds' }).click()
   await expect(browse).toBeVisible()
   await browse.getByTestId('new-group').click()
   await page.getByLabel('Herd name', { exact: true }).fill(`Riders ${stamp}`)

@@ -459,7 +459,7 @@ body {
   .app-header [data-testid='display-name'] {
     display: none;
   }
-  .app-header > .profile-nav-link {
+  .app-header > .app-header-actions {
     margin-left: auto;
   }
   .app-nav {
@@ -2106,7 +2106,7 @@ body {
     flex: 1;
     margin-left: auto;
   }
-  .app-header-with-views > .profile-nav-link {
+  .app-header-with-views > .app-header-actions {
     margin-left: 0;
   }
   .app-view-navigation .view-position {
@@ -2289,24 +2289,8 @@ body {
   height: 1rem;
 }
 @media (max-width: 1023px) {
-  .app-header:has(.herds-media-only) {
-    position: relative;
-    padding-bottom: 3rem;
-  }
-  .herds-navigation-tools:has(.herds-media-only) {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    gap: 1rem;
-  }
-  .herds-navigation-tools:has(.herds-media-only) .herds-browse-label {
-    display: inline;
-  }
-  .herds-navigation-tools:has(.herds-media-only) .herds-browse-icon {
+  .herds-navigation-tools {
     display: none;
-  }
-  .herds-navigation-tools:has(.herds-media-only) .herds-browse-action {
-    padding-inline: 0.75rem;
   }
 }
 
@@ -2460,4 +2444,67 @@ body {
 .herds-browse-action:focus-visible {
   outline: 2px solid var(--selected-ring);
   outline-offset: 2px;
+}
+
+/* Page options share a single round trigger beside the profile on mobile. */
+.app-header-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.page-options-trigger {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.page-options-active {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+.page-options-menu {
+  position: fixed;
+  z-index: 60;
+  padding: 8px;
+  border: 1px solid #8883;
+  border-radius: 24px;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 12px 40px #0002;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.page-options-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 12px;
+  border-radius: 16px;
+  text-align: left;
+  font-size: 16px;
+}
+.page-options-menu button:hover,
+.page-options-menu button:focus-visible {
+  background: #8882;
+}
+.page-option-icon {
+  flex-shrink: 0;
+}
+.page-option-check {
+  margin-left: auto;
+}
+.page-options-trigger:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
 }

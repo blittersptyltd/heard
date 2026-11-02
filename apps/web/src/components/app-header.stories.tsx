@@ -3,7 +3,12 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
 import { HERD_FEED_FILTERS, type HerdFeedFilter, type HeardClient } from '@heard/core'
-import { HerdsFeedHeader, HerdsNavigation, HerdPostComposer } from './herds-feed-header'
+import {
+  HerdsFeedHeader,
+  HerdsNavigation,
+  HerdPostComposer,
+  herdPageOptions,
+} from './herds-feed-header'
 import { ViewTabs } from './view-tabs'
 import { HOME_VIEWS, HOME_VIEW_LABELS, homeSwipe, type HomeView } from '@/lib/client/home-views'
 import { useFeedSwipe, SWIPE_QUERY } from '@/lib/client/feed-swipe'
@@ -144,6 +149,13 @@ function HerdsWorkspace() {
         heard={null}
         operator
         profile={{ userId: '@braddown:heardme.app', displayName: 'Brad Down', avatarUrl: null }}
+        pageOptions={herdPageOptions({
+          filter,
+          mediaOnly,
+          onMediaOnlyChange: setMediaOnly,
+          onBrowse: () => setBrowseOpen(true),
+          onShuffle: () => {},
+        })}
         postAction={
           <HerdPostComposer
             herds={herds}

@@ -19,7 +19,12 @@ import {
 import { mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
-import { HerdsFeedHeader, HerdsNavigation, HerdPostComposer } from '@/components/herds-feed-header'
+import {
+  HerdsFeedHeader,
+  HerdsNavigation,
+  herdPageOptions,
+  HerdPostComposer,
+} from '@/components/herds-feed-header'
 import { FeedSkeleton } from '@/components/feed-loading'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -170,6 +175,14 @@ function HerdsContent() {
       <AppHeader
         heard={heard}
         profile={profile}
+        pageOptions={herdPageOptions({
+          filter,
+          mediaOnly,
+          onMediaOnlyChange: (checked) =>
+            router.replace(filterHref(filter, checked), { scroll: false }),
+          onBrowse: () => setBrowseOpen(true),
+          onShuffle: () => setSeed(newSeed()),
+        })}
         postAction={
           <HerdPostComposer
             heard={heard}

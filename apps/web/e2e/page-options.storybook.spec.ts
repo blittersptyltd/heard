@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [320, 390, 768]) {
+  test(`Herd options fit ${width}px and retain filter state on desktop`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-app-header--herds-phone&viewMode=story')
+    const trigger = page.getByRole('button', { name: /^Page options/ })
+    await expect(trigger).toBeVisible()
+    await expect(page.getByTestId('herds-browse')).not.toBeVisible()
+    const button = (await trigger.boundingBox())!
+    const profile = (await page.getByTestId('profile-link').boundingBox())!
+    expect(button.width).toBeGreaterThanOrEqual(44)
+    expect(button.x + button.width).toBeLessThanOrEqual(profile.x)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await trigger.click()
+    await page.screenshot({ path: `test-results/page-options-${width}.png` })
+    const menu = page.getByRole('menu', { name: 'Page options' })
+    const bounds = (await menu.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+    await page.getByRole('menuitemcheckbox', { name: 'Media only' }).click()
+    await expect(menu).not.toBeVisible()
+    await expect(trigger).toHaveAccessibleName('Page options, filters active')
+    await trigger.click()
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Media only' })).toBeChecked()
+    await page.getByRole('menuitem', { name: 'Find Herds' }).click()
+    await expect(page.getByTestId('herds-directory')).toBeVisible()
+    await expect(menu).not.toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(trigger).not.toBeVisible()
+    await expect(page.getByTestId('herds-browse')).toBeVisible()
+    await expect(page.getByLabel('Media only', { exact: true })).toBeChecked()
+  })
+}
+
+test('page options support keyboard navigation, dismissal and dark mode', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(
+    '/iframe.html?id=heard-app-header--herds-phone-dark&viewMode=story&globals=theme:dark',
+  )
+  const trigger = page.getByRole('button', { name: 'Page options', exact: true })
+  await trigger.focus()
+  await trigger.press('ArrowDown')
+  await expect(page.getByRole('menuitemcheckbox')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Find Herds' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(page.getByRole('menu')).not.toBeVisible()
+  await trigger.press('ArrowUp')
+  await expect(page.getByRole('menuitem', { name: 'Find Herds' })).toBeFocused()
+  await expect(page.locator('.dark .page-options-menu')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('profile-link')).toBeFocused()
+  await trigger.click()
+  await page.getByTestId('sample-post').getByText('Back on the trails this weekend.').click()
+  await expect(page.getByRole('menu')).not.toBeVisible()
+})
+
+test('pages without options have no overflow trigger', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-app-header--compact-home&viewMode=story')
+  await expect(page.getByTestId('profile-link')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Page options/ })).toHaveCount(0)
+})
