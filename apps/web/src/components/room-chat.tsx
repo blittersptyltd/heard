@@ -777,7 +777,7 @@ export function ChatComposer({
         compact
         multiple
         disabled={sending || draftLocked}
-        describedBy={imagesOnly ? `chat-image-limits-${roomId}` : undefined}
+        describedBy={imagesOnly && attachmentCount > 0 ? `chat-image-limits-${roomId}` : undefined}
         onPick={(files) => validatedPick(files, onPick)}
       />
       <button
@@ -787,14 +787,12 @@ export function ChatComposer({
       >
         Send
       </button>
-      {imagesOnly ? (
+      {imagesOnly && attachmentCount > 0 ? (
         <p
           id={`chat-image-limits-${roomId}`}
           className="col-span-full text-xs text-muted-foreground"
         >
-          {attachmentCount}/{MAX_MANAGEMENT_IMAGES} images · Up to 24 MB each before resizing.
-          Images are resized automatically; each must fit 5 MB after resizing. No video, audio or
-          documents yet.
+          {attachmentCount}/{MAX_MANAGEMENT_IMAGES} images
         </p>
       ) : null}
       {selectionError ? (

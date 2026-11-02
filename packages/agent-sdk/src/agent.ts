@@ -879,7 +879,8 @@ export class HeardAgent {
     maxBytes?: number,
   ) {
     // Never fall back to cached media when access has been revoked or the event was removed.
-    let event = (await this.client.getEvent(roomId, eventId)) as RawEvent
+    // getEvent auto-decrypts and loses the encryption envelope required by this check.
+    let event = (await this.client.getRawEvent(roomId, eventId)) as RawEvent
     const encryptedEvent = event.type === 'm.room.encrypted'
     if (this.options.management && (!encryptedEvent || roomId !== this.options.management.roomId))
       throw new Error('heard: management images must be encrypted')

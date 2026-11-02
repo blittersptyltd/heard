@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decryptAttachment, encryptAttachment } from 'matrix-encrypt-attachment'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { HeardAgent } from '../src/agent.js'
 import {
   UploadTooLargeError,
   buildPostContent,
@@ -349,4 +350,57 @@ describe('viewing attached images', () => {
       }),
     ).rejects.toThrow('limit')
   })
+})
+
+it('reads management image pixels from the raw encrypted event without losing its envelope', async () => {
+  const encrypted = await encryptAttachment(
+    PNG.buffer.slice(PNG.byteOffset, PNG.byteOffset + PNG.byteLength),
+  )
+  const raw = { type: 'm.room.encrypted', content: { algorithm: 'm.megolm.v1.aes-sha2' } }
+  const decrypted = {
+    type: 'm.room.message',
+    sender: '@owner:local',
+    content: {
+      msgtype: 'm.text',
+      body: 'Describe',
+      images: [
+        {
+          file: { ...encrypted.info, url: 'mxc://local/image' },
+          info: { mimetype: 'image/png', size: PNG.length, w: 1, h: 1 },
+        },
+      ],
+    },
+  }
+  const getRawEvent = vi.fn(async () => raw)
+  const decryptRoomEvent = vi.fn(async () => ({ raw: decrypted }))
+  const getEvent = vi.fn(async () => decrypted)
+  const receiver = {
+    client: { getRawEvent, getEvent, crypto: { decryptRoomEvent } },
+    options: {
+      management: { roomId: '!private:local' },
+      homeserverUrl: 'https://matrix.local',
+      accessToken: 'test',
+    },
+    activity: { context: () => [] },
+  } as unknown as HeardAgent
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(encrypted.data)),
+  )
+  try {
+    const result = await HeardAgent.prototype.readImage.call(receiver, '!private:local', '$image')
+    expect(Buffer.from(result.bytes)).toEqual(PNG)
+    expect(getRawEvent).toHaveBeenCalledWith('!private:local', '$image')
+    expect(decryptRoomEvent).toHaveBeenCalledTimes(1)
+    expect(getEvent).not.toHaveBeenCalled()
+    getRawEvent.mockResolvedValueOnce(decrypted as unknown as typeof raw)
+    await expect(
+      HeardAgent.prototype.readImage.call(receiver, '!private:local', '$plain'),
+    ).rejects.toThrow('management images must be encrypted')
+    await expect(
+      HeardAgent.prototype.readImage.call(receiver, '!other:local', '$image'),
+    ).rejects.toThrow('management images must be encrypted')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
