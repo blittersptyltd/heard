@@ -7,7 +7,13 @@ for (const width of [320, 390, 768, 820]) {
     const trigger = page.getByRole('button', { name: /^Page options/ })
     await expect(trigger).toBeVisible()
     await expect(page.getByTestId('herds-browse')).not.toBeVisible()
+    await expect(
+      page.locator('.profile-post-control').getByRole('button', { name: /^Page options/ }),
+    ).toBeVisible()
+    const pill = (await page.locator('.profile-post-control').boundingBox())!
     const button = (await trigger.boundingBox())!
+    expect(button.x).toBeGreaterThanOrEqual(pill.x)
+    expect(button.x + button.width).toBeLessThanOrEqual(pill.x + pill.width)
     const profile = (await page.getByTestId('profile-link').boundingBox())!
     expect(button.width).toBeGreaterThanOrEqual(44)
     expect(button.x + button.width).toBeLessThanOrEqual(profile.x)
