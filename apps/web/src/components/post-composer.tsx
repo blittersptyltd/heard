@@ -247,178 +247,182 @@ export function PostComposer({
       {...drop.dropProps}
     >
       <DropHint active={drop.dragging} label="Drop to add photos or videos" />
-      <textarea
-        ref={editor}
-        aria-label={post ? 'Edit post text' : 'Share something'}
-        autoFocus={!!post}
-        disabled={busy !== null}
-        value={text}
-        onChange={(e) => {
-          updateText(e.target.value)
-          const beforeCursor = e.target.value.slice(0, e.target.selectionStart)
-          setMentionQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
-        }}
-        onPaste={(event) => {
-          const images = pastedImages(event)
-          if (images.length) addFiles(images)
-        }}
-        placeholder="Share something"
-        rows={3}
-        maxLength={MAX_POST_LENGTH}
-        className="w-full resize-none bg-transparent text-base outline-none"
-      />
-      {mentionQuery ? (
-        <div
-          role="listbox"
-          aria-label="People to tag"
-          className="absolute right-3 left-3 z-20 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
-        >
-          {mentionOptions.map((option) => (
-            <button
-              key={option.userId}
-              type="button"
-              role="option"
-              aria-selected="false"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-gray-100 focus:bg-gray-100 dark:hover:bg-gray-800 dark:focus:bg-gray-800"
-              onClick={() => {
-                const input = editor.current
-                const cursor = input?.selectionStart ?? text.length
-                const token = `@${mentionQuery}`
-                const start = Math.max(0, cursor - token.length)
-                const handle = `@${localpart(option.userId)}`
-                const next = `${text.slice(0, start)}${handle} ${text.slice(cursor)}`
-                setText(next)
-                setMentions((current) => Array.from(new Set([...current, option.userId])))
-                setMentionQuery(null)
-                requestAnimationFrame(() => {
-                  const position = start + handle.length + 1
-                  input?.focus()
-                  input?.setSelectionRange(position, position)
-                })
-              }}
-            >
-              <Avatar heard={heard} mxc={option.avatarUrl} name={option.name} size={36} />
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{option.name}</span>
-                <span className="block truncate text-xs text-gray-500">{option.userId}</span>
-              </span>
-            </button>
-          ))}
-          <MentionSearchStatus status={mentionStatus} hasOptions={mentionOptions.length > 0} />
-        </div>
-      ) : null}
-      {text.length >= MAX_POST_LENGTH - 2500 && (
-        <p className="text-right text-xs text-gray-500" role="status">
-          {text.length.toLocaleString('en-US')} / 25,000 characters
-        </p>
-      )}
-      {link && (
-        <div className="my-3">
-          {activePreview ? (
-            <>
-              <PreviewCard heard={heard} preview={activePreview} />
-              <button
-                type="button"
-                disabled={busy !== null}
-                className="mt-2 text-sm underline"
-                onClick={linkDraft.dismiss}
-              >
-                Remove preview
-              </button>
-            </>
-          ) : loadingPreview ? (
-            <p role="status" className="text-sm text-gray-500">
-              Loading preview…
-            </p>
-          ) : linkDraft.failed ? (
-            <p className="text-sm text-gray-500">The link will be included without a preview.</p>
-          ) : null}
-        </div>
-      )}
-      {existingVideos.map((video, index) => (
-        <div key={video.file?.url ?? video.url}>
-          <AttachmentVideo heard={heard} attachment={video} />
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => setExistingVideos((v) => v.filter((_, i) => i !== index))}
+      <div className="post-composer-content">
+        <textarea
+          ref={editor}
+          aria-label={post ? 'Edit post text' : 'Share something'}
+          autoFocus={!!post}
+          disabled={busy !== null}
+          value={text}
+          onChange={(e) => {
+            updateText(e.target.value)
+            const beforeCursor = e.target.value.slice(0, e.target.selectionStart)
+            setMentionQuery(beforeCursor.match(/(?:^|\s)@([a-z0-9._-]{1,64})$/i)?.[1] ?? null)
+          }}
+          onPaste={(event) => {
+            const images = pastedImages(event)
+            if (images.length) addFiles(images)
+          }}
+          placeholder="Share something"
+          rows={3}
+          maxLength={MAX_POST_LENGTH}
+          className="w-full resize-none bg-transparent text-base outline-none"
+        />
+        {mentionQuery ? (
+          <div
+            role="listbox"
+            aria-label="People to tag"
+            className="absolute right-3 left-3 z-20 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
           >
-            Remove video
-          </button>
-        </div>
-      ))}
-      {existingImages.length > 0 && (
-        <div className="my-3 flex flex-wrap gap-2">
-          {existingImages.map((image, index) => (
-            <div key={image.file?.url ?? image.url} className="w-24">
-              <AttachmentImage heard={heard} attachment={image} className="h-20" />
+            {mentionOptions.map((option) => (
               <button
+                key={option.userId}
                 type="button"
-                disabled={busy !== null}
-                aria-label={`Remove photo ${index + 1}`}
-                className="text-sm underline"
-                onClick={() => setExistingImages((images) => images.filter((_, i) => i !== index))}
+                role="option"
+                aria-selected="false"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-gray-100 focus:bg-gray-100 dark:hover:bg-gray-800 dark:focus:bg-gray-800"
+                onClick={() => {
+                  const input = editor.current
+                  const cursor = input?.selectionStart ?? text.length
+                  const token = `@${mentionQuery}`
+                  const start = Math.max(0, cursor - token.length)
+                  const handle = `@${localpart(option.userId)}`
+                  const next = `${text.slice(0, start)}${handle} ${text.slice(cursor)}`
+                  setText(next)
+                  setMentions((current) => Array.from(new Set([...current, option.userId])))
+                  setMentionQuery(null)
+                  requestAnimationFrame(() => {
+                    const position = start + handle.length + 1
+                    input?.focus()
+                    input?.setSelectionRange(position, position)
+                  })
+                }}
               >
-                Remove
+                <Avatar heard={heard} mxc={option.avatarUrl} name={option.name} size={36} />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{option.name}</span>
+                  <span className="block truncate text-xs text-gray-500">{option.userId}</span>
+                </span>
               </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {previews.length ? (
-        <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
-          {previews.map((src, i) =>
-            files[i] && isVideoFile(files[i]) ? (
-              <div key={src} className="shrink-0">
-                <video
-                  src={src}
-                  controls
-                  muted
-                  playsInline
-                  preload="metadata"
-                  className="h-20 w-28"
-                  aria-label="Selected video"
-                />
+            ))}
+            <MentionSearchStatus status={mentionStatus} hasOptions={mentionOptions.length > 0} />
+          </div>
+        ) : null}
+        {text.length >= MAX_POST_LENGTH - 2500 && (
+          <p className="text-right text-xs text-gray-500" role="status">
+            {text.length.toLocaleString('en-US')} / 25,000 characters
+          </p>
+        )}
+        {link && (
+          <div className="my-3">
+            {activePreview ? (
+              <>
+                <PreviewCard heard={heard} preview={activePreview} />
                 <button
                   type="button"
                   disabled={busy !== null}
-                  onClick={() => setFiles((f) => f.filter((_, j) => j !== i))}
+                  className="mt-2 text-sm underline"
+                  onClick={linkDraft.dismiss}
                 >
-                  Remove video
+                  Remove preview
+                </button>
+              </>
+            ) : loadingPreview ? (
+              <p role="status" className="text-sm text-gray-500">
+                Loading preview…
+              </p>
+            ) : linkDraft.failed ? (
+              <p className="text-sm text-gray-500">The link will be included without a preview.</p>
+            ) : null}
+          </div>
+        )}
+        {existingVideos.map((video, index) => (
+          <div key={video.file?.url ?? video.url}>
+            <AttachmentVideo heard={heard} attachment={video} />
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setExistingVideos((v) => v.filter((_, i) => i !== index))}
+            >
+              Remove video
+            </button>
+          </div>
+        ))}
+        {existingImages.length > 0 && (
+          <div className="my-3 flex flex-wrap gap-2">
+            {existingImages.map((image, index) => (
+              <div key={image.file?.url ?? image.url} className="w-24">
+                <AttachmentImage heard={heard} attachment={image} className="h-20" />
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  aria-label={`Remove photo ${index + 1}`}
+                  className="text-sm underline"
+                  onClick={() =>
+                    setExistingImages((images) => images.filter((_, i) => i !== index))
+                  }
+                >
+                  Remove
                 </button>
               </div>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- local preview
-              <img
-                key={src}
-                src={src}
-                alt=""
-                className="h-20 w-20 shrink-0 rounded object-cover"
-                onClick={() => {
-                  if (!busy) setFiles((f) => f.filter((_, j) => j !== i))
-                }}
-              />
-            ),
-          )}
-        </div>
-      ) : null}
-      {profile ? (
-        <p data-testid="herd-allows" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          This herd takes:{' '}
-          {profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}.
-        </p>
-      ) : null}
-      {allows('video') ? (
-        <p className="mt-2 text-xs text-gray-500">
-          Videos: MP4, MOV or WebM, up to 3 minutes and 24 MB. Your server may allow less.
-        </p>
-      ) : null}
-      {error ? (
-        <p data-testid="composer-error" className="mt-2 text-sm text-red-600">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+            ))}
+          </div>
+        )}
+        {previews.length ? (
+          <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
+            {previews.map((src, i) =>
+              files[i] && isVideoFile(files[i]) ? (
+                <div key={src} className="shrink-0">
+                  <video
+                    src={src}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-20 w-28"
+                    aria-label="Selected video"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => setFiles((f) => f.filter((_, j) => j !== i))}
+                  >
+                    Remove video
+                  </button>
+                </div>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element -- local preview
+                <img
+                  key={src}
+                  src={src}
+                  alt=""
+                  className="h-20 w-20 shrink-0 rounded object-cover"
+                  onClick={() => {
+                    if (!busy) setFiles((f) => f.filter((_, j) => j !== i))
+                  }}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
+        {profile ? (
+          <p data-testid="herd-allows" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            This herd takes:{' '}
+            {profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}.
+          </p>
+        ) : null}
+        {allows('video') ? (
+          <p className="mt-2 text-xs text-gray-500">
+            Videos: MP4, MOV or WebM, up to 3 minutes and 24 MB. Your server may allow less.
+          </p>
+        ) : null}
+        {error ? (
+          <p data-testid="composer-error" className="mt-2 text-sm text-red-600">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <div className="post-composer-actions mt-2 flex flex-wrap items-center gap-2">
         {allows('photos') || allows('video') ? (
           <PhotoPicker
             id={photoInputId}

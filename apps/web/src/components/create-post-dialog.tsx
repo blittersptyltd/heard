@@ -80,12 +80,12 @@ export function CreatePostDialog({
       </button>
       <dialog
         ref={dialog}
-        className="post-composer-dialog"
+        className="post-composer-dialog post-editor-dialog"
         aria-labelledby={titleId}
         aria-describedby={contextId}
         onClose={close}
       >
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="post-editor-heading flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id={titleId} className="text-xl font-semibold">
               {title}
