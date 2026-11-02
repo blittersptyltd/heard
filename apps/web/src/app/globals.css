@@ -1765,6 +1765,22 @@ body {
   min-height: 44px;
   padding: 4px;
   font-size: 0.875rem;
+  background: color-mix(in srgb, var(--heard-mustard) 16%, transparent);
+  color: #604526;
+  border: 1px solid color-mix(in srgb, var(--heard-mustard) 32%, transparent);
+  box-shadow:
+    inset 0 1px 0 #ffffff90,
+    0 2px 8px #6045260a;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.dark .profile-post-control {
+  background: color-mix(in srgb, var(--heard-mustard) 12%, #25221eaa);
+  color: #f0c794;
+  border-color: color-mix(in srgb, var(--heard-mustard) 24%, transparent);
+  box-shadow:
+    inset 0 1px 0 #ffffff12,
+    0 2px 8px #00000014;
 }
 .profile-post-avatar,
 .profile-post-action {
@@ -1783,8 +1799,19 @@ body {
   height: 44px;
   padding: 0;
   border-radius: 50%;
-  background: var(--background);
-  color: var(--foreground);
+  background: #ffffff8c;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff80;
+}
+.profile-post-action:hover {
+  background: #ffffffc7;
+}
+.dark .profile-post-action {
+  background: #e8a75c14;
+  box-shadow: inset 0 0 0 1px #e8a75c24;
+}
+.dark .profile-post-action:hover {
+  background: #e8a75c28;
 }
 .profile-post-avatar:focus-visible,
 .profile-post-action:focus-visible {
