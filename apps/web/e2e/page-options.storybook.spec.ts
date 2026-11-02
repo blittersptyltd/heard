@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-for (const width of [320, 390, 768]) {
+for (const width of [320, 390, 768, 820]) {
   test(`Herd options fit ${width}px and retain filter state on desktop`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-app-header--herds-phone&viewMode=story')
@@ -64,4 +64,28 @@ test('pages without options have no overflow trigger', async ({ page }) => {
   await page.goto('/iframe.html?id=heard-app-header--compact-home&viewMode=story')
   await expect(page.getByTestId('profile-link')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Page options/ })).toHaveCount(0)
+})
+
+test('shuffle is available only for random feeds and menu stays inside a short viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 900 })
+  await page.goto('/iframe.html?id=heard-app-header--herds&viewMode=story')
+  for (const name of ['Random', 'Followed Mix', 'All']) {
+    await page.setViewportSize({ width: 1180, height: 900 })
+    await page.getByRole('tab', { name, exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 320 })
+    await page.getByRole('button', { name: /^Page options/ }).click()
+    const menu = page.getByRole('menu', { name: 'Page options' })
+    const bounds = (await menu.boundingBox())!
+    expect(bounds.y).toBeGreaterThanOrEqual(0)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(320)
+    if (name === 'All') {
+      await expect(page.getByRole('menuitem', { name: 'Shuffle' })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+    } else {
+      await page.getByRole('menuitem', { name: 'Shuffle' }).click()
+      await expect(menu).not.toBeVisible()
+    }
+  }
 })
