@@ -314,6 +314,14 @@ export function HerdsNavigation({
             Shuffle
           </button>
         )}
+        <label className="herds-media-only">
+          <input
+            type="checkbox"
+            checked={mediaOnly}
+            onChange={(event) => onMediaOnlyChange(event.target.checked)}
+          />
+          Media only
+        </label>
         <button
           type="button"
           className="herds-browse-action"
@@ -339,14 +347,6 @@ export function HerdsNavigation({
             </svg>
           </span>
         </button>
-        <label className="herds-media-only">
-          <input
-            type="checkbox"
-            checked={mediaOnly}
-            onChange={(event) => onMediaOnlyChange(event.target.checked)}
-          />
-          Media only
-        </label>
       </div>
     </div>
   )
