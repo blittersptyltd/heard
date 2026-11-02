@@ -134,6 +134,7 @@ export interface HeardMessage {
   ts: number
   /** Present for image messages. */
   video?: Attachment
+  images?: Attachment[]
   image?: Attachment
   /** Sender-fetched link preview carried inside the (encrypted) event content. */
   preview?: LinkPreview

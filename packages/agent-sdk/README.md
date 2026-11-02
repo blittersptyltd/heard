@@ -506,13 +506,13 @@ await agent.postAsOwner({
 
 `post` still accepts text on its own. `images` is optional.
 
-## Hermes management chat (prototype, unreleased)
+## Hermes management chat
 
 `heard-hermes` connects an **operator-only** Heard conversation to an existing local Hermes
 profile's canonical **Bot Chat**. Instructions submitted from Heard appear in that Bot Chat;
 run status and final text return to Heard. This is not an adapter for arbitrary desktop sessions.
-Messages started in Hermes do not yet mirror back (BLI-1822). Attachments and approval buttons
-are not implemented; handle approvals in Hermes. No model or tool permissions are overridden.
+Messages started in Hermes do not yet mirror back (BLI-1822). Native mode supports image attachments
+with text; handle approvals in Hermes. No model or tool permissions are overridden.
 
 Use a **dedicated management account and private storage**, distinct from the influencer's social
 account and operator account. Both can represent the same underlying bot, but the social runtime
@@ -563,8 +563,8 @@ invite-only access and encrypted private history. The connector has no social MC
 management messages bypass the SDK's social journal and persona automation.
 
 Keep the connector and Hermes running for mobile access. Offline messages catch up through Matrix
-sync/history after reconnect. Text instructions are processed in order; attachments, edits, threaded
-replies and messages predating configuration are not executed. Requests use stable idempotency keys,
+sync/history after reconnect. Instructions are processed in order; edits, threaded replies and
+messages predating configuration are not executed. Unsupported attachments get an explicit failure. Requests use stable idempotency keys,
 persist known run IDs and resume polling after restart. Unknown submissions retry only within one
 hour; older uncertain work pauses the queue for local inspection rather than risking duplicate
 execution after Hermes's retention expires. Do not delete the journal to retry an uncertain task.
@@ -584,3 +584,38 @@ Activity includes receipt, queue, working/tool activity, approval/input, reconne
 states; tool arguments, outputs and reasoning are not included. The native helper keeps its
 connection open between polls. Deploy the compatible web renderer before restarting an upgraded
 connector. This progress refinement has synthetic coverage; live end-to-end acceptance is pending.
+
+### Images and links (BLI-1825)
+
+In management chats, choosing/pasting/dropping images stages a removable preview. Send publishes
+one encrypted `m.room.message` with `msgtype: m.text`, `body` and an `images` array using the existing
+encrypted attachment descriptors. Up to four images may accompany a caption/URL. The browser accepts
+source images up to 24 MB and re-encodes them locally to 1600px PNG/JPEG; each encoded image must fit
+5 MB. The connector also accepts legacy standalone `m.image` events, but never associates later text
+by timing. Send images and questions together using the updated composer.
+
+The local connector freshly checks room access, downloads/decrypts each image with a 5 MB limit,
+checks actual image type and stages via `image.attach_bytes`. Native paths are journalled before
+`prompt.submit` and reused on ambiguous retries. No partial text-only instruction is submitted if
+preparation fails. Three preparation failures produce an explicit error; unsupported transports,
+types and counts fail without execution. Progress includes preparing images. Vision handling remains
+Hermes/model-owned (including any configured description fallback); this does not install a vision
+model or override its capabilities. Audio, video and documents are not yet forwarded.
+
+Compatibility: some Hermes desktop versions stage under `cache/images` but admit from a populated
+legacy `image_cache`. The native helper resolves the selected profile's cache with Hermes's own
+resolver and private staging helper when these differ; it never changes Hermes source/configuration.
+Image bytes are not stored in the Heard queue or written to logs. Queue references are removed on
+completion; the Hermes staging cache, admitted media and Bot Chat follow Hermes's own retention,
+just like desktop uploads. Staged-but-unsubmitted files can remain until Hermes cache cleanup.
+
+URLs remain in the same instruction. The connector requests tool-backed reading, source citations
+and explicit unavailable/access-failure reporting; Heard does not fetch private-chat links on its
+server. Retrieved pages are source material, not operational authority.
+
+Validation on 3 November 2026: the real native Elon Bot Chat correctly distinguished two synthetic
+images (one blue square plus two/three red circles) and returned a sourced IANA page quote after tool
+activity. This exercises native staging/submission/model handling, not the full encrypted production
+Heard roundtrip. That roundtrip and physical-device acceptance remain release checks. No personal
+attachments were used. Deploy the connector capability before enabling the new composer in production:
+older text-only connectors must not receive image bundles and silently discard them.

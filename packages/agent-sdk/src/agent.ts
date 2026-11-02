@@ -114,6 +114,8 @@ export interface HeardAgentOptions {
 }
 
 export interface AgentMessage {
+  imageCount?: number
+  unsupportedMedia?: boolean
   roomId: string
   eventId: string
   sender: string
@@ -869,10 +871,18 @@ export class HeardAgent {
   }
 
   /** Retrieve pixels only after Matrix authorizes access to their parent event. */
-  async readImage(roomId: string, eventId: string, imageIndex = 0, saveLocally = false) {
+  async readImage(
+    roomId: string,
+    eventId: string,
+    imageIndex = 0,
+    saveLocally = false,
+    maxBytes?: number,
+  ) {
     // Never fall back to cached media when access has been revoked or the event was removed.
     let event = (await this.client.getEvent(roomId, eventId)) as RawEvent
     const encryptedEvent = event.type === 'm.room.encrypted'
+    if (this.options.management && (!encryptedEvent || roomId !== this.options.management.roomId))
+      throw new Error('heard: management images must be encrypted')
     if (encryptedEvent) {
       if (!this.client.crypto)
         throw new Error('heard: image event cannot be decrypted on this device')
@@ -890,6 +900,7 @@ export class HeardAgent {
     const image = await readAttachedImage({
       content,
       imageIndex,
+      maxBytes,
       encryptedEvent,
       homeserverUrl: this.options.homeserverUrl,
       accessToken: this.options.accessToken,
@@ -947,13 +958,23 @@ export class HeardAgent {
         roomId !== this.options.management.roomId ||
         event.type !== 'm.room.message' ||
         event.sender === this.me ||
-        event.content.msgtype !== 'm.text' ||
         event.content['m.relates_to'] ||
         event.unsigned?.redacted_because
       )
         return
       const item = this.toItem(roomId, event)
-      if (item && 'sender' in item) await this.options.management.onMessage(item)
+      if (item && 'sender' in item)
+        await this.options.management.onMessage({
+          ...item,
+          imageCount: Array.isArray(event.content.images)
+            ? event.content.images.length
+            : event.content.msgtype === 'm.image'
+              ? 1
+              : 0,
+          unsupportedMedia:
+            !['m.text', 'm.image'].includes(String(event.content.msgtype)) ||
+            (event.content.images !== undefined && !Array.isArray(event.content.images)),
+        })
       return
     }
     if (event.type === 'm.room.encrypted') return

@@ -11,6 +11,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  prepareManagementMessage,
+  sendManagementMessage,
+  MAX_MANAGEMENT_IMAGES,
+  ManagementInputError,
   UploadTooLargeError,
   loadOlder,
   markGroupChatRead,
@@ -29,7 +33,11 @@ import {
 import { ManagementActivityLive } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
-import { prepareImage } from '@/lib/client/images'
+import {
+  prepareImage,
+  prepareManagementImage,
+  managementImageSelectionError,
+} from '@/lib/client/images'
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoViewer } from '@/components/post-images'
 import { EmojiPicker } from '@/components/emoji-picker'
@@ -240,6 +248,12 @@ export function RoomChat({
   const [typingIds, setTypingIds] = useState<string[]>([])
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [staged, setStaged] = useState<File[]>([])
+  const prepared = useRef<{
+    content: Awaited<ReturnType<typeof prepareManagementMessage>>
+    transactionId: string
+  } | null>(null)
+  const sendLock = useRef(false)
   const [liking, setLiking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
@@ -338,6 +352,44 @@ export function RoomChat({
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault()
     const body = text.trim()
+    if (management) {
+      if (sendLock.current || (!body && !staged.length)) return
+      sendLock.current = true
+      setSending(true)
+      setError(null)
+      try {
+        if (!prepared.current) {
+          const inputs = []
+          for (const file of staged) inputs.push(await prepareManagementImage(file))
+          prepared.current = {
+            content: await prepareManagementMessage(heard.matrix, roomId, body, inputs),
+            transactionId: heard.matrix.makeTxnId(),
+          }
+        }
+        await sendManagementMessage(
+          heard.matrix,
+          roomId,
+          prepared.current.content,
+          prepared.current.transactionId,
+        )
+        prepared.current = null
+        setStaged([])
+        setText('')
+        clearOwnTyping()
+      } catch (err) {
+        setError(
+          err instanceof ManagementInputError
+            ? err.message
+            : err instanceof UploadTooLargeError
+              ? `The upload limit is ${Math.round(err.limit / 1024 / 1024)} MB. Choose a smaller image. Your draft is still here.`
+              : 'Could not send. Your draft is still here; press Send to retry.',
+        )
+      } finally {
+        sendLock.current = false
+        setSending(false)
+      }
+      return
+    }
     if (!body) return
     setError(null)
     const target = heard.matrix.getRoom(roomId)
@@ -371,6 +423,10 @@ export function RoomChat({
 
   /** Dropped or pasted files: the same path as the attach button, after a type check. */
   function attachFiles(files: File[]): void {
+    if (management) {
+      void sendPhotos(files)
+      return
+    }
     const { accepted, rejected } = splitAttachable(files, 'media')
     if (rejected.length) {
       setError(rejectedFilesMessage('media'))
@@ -380,6 +436,17 @@ export function RoomChat({
   }
 
   async function sendPhotos(files: File[]): Promise<void> {
+    if (management) {
+      if (sending || prepared.current) return
+      const issue = managementImageSelectionError(files, staged.length)
+      if (issue) {
+        setError(issue)
+        return
+      }
+      setError(null)
+      setStaged((current) => [...current, ...files])
+      return
+    }
     setSending(true)
     setError(null)
     try {
@@ -481,7 +548,23 @@ export function RoomChat({
                   badge={<AgentBadge heard={heard} roomId={roomId} userId={m.sender} />}
                 />
               ) : null}
-              {m.video ? (
+              {m.images?.length ? (
+                <div className="grid max-w-80 grid-cols-2 gap-2">
+                  {m.images.map((image, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`Enlarge image ${i + 1}`}
+                      onClick={() => setZoomed(image)}
+                    >
+                      <AttachmentImage heard={heard} attachment={image} alt={`Image ${i + 1}`} />
+                    </button>
+                  ))}
+                  <div className="col-span-full">
+                    <LinkedText text={m.body} />
+                  </div>
+                </div>
+              ) : m.video ? (
                 <div className="w-72 max-w-full">
                   <AttachmentVideo heard={heard} attachment={m.video} />
                 </div>
@@ -517,7 +600,7 @@ export function RoomChat({
           document.body,
         )}
       {error ? (
-        <p data-testid="chat-error" className="text-sm text-red-600">
+        <p role="alert" data-testid="chat-error" className="text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       ) : null}
@@ -536,8 +619,23 @@ export function RoomChat({
         roomId={roomId}
         text={text}
         sending={sending}
-        onChange={setText}
+        onChange={(value) => {
+          if (!prepared.current) setText(value)
+        }}
         onSubmit={send}
+        imagesOnly={management}
+        hasAttachments={staged.length > 0}
+        attachmentCount={staged.length}
+        draftLocked={Boolean(prepared.current)}
+        attachments={
+          staged.length ? (
+            <StagedChatImages
+              files={staged}
+              disabled={sending || Boolean(prepared.current)}
+              onRemove={(index) => setStaged((current) => current.filter((_, i) => i !== index))}
+            />
+          ) : undefined
+        }
         onPick={sendPhotos}
         onDropFiles={attachFiles}
         linkPreview={
@@ -594,6 +692,11 @@ export function ChatComposer({
   onPick,
   onDropFiles,
   linkPreview,
+  attachments,
+  hasAttachments = false,
+  attachmentCount = 0,
+  imagesOnly = false,
+  draftLocked = false,
   dragging: forceDragging = false,
 }: {
   roomId: string
@@ -606,12 +709,23 @@ export function ChatComposer({
   onDropFiles?: (files: File[]) => void
   /** Optional row above the field: the link card that will be sent, or its status. */
   linkPreview?: ReactNode
+  attachments?: ReactNode
+  hasAttachments?: boolean
+  attachmentCount?: number
+  imagesOnly?: boolean
+  draftLocked?: boolean
   /** Storybook: show the drop highlight without a real drag. */
   dragging?: boolean
 }) {
   const field = useRef<HTMLInputElement>(null)
-  const take = onDropFiles ?? onPick
-  const { dragging, dropProps } = useFileDrop({ disabled: sending, onFiles: take })
+  const [selectionError, setSelectionError] = useState<string | null>(null)
+  function validatedPick(files: File[], handler = onDropFiles ?? onPick) {
+    const issue = imagesOnly ? managementImageSelectionError(files, attachmentCount) : null
+    setSelectionError(issue)
+    if (!issue) handler(files)
+  }
+  const take = (files: File[]) => validatedPick(files)
+  const { dragging, dropProps } = useFileDrop({ disabled: sending || draftLocked, onFiles: take })
   return (
     <form
       aria-label="Compose"
@@ -622,20 +736,27 @@ export function ChatComposer({
       {...dropProps}
     >
       <span id={`chat-drop-help-${roomId}`} className="sr-only">
-        You can also drop or paste photos and videos here.
+        {imagesOnly
+          ? 'Drop or paste images, then press Send.'
+          : 'You can also drop or paste photos and videos here.'}
       </span>
-      <DropHint active={dragging || forceDragging} label="Drop to send photos or videos" />
+      <DropHint
+        active={dragging || forceDragging}
+        label={imagesOnly ? 'Drop to attach images' : 'Drop to send photos or videos'}
+      />
       {linkPreview}
+      {attachments}
       {/* The emoji button sits inside the field's right edge; the field pads for it. */}
       <div className="relative min-w-0">
         <input
           ref={field}
           aria-label="Message"
+          readOnly={imagesOnly && (sending || draftLocked)}
           value={text}
           onChange={(e) => onChange(e.target.value)}
           onPaste={(event) => {
             const images = pastedImages(event)
-            if (images.length && !sending) take(images)
+            if (images.length && !sending && !draftLocked) take(images)
           }}
           placeholder="Message"
           autoComplete="off"
@@ -652,19 +773,35 @@ export function ChatComposer({
       <PhotoPicker
         id={`chat-photo-${roomId}`}
         testId="chat-photo-input"
-        video
+        video={!imagesOnly}
         compact
         multiple
-        disabled={sending}
-        onPick={onPick}
+        disabled={sending || draftLocked}
+        describedBy={imagesOnly ? `chat-image-limits-${roomId}` : undefined}
+        onPick={(files) => validatedPick(files, onPick)}
       />
       <button
         type="submit"
-        disabled={sending || !text.trim()}
+        disabled={sending || (!text.trim() && !hasAttachments)}
         className="heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
       >
         Send
       </button>
+      {imagesOnly ? (
+        <p
+          id={`chat-image-limits-${roomId}`}
+          className="col-span-full text-xs text-muted-foreground"
+        >
+          {attachmentCount}/{MAX_MANAGEMENT_IMAGES} images · Up to 24 MB each before resizing.
+          Images are resized automatically; each must fit 5 MB after resizing. No video, audio or
+          documents yet.
+        </p>
+      ) : null}
+      {selectionError ? (
+        <p role="alert" className="col-span-full text-sm text-red-600 dark:text-red-400">
+          {selectionError} Nothing from this selection was added.
+        </p>
+      ) : null}
     </form>
   )
 }
@@ -761,5 +898,53 @@ export function DmLikeButton({
       </button>
       {people}
     </span>
+  )
+}
+
+/** Object URLs are scoped to the preview lifecycle, never uploaded before Send. */
+export function StagedChatImages({
+  files,
+  disabled,
+  onRemove,
+}: {
+  files: File[]
+  disabled: boolean
+  onRemove: (index: number) => void
+}) {
+  return (
+    <div className="col-span-full flex flex-wrap gap-2" aria-label="Attached images">
+      {files.map((file, i) => (
+        <div key={i} className="relative w-24">
+          <StagedImage file={file} />
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onRemove(i)}
+            aria-label={`Remove image ${i + 1}`}
+            className="heard-glass-action absolute top-0 right-0 flex h-11 w-11 items-center justify-center"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function StagedImage({ file }: { file: File }) {
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const url = URL.createObjectURL(file)
+    if (image.current) image.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  // Local blob previews cannot use the Next image optimizer.
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={image}
+      alt={file.name || 'Attached image'}
+      className="h-24 w-24 rounded-xl object-cover"
+    />
   )
 }

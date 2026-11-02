@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -175,6 +176,18 @@ async function main() {
         } catch {
           return false
         }
+      },
+      async readImage(eventId, index) {
+        const image = await connectedAgent.readImage(
+          config.roomId,
+          eventId,
+          index,
+          false,
+          MAX_CONTROL_IMAGE_BYTES,
+        )
+        if (image.bytes.length > MAX_CONTROL_IMAGE_BYTES)
+          throw new ControlMediaError('An image exceeds 5 MB. Resize it and send again.')
+        return image
       },
       async feedback(phase, sourceEventId) {
         await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.progress', {

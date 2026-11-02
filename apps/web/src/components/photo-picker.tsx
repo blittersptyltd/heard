@@ -11,7 +11,9 @@ export function PhotoPicker({
   onPick,
   video = false,
   compact = false,
+  describedBy,
 }: {
+  describedBy?: string
   compact?: boolean
   video?: boolean
   id: string
@@ -28,6 +30,7 @@ export function PhotoPicker({
           type="button"
           aria-label={video ? 'Attach photo or video' : 'Attach photo'}
           title={video ? 'Attach photo or video' : 'Attach photo'}
+          aria-describedby={describedBy}
           disabled={disabled}
           onClick={() => input.current?.click()}
           className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-300 disabled:opacity-50 dark:border-gray-700"
