@@ -22,7 +22,7 @@ describe('NewMessageMenu', () => {
     expect(html).toContain('aria-haspopup="menu"')
     expect(html).toContain('aria-expanded="false"')
     expect(html).toContain('h-11 w-11')
-    expect(html).toContain('rounded-full')
+    expect(html).toContain('heard-glass-action')
     expect(html).not.toContain('role="menu"')
   })
 
