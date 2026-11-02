@@ -60,7 +60,7 @@ function ResetPasswordForm() {
           <p role="status">You can now log in with your new password.</p>
           <Link
             href="/login"
-            className="flex h-12 w-full items-center justify-center rounded-lg bg-gray-900 text-base font-medium text-white dark:bg-white dark:text-gray-900"
+            className="heard-glass-action flex h-12 w-full items-center justify-center text-base font-medium"
           >
             Log in
           </Link>

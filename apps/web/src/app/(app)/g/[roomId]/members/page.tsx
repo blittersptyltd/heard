@@ -238,7 +238,7 @@ export default function GroupMembersPage() {
               <button
                 type="submit"
                 disabled={busy === 'rename'}
-                className="h-11 rounded-lg bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900"
+                className="heard-glass-action h-11 px-4 text-sm"
               >
                 Save
               </button>
@@ -357,7 +357,7 @@ export default function GroupMembersPage() {
                       (err) => inviteErrorMessage(err, a.userId),
                     )
                   }
-                  className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                  className="heard-glass-action h-11 px-4 text-sm font-medium"
                 >
                   Add to herd
                 </button>
@@ -398,7 +398,7 @@ export default function GroupMembersPage() {
                   onClick={() =>
                     run(r.userId, () => acceptGroupRequest(heard.matrix, roomId, r.userId))
                   }
-                  className="h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+                  className="heard-glass-action h-11 px-4 text-sm font-medium"
                 >
                   Accept
                 </button>

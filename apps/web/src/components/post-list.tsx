@@ -1187,7 +1187,7 @@ function PostItem({
               <button
                 type="submit"
                 disabled={busy === 'comment' || (!text.trim() && !photos.length)}
-                className="h-11 rounded-full bg-gray-900 px-4 text-base text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+                className="heard-glass-action h-11 px-4 text-base disabled:opacity-60"
               >
                 Reply
               </button>
@@ -1520,7 +1520,7 @@ export function CommentRow({
               <button
                 type="submit"
                 disabled={saving || !draft.trim() || draft.trim() === body}
-                className="min-h-11 rounded-full bg-gray-900 px-4 text-white disabled:opacity-50 dark:bg-white dark:text-gray-900"
+                className="heard-glass-action min-h-11 px-4 disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>

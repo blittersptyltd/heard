@@ -134,7 +134,7 @@ function MentionExample() {
             setMentions(ids)
           }}
         />
-        <button type="button" className="h-11 rounded-full bg-gray-900 px-4 text-white">
+        <button type="button" className="heard-glass-action h-11 px-4">
           Reply
         </button>
       </div>

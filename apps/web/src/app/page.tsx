@@ -19,7 +19,7 @@ export default function Landing() {
       <div className="flex flex-col gap-4">
         <Link
           href="/signup"
-          className="inline-flex h-12 w-full items-center justify-center rounded-lg bg-gray-900 text-base font-medium text-white dark:bg-white dark:text-gray-900"
+          className="heard-glass-action inline-flex h-12 w-full items-center justify-center text-base font-medium"
         >
           Join with an invite
         </Link>

@@ -30,7 +30,7 @@ export default function ConnectionsPage() {
         <Link
           href="/invites"
           data-testid="invites-link"
-          className="inline-flex min-h-11 items-center justify-center rounded-full bg-gray-900 px-5 py-2 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+          className="heard-glass-action inline-flex min-h-11 items-center justify-center px-5 py-2 text-sm font-medium"
         >
           Invite someone
         </Link>

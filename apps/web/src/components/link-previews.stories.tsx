@@ -141,10 +141,7 @@ function CommentComposer({ state }: { state: 'ready' | 'loading' | 'failed' }) {
         value={text}
         className="h-11 min-w-0 flex-1 rounded-full border border-gray-300 px-4 text-base dark:border-gray-700 dark:bg-gray-900"
       />
-      <button
-        type="button"
-        className="h-11 rounded-full bg-gray-900 px-4 text-base text-white dark:bg-white dark:text-gray-900"
-      >
+      <button type="button" className="heard-glass-action h-11 px-4 text-base">
         Reply
       </button>
     </div>

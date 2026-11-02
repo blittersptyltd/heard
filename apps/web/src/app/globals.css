@@ -2237,17 +2237,6 @@ body {
   font-size: 0.75rem;
   white-space: nowrap;
 }
-.herds-browse-action::before {
-  content: '';
-  position: absolute;
-  inset: 7px 0;
-  z-index: -1;
-  border: 1px solid #8886;
-  border-radius: 9999px;
-}
-.herds-browse-action[aria-expanded='true']::before {
-  background: #8882;
-}
 .herds-browse-icon {
   display: none;
 }
@@ -2272,12 +2261,8 @@ body {
   .herds-browse-icon {
     display: block;
   }
-  .herds-browse-action::before {
-    display: none;
-  }
   .herds-browse-action {
-    border: 0;
-    padding: 0;
+    padding-inline: 0.75rem;
   }
   .herds-navigation .view-dots {
     gap: 0.25rem;
@@ -2322,9 +2307,6 @@ body {
   }
   .herds-navigation-tools:has(.herds-media-only) .herds-browse-action {
     padding-inline: 0.75rem;
-  }
-  .herds-navigation-tools:has(.herds-media-only) .herds-browse-action::before {
-    display: block;
   }
 }
 
@@ -2425,8 +2407,9 @@ body {
   flex-shrink: 0;
 }
 
-/* Shared pill treatment for primary actions in discovery. */
+/* Shared primary-action treatment across forms, composers and discovery. */
 .heard-glass-action {
+  min-height: 44px;
   border-radius: 9999px;
   border: 1px solid #c8b69c;
   background: #fffaf0d9;
@@ -2438,7 +2421,7 @@ body {
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
-.heard-glass-action:hover {
+.heard-glass-action:not(:disabled):hover {
   background: #fff3df;
 }
 .heard-glass-action:focus-visible {
@@ -2453,6 +2436,11 @@ body {
     inset 0 1px 0 #ffffffa3,
     0 2px 8px #00000014;
 }
-.dark .heard-glass-action:hover {
+.dark .heard-glass-action:not(:disabled):hover {
   background: #fff3e2f0;
+}
+
+.heard-glass-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

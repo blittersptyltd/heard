@@ -54,7 +54,7 @@ function HerdCard({
             <button
               type="button"
               data-testid="create-post"
-              className="min-h-11 rounded-full bg-gray-900 px-5 text-sm text-white dark:bg-white dark:text-gray-900"
+              className="heard-glass-action min-h-11 px-5 text-sm"
             >
               Create a post
             </button>

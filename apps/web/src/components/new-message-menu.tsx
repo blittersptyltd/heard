@@ -333,8 +333,7 @@ export function NewMessageMenu({
           }
         }}
         className={
-          triggerClassName ??
-          'inline-flex h-11 w-11 items-center justify-center rounded-full bg-gray-900 text-white shadow-sm hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200'
+          triggerClassName ?? 'heard-glass-action inline-flex h-11 w-11 items-center justify-center'
         }
       >
         <PlusIcon />

@@ -657,7 +657,7 @@ export function ChatComposer({
       <button
         type="submit"
         disabled={sending || !text.trim()}
-        className="h-12 rounded-full bg-gray-900 px-5 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+        className="heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
       >
         Send
       </button>

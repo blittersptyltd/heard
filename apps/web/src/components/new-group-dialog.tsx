@@ -214,7 +214,7 @@ export function NewGroupDialog({
               type="button"
               disabled={!canNext}
               onClick={() => setStep('details')}
-              className="min-h-11 rounded-full bg-gray-900 px-6 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-gray-900"
+              className="heard-glass-action min-h-11 px-6 text-sm font-medium disabled:opacity-40"
             >
               Next
             </button>
