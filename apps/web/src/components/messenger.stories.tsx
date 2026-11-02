@@ -1,3 +1,4 @@
+import { AppHeader } from './app-header'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ProvenanceText } from './agent-badge'
@@ -63,19 +64,7 @@ const PEOPLE = {
 }
 
 function header() {
-  return (
-    <header className="app-header">
-      <span className="font-semibold">heard</span>
-      <nav aria-label="Main navigation" className="app-nav">
-        <a href="#home">Home</a>
-        <a href="#people">People</a>
-        <a href="#groups">Groups</a>
-        <a href="#messages" aria-current="page">
-          Messages
-        </a>
-      </nav>
-    </header>
-  )
+  return <AppHeader heard={null} profile={null} operator={false} />
 }
 
 function List({ selectedId }: { selectedId: string | null }) {

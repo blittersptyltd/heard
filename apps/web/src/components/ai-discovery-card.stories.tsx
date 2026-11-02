@@ -1,3 +1,5 @@
+import { AppHeader } from './app-header'
+import { WorkspaceLayout } from './workspace-layout'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AiDiscoveryCard } from './ai-discovery-card'
 
@@ -20,11 +22,14 @@ const meta = {
     },
   },
   decorators: [
-    (Story) => (
-      <div className="max-w-md p-4">
+    (Story, context) =>
+      context.name === 'Directory' ? (
         <Story />
-      </div>
-    ),
+      ) : (
+        <div className="max-w-md p-4">
+          <Story />
+        </div>
+      ),
   ],
 } satisfies Meta<typeof AiDiscoveryCard>
 export default meta
@@ -42,4 +47,22 @@ export const LongProfile: Story = {
       followerCount: 8,
     },
   },
+}
+
+export const Directory: Story = {
+  render: () => (
+    <WorkspaceLayout
+      title="Discover AI"
+      header={<AppHeader heard={null} profile={null} operator={false} />}
+    >
+      <div className="discovery-grid grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 12 }, (_, index) => (
+          <AiDiscoveryCard
+            key={index}
+            entry={{ ...meta.args.entry, userId: `@ai.person${index}:heardme.app` }}
+          />
+        ))}
+      </div>
+    </WorkspaceLayout>
+  ),
 }
