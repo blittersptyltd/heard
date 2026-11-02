@@ -815,7 +815,16 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
     expect(bounds.x).toBeGreaterThanOrEqual(0)
     expect(bounds.y).toBeGreaterThanOrEqual(0)
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize()!.height)
-    await composer.getByRole('button', { name: 'Post', exact: true }).scrollIntoViewIfNeeded()
+    if (width < 768) {
+      expect(bounds.width).toBeGreaterThanOrEqual(width - 20)
+      expect(bounds.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 20)
+    }
+    await composer.getByLabel('Share something').fill('A longer draft. '.repeat(100))
+    for (const name of ['Close', 'Post']) {
+      const action = (await composer.getByRole('button', { name, exact: true }).boundingBox())!
+      expect(action.y).toBeGreaterThanOrEqual(bounds.y)
+      expect(action.y + action.height).toBeLessThanOrEqual(bounds.y + bounds.height)
+    }
     await page.keyboard.press('Tab')
     expect(await composer.evaluate((el) => el.contains(document.activeElement))).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

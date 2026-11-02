@@ -2334,3 +2334,66 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+/* Only post creation gets the larger editor; approval and deletion dialogs stay compact. */
+.post-editor-dialog {
+  width: min(64rem, calc(100vw - 3rem));
+  height: min(52rem, calc(var(--composer-height, 100dvh) - 3rem));
+  max-height: calc(var(--composer-height, 100dvh) - 3rem);
+  overflow: hidden;
+  padding: 1.5rem;
+}
+.post-editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.post-editor-heading {
+  flex-shrink: 0;
+}
+.post-editor-dialog [data-testid='post-composer'] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+}
+.post-editor-dialog .post-composer-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.post-editor-dialog textarea {
+  flex: 1 0 auto;
+  min-height: min(20rem, calc(var(--composer-height, 100dvh) * 0.4));
+  padding: 0.5rem;
+}
+.post-editor-dialog .post-composer-actions {
+  flex-shrink: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid #8884;
+}
+@media (max-width: 767px) {
+  .post-editor-dialog {
+    width: calc(100vw - 1rem);
+    max-width: none;
+    height: calc(var(--composer-height, 100dvh) - 1rem);
+    max-height: calc(var(--composer-height, 100dvh) - 1rem);
+    border-radius: 1rem;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  }
+  .post-editor-dialog[open] {
+    gap: 0.5rem;
+  }
+}
+
+.post-editor-dialog [aria-label='People to tag'] {
+  position: relative;
+  right: auto;
+  left: auto;
+  flex-shrink: 0;
+}
