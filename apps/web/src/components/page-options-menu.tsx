@@ -110,7 +110,7 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
       <button
         ref={trigger}
         type="button"
-        className="heard-glass-action page-options-trigger"
+        className="profile-post-action page-options-trigger"
         aria-label={active ? 'Page options, filters active' : 'Page options'}
         aria-haspopup="menu"
         aria-expanded={open}

@@ -169,12 +169,18 @@ export function AppHeader({
       </nav>
       {viewNavigation && <div className="app-view-navigation">{viewNavigation}</div>}
       <div className="app-header-actions">
-        {tabs && pageOptions?.length ? <PageOptionsMenu key={path} options={pageOptions} /> : null}
         <div
           className="profile-nav-link profile-post-control"
           role="group"
-          aria-label="Your profile and create"
+          aria-label={
+            tabs && pageOptions?.length
+              ? 'Page options, your profile and create'
+              : 'Your profile and create'
+          }
         >
+          {tabs && pageOptions?.length ? (
+            <PageOptionsMenu key={path} options={pageOptions} />
+          ) : null}
           <Link
             href={myPage}
             data-testid="profile-link"
