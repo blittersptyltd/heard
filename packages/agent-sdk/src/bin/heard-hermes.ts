@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { z } from 'zod'
+import { HeardAgent } from '../agent.js'
+import { acquireConnectorLock } from '../connector-lock.js'
+import { HermesClient, type HermesTransport } from '../hermes-client.js'
+import { HermesNativeClient } from '../hermes-native-client.js'
+import { HermesControl, controlConfigSchema } from '../hermes-control.js'
+import { isPrivateControlRoom } from '../hermes-room.js'
+
+async function main() {
+  process.umask(0o077)
+  const command = process.argv[2]
+  if (!['configure', 'run', 'probe'].includes(command ?? '')) {
+    console.log(
+      'heard-hermes configure | probe | run. See the agent SDK README for private local configuration.',
+    )
+    return
+  }
+  const storageDir = resolve(z.string().min(1).parse(process.env['HEARD_AGENT_STORAGE']))
+  await mkdir(storageDir, { recursive: true, mode: 0o700 })
+  const release = acquireConnectorLock(storageDir)
+  let agent: HeardAgent | undefined
+  let hermes: HermesTransport | undefined
+  let stopping = false
+  try {
+    const configPath = join(storageDir, 'hermes-control.json')
+    const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
+    const profile = z.string().min(1).parse(process.env['HEARD_HERMES_PROFILE'])
+    const gatewayUrl = native
+      ? pathToFileURL(resolve(z.string().min(1).parse(process.env['HEARD_HERMES_HOME']))).href
+      : (process.env['HEARD_HERMES_URL'] ?? 'http://127.0.0.1:8377')
+    hermes = native
+      ? new HermesNativeClient({
+          python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
+          source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
+          home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
+        })
+      : new HermesClient({
+          url: gatewayUrl,
+          profile,
+          token: z.string().min(16).parse(process.env['HEARD_HERMES_TOKEN']),
+        })
+    await hermes.probe()
+    if (command === 'probe') {
+      await hermes.botSession()
+      console.log(
+        'Hermes transport ready; canonical Bot Chat found; durable run replay supported. No task submitted.',
+      )
+      return
+    }
+    const saved = z
+      .object({ homeserverUrl: z.string().url(), accessToken: z.string().min(1) })
+      .parse(JSON.parse(await readFile(join(storageDir, 'persona.json'), 'utf8')))
+    const existing =
+      command === 'run'
+        ? controlConfigSchema.parse(JSON.parse(await readFile(configPath, 'utf8')))
+        : undefined
+    const owner =
+      existing?.ownerUserId ??
+      z
+        .string()
+        .regex(/^@[^:]+:.+$/)
+        .parse(process.env['HEARD_AGENT_OWNER'])
+    const socialUserId =
+      existing?.socialUserId ??
+      z
+        .string()
+        .regex(/^@[^:]+:.+$/)
+        .optional()
+        .parse(process.env['HEARD_SOCIAL_USER_ID'])
+    const control: { current?: HermesControl } = {}
+    agent = new HeardAgent({
+      ...saved,
+      storageDir,
+      ownerUserId: owner,
+      logLevel: 'silent',
+      ...(existing
+        ? {
+            management: {
+              roomId: existing.roomId,
+              async onMessage(message) {
+                if (!control.current) throw new Error('Management journal not ready.')
+                control.current.accept(message)
+                await control.current.acknowledge(message)
+              },
+            },
+          }
+        : {}),
+    })
+    const botId = await agent.client.getUserId()
+    if (botId === socialUserId || botId === owner)
+      throw new Error(
+        'Use a separate management account and storage, never the social persona or operator account.',
+      )
+    if (command === 'configure') {
+      // Refuse overwrite: an ambiguous room creation requires explicit inspection, not a duplicate.
+      await writeFile(configPath, JSON.stringify({ setupPending: true }), {
+        flag: 'wx',
+        mode: 0o600,
+      })
+      const sessionId = await hermes.botSession()
+      const roomId = await agent.client.createRoom({
+        name: `Manage ${z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .parse(process.env['HEARD_HERMES_LABEL'] ?? process.env['HEARD_HERMES_PROFILE'])}`,
+        visibility: 'private',
+        is_direct: true,
+        preset: 'private_chat',
+        invite: [owner],
+        initial_state: [
+          {
+            type: 'm.room.encryption',
+            state_key: '',
+            content: { algorithm: 'm.megolm.v1.aes-sha2' },
+          },
+          {
+            type: 'm.room.history_visibility',
+            state_key: '',
+            content: { history_visibility: 'joined' },
+          },
+          {
+            type: 'au.heard.group',
+            state_key: '',
+            content: { kind: 'dm', version: 1, allowAgents: true },
+          },
+          { type: 'au.heard.management', state_key: '', content: { version: 1, owner } },
+        ],
+        power_level_content_override: {
+          users: { [botId]: 100, [owner]: 0 },
+          users_default: 0,
+          events_default: 0,
+          state_default: 100,
+          invite: 100,
+          kick: 100,
+          ban: 100,
+          redact: 100,
+        },
+      })
+      const config = controlConfigSchema.parse({
+        ownerUserId: owner,
+        socialUserId,
+        roomId,
+        sessionId,
+        profile,
+        gatewayUrl,
+        activatedAt: Date.now(),
+      })
+      await writeFile(`${configPath}.tmp`, JSON.stringify(config), { mode: 0o600 })
+      await rename(`${configPath}.tmp`, configPath)
+      console.log(
+        'Management room created. Accept its invitation in Heard Messages, then run heard-hermes run.',
+      )
+      return
+    }
+    const config = existing!
+    if (config.profile !== profile || config.gatewayUrl !== gatewayUrl)
+      throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
+    const connectedAgent = agent
+    control.current = new HermesControl(agent.activity.store, config, hermes, {
+      async authorised() {
+        try {
+          return (
+            isPrivateControlRoom(
+              await connectedAgent.client.getRoomState(config.roomId),
+              owner,
+              botId,
+            ) && Boolean(await connectedAgent.client.crypto?.isRoomEncrypted(config.roomId))
+          )
+        } catch {
+          return false
+        }
+      },
+      async feedback(phase, sourceEventId) {
+        await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.progress', {
+          version: 1,
+          'm.relates_to': { rel_type: 'au.heard.feedback' },
+          sourceEventId,
+          phase,
+          expiresAt: Date.now() + 45_000,
+        })
+        await connectedAgent.client.setTyping(
+          config.roomId,
+          ['working', 'searching', 'reading', 'tool', 'replying'].includes(phase),
+          30_000,
+        )
+        if (phase === 'received')
+          await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)
+      },
+      async send(body, actionId) {
+        return connectedAgent.sendText(config.roomId, body, actionId)
+      },
+    })
+    await agent.start()
+    const stop = () => {
+      stopping = true
+    }
+    process.once('SIGTERM', stop)
+    process.once('SIGINT', stop)
+    console.log(
+      'Heard Hermes management connector running. Social persona execution remains separate.',
+    )
+    try {
+      while (!stopping) {
+        try {
+          await control.current.tick()
+        } catch {
+          console.error(
+            'Management connection unavailable; queued work retained. Check Hermes and room permissions.',
+          )
+        }
+        await new Promise((resolve) => setTimeout(resolve, 750))
+      }
+    } finally {
+      process.removeListener('SIGTERM', stop)
+      process.removeListener('SIGINT', stop)
+    }
+  } finally {
+    hermes?.close?.()
+    await agent?.close()
+    release()
+  }
+}
+main().catch(() => {
+  console.error(
+    'Hermes connector could not start. Check the dedicated account, private configuration, gateway capabilities and Bot Chat. No credentials are logged.',
+  )
+  process.exitCode = 1
+})

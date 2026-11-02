@@ -28,3 +28,5 @@ export * from './export.js'
 export * from './devices.js'
 export * from './push.js'
 export * from './profile-details.js'
+
+export * from './management-progress.js'

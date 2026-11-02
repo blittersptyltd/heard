@@ -1,0 +1,221 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import type { HermesTransport } from './hermes-client.js'
+import type { LocalStore } from './local-store.js'
+
+export const controlConfigSchema = z.object({
+  ownerUserId: z.string().regex(/^@[^:]+:.+$/),
+  socialUserId: z
+    .string()
+    .regex(/^@[^:]+:.+$/)
+    .optional(),
+  roomId: z.string().regex(/^![^:]+:.+$/),
+  sessionId: z.string().min(1).max(500),
+  profile: z.string().min(1).max(100),
+  gatewayUrl: z.string().url(),
+  activatedAt: z.number().int().positive(),
+})
+export type ControlConfig = z.infer<typeof controlConfigSchema>
+export interface ControlMessage {
+  roomId: string
+  eventId: string
+  sender: string
+  body: string
+  ts: number
+}
+export type ControlPhase =
+  | 'received'
+  | 'queued'
+  | 'working'
+  | 'searching'
+  | 'reading'
+  | 'tool'
+  | 'approval'
+  | 'input'
+  | 'replying'
+  | 'reconnecting'
+  | 'uncertain'
+  | 'done'
+export interface ControlRoom {
+  feedback?(phase: ControlPhase, sourceEventId: string): Promise<void>
+  /** Must freshly check encryption, invite-only visibility and both joined/invited members. */
+  authorised(): Promise<boolean>
+  send(text: string, actionId: string): Promise<unknown>
+}
+type Job = {
+  id: string
+  ts: number
+  body: string
+  state: 'queued' | 'submitting' | 'running' | 'finished' | 'held'
+  firstAttempt?: number
+  runId?: string
+  output?: string
+  sourceEventId?: string
+  feedbackPhase?: ControlPhase
+  feedbackAt?: number
+  statusSent?: string
+}
+const keyFor = (value: string) => createHash('sha256').update(value).digest('hex')
+const RETRY_WINDOW = 60 * 60_000 // conservative bound below Hermes's 24h idempotency retention
+
+/** Operator-only queue. Never used as a social RuntimeAdapter or exposed through social MCP. */
+export class HermesControl {
+  private busy = false
+  readonly config: ControlConfig
+  private prefix: string
+  constructor(
+    private store: LocalStore,
+    config: ControlConfig,
+    private hermes: HermesTransport,
+    private room: ControlRoom,
+    private now: () => number = Date.now,
+  ) {
+    this.config = controlConfigSchema.parse(config)
+    // Binding changes must not reroute pending work into another bot/session.
+    const binding = keyFor(JSON.stringify(this.config))
+    const previous = store.get<string>('hermes_control_binding')
+    if (previous && previous !== binding)
+      throw new Error('Control binding changed. Use a new private store.')
+    store.set('hermes_control_binding', binding)
+    this.prefix = `hermes_control:${binding}:`
+  }
+  accept(message: ControlMessage) {
+    if (
+      message.roomId !== this.config.roomId ||
+      message.sender !== this.config.ownerUserId ||
+      message.ts < this.config.activatedAt ||
+      !message.body.trim() ||
+      message.body.length > 16_000
+    )
+      return
+    const id = keyFor(`${message.roomId}\n${message.eventId}`)
+    if (this.store.get(this.prefix + id)) return
+    this.store.transaction(() => {
+      this.store.set(this.prefix + id, {
+        id,
+        ts: message.ts,
+        body: message.body,
+        sourceEventId: message.eventId,
+        state: 'queued',
+      } satisfies Job)
+      const queue = [...(this.store.get<string[]>(this.prefix + 'queue') ?? []), id]
+      queue.sort((a, b) => {
+        const first = this.store.get<Job>(this.prefix + a)!
+        const second = this.store.get<Job>(this.prefix + b)!
+        // Do not reorder an already executing instruction behind backfilled history.
+        if (first.state !== 'queued') return -1
+        if (second.state !== 'queued') return 1
+        return first.ts - second.ts || a.localeCompare(b)
+      })
+      this.store.set(this.prefix + 'queue', queue)
+    })
+  }
+  async acknowledge(message: ControlMessage) {
+    const id = keyFor(`${message.roomId}\n${message.eventId}`)
+    const job = this.store.get<Job>(this.prefix + id)
+    if (job?.state === 'queued') await this.feedback(job, 'received')
+  }
+  private save(job: Job) {
+    this.store.set(this.prefix + job.id, job)
+  }
+  private async feedback(job: Job, phase: ControlPhase) {
+    if (!this.room.feedback || !job.sourceEventId) return
+    if (job.feedbackPhase === phase && this.now() - (job.feedbackAt ?? 0) < 15_000) return
+    if (!(await this.room.authorised())) return
+    await this.room.feedback(phase, job.sourceEventId)
+    job.feedbackPhase = phase
+    job.feedbackAt = this.now()
+    this.save(job)
+  }
+  async tick() {
+    if (this.busy) return
+    this.busy = true
+    try {
+      if (!(await this.room.authorised())) return
+      const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
+      const id = queue[0]
+      if (!id) return
+      const job = this.store.get<Job>(this.prefix + id)!
+      if (job.state === 'held') {
+        await this.feedback(job, 'uncertain')
+        return
+      }
+      if (job.state === 'queued' || job.state === 'submitting') {
+        await this.feedback(job, 'received')
+        if (job.firstAttempt !== undefined && this.now() - job.firstAttempt >= RETRY_WINDOW) {
+          job.state = 'held'
+          this.save(job)
+          await this.room.send(
+            'Delivery is uncertain. Check Hermes before retrying; this queue is paused to avoid running an instruction twice.',
+            `hermes:${job.id}:held`,
+          )
+          return
+        }
+        // Recheck the actual capability before any retry, including after a gateway restart.
+        await this.hermes.probe()
+        if ((await this.hermes.botSession()) !== this.config.sessionId)
+          throw new Error('Hermes Bot Chat changed. Relink explicitly before sending.')
+        job.firstAttempt ??= this.now()
+        job.state = 'submitting'
+        this.save(job) // durable before the network: same idempotency key on uncertain delivery
+        const run = await this.hermes.submit(this.config.sessionId, job.body, `heard-${job.id}`)
+        job.runId = run.run_id
+        job.state = 'running'
+        this.save(job)
+      }
+      if (job.state === 'running') {
+        const run = await this.hermes.status(job.runId!)
+        if (['queued', 'started', 'running'].includes(run.status)) {
+          const phase = run.status === 'queued' ? 'queued' : (run.progress ?? 'working')
+          if (this.room.feedback) {
+            await this.feedback(job, phase)
+          } else {
+            const status = run.status === 'queued' ? 'Queued in Hermes.' : 'Working in Hermes.'
+            if (job.statusSent !== status) {
+              if (!(await this.room.authorised())) return
+              await this.room.send(status, `hermes:${job.id}:${run.status}`)
+              job.statusSent = status
+              this.save(job)
+            }
+          }
+          return
+        }
+        job.output =
+          run.status === 'completed'
+            ? run.output?.trim() || 'Completed in Hermes.'
+            : `Hermes task ${run.status}. Review it in Hermes before sending another instruction.`
+        job.state = 'finished'
+        this.save(job)
+      }
+      if (job.state === 'finished') {
+        if (!(await this.room.authorised())) return
+        // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
+        const chunks = job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.']
+        for (const [index, chunk] of chunks.entries()) {
+          if (!(await this.room.authorised())) return
+          await this.room.send(chunk, `hermes:${job.id}:result:${index}`)
+        }
+        await this.feedback(job, 'done')
+        this.store.set(
+          this.prefix + 'queue',
+          (this.store.get<string[]>(this.prefix + 'queue') ?? []).filter((item) => item !== id),
+        )
+        // Retain a dedupe tombstone, not the private instruction/result indefinitely.
+        this.store.set(this.prefix + job.id, { id: job.id, state: 'finished' })
+      }
+    } catch (error) {
+      const id = this.store.get<string[]>(this.prefix + 'queue')?.[0]
+      const job = id ? this.store.get<Job>(this.prefix + id) : undefined
+      if (job) {
+        try {
+          await this.feedback(job, 'reconnecting')
+        } catch {
+          /* Keep original failure. */
+        }
+      }
+      throw error
+    } finally {
+      this.busy = false
+    }
+  }
+}

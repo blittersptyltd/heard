@@ -1,0 +1,128 @@
+import { z } from 'zod'
+
+export const hermesConfigSchema = z.object({
+  url: z
+    .string()
+    .url()
+    .refine((value) => {
+      const url = new URL(value)
+      return (
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        url.pathname === '/'
+      )
+    }, 'Use a loopback Hermes gateway origin, without credentials or a path.'),
+  profile: z.string().trim().min(1).max(100),
+  token: z.string().trim().min(16).max(4096),
+})
+export type HermesConfig = z.infer<typeof hermesConfigSchema>
+const sessionSchema = z.object({ id: z.string().min(1), title: z.string() })
+export const hermesRunSchema = z.object({
+  run_id: z.string().min(1),
+  status: z.enum([
+    'queued',
+    'started',
+    'running',
+    'completed',
+    'failed',
+    'cancelled',
+    'interrupted',
+  ]),
+  progress: z
+    .enum(['working', 'searching', 'reading', 'tool', 'approval', 'input', 'replying', 'uncertain'])
+    .optional(),
+  output: z.string().max(500_000).optional(),
+})
+export type HermesRun = z.infer<typeof hermesRunSchema>
+export interface HermesTransport {
+  close?(): void
+  probe(): Promise<void>
+  botSession(): Promise<string>
+  submit(sessionId: string, text: string, key: string): Promise<HermesRun>
+  status(runId: string): Promise<HermesRun>
+}
+
+/** Existing Hermes peer API: the canonical Bot Chat retains execution ownership. */
+export class HermesClient implements HermesTransport {
+  private base: string
+  private config: HermesConfig
+  constructor(
+    config: HermesConfig,
+    private fetcher: typeof fetch = fetch,
+  ) {
+    this.config = hermesConfigSchema.parse(config)
+    this.base = `${this.config.url.replace(/\/$/, '')}/p/${encodeURIComponent(this.config.profile)}`
+  }
+  private async request(path: string, body?: unknown, key?: string): Promise<unknown> {
+    try {
+      const response = await this.fetcher(`${this.base}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.token}`,
+          'Content-Type': 'application/json',
+          ...(key ? { 'Idempotency-Key': key } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        await response.body?.cancel()
+        throw new Error('Hermes gateway rejected the request.')
+      }
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('Empty Hermes response.')
+      const chunks: Uint8Array[] = []
+      let bytes = 0
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        bytes += value.length
+        if (bytes > 1_000_000) {
+          await reader.cancel()
+          throw new Error('Hermes response too large.')
+        }
+        chunks.push(value)
+      }
+      return JSON.parse(Buffer.concat(chunks).toString()) as unknown
+    } catch {
+      // Neither upstream error bodies nor credentials belong in logs or Heard messages.
+      throw new Error('Hermes gateway unavailable or returned an invalid response.')
+    }
+  }
+  async probe() {
+    z.object({
+      features: z.object({
+        runs_idempotency: z.object({
+          supported: z.literal(true),
+          durable: z.literal(true),
+        }),
+      }),
+    }).parse(await this.request('/v1/capabilities'))
+  }
+  async botSession() {
+    const result = z
+      .object({ data: z.array(sessionSchema) })
+      .parse(await this.request('/api/sessions?limit=200&title=Bot%20Chat&include_hidden=1'))
+    const sessions = result.data.filter((item) => item.title === 'Bot Chat')
+    if (sessions.length !== 1)
+      throw new Error('Open the selected profile’s Bot Chat in Hermes first.')
+    return sessions[0]!.id
+  }
+  async submit(sessionId: string, text: string, key: string) {
+    return hermesRunSchema.parse(
+      await this.request('/v1/runs', { session_id: sessionId, input: text }, key),
+    )
+  }
+  async status(runId: string) {
+    const result = hermesRunSchema.parse(
+      await this.request(`/v1/runs/${encodeURIComponent(runId)}`),
+    )
+    if (result.run_id !== runId) throw new Error('Hermes returned a different run.')
+    return result
+  }
+}

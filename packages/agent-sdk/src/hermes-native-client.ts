@@ -1,0 +1,252 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
+import { isAbsolute } from 'node:path'
+import { z } from 'zod'
+import type { HermesRun, HermesTransport } from './hermes-client.js'
+
+const absolutePath = z.string().min(1).refine(isAbsolute)
+export const nativeConfigSchema = z.object({
+  python: absolutePath,
+  source: absolutePath,
+  home: absolutePath,
+})
+type NativeConfig = z.infer<typeof nativeConfigSchema>
+type NativeRequest = {
+  operation: 'probe' | 'session' | 'submit' | 'status'
+  session?: string
+  text?: string
+  key?: string
+  admission?: string
+}
+export type NativeRpc = (request: NativeRequest) => Promise<unknown>
+
+// Use the installed Hermes transport to mint a local socket ticket. Neither credentials,
+// transcript history nor tool results cross stdout. No fallback gateway is started.
+const BRIDGE = String.raw`
+import sys, json, asyncio, contextlib
+request = json.loads(sys.stdin.readline())
+sys.path.insert(0, request['source'])
+wire = sys.stdout
+async def run():
+    import hermes_bootstrap
+    from pathlib import Path
+    from hermes_cli.gateway_runtime import discover_gateway_endpoint
+    from hermes_cli.gateway_client import GATEWAY_WS_PROTOCOL, GatewayClient, _session_ticket, gateway_ws_target
+    from websockets.asyncio.client import connect
+    home = Path(request['home']).resolve()
+    discovery = await asyncio.to_thread(discover_gateway_endpoint, home, timeout=5)
+    if discovery.state != 'ready' or discovery.endpoint is None:
+        raise ValueError('unavailable')
+    ticket = await asyncio.to_thread(_session_ticket, home, discovery.endpoint)
+    url, protocols = gateway_ws_target(discovery.endpoint, ticket)
+    from urllib.parse import urlsplit
+    if urlsplit(url).hostname not in ('localhost', '127.0.0.1', '::1'):
+        raise ValueError('nonlocal')
+    async with connect(url, subprotocols=protocols, open_timeout=10, max_size=8 * 1024 * 1024, proxy=None) as ws:
+        if ws.subprotocol != GATEWAY_WS_PROTOCOL:
+            raise ValueError('protocol')
+        async with GatewayClient(ws) as client:
+            progress = {}
+            attached = set()
+            pending_phase = {}
+            async def consume():
+                while True:
+                    frame = await client.events.get()
+                    event = frame.get('params') or {}
+                    admission = event.get('admission_id')
+                    if not admission:
+                        continue
+                    kind = event.get('type')
+                    phase = None
+                    if kind in ('tool.start', 'tool.started'):
+                        name = str((event.get('payload') or {}).get('name') or '').lower()
+                        phase = 'searching' if 'search' in name else 'reading' if 'read' in name else 'tool'
+                    elif kind in ('tool.complete', 'tool.completed', 'approval.settled', 'clarify.settled'):
+                        phase = 'working'
+                        pending_phase.pop(event.get('session_id'), None)
+                    elif kind == 'approval.request':
+                        phase = 'approval'
+                    elif kind == 'clarify.request':
+                        phase = 'input'
+                    elif kind == 'message.delta':
+                        phase = 'replying'
+                    if phase:
+                        progress[admission] = phase
+                        if len(progress) > 100:
+                            del progress[next(iter(progress))]
+            consumer = asyncio.create_task(consume())
+            async def attach(session):
+                if session not in attached:
+                    snapshot = await client.rpc('session.resume', session_id=session)
+                    for prompt in snapshot.get('prompts', []):
+                        if prompt.get('kind') in ('approval', 'clarify'):
+                            pending_phase[session] = (prompt.get('execution_generation'), 'approval' if prompt['kind'] == 'approval' else 'input')
+                    attached.add(session)
+            async def dispatch(request):
+                op = request['operation']
+                if op == 'probe':
+                    result = await client.rpc('runtime.describe')
+                    return {'capabilities': result.get('capabilities', [])}
+                if op == 'session':
+                    result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
+                    return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
+                await attach(request['session'])
+                if op == 'submit':
+                    result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'])
+                elif op == 'status':
+                    result = await client.rpc('prompt.receipt', session_id=request['session'], admission_id=request['admission'], include_result=True)
+                else:
+                    raise ValueError('operation')
+                admission = result.get('admission_id')
+                pending = pending_phase.get(request['session'])
+                fallback = pending[1] if pending and pending[0] == result.get('execution_generation') else None
+                return {'admission_id': admission, 'status': result.get('status'), 'outcome': result.get('outcome'),
+                        'session': (result.get('ref') or {}).get('session_id'), 'progress': 'uncertain' if result.get('status') == 'unknown' else progress.get(admission, fallback),
+                        'output': (result.get('result') or {}).get('final_response')}
+            try:
+                while True:
+                    line = await asyncio.to_thread(sys.stdin.readline)
+                    if not line:
+                        break
+                    try:
+                        result = await dispatch(json.loads(line))
+                    except Exception:
+                        result = {'error': 'native_request_failed'}
+                    print(json.dumps(result), file=wire, flush=True)
+            finally:
+                consumer.cancel()
+
+try:
+    with contextlib.redirect_stdout(sys.stderr):
+        asyncio.run(run())
+except Exception:
+    print('{"error":"native_connection_failed"}', file=wire, flush=True)
+    sys.exit(1)
+
+`
+
+/** Native desktop transport; stable submissions share the existing Bot Chat. */
+export class HermesNativeClient implements HermesTransport {
+  private rpc: NativeRpc
+  private child?: ChildProcessWithoutNullStreams
+  private lines?: AsyncIterator<string>
+  private busy = false
+  constructor(config: NativeConfig, rpc?: NativeRpc) {
+    const parsed = nativeConfigSchema.parse(config)
+    this.rpc =
+      rpc ??
+      (async (request) => {
+        if (this.busy) throw new Error('Concurrent native request refused.')
+        this.busy = true
+        const timeout = new AbortController()
+        try {
+          if (!this.child || this.child.exitCode !== null) {
+            this.close()
+            const child = spawn(parsed.python, ['-I', '-u', '-c', BRIDGE], { stdio: 'pipe' })
+            this.child = child
+            child.stderr.resume() // Never forward Hermes diagnostics, history or credentials.
+            this.lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
+              Symbol.asyncIterator
+            ]()
+            await once(child, 'spawn')
+            child.stdin.on('error', () => this.close())
+            child.stdin.write(JSON.stringify({ source: parsed.source, home: parsed.home }) + '\n')
+          }
+          this.child.stdin.write(JSON.stringify(request) + '\n')
+          const line = await Promise.race([
+            this.lines!.next(),
+            delay(45_000, undefined, { signal: timeout.signal }).then(() => {
+              throw new Error('Native request timed out.')
+            }),
+          ])
+          if (line.done || line.value.length > 1_000_000)
+            throw new Error('Invalid native response.')
+          const result: unknown = JSON.parse(line.value)
+          if (result && typeof result === 'object' && 'error' in result)
+            throw new Error('Native request failed.')
+          return result
+        } catch {
+          this.close()
+          throw new Error('Hermes native gateway unavailable or returned an invalid response.')
+        } finally {
+          timeout.abort()
+          this.busy = false
+        }
+      })
+  }
+  close() {
+    this.child?.stdin.end()
+    this.child?.kill('SIGTERM')
+    this.child = undefined
+    this.lines = undefined
+  }
+  async probe() {
+    const result = z
+      .object({ capabilities: z.array(z.string()) })
+      .parse(await this.rpc({ operation: 'probe' }))
+    if (!result.capabilities.includes('durable-admission-v1'))
+      throw new Error('Durable Hermes submissions unavailable.')
+  }
+  async botSession() {
+    const result = z
+      .object({
+        sessions: z.array(z.object({ id: z.string().min(1), title: z.literal('Bot Chat') })),
+      })
+      .parse(await this.rpc({ operation: 'session' }))
+    if (result.sessions.length !== 1)
+      throw new Error('Open the selected profile’s Bot Chat in Hermes first.')
+    return result.sessions[0]!.id
+  }
+  private receipt(value: unknown, session: string): HermesRun {
+    const result = z
+      .object({
+        admission_id: z.string().min(1),
+        session: z.literal(session),
+        status: z.enum(['queued', 'started', 'unknown', 'terminal']),
+        outcome: z.string().nullable(),
+        output: z.string().max(500_000).nullish(),
+        progress: z
+          .enum([
+            'working',
+            'searching',
+            'reading',
+            'tool',
+            'approval',
+            'input',
+            'replying',
+            'uncertain',
+          ])
+          .nullish(),
+      })
+      .parse(value)
+    // Unknown execution is not a failure that may be resubmitted: keep polling this admission.
+    const status =
+      result.status === 'terminal'
+        ? z.enum(['completed', 'failed', 'cancelled', 'interrupted']).parse(result.outcome)
+        : result.status === 'unknown'
+          ? 'running'
+          : result.status
+    return {
+      run_id: JSON.stringify([session, result.admission_id]),
+      status,
+      ...(result.progress ? { progress: result.progress } : {}),
+      ...(result.output && status === 'completed' ? { output: result.output } : {}),
+    }
+  }
+  async submit(session: string, text: string, key: string) {
+    return this.receipt(await this.rpc({ operation: 'submit', session, text, key }), session)
+  }
+  async status(runId: string) {
+    const [session, admission] = z
+      .tuple([z.string().min(1), z.string().min(1)])
+      .parse(JSON.parse(runId))
+    const result = this.receipt(
+      await this.rpc({ operation: 'status', session, admission }),
+      session,
+    )
+    if (result.run_id !== runId) throw new Error('Hermes returned a different admission.')
+    return result
+  }
+}
