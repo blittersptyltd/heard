@@ -169,34 +169,6 @@ export function HerdsFeedHeader({
           Shuffle posts
         </button>
       )}
-      {directoryOnly || yourHerds.length > 0 || invitations.length > 0 ? (
-        <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
-          <div className="flex min-h-11 items-center justify-between gap-3">
-            <h2 className="text-sm font-medium">Your herds</h2>
-          </div>
-          {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
-            <p className="text-sm text-gray-500">Herds you join will appear here.</p>
-          )}
-          <ul className="herd-chips mt-2" data-testid="your-herds">
-            {[...invitations, ...yourHerds].map((herd) => (
-              <li key={herd.roomId}>
-                <HerdChip herd={herd} />
-              </li>
-            ))}
-            {directoryOnly && (
-              <li>
-                <Link
-                  href="/herds/new"
-                  data-testid="new-group"
-                  className="inline-flex min-h-11 items-center gap-1 rounded-full border border-gray-300 px-3 text-sm dark:border-gray-700"
-                >
-                  <span aria-hidden="true">+</span> Add herd
-                </Link>
-              </li>
-            )}
-          </ul>
-        </div>
-      ) : null}
 
       <form
         onSubmit={submit}
@@ -214,11 +186,9 @@ export function HerdsFeedHeader({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search herd names"
-            className="min-h-11 min-w-0 flex-1 rounded-xl border border-gray-300 bg-transparent px-3 dark:border-gray-700"
+            className="min-h-11 min-w-0 flex-1 rounded-full border border-gray-300 bg-transparent px-3 dark:border-gray-700"
           />
-          <button className="min-h-11 rounded-xl bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900">
-            Search
-          </button>
+          <button className="heard-glass-action min-h-11 shrink-0 px-4 text-sm">Search</button>
         </div>
       </form>
       <div className={directoryOnly ? 'herds-directory-results' : 'mt-2'} aria-live="polite">
@@ -259,6 +229,34 @@ export function HerdsFeedHeader({
           </p>
         )}
       </div>
+      {directoryOnly || yourHerds.length > 0 || invitations.length > 0 ? (
+        <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
+          <div className="flex min-h-11 items-center justify-between gap-3">
+            <h2 className="text-sm font-medium">Your herds</h2>
+          </div>
+          {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
+            <p className="text-sm text-gray-500">Herds you join will appear here.</p>
+          )}
+          <ul className="herd-chips mt-2" data-testid="your-herds">
+            {[...invitations, ...yourHerds].map((herd) => (
+              <li key={herd.roomId}>
+                <HerdChip herd={herd} />
+              </li>
+            ))}
+            {directoryOnly && (
+              <li>
+                <Link
+                  href="/herds/new"
+                  data-testid="new-group"
+                  className="heard-glass-action inline-flex min-h-11 items-center gap-1 px-3 text-sm"
+                >
+                  <span aria-hidden="true">+</span> Add herd
+                </Link>
+              </li>
+            )}
+          </ul>
+        </div>
+      ) : null}
     </section>
   )
 }
