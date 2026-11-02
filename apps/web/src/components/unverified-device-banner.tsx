@@ -38,7 +38,7 @@ export function UnverifiedDeviceBanner({ heard }: { heard: HeardClient | null })
       <div className="mt-3 flex flex-wrap gap-3">
         <Link
           href="/device/approve"
-          className="flex h-10 items-center rounded-lg bg-gray-900 px-4 font-medium text-white dark:bg-white dark:text-gray-900"
+          className="heard-glass-action flex h-10 items-center px-4 font-medium"
         >
           Approve from another device
         </Link>

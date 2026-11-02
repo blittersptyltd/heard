@@ -91,7 +91,7 @@ export function PrimaryButton({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className="h-12 w-full rounded-lg bg-gray-900 text-base font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+      className="heard-glass-action h-12 w-full text-base font-medium disabled:opacity-60"
     >
       {children}
     </button>

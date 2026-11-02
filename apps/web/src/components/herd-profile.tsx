@@ -175,7 +175,7 @@ export function HerdProfileSettings({
               setBusy(false)
             }
           }}
-          className="rounded-full bg-gray-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-white dark:text-gray-900"
+          className="heard-glass-action px-4 py-2 disabled:opacity-50"
         >
           Save herd profile
         </button>

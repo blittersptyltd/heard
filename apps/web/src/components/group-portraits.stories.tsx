@@ -202,10 +202,7 @@ function CommentDrop({ dragging, photos }: { dragging: boolean; photos: number }
           />
         </label>
         <PhotoPicker id="story-comment-photo" compact multiple onPick={() => {}} />
-        <button
-          type="submit"
-          className="h-11 rounded-full bg-gray-900 px-4 text-base text-white dark:bg-white dark:text-gray-900"
-        >
+        <button type="submit" className="heard-glass-action h-11 px-4 text-base">
           Reply
         </button>
       </form>

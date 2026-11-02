@@ -316,7 +316,7 @@ export function HerdsNavigation({
         )}
         <button
           type="button"
-          className="herds-browse-action"
+          className="herds-browse-action heard-glass-action"
           data-testid="herds-browse"
           aria-label="Find Herds"
           aria-expanded={browseOpen}

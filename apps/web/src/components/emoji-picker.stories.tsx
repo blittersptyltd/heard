@@ -41,7 +41,7 @@ function PostComposerExample({ open = false }: { open?: boolean }) {
           />
           <button
             type="submit"
-            className="ml-auto h-10 rounded-full bg-gray-900 px-5 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+            className="heard-glass-action ml-auto h-10 px-5 text-sm font-medium"
           >
             Post
           </button>
@@ -74,7 +74,7 @@ function CommentExample({ open = false }: { open?: boolean }) {
             defaultOpen={open}
           />
         </div>
-        <button type="button" className="h-11 rounded-full bg-gray-900 px-4 text-white">
+        <button type="button" className="heard-glass-action h-11 px-4">
           Reply
         </button>
       </div>

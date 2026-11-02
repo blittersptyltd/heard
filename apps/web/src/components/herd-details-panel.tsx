@@ -156,9 +156,7 @@ export function HerdDetailsContent({
           aria-pressed={following}
           disabled={busy}
           className={`min-h-11 flex-1 rounded-full px-4 text-sm font-medium ${
-            following
-              ? 'border border-gray-400/60'
-              : 'bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+            following ? 'border border-gray-400/60' : 'heard-glass-action'
           }`}
           onClick={async () => {
             setBusy(true)

@@ -112,7 +112,7 @@ export function DeviceApprovalDialog({
           data-testid="approve-device"
           disabled={busy}
           onClick={onApprove}
-          className="min-h-11 flex-1 rounded-full bg-gray-900 px-5 py-3 text-white dark:bg-white dark:text-gray-900"
+          className="heard-glass-action min-h-11 flex-1 px-5 py-3"
         >
           {busy ? 'Approving…' : 'Approve'}
         </button>

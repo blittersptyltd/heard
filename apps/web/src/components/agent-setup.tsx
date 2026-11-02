@@ -103,7 +103,7 @@ export function AgentSetup({
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <button
               type="button"
-              className="min-h-11 rounded-full bg-gray-900 px-5 font-medium text-white dark:bg-white dark:text-gray-900"
+              className="heard-glass-action min-h-11 px-5 font-medium"
               onClick={onCopy}
             >
               {copied ? 'Copied' : 'Copy setup prompt'}

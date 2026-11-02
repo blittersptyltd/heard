@@ -493,7 +493,7 @@ export function PostComposer({
               existingImages.length === 0 &&
               existingVideos.length === 0)
           }
-          className="ml-auto h-10 rounded-full bg-gray-900 px-5 text-sm font-medium text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+          className="heard-glass-action ml-auto h-10 px-5 text-sm font-medium disabled:opacity-60"
         >
           {busy ?? (post ? 'Save changes' : 'Post')}
         </button>

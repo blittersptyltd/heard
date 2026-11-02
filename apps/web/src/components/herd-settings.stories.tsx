@@ -23,8 +23,7 @@ const header = (
   </header>
 )
 
-const button =
-  'min-h-11 rounded-full bg-gray-900 px-4 py-2 text-white dark:bg-white dark:text-gray-900'
+const button = 'heard-glass-action min-h-11 px-4 py-2'
 const members = [
   ['Brad Down', 'Admin'],
   ['Salem Silva', 'Member'],

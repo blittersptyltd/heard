@@ -58,7 +58,7 @@ export function ConnectionRequests({
               type="button"
               disabled={busy === r.userId}
               onClick={() => act(r.userId, 'accept')}
-              className="min-h-11 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-gray-900"
+              className="heard-glass-action min-h-11 px-4 text-sm font-medium"
             >
               Accept
             </button>

@@ -14,10 +14,7 @@ const meta = {
         intro="Connections share their profile feeds with each other. Private groups and messages stay separate."
         header={<span className="p-4 font-semibold">heard</span>}
       >
-        <Link
-          href="/invites"
-          className="self-start rounded-full bg-gray-900 px-5 py-3 text-sm text-white dark:bg-white dark:text-gray-900"
-        >
+        <Link href="/invites" className="heard-glass-action self-start px-5 py-3 text-sm">
           Invite someone
         </Link>
         <section>
@@ -93,9 +90,7 @@ export const Request: Story = {
     linkLabel: 'View profile: Charles Farley',
     children: (
       <>
-        <button className="min-h-11 rounded-full bg-gray-900 px-4 text-sm text-white dark:bg-white dark:text-gray-900">
-          Accept
-        </button>
+        <button className="heard-glass-action min-h-11 px-4 text-sm">Accept</button>
         <button className="min-h-11 rounded-full border border-gray-300 px-4 text-sm dark:border-gray-700">
           Decline
         </button>
