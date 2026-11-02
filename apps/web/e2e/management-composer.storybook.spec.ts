@@ -1,0 +1,80 @@
+import { test, expect } from '@playwright/test'
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAb0lEQVR4nO3QMQ0AIAwAsHlBCQ9KkD0HiBgyliU9aqCxblant0+rECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAuYHfLNQmjuCeRAQAAAAAElFTkSuQmCC',
+  'base64',
+)
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`stages, removes and sends images with text at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+    await page.getByTestId('chat-photo-input').setInputFiles([
+      { name: 'synthetic-one.png', mimeType: 'image/png', buffer: png },
+      { name: 'synthetic-two.png', mimeType: 'image/png', buffer: png },
+    ])
+    await expect(page.getByLabel('Submitted message')).toBeEmpty()
+    await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(2)
+    await page.getByRole('button', { name: 'Remove image 1' }).click()
+    await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(1)
+    await page
+      .getByRole('textbox', { name: 'Message' })
+      .fill('Describe this image and read https://example.com')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `test-results/management-composer-${width}.png` })
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(page.getByLabel('Submitted message')).toHaveText(
+      '1 images: Describe this image and read https://example.com',
+    )
+    await expect(page.getByLabel('Attached images')).toHaveCount(0)
+  })
+}
+test('image-only submission and keyboard controls work in dark mode', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(
+    '/iframe.html?id=heard-management-composer--images&viewMode=story&globals=theme:dark',
+  )
+  await page
+    .getByTestId('chat-photo-input')
+    .setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png })
+  const remove = page.getByRole('button', { name: 'Remove image 1' })
+  await remove.focus()
+  await expect(remove).toBeFocused()
+  await page.screenshot({ path: 'test-results/management-composer-dark.png' })
+  await page.getByRole('button', { name: 'Send', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
+})
+
+test('shows limits before picking and rejects invalid batches without losing staged images', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
+  const attach = page.getByRole('button', { name: 'Attach photo', exact: true })
+  await expect(attach).toHaveAccessibleDescription(/0\/4 images.*24 MB.*5 MB/)
+  const input = page.getByTestId('chat-photo-input')
+  const image = { name: 'valid.png', mimeType: 'image/png', buffer: png }
+  await input.setInputFiles(image)
+  await input.setInputFiles([
+    image,
+    { name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('test') },
+  ])
+  await expect(page.getByRole('alert')).toContainText('notes.pdf: choose an image')
+  await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(1)
+  await input.setInputFiles(Array.from({ length: 4 }, () => image))
+  await expect(page.getByRole('alert')).toContainText('already have 1')
+  await input.setInputFiles({
+    name: 'large.png',
+    mimeType: 'image/png',
+    buffer: Buffer.alloc(24 * 1024 * 1024 + 1),
+  })
+  await expect(page.getByRole('alert')).toContainText('large.png is larger than 24 MB')
+  await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(1)
+  await expect(page.getByLabel('Submitted message')).toBeEmpty()
+  await page.screenshot({ path: 'test-results/management-upload-validation.png' })
+  await input.setInputFiles(image)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(attach).toHaveAccessibleDescription(/2\/4 images/)
+})

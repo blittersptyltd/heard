@@ -98,7 +98,7 @@ it('checks membership again after execution before returning output', async () =
   const x = setup()
   const c = x.make()
   c.accept(message)
-  x.room.authorised.mockResolvedValueOnce(true).mockResolvedValue(false)
+  x.room.authorised.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false)
   await c.tick()
   expect(x.hermes.submit).toHaveBeenCalledOnce()
   expect(x.room.send).not.toHaveBeenCalled()
@@ -303,7 +303,7 @@ it('management sync and history bypass social journal and normal message handler
     rmSync(dir, { recursive: true, force: true })
   }
 })
-it('management routing ignores edits, threaded messages, redactions and non-text media', async () => {
+it('management routing ignores edits, threaded messages and redactions but routes images', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'heard-management-agent-'))
   const onMessage = vi.fn(async () => {})
   const agent = new HeardAgent({
@@ -321,7 +321,6 @@ it('management routing ignores edits, threaded messages, redactions and non-text
   }
   try {
     for (const content of [
-      { msgtype: 'm.image', body: 'image' },
       {
         msgtype: 'm.text',
         body: 'edited',
@@ -342,6 +341,11 @@ it('management routing ignores edits, threaded messages, redactions and non-text
         unsigned: { redacted_because: {} },
       })
     expect(onMessage).not.toHaveBeenCalled()
+    for (const handler of agent.client.listeners('room.message'))
+      await handler(config.roomId, { ...event, content: { msgtype: 'm.image', body: 'image' } })
+    expect(onMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ imageCount: 1, unsupportedMedia: false }),
+    )
   } finally {
     await agent.close()
     agent.activity.store.db.close()
@@ -398,4 +402,122 @@ it('uses one transient feedback stream, renews it, and clears it after the reply
   await c.tick()
   expect(feedback).toHaveBeenLastCalledWith('done', message.eventId)
   expect(x.room.send).toHaveBeenCalledOnce()
+})
+
+it('stages every image, persists references and reuses them on uncertain submission', async () => {
+  const x = setup()
+  const stageImage = vi.fn(async () => ({
+    path: '/cache/one.png',
+    mime: 'image/png' as const,
+  }))
+  const readImage = vi.fn(async () => ({ bytes: new Uint8Array([1]), mimetype: 'image/png' }))
+  const make = () =>
+    new HermesControl(x.store, config, { ...x.hermes, stageImage }, { ...x.room, readImage })
+  x.hermes.submit.mockRejectedValueOnce(new Error('lost reply'))
+  make().accept({ ...message, imageCount: 2 })
+  await expect(make().tick()).rejects.toThrow('lost reply')
+  await make().tick()
+  expect(stageImage).toHaveBeenCalledTimes(2)
+  expect(readImage).toHaveBeenCalledTimes(2)
+  expect(x.hermes.submit.mock.calls[0]).toEqual(x.hermes.submit.mock.calls[1])
+  expect(x.hermes.submit).toHaveBeenLastCalledWith(
+    config.sessionId,
+    message.body,
+    expect.any(String),
+    [
+      { path: '/cache/one.png', mime: 'image/png' },
+      { path: '/cache/one.png', mime: 'image/png' },
+    ],
+  )
+})
+it('does not execute a partial instruction when image preparation repeatedly fails', async () => {
+  const x = setup()
+  const stageImage = vi.fn(async () => ({ path: '/cache/one.png', mime: 'image/png' as const }))
+  const readImage = vi.fn(async () => {
+    throw new Error('decrypt failed')
+  })
+  const make = () =>
+    new HermesControl(x.store, config, { ...x.hermes, stageImage }, { ...x.room, readImage })
+  make().accept({ ...message, imageCount: 1 })
+  await expect(make().tick()).rejects.toThrow()
+  await expect(make().tick()).rejects.toThrow()
+  await make().tick()
+  expect(stageImage).not.toHaveBeenCalled()
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('instruction was not run'),
+    expect.any(String),
+  )
+})
+it('rejects unsupported media, excessive image count and text-only transports explicitly', async () => {
+  for (const media of [{ imageCount: 5 }, { unsupportedMedia: true }, { imageCount: 1 }]) {
+    const x = setup()
+    x.make().accept({ ...message, ...media })
+    await x.make().tick()
+    expect(x.hermes.submit).not.toHaveBeenCalled()
+    expect(x.room.send).toHaveBeenCalledWith(
+      expect.stringContaining('Could not deliver attachments'),
+      expect.any(String),
+    )
+  }
+})
+it('rechecks authority after reading images, before staging or submitting', async () => {
+  const x = setup()
+  const stageImage = vi.fn()
+  const readImage = vi.fn(async () => {
+    x.room.authorised.mockResolvedValue(false)
+    return { bytes: new Uint8Array([1]), mimetype: 'image/png' }
+  })
+  const c = new HermesControl(
+    x.store,
+    config,
+    { ...x.hermes, stageImage },
+    { ...x.room, readImage },
+  )
+  c.accept({ ...message, imageCount: 1 })
+  await c.tick()
+  expect(stageImage).not.toHaveBeenCalled()
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+})
+it('preserves links and requests tool-backed reading without fetching through Heard', async () => {
+  const x = setup()
+  const body = 'Read https://example.com/article?a=1&b=2 and explain it'
+  x.make().accept({ ...message, body })
+  await x.make().tick()
+  expect(x.hermes.submit).toHaveBeenCalledWith(
+    config.sessionId,
+    expect.stringContaining(body),
+    expect.any(String),
+    undefined,
+  )
+  expect(x.hermes.submit).toHaveBeenCalledWith(
+    config.sessionId,
+    expect.stringContaining('do not pretend to have read it'),
+    expect.any(String),
+    undefined,
+  )
+})
+
+it('keeps already staged images when a later image fails before a restart', async () => {
+  const x = setup()
+  const readImage = vi.fn(async (event: string, index: number) => {
+    expect(event).toBe(message.eventId)
+    return { bytes: new Uint8Array([index + 1]), mimetype: 'image/png' }
+  })
+  const stageImage = vi
+    .fn()
+    .mockResolvedValueOnce({ path: '/cache/one.png', mime: 'image/png' })
+    .mockRejectedValueOnce(new Error('gateway offline'))
+    .mockResolvedValueOnce({ path: '/cache/two.png', mime: 'image/png' })
+  const make = () =>
+    new HermesControl(x.store, config, { ...x.hermes, stageImage }, { ...x.room, readImage })
+  make().accept({ ...message, imageCount: 2 })
+  await expect(make().tick()).rejects.toThrow('gateway offline')
+  await make().tick()
+  expect(readImage.mock.calls.map((call) => call[1])).toEqual([0, 1, 1])
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
+  expect(x.hermes.submit).toHaveBeenCalledWith(config.sessionId, message.body, expect.any(String), [
+    { path: '/cache/one.png', mime: 'image/png' },
+    { path: '/cache/two.png', mime: 'image/png' },
+  ])
 })

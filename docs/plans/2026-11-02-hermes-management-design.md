@@ -83,3 +83,19 @@ Release order: deploy the web progress renderer first, then rebuild/restart the 
 and verify a harmless live management roundtrip. The running prototype still uses the old
 implementation. No new live instructions, deployment or connector restart were performed for
 this refinement. Physical-device and full live progress acceptance remain pending.
+
+## Multimodal increment — BLI-1825, 3 November 2026
+
+Implemented for review in `codex/hermes-multimodal`: atomic encrypted image+caption bundles,
+preview/removal before Send, four-image/5 MB encoded limits, local decryption and validated native
+staging, durable path/admission retry identity, explicit preparation failures and link-reading
+guidance. Standalone image events remain separate instructions. PDFs, audio/video and returned
+files are deferred. No Heard server fetches private links or receives image plaintext.
+
+Native acceptance identified a Hermes legacy-cache mismatch: image staging used `cache/images`
+while admission honoured populated `image_cache`. A profile-scoped compatibility step uses Hermes's
+own resolver/staging helper; no Hermes code or configuration changed. Real Elon native acceptance
+passed ordered two-image shape/count comparison and a tool-backed public IANA page quote.
+
+Full encrypted Heard→connector→Hermes acceptance and physical-device verification remain for release;
+the running connector has not been replaced. See the SDK README for retention and rollout constraints.

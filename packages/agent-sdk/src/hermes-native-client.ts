@@ -4,8 +4,17 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import type { HermesRun, HermesTransport } from './hermes-client.js'
+import {
+  hermesImageSchema,
+  MAX_CONTROL_IMAGES,
+  MAX_CONTROL_IMAGE_BYTES,
+  ControlMediaError,
+  type HermesImage,
+  type HermesRun,
+  type HermesTransport,
+} from './hermes-client.js'
 
+class NativeRefusal extends Error {}
 const absolutePath = z.string().min(1).refine(isAbsolute)
 export const nativeConfigSchema = z.object({
   python: absolutePath,
@@ -14,11 +23,13 @@ export const nativeConfigSchema = z.object({
 })
 type NativeConfig = z.infer<typeof nativeConfigSchema>
 type NativeRequest = {
-  operation: 'probe' | 'session' | 'submit' | 'status'
+  operation: 'probe' | 'session' | 'submit' | 'status' | 'image'
   session?: string
   text?: string
   key?: string
   admission?: string
+  data?: string
+  images?: HermesImage[]
 }
 export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 
@@ -61,8 +72,8 @@ async def run():
                     kind = event.get('type')
                     phase = None
                     if kind in ('tool.start', 'tool.started'):
-                        name = str((event.get('payload') or {}).get('name') or '').lower()
-                        phase = 'searching' if 'search' in name else 'reading' if 'read' in name else 'tool'
+                        name = str((event.get('payload') or {}).get('name') or (event.get('payload') or {}).get('tool') or '').lower()
+                        phase = 'searching' if 'search' in name else 'reading' if any(word in name for word in ('read', 'fetch', 'browse', 'extract')) else 'tool'
                     elif kind in ('tool.complete', 'tool.completed', 'approval.settled', 'clarify.settled'):
                         phase = 'working'
                         pending_phase.pop(event.get('session_id'), None)
@@ -93,8 +104,25 @@ async def run():
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
                 await attach(request['session'])
+                if op == 'image':
+                    result = await client.rpc('image.attach_bytes', session_id=request['session'], content_base64=request['data'])
+                    # Some desktop versions stage in cache/images while admission still honours
+                    # a populated legacy image_cache. Use Hermes's own resolver/stager, scoped
+                    # to this explicit profile; never relocate arbitrary gateway-returned files.
+                    from hermes_constants import get_hermes_dir
+                    destination = get_hermes_dir('cache/images', 'image_cache', home=home).resolve()
+                    staged = Path(result['path'])
+                    if not destination.is_relative_to(home) or not staged.resolve().is_relative_to(home):
+                        raise ValueError('nonlocal')
+                    if staged.resolve().parent != destination:
+                        from tui_gateway.prompt_attachments import _decode_attach_base64, stage_image_bytes
+                        ext = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp'}[result['mime']]
+                        data = _decode_attach_base64(request['data'], mime_prefix='image/')
+                        staged = await asyncio.to_thread(stage_image_bytes, destination, data, ext, prefix='heard')
+                    return {'path': str(staged), 'mime': result.get('mime')}
                 if op == 'submit':
-                    result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'])
+                    extra = {'attachments': request['images']} if request.get('images') else {}
+                    result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'], **extra)
                 elif op == 'status':
                     result = await client.rpc('prompt.receipt', session_id=request['session'], admission_id=request['admission'], include_result=True)
                 else:
@@ -112,8 +140,9 @@ async def run():
                         break
                     try:
                         result = await dispatch(json.loads(line))
-                    except Exception:
-                        result = {'error': 'native_request_failed'}
+                    except Exception as exc:
+                        reasons = {'invalid_params', 'permission_denied', 'busy', 'idempotency_conflict', 'request_failed', 'invalid_attachment', 'session_busy', 'not_found', 'stale_generation', 'revision_conflict'}
+                        result = {'error': str(exc) if str(exc) in reasons else 'native_request_failed'}
                     print(json.dumps(result), file=wire, flush=True)
             finally:
                 consumer.cancel()
@@ -165,10 +194,29 @@ export class HermesNativeClient implements HermesTransport {
             throw new Error('Invalid native response.')
           const result: unknown = JSON.parse(line.value)
           if (result && typeof result === 'object' && 'error' in result)
-            throw new Error('Native request failed.')
+            throw new NativeRefusal(
+              z
+                .enum([
+                  'invalid_params',
+                  'permission_denied',
+                  'busy',
+                  'idempotency_conflict',
+                  'request_failed',
+                  'invalid_attachment',
+                  'session_busy',
+                  'not_found',
+                  'stale_generation',
+                  'revision_conflict',
+                  'native_request_failed',
+                  'native_connection_failed',
+                ])
+                .catch('native_request_failed')
+                .parse(result.error),
+            )
           return result
-        } catch {
+        } catch (error) {
           this.close()
+          if (error instanceof NativeRefusal) throw error
           throw new Error('Hermes native gateway unavailable or returned an invalid response.')
         } finally {
           timeout.abort()
@@ -235,8 +283,30 @@ export class HermesNativeClient implements HermesTransport {
       ...(result.output && status === 'completed' ? { output: result.output } : {}),
     }
   }
-  async submit(session: string, text: string, key: string) {
-    return this.receipt(await this.rpc({ operation: 'submit', session, text, key }), session)
+  async stageImage(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage> {
+    if (
+      !bytes.length ||
+      bytes.length > MAX_CONTROL_IMAGE_BYTES ||
+      !hermesImageSchema.shape.mime.safeParse(mime).success
+    )
+      throw new ControlMediaError('Use PNG, JPEG, GIF or WebP images up to 5 MB each.')
+    const data = `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+    return hermesImageSchema.parse(await this.rpc({ operation: 'image', session, data }))
+  }
+  async submit(session: string, text: string, key: string, images?: HermesImage[]) {
+    const attachments = images
+      ? z.array(hermesImageSchema).max(MAX_CONTROL_IMAGES).parse(images)
+      : undefined
+    return this.receipt(
+      await this.rpc({
+        operation: 'submit',
+        session,
+        text,
+        key,
+        ...(attachments?.length ? { images: attachments } : {}),
+      }),
+      session,
+    )
   }
   async status(runId: string) {
     const [session, admission] = z

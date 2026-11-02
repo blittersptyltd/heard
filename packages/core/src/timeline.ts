@@ -1,3 +1,4 @@
+import { managementImages } from './management-messages.js'
 import { z } from 'zod'
 import { isPersonaUserId } from './agents.js'
 import {
@@ -34,6 +35,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
   const content = event.getContent<Record<string, unknown> & { msgtype?: string; body?: string }>()
   const image = imageAttachmentOf(content)
   const video = videoAttachmentOf(content)
+  const images = event.isEncrypted() ? managementImages(content) : undefined
   if (!image && !video && content.msgtype !== MsgType.Text) return null
   if (typeof content.body !== 'string') return null
   const receipt =
@@ -51,6 +53,7 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     wasEncrypted: event.isEncrypted(),
     ts: event.getTs(),
     ...(image ? { image } : {}),
+    ...(images ? { images } : {}),
     ...(video ? { video } : {}),
     ...(preview ? { preview } : {}),
     ...(receipt?.success ? { aiReply: receipt.data } : {}),

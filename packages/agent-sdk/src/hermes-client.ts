@@ -38,11 +38,20 @@ export const hermesRunSchema = z.object({
   output: z.string().max(500_000).optional(),
 })
 export type HermesRun = z.infer<typeof hermesRunSchema>
+export const hermesImageSchema = z.object({
+  path: z.string().min(1).max(4096),
+  mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+})
+export type HermesImage = z.infer<typeof hermesImageSchema>
+export const MAX_CONTROL_IMAGES = 4
+export const MAX_CONTROL_IMAGE_BYTES = 5 * 1024 * 1024
+export class ControlMediaError extends Error {}
 export interface HermesTransport {
+  stageImage?(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage>
   close?(): void
   probe(): Promise<void>
   botSession(): Promise<string>
-  submit(sessionId: string, text: string, key: string): Promise<HermesRun>
+  submit(sessionId: string, text: string, key: string, images?: HermesImage[]): Promise<HermesRun>
   status(runId: string): Promise<HermesRun>
 }
 
@@ -113,7 +122,9 @@ export class HermesClient implements HermesTransport {
       throw new Error('Open the selected profile’s Bot Chat in Hermes first.')
     return sessions[0]!.id
   }
-  async submit(sessionId: string, text: string, key: string) {
+  async submit(sessionId: string, text: string, key: string, images?: HermesImage[]) {
+    if (images?.length)
+      throw new ControlMediaError('This Hermes transport does not support images.')
     return hermesRunSchema.parse(
       await this.request('/v1/runs', { session_id: sessionId, input: text }, key),
     )

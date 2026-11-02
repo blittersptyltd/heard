@@ -1,3 +1,4 @@
+import { managementImageSelectionError } from './images'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prepareAvatar, squareCrop } from '@/lib/client/images'
 
@@ -73,4 +74,17 @@ describe('squareCrop', () => {
     expect(squareCrop(400, 200, 2, 999, 999)).toEqual({ side: 100, x: 300, y: 100 })
     expect(squareCrop(400, 200, 99).side).toBe(50)
   })
+})
+
+it('rejects invalid management selections before staging and names the problem', () => {
+  const file = (name: string, size: number, type = 'image/png') => ({ name, size, type }) as File
+  expect(managementImageSelectionError([file('valid.png', 24 * 1024 * 1024)], 3)).toBeNull()
+  expect(managementImageSelectionError([file('large.png', 24 * 1024 * 1024 + 1)], 0)).toContain(
+    'large.png is larger than 24 MB',
+  )
+  expect(managementImageSelectionError([file('empty.png', 0)], 0)).toContain('empty.png is empty')
+  expect(managementImageSelectionError([file('clip.mp4', 10, 'video/mp4')], 0)).toContain(
+    'clip.mp4: choose an image',
+  )
+  expect(managementImageSelectionError([file('new.png', 10)], 4)).toContain('already have 4')
 })

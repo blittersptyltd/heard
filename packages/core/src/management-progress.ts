@@ -6,6 +6,7 @@ export const managementProgressSchema = z.object({
   version: z.literal(1),
   sourceEventId: z.string().min(1).max(255),
   phase: z.enum([
+    'preparing',
     'received',
     'queued',
     'working',
@@ -23,6 +24,7 @@ export const managementProgressSchema = z.object({
 })
 export type ManagementPhase = z.infer<typeof managementProgressSchema>['phase']
 export const MANAGEMENT_PHASE_LABELS: Record<ManagementPhase | 'stale' | 'waiting', string> = {
+  preparing: 'Preparing images for Hermes…',
   waiting: 'Waiting for the local connector…',
   received: 'Received by the local connector · sending to Hermes…',
   queued: 'Accepted by Hermes · waiting to start…',
@@ -57,7 +59,7 @@ export function managementProgress(room: Room, owner: string, now = Date.now()) 
         event.getType() === 'm.room.message' &&
         !event.isDecryptionFailure() &&
         !event.isRedacted() &&
-        event.getContent().msgtype === 'm.text' &&
+        ['m.text', 'm.image'].includes(String(event.getContent().msgtype)) &&
         !event.getContent()['m.relates_to'],
     )
   if (!source || source.getId()?.startsWith('~')) return null

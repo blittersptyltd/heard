@@ -1,6 +1,11 @@
 'use client'
 
-import type { UploadInput } from '@heard/core'
+import {
+  MAX_MANAGEMENT_IMAGES,
+  MAX_MANAGEMENT_SOURCE_BYTES,
+  ManagementInputError,
+  type UploadInput,
+} from '@heard/core'
 
 /**
  * Loads `blob` and hands the decoded image to `encode`. The object URL stays alive
@@ -133,4 +138,28 @@ export async function prepareCroppedPicture(
     return out
   })
   return { blob, mimetype: 'image/jpeg' }
+}
+
+/** Validate the whole selection before adding anything to the existing draft. */
+export function managementImageSelectionError(files: File[], existingCount: number): string | null {
+  if (existingCount + files.length > MAX_MANAGEMENT_IMAGES)
+    return `Attach up to ${MAX_MANAGEMENT_IMAGES} images. You already have ${existingCount}; choose fewer files or remove an image.`
+  for (const file of files) {
+    const name = file.name || 'This file'
+    if (!file.type.startsWith('image/'))
+      return `${name}: choose an image. Videos, audio and documents are not supported yet.`
+    if (!file.size) return `${name} is empty. Choose another image.`
+    if (file.size > MAX_MANAGEMENT_SOURCE_BYTES)
+      return `${name} is larger than 24 MB. Choose a smaller image.`
+  }
+  return null
+}
+export async function prepareManagementImage(file: File): Promise<UploadInput> {
+  try {
+    return await prepareImage(file)
+  } catch {
+    throw new ManagementInputError(
+      `${file.name || 'This image'} could not be opened. Try a PNG or JPEG copy, or choose another image.`,
+    )
+  }
 }

@@ -66,3 +66,34 @@ it('retains allowlisted activity only and rejects arbitrary progress strings', a
   rpc.mockResolvedValue({ ...receipt, status: 'started', progress: 'untrusted free text' })
   await expect(client.submit('bot', 'Hello', 'key')).rejects.toThrow()
 })
+
+it('stages bytes using the native image API and submits references atomically', async () => {
+  const image = { path: '/profile/cache/images/test.png', mime: 'image/png' }
+  const rpc = vi.fn().mockResolvedValueOnce(image).mockResolvedValue(receipt)
+  const client = new HermesNativeClient(config, rpc)
+  const staged = await client.stageImage('bot', new Uint8Array([1, 2, 3]), 'image/png')
+  expect(rpc).toHaveBeenCalledWith({
+    operation: 'image',
+    session: 'bot',
+    data: 'data:image/png;base64,AQID',
+  })
+  await client.submit('bot', 'Describe these pixels', 'stable', [staged])
+  expect(rpc).toHaveBeenLastCalledWith({
+    operation: 'submit',
+    session: 'bot',
+    text: 'Describe these pixels',
+    key: 'stable',
+    images: [image],
+  })
+})
+it('rejects oversized or unsupported native image payloads before RPC', async () => {
+  const rpc = vi.fn()
+  const client = new HermesNativeClient(config, rpc)
+  for (const [bytes, mime] of [
+    [new Uint8Array(0), 'image/png'],
+    [new Uint8Array(5 * 1024 * 1024 + 1), 'image/png'],
+    [new Uint8Array([1]), 'image/avif'],
+  ] as const)
+    await expect(client.stageImage('bot', bytes, mime)).rejects.toThrow('Use PNG')
+  expect(rpc).not.toHaveBeenCalled()
+})
