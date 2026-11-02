@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
@@ -94,6 +94,8 @@ export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
 export const HEARD_POST_EVENT_TYPE = 'au.heard.post'
 
 export interface HeardAgentOptions {
+  /** Dedicated management identity: bypass all social activity and persona automation. */
+  management?: { roomId: string; onMessage: (message: AgentMessage) => Promise<void> }
   persona?: boolean
   appUrl?: string
   /** Homeserver (Matrix client API) base URL, e.g. https://matrix.heardme.app */
@@ -146,6 +148,7 @@ interface RawEvent {
   origin_server_ts: number
   content: Record<string, unknown>
   redacts?: string
+  unsigned?: { redacted_because?: unknown }
   state_key?: string
 }
 
@@ -182,6 +185,10 @@ export class HeardAgent {
   private displayName = ''
 
   constructor(options: HeardAgentOptions) {
+    if (existsSync(join(options.storageDir, 'hermes-control.json')) && !options.management)
+      throw new Error(
+        'This storage is reserved for private Hermes management, not social execution.',
+      )
     this.options = options
     mkdirSync(join(options.storageDir, 'crypto'), { recursive: true, mode: 0o700 })
     secureStorage(options.storageDir)
@@ -283,8 +290,9 @@ export class HeardAgent {
   /** Connects, syncs and starts delivering events. Resolves once the first sync completes. */
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
-    this.options.persona = this.options.persona || this.me.startsWith('@ai.')
-    if (!this.options.persona)
+    this.options.persona =
+      !this.options.management && (this.options.persona || this.me.startsWith('@ai.'))
+    if (!this.options.persona && !this.options.management)
       this.client.on(
         'room.invite',
         (roomId: string, event?: { sender?: string }) => void this.autojoin(roomId, event?.sender),
@@ -299,6 +307,7 @@ export class HeardAgent {
     // The crypto store creates its SQLite and WAL files on first use: tighten them now too.
     secureStorage(this.options.storageDir)
     for (const roomId of await this.client.getJoinedRooms()) {
+      if (this.options.management && roomId !== this.options.management.roomId) continue
       // A herd deleted while the connector was off: leave it rather than catch up on it.
       if (await leaveIfArchived(this.client, roomId)) {
         LogService.info('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
@@ -933,6 +942,20 @@ export class HeardAgent {
     roomId: string,
     event: RawEvent,
   ): Promise<'dm' | 'other' | undefined> {
+    if (this.options.management) {
+      if (
+        roomId !== this.options.management.roomId ||
+        event.type !== 'm.room.message' ||
+        event.sender === this.me ||
+        event.content.msgtype !== 'm.text' ||
+        event.content['m.relates_to'] ||
+        event.unsigned?.redacted_because
+      )
+        return
+      const item = this.toItem(roomId, event)
+      if (item && 'sender' in item) await this.options.management.onMessage(item)
+      return
+    }
     if (event.type === 'm.room.encrypted') return
     let roomKind: 'dm' | 'other' = 'other'
     if (event.type === 'm.room.message' || event.type === 'au.heard.dm.like') {
@@ -1063,6 +1086,7 @@ export class HeardAgent {
 
   private async onRoomMessage(roomId: string, event: RawEvent): Promise<void> {
     await this.observeActivity(roomId, event)
+    if (this.options.management) return
     if (event.sender === this.me || this.activity.isBlocked(event.sender)) return
     const item = this.toItem(roomId, event)
     if (!item || !('sender' in item)) return
@@ -1072,6 +1096,10 @@ export class HeardAgent {
   }
 
   private async onRoomEvent(roomId: string, event: RawEvent): Promise<void> {
+    if (this.options.management) {
+      await this.observeActivity(roomId, event)
+      return
+    }
     if (
       event.type === 'au.heard.group' &&
       event.state_key === '' &&

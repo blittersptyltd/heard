@@ -1,0 +1,97 @@
+import { z } from 'zod'
+import type { Room } from 'matrix-js-sdk'
+
+export const MANAGEMENT_PROGRESS_EVENT = 'au.heard.management.progress'
+export const managementProgressSchema = z.object({
+  version: z.literal(1),
+  sourceEventId: z.string().min(1).max(255),
+  phase: z.enum([
+    'received',
+    'queued',
+    'working',
+    'searching',
+    'reading',
+    'tool',
+    'approval',
+    'input',
+    'replying',
+    'reconnecting',
+    'uncertain',
+    'done',
+  ]),
+  expiresAt: z.number().int().positive(),
+})
+export type ManagementPhase = z.infer<typeof managementProgressSchema>['phase']
+export const MANAGEMENT_PHASE_LABELS: Record<ManagementPhase | 'stale' | 'waiting', string> = {
+  waiting: 'Waiting for the local connector…',
+  received: 'Received by the local connector · sending to Hermes…',
+  queued: 'Accepted by Hermes · waiting to start…',
+  working: 'Hermes is working…',
+  searching: 'Hermes is searching…',
+  reading: 'Hermes is reading…',
+  tool: 'Hermes is using a tool…',
+  approval: 'Waiting for approval · open Hermes to continue',
+  input: 'Waiting for your input · open Hermes to continue',
+  replying: 'Hermes is writing a reply…',
+  reconnecting: 'Reconnecting to Hermes · your request is saved',
+  uncertain: 'Execution status is uncertain · check Hermes before retrying',
+  stale: 'No recent update · the local connector may be offline',
+  done: 'Completed',
+}
+
+/** Progress is trusted only from the other member of this owner's private control room. */
+export function managementProgress(room: Room, owner: string, now = Date.now()) {
+  const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
+  if (metadata?.version !== 1 || metadata.owner !== owner || !room.hasEncryptionStateEvent())
+    return null
+  const members = room.getMembers().filter((m) => ['join', 'invite'].includes(m.membership ?? ''))
+  if (members.length !== 2 || members.some((m) => m.membership !== 'join')) return null
+  if (!members.some((m) => m.userId === owner)) return null
+  const partner = members.find((m) => m.userId !== owner)!.userId
+  const events = room.getLiveTimeline().getEvents()
+  const source = [...events]
+    .reverse()
+    .find(
+      (event) =>
+        event.getSender() === owner &&
+        event.getType() === 'm.room.message' &&
+        !event.isDecryptionFailure() &&
+        !event.isRedacted() &&
+        event.getContent().msgtype === 'm.text' &&
+        !event.getContent()['m.relates_to'],
+    )
+  if (!source || source.getId()?.startsWith('~')) return null
+  // A final answer clears the indicator even if its trailing progress event was lost.
+  const answer = events.some(
+    (event) =>
+      event.getSender() === partner &&
+      event.getType() === 'm.room.message' &&
+      event.isEncrypted() &&
+      !event.isDecryptionFailure() &&
+      event.getTs() >= source.getTs() &&
+      event.getContent().msgtype === 'm.text' &&
+      !['Queued in Hermes.', 'Working in Hermes.'].includes(String(event.getContent().body)),
+  )
+  const candidates = events.filter(
+    (event) =>
+      event.getType() === MANAGEMENT_PROGRESS_EVENT &&
+      event.getSender() === partner &&
+      event.isEncrypted() &&
+      !event.isDecryptionFailure() &&
+      !event.isRedacted(),
+  )
+  for (const event of candidates.reverse()) {
+    const parsed = managementProgressSchema.safeParse(event.getContent())
+    if (!parsed.success || parsed.data.sourceEventId !== source.getId()) continue
+    if (parsed.data.phase === 'done') return null
+    const stale =
+      parsed.data.expiresAt < now || event.getTs() < now - 60_000 || event.getTs() > now + 10_000
+    return { phase: stale ? ('stale' as const) : parsed.data.phase, startedAt: source.getTs() }
+  }
+  // Legacy replies only apply when this request has no correlated progress.
+  if (answer) return null
+  return {
+    phase: now - source.getTs() > 45_000 ? ('stale' as const) : ('waiting' as const),
+    startedAt: source.getTs(),
+  }
+}

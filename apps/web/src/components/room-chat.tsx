@@ -26,6 +26,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
+import { ManagementActivityLive } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import { prepareImage } from '@/lib/client/images'
@@ -245,6 +246,8 @@ export function RoomChat({
   const bottom = useRef<HTMLLIElement>(null)
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
+  const management =
+    room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner === me
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
@@ -518,7 +521,7 @@ export function RoomChat({
           {error}
         </p>
       ) : null}
-      {partnerId || groupChat ? (
+      {!management && (partnerId || groupChat) ? (
         <ChatTyping
           testId={partnerId ? 'dm-partner-typing' : 'chat-typing'}
           label={typingLabel(
@@ -528,6 +531,7 @@ export function RoomChat({
           )}
         />
       ) : null}
+      {management ? <ManagementActivityLive heard={heard} roomId={roomId} /> : null}
       <ChatComposer
         roomId={roomId}
         text={text}

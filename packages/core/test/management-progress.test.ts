@@ -1,0 +1,92 @@
+import { describe, it, expect } from 'vitest'
+import type { Room } from 'matrix-js-sdk'
+import { managementProgress } from '../src/management-progress.js'
+const now = 100_000
+const event = (
+  type: string,
+  sender: string,
+  content: Record<string, unknown>,
+  id = '$progress',
+  encrypted = true,
+) => ({
+  getType: () => type,
+  getSender: () => sender,
+  getContent: () => content,
+  getId: () => id,
+  isEncrypted: () => encrypted,
+  isRedacted: () => false,
+  isDecryptionFailure: () => false,
+  getTs: () => now - 1000,
+})
+const source = event(
+  'm.room.message',
+  '@owner:test',
+  { msgtype: 'm.text', body: 'Hello' },
+  '$source',
+)
+const progress = (
+  phase = 'working',
+  sender = '@bot:test',
+  encrypted = true,
+  sourceEventId = '$source',
+) =>
+  event(
+    'au.heard.management.progress',
+    sender,
+    { version: 1, phase, sourceEventId, expiresAt: now + 45_000 },
+    '$progress',
+    encrypted,
+  )
+function room(events = [source, progress()], owner = '@owner:test', extra = false) {
+  return {
+    currentState: { getStateEvents: () => ({ getContent: () => ({ version: 1, owner }) }) },
+    hasEncryptionStateEvent: () => true,
+    getMembers: () =>
+      ['@owner:test', '@bot:test', ...(extra ? ['@other:test'] : [])].map((userId) => ({
+        userId,
+        membership: 'join',
+      })),
+    getLiveTimeline: () => ({ getEvents: () => events }),
+  } as unknown as Room
+}
+describe('private management progress', () => {
+  it('shows trusted progress and expires an old heartbeat', () => {
+    expect(managementProgress(room(), '@owner:test', now)?.phase).toBe('working')
+    expect(managementProgress(room(), '@owner:test', now + 60_000)?.phase).toBe('stale')
+  })
+  it('rejects wrong owner, extra members, unencrypted or spoofed progress', () => {
+    expect(managementProgress(room(), '@other:test', now)).toBeNull()
+    expect(managementProgress(room(undefined, '@owner:test', true), '@owner:test', now)).toBeNull()
+    for (const invalid of [
+      progress('working', '@other:test'),
+      progress('working', '@bot:test', false),
+      progress('working', '@bot:test', true, '$other'),
+    ]) {
+      expect(managementProgress(room([source, invalid]), '@owner:test', now)?.phase).toBe('waiting')
+    }
+  })
+  it('keeps correlated progress visible when an earlier request replies late', () => {
+    const answer = event(
+      'm.room.message',
+      '@bot:test',
+      { msgtype: 'm.text', body: 'Done' },
+      '$answer',
+    )
+    expect(managementProgress(room([source, progress(), answer]), '@owner:test', now)?.phase).toBe(
+      'working',
+    )
+    expect(managementProgress(room([source, answer]), '@owner:test', now)).toBeNull()
+  })
+  it('clears completed work and does not reuse an older request status', () => {
+    expect(managementProgress(room([source, progress('done')]), '@owner:test', now)).toBeNull()
+    const newer = event(
+      'm.room.message',
+      '@owner:test',
+      { msgtype: 'm.text', body: 'Next' },
+      '$next',
+    )
+    expect(
+      managementProgress(room([source, progress('done'), newer]), '@owner:test', now)?.phase,
+    ).toBe('waiting')
+  })
+})

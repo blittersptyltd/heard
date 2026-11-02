@@ -55,6 +55,7 @@
     "heard-mcp": "./dist/bin/heard-mcp.js",
     "heard-register": "./dist/bin/heard-register.js",
     "heard-listen": "./dist/bin/heard-listen.js",
-    "heard-grokbot": "./dist/bin/heard-grokbot.js"
+    "heard-grokbot": "./dist/bin/heard-grokbot.js",
+    "heard-hermes": "./dist/bin/heard-hermes.js"
   }
 }
