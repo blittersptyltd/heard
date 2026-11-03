@@ -2,6 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
+import Link from 'next/link'
+import { contactName, isGroupChat, isAgentUserId } from '@heard/core'
+import { Avatar } from '@/components/person'
+import { GroupAvatar } from '@/components/group-avatar'
 import { AppHeader } from '@/components/app-header'
 import { MessageCreateAction, MessagesInbox } from '@/components/messages-inbox'
 import { MessengerLayout } from '@/components/messenger-layout'
@@ -32,6 +36,15 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
       active = false
     }
   }, [heard])
+  const room = selectedId ? heard?.matrix.getRoom(selectedId) : null
+  const group = room ? isGroupChat(room) : false
+  const partner = room && heard && !group ? heard.dmPartner(room) : null
+  const member = partner ? room?.getMember(partner) : null
+  const title = group
+    ? room?.name || 'Group'
+    : partner && heard
+      ? contactName(heard.matrix, partner) || member?.name || partner
+      : 'Conversation'
   return (
     <MessengerLayout
       view={selectedId ? 'chat' : 'list'}
@@ -39,6 +52,48 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
         <AppHeader
           heard={heard}
           profile={profile}
+          viewNavigation={
+            selectedId ? (
+              <Link
+                className="mobile-conversation-back"
+                href="/messages"
+                aria-label="Back to conversations"
+              >
+                ‹
+              </Link>
+            ) : undefined
+          }
+          conversationAvatar={
+            selectedId && room ? (
+              <Link
+                className="mobile-conversation-avatar profile-post-avatar"
+                href={`/messages/${encodeURIComponent(selectedId)}?panel=profile`}
+                aria-label={`Show ${title} details`}
+              >
+                {group ? (
+                  <GroupAvatar
+                    heard={heard}
+                    mxc={room.getMxcAvatarUrl() ?? null}
+                    name={title}
+                    members={room
+                      .getJoinedMembers()
+                      .filter((m) => m.userId !== heard?.userId)
+                      .map((m) => ({ userId: m.userId, name: m.name }))}
+                    size={40}
+                  />
+                ) : (
+                  <Avatar
+                    heard={heard}
+                    mxc={member?.getMxcAvatarUrl() ?? null}
+                    name={title}
+                    userId={partner ?? undefined}
+                    robotFallback={!!partner && isAgentUserId(partner)}
+                    size={40}
+                  />
+                )}
+              </Link>
+            ) : undefined
+          }
           postAction={<MessageCreateAction heard={heard} />}
         />
       }

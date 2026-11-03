@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  contactName,
   prepareManagementMessage,
   sendManagementMessage,
   MAX_MANAGEMENT_IMAGES,
@@ -479,6 +480,18 @@ export function RoomChat({
   return (
     <>
       <ol data-testid="messages" className="chat-messages">
+        <li className="conversation-introduction px-3 py-6 text-center text-sm text-muted-foreground">
+          <h1 className="mb-1 text-base font-semibold text-foreground">
+            {groupChat ? room?.name || 'Group' : partnerName || 'Conversation'}
+          </h1>
+          <p>
+            Conversation between{' '}
+            {room
+              ?.getJoinedMembers()
+              .map((member) => contactName(heard.matrix, member.userId) || member.name)
+              .join(', ') || 'you and your contact'}
+          </p>
+        </li>
         {messages.map((m, index) => {
           const run = runs[index]!
           const incoming = m.sender !== me
@@ -730,14 +743,20 @@ export function ChatComposer({
     <form
       aria-label="Compose"
       aria-describedby={`chat-drop-help-${roomId}`}
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (sending || (!text.trim() && !hasAttachments)) {
+          event.preventDefault()
+          return
+        }
+        onSubmit(event)
+      }}
       className={`chat-composer drop-target ${dragging || forceDragging ? 'is-dragging' : ''}`}
       data-testid="chat-composer"
       {...dropProps}
     >
       <span id={`chat-drop-help-${roomId}`} className="sr-only">
         {imagesOnly
-          ? 'Drop or paste images, then press Send.'
+          ? 'Drop or paste images, then use the keyboard Send key.'
           : 'You can also drop or paste photos and videos here.'}
       </span>
       <DropHint
@@ -746,47 +765,6 @@ export function ChatComposer({
       />
       {linkPreview}
       {attachments}
-      {/* The emoji button sits inside the field's right edge; the field pads for it. */}
-      <div className="relative min-w-0">
-        <input
-          ref={field}
-          aria-label="Message"
-          readOnly={imagesOnly && (sending || draftLocked)}
-          value={text}
-          onChange={(e) => onChange(e.target.value)}
-          onPaste={(event) => {
-            const images = pastedImages(event)
-            if (images.length && !sending && !draftLocked) take(images)
-          }}
-          placeholder="Message"
-          autoComplete="off"
-          className="h-12 w-full min-w-0 rounded-full border border-gray-300 bg-white pr-12 pl-4 text-base dark:border-gray-700 dark:bg-gray-900"
-        />
-        <EmojiPicker
-          target={field}
-          value={text}
-          onChange={onChange}
-          disabled={sending}
-          className="!absolute top-0.5 right-0.5"
-        />
-      </div>
-      <PhotoPicker
-        id={`chat-photo-${roomId}`}
-        testId="chat-photo-input"
-        video={!imagesOnly}
-        compact
-        multiple
-        disabled={sending || draftLocked}
-        describedBy={imagesOnly && attachmentCount > 0 ? `chat-image-limits-${roomId}` : undefined}
-        onPick={(files) => validatedPick(files, onPick)}
-      />
-      <button
-        type="submit"
-        disabled={sending || (!text.trim() && !hasAttachments)}
-        className="heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
-      >
-        Send
-      </button>
       {imagesOnly && attachmentCount > 0 ? (
         <p
           id={`chat-image-limits-${roomId}`}
@@ -800,6 +778,62 @@ export function ChatComposer({
           {selectionError} Nothing from this selection was added.
         </p>
       ) : null}
+      <div className="chat-composer-controls">
+        {/* The emoji button sits inside the field's right edge; the field pads for it. */}
+        <div className="chat-composer-field relative min-w-0">
+          <input
+            ref={field}
+            aria-label="Message"
+            readOnly={imagesOnly && (sending || draftLocked)}
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+            onPaste={(event) => {
+              const images = pastedImages(event)
+              if (images.length && !sending && !draftLocked) take(images)
+            }}
+            placeholder="Message"
+            autoComplete="off"
+            enterKeyHint="send"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                if (!sending && (text.trim() || hasAttachments))
+                  event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            className="h-12 w-full min-w-0 rounded-full border border-gray-300 bg-white pr-12 pl-4 text-base dark:border-gray-700 dark:bg-gray-900"
+          />
+          <EmojiPicker
+            target={field}
+            value={text}
+            onChange={onChange}
+            disabled={sending}
+            className="!absolute top-0.5 right-0.5"
+          />
+        </div>
+        <PhotoPicker
+          id={`chat-photo-${roomId}`}
+          testId="chat-photo-input"
+          video={!imagesOnly}
+          compact
+          multiple
+          disabled={sending || draftLocked}
+          describedBy={
+            imagesOnly && attachmentCount > 0 ? `chat-image-limits-${roomId}` : undefined
+          }
+          onPick={(files) => {
+            validatedPick(files, onPick)
+            field.current?.focus({ preventScroll: true })
+          }}
+        />
+        <button
+          type="submit"
+          disabled={sending || (!text.trim() && !hasAttachments)}
+          className="chat-send heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
+        >
+          Send
+        </button>
+      </div>
     </form>
   )
 }

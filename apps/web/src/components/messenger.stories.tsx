@@ -1,3 +1,6 @@
+import type { HeardClient } from '@heard/core'
+import { ContactNameEditor } from './conversation-profile-panel'
+import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
@@ -126,7 +129,31 @@ function Conversation({ panel, view }: { panel: boolean; view: 'list' | 'chat' }
   const [open, setOpen] = useState(panel)
   const [text, setText] = useState('')
   return (
-    <MessengerLayout view={view} header={header()} list={<List selectedId="kirra" />}>
+    <MessengerLayout
+      view={view}
+      header={
+        <AppHeader
+          heard={null}
+          profile={null}
+          operator={false}
+          viewNavigation={
+            <a href="#list" className="mobile-conversation-back" aria-label="Back to conversations">
+              ‹
+            </a>
+          }
+          conversationAvatar={
+            <button
+              className="mobile-conversation-avatar profile-post-avatar"
+              aria-label="Show Kirra Walsh details"
+              onClick={() => setOpen(true)}
+            >
+              <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
+            </button>
+          }
+        />
+      }
+      list={<List selectedId="kirra" />}
+    >
       <MessengerThread
         header={
           <>
@@ -280,5 +307,68 @@ export const ProfilePanelAgent: Story = {
     <div className="max-w-sm p-4">
       <ProfilePanelPreview person="agent" />
     </div>
+  ),
+}
+
+function FriendlyNameFixture() {
+  const [saved, setSaved] = useState('')
+  const [open, setOpen] = useState(true)
+  const [fail, setFail] = useState(false)
+  const heard = {
+    matrix: {
+      getAccountData: () => ({ getContent: () => ({ name: saved }) }),
+      setAccountData: async (_key: string, value: { name: string }) => {
+        if (fail) throw new Error('Synthetic offline')
+        setSaved(value.name)
+      },
+    },
+  } as unknown as HeardClient
+  return (
+    <div className="p-4">
+      <button onClick={() => setOpen(!open)}>Toggle details</button>
+      <label>
+        <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
+        Simulate offline
+      </label>
+      {open ? <ContactNameEditor heard={heard} userId="@ai.elon:local" /> : null}
+      <output aria-label="Saved friendly name">{saved}</output>
+    </div>
+  )
+}
+export const FriendlyName: Story = { render: () => <FriendlyNameFixture /> }
+export const GroupChip: Story = {
+  render: () => (
+    <MessengerLayout
+      view="chat"
+      list={null}
+      header={
+        <AppHeader
+          heard={null}
+          profile={null}
+          operator={false}
+          conversationAvatar={
+            <button
+              className="mobile-conversation-avatar profile-post-avatar"
+              aria-label="Show Crew details"
+            >
+              <GroupAvatar
+                heard={null}
+                mxc={null}
+                name="Crew"
+                members={[
+                  { userId: '@ann:local', name: 'Ann' },
+                  { userId: '@brad:local', name: 'Brad' },
+                ]}
+                size={40}
+              />
+            </button>
+          }
+        />
+      }
+    >
+      <MessengerThread>
+        <p>Crew · Conversation between Brad and Ann</p>
+      </MessengerThread>
+    </MessengerLayout>
   ),
 }

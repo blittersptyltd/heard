@@ -2529,3 +2529,97 @@ body {
     grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
   }
 }
+
+/* Conversation actions share the profile chip; the keyboard owns mobile sending. */
+.mobile-conversation-avatar,
+.mobile-conversation-back {
+  display: none;
+}
+.conversation-robot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: #735333;
+  background: #eddfcc;
+}
+.dark .conversation-robot {
+  color: #e7c99e;
+  background: #493a2a;
+}
+.chat-composer {
+  grid-template-columns: minmax(0, 1fr);
+}
+.chat-composer-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+@media (max-width: 767px) {
+  .mobile-conversation-avatar {
+    display: flex;
+  }
+  .mobile-conversation-back {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 2rem;
+  }
+  .messenger-shell[data-view='chat'] {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--chat-viewport-top, 0px);
+    height: var(--chat-viewport-height, 100dvh);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .messenger-shell[data-view='chat'] .app-nav {
+    display: none;
+  }
+  .messenger-shell[data-view='chat'] .messenger-thread-header {
+    display: none;
+  }
+  .chat-composer {
+    border-top: 0;
+    padding-block: 0.5rem;
+  }
+  .chat-composer-controls {
+    position: relative;
+    display: block;
+    border-radius: 999px;
+    border: 1px solid var(--workspace-border);
+    background: color-mix(in srgb, var(--background) 86%, #dec7a5);
+  }
+  .chat-composer-field input {
+    padding-left: 3.25rem;
+    background: transparent;
+    border: 0;
+  }
+  .chat-composer-controls > button:not(.chat-send) {
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    color: #735333;
+  }
+  .dark .chat-composer-controls > button:not(.chat-send) {
+    color: #e7c99e;
+  }
+  .chat-send {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .messenger-shell .app-view-navigation {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .messenger-shell[data-view='chat'] .app-brand > a > span {
+    display: none;
+  }
+}

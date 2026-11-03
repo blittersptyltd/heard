@@ -27,6 +27,7 @@ export function AppHeader({
   postAction,
   postHref,
   pageOptions,
+  conversationAvatar,
 }: {
   heard: HeardClient | null
   profile: OwnProfile | null
@@ -38,6 +39,7 @@ export function AppHeader({
   postAction?: ReactNode
   postHref?: string
   /** Mobile page options, displayed immediately before the profile controls. */
+  conversationAvatar?: ReactNode
   pageOptions?: PageOption[]
 }) {
   const roomsVersion = useRoomsVersion(heard)
@@ -181,6 +183,7 @@ export function AppHeader({
           {tabs && pageOptions?.length ? (
             <PageOptionsMenu key={path} options={pageOptions} />
           ) : null}
+          {conversationAvatar}
           <Link
             href={myPage}
             data-testid="profile-link"
