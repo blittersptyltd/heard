@@ -18,6 +18,7 @@ export function Avatar({
   enlarge = false,
   src: suppliedSrc,
   userId,
+  robotFallback = false,
 }: {
   heard: HeardClient | null
   mxc: string | null
@@ -27,6 +28,7 @@ export function Avatar({
    * picture comes from their Matrix profile, looked up once per user and shared.
    */
   userId?: string
+  robotFallback?: boolean
   size?: number
   enlarge?: boolean
   /** A public media URL that does not need an authenticated Matrix request. */
@@ -58,6 +60,24 @@ export function Avatar({
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- object URL from authenticated media
         <img src={url} alt="" className="h-full w-full object-cover" />
+      ) : robotFallback ? (
+        <span className="conversation-robot" aria-label="Agent">
+          <svg
+            aria-hidden="true"
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
+            <rect x="4" y="7" width="16" height="13" rx="4" />
+            <path d="M12 7V3m-2 0h4M1 12v4m22-4v4M9 16h6" />
+            <circle cx="9" cy="12" r="1" />
+            <circle cx="15" cy="12" r="1" />
+          </svg>
+        </span>
       ) : (
         initial
       )}

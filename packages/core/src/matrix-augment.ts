@@ -3,6 +3,7 @@ import 'matrix-js-sdk'
 
 declare module 'matrix-js-sdk' {
   interface AccountDataEvents {
+    [key: `au.heard.contact_name.${string}`]: { name?: string }
     'au.heard.ai_notice': { dismissed_ts?: number }
     'au.heard.connection_requests': { users?: string[] }
     'au.heard.disconnected_users': { users?: string[] }

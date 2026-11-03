@@ -49,7 +49,11 @@ function heardWith(
     userId: '@me:x',
     dms: () => rooms,
     dmPartner: (r: ReturnType<typeof room>) => r.partner,
-    matrix: { isUserIgnored: (id: string) => ignored.includes(id), chats },
+    matrix: {
+      getAccountData: () => undefined,
+      isUserIgnored: (id: string) => ignored.includes(id),
+      chats,
+    },
   } as unknown as HeardClient
 }
 

@@ -7,7 +7,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
   test(`stages, removes and sends images with text at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
-    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+      'enterkeyhint',
+      'send',
+    )
     await page.getByTestId('chat-photo-input').setInputFiles([
       { name: 'synthetic-one.png', mimeType: 'image/png', buffer: png },
       { name: 'synthetic-two.png', mimeType: 'image/png', buffer: png },
@@ -23,7 +26,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       width,
     )
     await page.screenshot({ path: `test-results/management-composer-${width}.png` })
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    if (width < 768) {
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeHidden()
+      await page.getByRole('textbox', { name: 'Message' }).press('Enter')
+    } else await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByLabel('Submitted message')).toHaveText(
       '1 images: Describe this image and read https://example.com',
     )
@@ -42,7 +48,7 @@ test('image-only submission and keyboard controls work in dark mode', async ({ p
   await remove.focus()
   await expect(remove).toBeFocused()
   await page.screenshot({ path: 'test-results/management-composer-dark.png' })
-  await page.getByRole('button', { name: 'Send', exact: true }).focus()
+  await page.getByRole('textbox', { name: 'Message' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
 })
@@ -79,4 +85,55 @@ test('shows compact counts only after attaching and rejects invalid batches with
   await input.setInputFiles(image)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(attach).toHaveAccessibleDescription(/2\/4 images/)
+})
+
+test('mobile conversation chip opens details and composer stays above the viewport bottom', async ({
+  page,
+}) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 700 })
+    await page.goto('/iframe.html?id=heard-messenger--phone-chat&viewMode=story')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden()
+    const other = page.getByRole('button', { name: 'Show Kirra Walsh details' })
+    await expect(other).toBeVisible()
+    const own = page.getByRole('link', { name: 'Your profile', exact: true })
+    const theirs = await other.boundingBox()
+    const mine = await own.boundingBox()
+    expect(theirs!.x).toBeLessThan(mine!.x)
+    const composer = await page.getByTestId('chat-composer').boundingBox()
+    expect(composer!.y + composer!.height).toBeLessThanOrEqual(700)
+    expect(composer!.y + composer!.height).toBeGreaterThan(680)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `test-results/mobile-conversation-${width}.png` })
+    await other.click()
+    await expect(page.getByTestId('profile-panel')).toBeVisible()
+    await page.getByRole('button', { name: 'Close profile', exact: true }).click()
+    await expect(page.getByTestId('profile-panel')).toBeHidden()
+  }
+})
+
+test('friendly name can be saved, reopened and failed changes preserve the previous name', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+  await page.getByLabel('Friendly name', { exact: true }).fill('Elon')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Name saved' })).toBeVisible()
+  await expect(page.getByLabel('Saved friendly name')).toHaveText('Elon')
+  await page.getByRole('button', { name: 'Toggle details' }).click()
+  await page.getByRole('button', { name: 'Toggle details' }).click()
+  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveValue('Elon')
+  await page.getByLabel('Simulate offline').check()
+  await page.getByLabel('Friendly name', { exact: true }).fill('Another name')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not save')
+  await expect(page.getByLabel('Saved friendly name')).toHaveText('Elon')
+})
+test('group conversations show a group avatar beside the viewer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-messenger--group-chip&viewMode=story')
+  await expect(page.getByRole('button', { name: 'Show Crew details' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
 })

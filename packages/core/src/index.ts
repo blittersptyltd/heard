@@ -32,3 +32,5 @@ export * from './profile-details.js'
 export * from './management-progress.js'
 
 export * from './management-messages.js'
+
+export { contactName, setContactName } from './contact-names.js'

@@ -1,4 +1,6 @@
-import type { ReactNode, Ref } from 'react'
+'use client'
+
+import { useEffect, useRef, type ReactNode, type Ref } from 'react'
 
 /**
  * Messages frame: the app header (main navigation) on top, then the conversation list beside
@@ -17,8 +19,27 @@ export function MessengerLayout({
   view: 'list' | 'chat'
   children: ReactNode
 }) {
+  const shell = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (view !== 'chat') return
+    const viewport = window.visualViewport
+    const resize = () => {
+      shell.current?.style.setProperty(
+        '--chat-viewport-height',
+        `${viewport?.height ?? innerHeight}px`,
+      )
+      shell.current?.style.setProperty('--chat-viewport-top', `${viewport?.offsetTop ?? 0}px`)
+    }
+    resize()
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('scroll', resize)
+    return () => {
+      viewport?.removeEventListener('resize', resize)
+      viewport?.removeEventListener('scroll', resize)
+    }
+  }, [view])
   return (
-    <div className="messenger-shell" data-view={view}>
+    <div ref={shell} className="messenger-shell" data-view={view}>
       <a href="#workspace-content" className="workspace-skip">
         Skip to content
       </a>

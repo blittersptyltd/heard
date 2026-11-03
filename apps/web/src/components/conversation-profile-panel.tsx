@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  contactName,
+  setContactName,
+  isAgentUserId,
   heardGroupState,
   isPersonaUserId,
   looksLikeProfileRoomOf,
@@ -186,7 +189,7 @@ export function ConversationProfilePanel({
         key={profileRoomId ?? userId}
         heard={heard}
         roomId={profileRoomId}
-        name={profile?.displayname || name}
+        name={contactName(heard.matrix, userId) || profile?.displayname || name}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
         userId={userId}
         profileHref={`/u/${encodeURIComponent(localpart(userId))}`}
@@ -194,10 +197,71 @@ export function ConversationProfilePanel({
         fallbackBio={listing?.summary}
         compactBio
       />
+      {isAgentUserId(userId) ? (
+        <ContactNameEditor key={userId} heard={heard} userId={userId} />
+      ) : null}
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />
       </div>
     </ProfilePanelFrame>
+  )
+}
+
+export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userId: string }) {
+  const [name, setName] = useState(() => contactName(heard.matrix, userId) ?? '')
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+  return (
+    <form
+      className="mt-4 space-y-2"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (saving) return
+        setSaving(true)
+        setError('')
+        setFeedback('')
+        try {
+          await setContactName(heard.matrix, userId, name)
+          setFeedback('Name saved')
+        } catch {
+          setError('Could not save the name. Please try again.')
+        } finally {
+          setSaving(false)
+        }
+      }}
+    >
+      <label className="block text-sm" htmlFor="contact-friendly-name">
+        Friendly name
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Only for you, across your devices. Leave blank to use their profile name.
+      </p>
+      <input
+        id="contact-friendly-name"
+        value={name}
+        maxLength={80}
+        disabled={saving}
+        onChange={(e) => {
+          setName(e.target.value)
+          setFeedback('')
+        }}
+        className="w-full rounded-full border border-gray-300 px-4 py-3 text-base dark:border-gray-700"
+      />
+      <button className="heard-glass-action min-h-11 px-4" disabled={saving}>
+        {saving ? 'Saving…' : 'Save name'}
+      </button>
+      {feedback ? (
+        <p role="status" className="text-sm">
+          {feedback}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
+    </form>
   )
 }
