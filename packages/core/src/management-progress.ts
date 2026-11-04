@@ -26,8 +26,8 @@ export type ManagementPhase = z.infer<typeof managementProgressSchema>['phase']
 export const MANAGEMENT_PHASE_LABELS: Record<ManagementPhase | 'stale' | 'waiting', string> = {
   preparing: 'Preparing images for Hermes…',
   waiting: 'Waiting for the local connector…',
-  received: 'Received by the local connector · sending to Hermes…',
-  queued: 'Accepted by Hermes · waiting to start…',
+  received: 'Sending to Hermes…',
+  queued: 'Queued in Hermes…',
   working: 'Hermes is working…',
   searching: 'Hermes is searching…',
   reading: 'Hermes is reading…',

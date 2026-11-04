@@ -193,3 +193,16 @@ test('HTTP gateway applies one agent-account limit across tokens and keeps sync 
     upstream.close()
   }
 })
+
+test('contact names pass with safe keys while double encoding remains blocked', () => {
+  const user = '@braddown:heardme.app'
+  const contact = '@ai.elon_management:heardme.app'
+  const path = (key: string) =>
+    `/_matrix/client/v3/user/${encodeURIComponent(user)}/account_data/${encodeURIComponent(key)}`
+  assert.equal(
+    routeRequest(path(`au.heard.contact_name.${encodeURIComponent(contact)}`), 'PUT', false),
+    'deny',
+  )
+  const safeKey = `au.heard.contact_name.v2.${Buffer.from(contact).toString('hex')}`
+  assert.equal(routeRequest(path(safeKey), 'PUT', false), 'proxy')
+})

@@ -9,6 +9,9 @@ export const HEARD_AGENT_MEMBER_KEY = 'au.heard.agent'
 export interface AgentMark {
   owner: string | null
   runtime: string | null
+  harness?: string
+  host?: string
+  model?: string
 }
 
 export function isPersonaUserId(userId: string): boolean {
@@ -32,7 +35,13 @@ export function agentMarkOf(room: Room, userId: string): AgentMark | null {
   const content = room.getMember(userId)?.events.member?.getContent()[HEARD_AGENT_MEMBER_KEY] as
     Partial<AgentMark> | undefined
   if (!content) return null
-  return { owner: content.owner ?? null, runtime: content.runtime ?? null }
+  const details: Pick<AgentMark, 'harness' | 'host' | 'model'> = {}
+  for (const key of ['harness', 'host', 'model'] as const) {
+    const value = content[key]
+    if (typeof value === 'string' && value.trim() && value.length <= 120)
+      details[key] = value.trim()
+  }
+  return { owner: content.owner ?? null, runtime: content.runtime ?? null, ...details }
 }
 
 export class AgentsNotAllowedError extends Error {

@@ -84,7 +84,7 @@ it('rejects invalid management selections before staging and names the problem',
   )
   expect(managementImageSelectionError([file('empty.png', 0)], 0)).toContain('empty.png is empty')
   expect(managementImageSelectionError([file('clip.mp4', 10, 'video/mp4')], 0)).toContain(
-    'clip.mp4: choose an image',
+    'Images only.',
   )
-  expect(managementImageSelectionError([file('new.png', 10)], 4)).toContain('already have 4')
+  expect(managementImageSelectionError([file('new.png', 10)], 4)).toContain('4 attached')
 })

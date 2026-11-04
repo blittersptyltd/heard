@@ -29,6 +29,11 @@ export function MessengerLayout({
         `${viewport?.height ?? innerHeight}px`,
       )
       shell.current?.style.setProperty('--chat-viewport-top', `${viewport?.offsetTop ?? 0}px`)
+      // iOS retains the home-indicator safe area while its keyboard already occupies that space.
+      if (shell.current)
+        shell.current.dataset.keyboard = String(
+          document.documentElement.clientHeight - (viewport?.height ?? innerHeight) > 150,
+        )
     }
     resize()
     viewport?.addEventListener('resize', resize)
@@ -57,10 +62,12 @@ export function MessengerLayout({
 /** The middle column: a conversation, or the empty "Select a conversation" state. */
 export function MessengerThread({
   header,
+  activity,
   children,
   ref,
 }: {
   header?: ReactNode
+  activity?: ReactNode
   children: ReactNode
   /** Phones: the swipe-left-for-profile gesture listens here. */
   ref?: Ref<HTMLElement>
@@ -68,6 +75,7 @@ export function MessengerThread({
   return (
     <main ref={ref} id="workspace-content" tabIndex={-1} className="messenger-thread">
       {header ? <header className="messenger-thread-header">{header}</header> : null}
+      {activity ? <div className="messenger-header-activity">{activity}</div> : null}
       <div className="messenger-thread-body">{children}</div>
     </main>
   )

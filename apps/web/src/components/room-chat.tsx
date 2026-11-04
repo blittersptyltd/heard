@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -627,7 +628,11 @@ export function RoomChat({
           )}
         />
       ) : null}
-      {management ? <ManagementActivityLive heard={heard} roomId={roomId} /> : null}
+      {management ? (
+        <div className="md:hidden">
+          <ManagementActivityLive heard={heard} roomId={roomId} />
+        </div>
+      ) : null}
       <ChatComposer
         roomId={roomId}
         text={text}
@@ -730,8 +735,19 @@ export function ChatComposer({
   /** Storybook: show the drop highlight without a real drag. */
   dragging?: boolean
 }) {
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const [selectionError, setSelectionError] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    const element = field.current
+    if (!element) return
+    const resize = () => {
+      element.style.height = '48px'
+      element.style.height = `${Math.min(128, Math.max(48, element.scrollHeight))}px`
+    }
+    resize()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [text])
   function validatedPick(files: File[], handler = onDropFiles ?? onPick) {
     const issue = imagesOnly ? managementImageSelectionError(files, attachmentCount) : null
     setSelectionError(issue)
@@ -748,6 +764,7 @@ export function ChatComposer({
           event.preventDefault()
           return
         }
+        setSelectionError(null)
         onSubmit(event)
       }}
       className={`chat-composer drop-target ${dragging || forceDragging ? 'is-dragging' : ''}`}
@@ -774,19 +791,30 @@ export function ChatComposer({
         </p>
       ) : null}
       {selectionError ? (
-        <p role="alert" className="col-span-full text-sm text-red-600 dark:text-red-400">
-          {selectionError} Nothing from this selection was added.
-        </p>
+        <div className="chat-selection-feedback">
+          <p role="alert">{selectionError}</p>
+          <button
+            type="button"
+            onClick={() => setSelectionError(null)}
+            aria-label="Dismiss attachment notice"
+          >
+            ×
+          </button>
+        </div>
       ) : null}
       <div className="chat-composer-controls">
         {/* The emoji button sits inside the field's right edge; the field pads for it. */}
         <div className="chat-composer-field relative min-w-0">
-          <input
+          <textarea
+            rows={1}
             ref={field}
             aria-label="Message"
             readOnly={imagesOnly && (sending || draftLocked)}
             value={text}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              setSelectionError(null)
+              onChange(e.target.value)
+            }}
             onPaste={(event) => {
               const images = pastedImages(event)
               if (images.length && !sending && !draftLocked) take(images)
@@ -795,13 +823,13 @@ export function ChatComposer({
             autoComplete="off"
             enterKeyHint="send"
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
                 if (!sending && (text.trim() || hasAttachments))
                   event.currentTarget.form?.requestSubmit()
               }
             }}
-            className="h-12 w-full min-w-0 rounded-full border border-gray-300 bg-white pr-12 pl-4 text-base dark:border-gray-700 dark:bg-gray-900"
+            className="block min-h-12 w-full min-w-0 resize-none rounded-3xl border border-gray-300 bg-white py-3 pr-12 pl-4 text-base leading-6 dark:border-gray-700 dark:bg-gray-900"
           />
           <EmojiPicker
             target={field}

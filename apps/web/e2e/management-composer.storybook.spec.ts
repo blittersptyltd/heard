@@ -69,10 +69,10 @@ test('shows compact counts only after attaching and rejects invalid batches with
     image,
     { name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('test') },
   ])
-  await expect(page.getByRole('alert')).toContainText('notes.pdf: choose an image')
+  await expect(page.getByRole('alert')).toContainText('Images only.')
   await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(1)
   await input.setInputFiles(Array.from({ length: 4 }, () => image))
-  await expect(page.getByRole('alert')).toContainText('already have 1')
+  await expect(page.getByRole('alert')).toContainText('1 attached')
   await input.setInputFiles({
     name: 'large.png',
     mimeType: 'image/png',
@@ -107,6 +107,15 @@ test('mobile conversation chip opens details and composer stays above the viewpo
       width,
     )
     await page.screenshot({ path: `test-results/mobile-conversation-${width}.png` })
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 420 })
+      window.visualViewport?.dispatchEvent(new Event('resize'))
+    })
+    await expect(page.locator('.messenger-shell')).toHaveAttribute('data-keyboard', 'true')
+    const keyboardComposer = await page.getByTestId('chat-composer').boundingBox()
+    expect(keyboardComposer!.y + keyboardComposer!.height).toBeLessThanOrEqual(420)
+    expect(keyboardComposer!.y + keyboardComposer!.height).toBeGreaterThan(410)
+    await page.screenshot({ path: `test-results/mobile-keyboard-${width}.png` })
     await other.click()
     await expect(page.getByTestId('profile-panel')).toBeVisible()
     await page.getByRole('button', { name: 'Close profile', exact: true }).click()
@@ -136,4 +145,83 @@ test('group conversations show a group avatar beside the viewer', async ({ page 
   await page.goto('/iframe.html?id=heard-messenger--group-chip&viewMode=story')
   await expect(page.getByRole('button', { name: 'Show Crew details' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Your profile', exact: true })).toBeVisible()
+})
+
+test('draft grows, validation is dismissible and never lingers into a text send', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 500 })
+  await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
+  const field = page.getByRole('textbox', { name: 'Message' })
+  await field.fill(
+    'A longer draft that should wrap naturally across several lines without scrolling sideways. We are heading to the race track today.',
+  )
+  expect((await field.boundingBox())!.height).toBeGreaterThan(48)
+  expect((await field.boundingBox())!.height).toBeLessThanOrEqual(128)
+  await page.getByTestId('chat-photo-input').setInputFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `image-${i}.png`,
+      mimeType: 'image/png',
+      buffer: png,
+    })),
+  )
+  await expect(page.getByRole('alert')).toHaveText('Choose up to 4 images.')
+  await page.getByRole('button', { name: 'Dismiss attachment notice' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page
+    .getByTestId('chat-photo-input')
+    .setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('test') })
+  await expect(page.getByRole('alert')).toHaveText('Images only. No documents, audio or video yet.')
+  await field.press('Enter')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(field).toHaveValue('')
+  expect((await field.boundingBox())!.height).toBe(48)
+})
+
+test('agent details show reported runtime and explicit unavailable model', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+    const details = page.getByRole('region', { name: 'Agent details' })
+    await expect(details).toContainText('Hermes')
+    await expect(details).toContainText('Ubuntu machine')
+    await expect(details).toContainText('Not reported')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/agent-details.png' })
+})
+
+test('desktop activity stays in the header and avatar ring stops without shifting messages', async ({
+  page,
+}) => {
+  for (const width of [820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
+    const avatar = page
+      .getByRole('group', { name: 'Your profile and create' })
+      .getByRole('button', { name: 'Show Kirra Walsh details' })
+    await expect(avatar).toBeVisible()
+    await expect(avatar.locator('.agent-activity-ring')).toBeVisible()
+    const status = page.getByTestId('management-activity')
+    const timeline = page.getByRole('list', { name: 'Messages', exact: true })
+    await expect(status).toBeVisible()
+    expect(
+      (await status.boundingBox())!.y + (await status.boundingBox())!.height,
+    ).toBeLessThanOrEqual((await timeline.boundingBox())!.y)
+    const before = (await timeline.boundingBox())!.y
+    await page.getByRole('button', { name: 'Toggle agent work' }).click()
+    await expect(status).toHaveCount(0)
+    await expect(avatar.locator('.agent-activity-ring')).toHaveCount(0)
+    expect((await timeline.boundingBox())!.y).toBe(before)
+    await page.getByRole('button', { name: 'Toggle agent work' }).click()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(avatar.locator('.agent-activity-ring')).toHaveCSS('animation-name', 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/desktop-agent-working.png' })
 })

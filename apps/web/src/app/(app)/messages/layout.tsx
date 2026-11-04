@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { contactName, isGroupChat, isAgentUserId } from '@heard/core'
+import { AgentActivityAvatar, useManagementActivity } from '@/components/management-activity'
 import { Avatar } from '@/components/person'
 import { GroupAvatar } from '@/components/group-avatar'
 import { AppHeader } from '@/components/app-header'
@@ -36,6 +37,7 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
       active = false
     }
   }, [heard])
+  const activity = useManagementActivity(heard, selectedId)
   const room = selectedId ? heard?.matrix.getRoom(selectedId) : null
   const group = room ? isGroupChat(room) : false
   const partner = room && heard && !group ? heard.dmPartner(room) : null
@@ -70,27 +72,37 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
                 href={`/messages/${encodeURIComponent(selectedId)}?panel=profile`}
                 aria-label={`Show ${title} details`}
               >
-                {group ? (
-                  <GroupAvatar
-                    heard={heard}
-                    mxc={room.getMxcAvatarUrl() ?? null}
-                    name={title}
-                    members={room
-                      .getJoinedMembers()
-                      .filter((m) => m.userId !== heard?.userId)
-                      .map((m) => ({ userId: m.userId, name: m.name }))}
-                    size={40}
-                  />
-                ) : (
-                  <Avatar
-                    heard={heard}
-                    mxc={member?.getMxcAvatarUrl() ?? null}
-                    name={title}
-                    userId={partner ?? undefined}
-                    robotFallback={!!partner && isAgentUserId(partner)}
-                    size={40}
-                  />
-                )}
+                <AgentActivityAvatar
+                  active={
+                    (!!activity &&
+                      !['approval', 'input', 'uncertain', 'stale', 'done'].includes(
+                        activity.phase,
+                      )) ||
+                    !!(partner && isAgentUserId(partner) && member?.typing)
+                  }
+                >
+                  {group ? (
+                    <GroupAvatar
+                      heard={heard}
+                      mxc={room.getMxcAvatarUrl() ?? null}
+                      name={title}
+                      members={room
+                        .getJoinedMembers()
+                        .filter((m) => m.userId !== heard?.userId)
+                        .map((m) => ({ userId: m.userId, name: m.name }))}
+                      size={40}
+                    />
+                  ) : (
+                    <Avatar
+                      heard={heard}
+                      mxc={member?.getMxcAvatarUrl() ?? null}
+                      name={title}
+                      userId={partner ?? undefined}
+                      robotFallback={!!partner && isAgentUserId(partner)}
+                      size={40}
+                    />
+                  )}
+                </AgentActivityAvatar>
               </Link>
             ) : undefined
           }
