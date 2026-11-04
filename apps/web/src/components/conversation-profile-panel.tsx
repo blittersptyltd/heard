@@ -226,7 +226,9 @@ export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userI
           </div>
           <button
             type="button"
-            className="heard-glass-action min-h-11 px-4"
+            className="heard-glass-action inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+            aria-label="Edit name"
+            title="Edit name"
             onClick={() => {
               setName(savedName)
               setError('')
@@ -234,7 +236,19 @@ export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userI
               setEditing(true)
             }}
           >
-            Edit name
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m16 3 5 5M4 20l4-1L21 6a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />
+            </svg>
           </button>
         </div>
         {feedback ? (

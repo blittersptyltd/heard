@@ -127,6 +127,12 @@ test('friendly name can be saved, reopened and failed changes preserve the previ
   page,
 }) => {
   await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+  const edit = page.getByRole('button', { name: 'Edit name' })
+  await expect(edit.locator('svg')).toBeVisible()
+  await expect(edit).toHaveText('')
+  const editBox = (await edit.boundingBox())!
+  expect(editBox.width).toBe(editBox.height)
+
   await expect(page.getByLabel('Friendly name', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Edit name' }).click()
   await page.getByLabel('Friendly name', { exact: true }).fill('Elon')
@@ -186,6 +192,12 @@ test('agent details show reported runtime and explicit unavailable model', async
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+    const edit = page.getByRole('button', { name: 'Edit name' })
+    await expect(edit.locator('svg')).toBeVisible()
+    await expect(edit).toHaveText('')
+    const editBox = (await edit.boundingBox())!
+    expect(editBox.width).toBe(editBox.height)
+
     const details = page.getByRole('region', { name: 'Agent details' })
     await expect(details).toContainText('Hermes')
     await expect(details).toContainText('Ubuntu machine')
@@ -432,4 +444,27 @@ test('desktop chat uses contextual profile opening without a panel toggle or com
     await expect(page.getByTestId('profile-panel')).toBeVisible()
   }
   await page.screenshot({ path: 'test-results/contextual-chat-profile.png' })
+})
+
+test('desktop message column dividers join along a common header row', async ({ page }) => {
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
+    await page.getByTestId('dm-participant').click()
+    const columns = ['.messenger-list', '.messenger-thread', '.messenger-panel']
+    const headers = ['.messenger-list-head', '.messenger-thread-header', '.messenger-panel-head']
+    const boxes = await Promise.all(headers.map((selector) => page.locator(selector).boundingBox()))
+    for (const box of boxes) {
+      expect(box!.height).toBe(64)
+      expect(box!.y).toBe(boxes[0]!.y)
+    }
+    const edges = await Promise.all(columns.map((selector) => page.locator(selector).boundingBox()))
+    expect(edges[0]!.x + edges[0]!.width).toBe(edges[1]!.x)
+    expect(edges[1]!.x + edges[1]!.width).toBe(edges[2]!.x)
+    await expect(page.getByTestId('chat-composer')).toHaveCSS('border-top-width', '0px')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `test-results/chat-grid-${width}.png` })
+  }
 })
