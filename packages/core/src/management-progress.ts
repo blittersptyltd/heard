@@ -112,8 +112,8 @@ export function managementMessageStatus(room: Room, owner: string, sourceEventId
   )
     return null
   const partner = members.find((m) => m.userId !== owner)!.userId
-  let accepted = false
-  let started = false
+  let replying = false
+  let responseStarted = false
   let finished = false
   for (const event of room.getLiveTimeline().getEvents()) {
     if (
@@ -127,13 +127,10 @@ export function managementMessageStatus(room: Room, owner: string, sourceEventId
     const parsed = managementProgressSchema.safeParse(event.getContent())
     if (!parsed.success || parsed.data.sourceEventId !== sourceEventId) continue
     const phase = parsed.data.phase
-    if (phase === 'queued') accepted = true
-    if (
-      ['working', 'searching', 'reading', 'tool', 'replying', 'approval', 'input'].includes(phase)
-    )
-      started = true
+    if (phase === 'replying') responseStarted = true
+    replying = phase === 'replying'
     if (phase === 'done') finished = true
   }
-  // Expired heartbeats still prove admission; reconnects must not regress delivery.
-  return started ? 'Read' : accepted ? 'Sent' : finished ? 'Not confirmed' : 'Sending…'
+  // Connection, queueing and tool work belong to sending, not reply generation.
+  return finished ? (responseStarted ? 'Read' : 'Not confirmed') : replying ? 'Sent' : 'Sending…'
 }

@@ -216,7 +216,7 @@ function Conversation({
           </ChatMessageRow>
           {working ? (
             active ? (
-              <ManagementTyping phase="working" elapsed={12} />
+              <ManagementTyping phase="replying" elapsed={12} />
             ) : (
               <ChatMessageRow mine={false}>Completed reply</ChatMessageRow>
             )

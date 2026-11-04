@@ -98,14 +98,14 @@ it('uses correlated Hermes admission and work acknowledgements for message deliv
     )
   expect(
     managementMessageStatus(room([source, progress('queued')]), '@owner:test', '$source'),
-  ).toBe('Sent')
+  ).toBe('Sending…')
   expect(
     managementMessageStatus(
       room([source, progress('working'), progress('reconnecting')]),
       '@owner:test',
       '$source',
     ),
-  ).toBe('Read')
+  ).toBe('Sending…')
   expect(managementMessageStatus(room([source, progress('done')]), '@owner:test', '$source')).toBe(
     'Not confirmed',
   )
@@ -120,4 +120,24 @@ it('uses correlated Hermes admission and work acknowledgements for message deliv
   expect(
     managementMessageStatus(room(undefined, '@owner:test', true), '@owner:test', '$source'),
   ).toBeNull()
+})
+
+it('shows typing delivery only during reply generation and clears it for tool work', () => {
+  expect(
+    managementMessageStatus(room([source, progress('replying')]), '@owner:test', '$source'),
+  ).toBe('Sent')
+  expect(
+    managementMessageStatus(
+      room([source, progress('replying'), progress('tool')]),
+      '@owner:test',
+      '$source',
+    ),
+  ).toBe('Sending…')
+  expect(
+    managementMessageStatus(
+      room([source, progress('replying'), progress('done')]),
+      '@owner:test',
+      '$source',
+    ),
+  ).toBe('Read')
 })
