@@ -1,3 +1,4 @@
+import { managementControls } from '../src/management-controls.js'
 import { describe, it, expect } from 'vitest'
 import type { Room } from 'matrix-js-sdk'
 import { managementProgress, managementMessageStatus } from '../src/management-progress.js'
@@ -140,4 +141,25 @@ it('shows typing delivery only during reply generation and clears it for tool wo
       '$source',
     ),
   ).toBe('Read')
+})
+
+it('accepts only fresh encrypted controls from the private partner', () => {
+  const snapshot = {
+    version: 1,
+    expiresAt: now + 45000,
+    commands: [{ name: 'status', description: 'Status' }],
+    approvals: [],
+  }
+  const valid = event('au.heard.management.controls', '@bot:test', snapshot)
+  expect(managementControls(room([valid]), '@owner:test', now)?.commands[0]?.name).toBe('status')
+  expect(managementControls(room([valid]), '@owner:test', now + 60000)).toBeNull()
+  expect(managementControls(room([valid], '@owner:test', true), '@owner:test', now)).toBeNull()
+  for (const invalid of [
+    event('au.heard.management.controls', '@other:test', snapshot),
+    event('au.heard.management.controls', '@bot:test', snapshot, '$c', false),
+  ]) {
+    expect(managementControls(room([invalid]), '@owner:test', now)).toBeNull()
+  }
+  const cleared = event('au.heard.management.controls', '@bot:test', { ...snapshot, commands: [] })
+  expect(managementControls(room([valid, cleared]), '@owner:test', now)?.commands).toEqual([])
 })

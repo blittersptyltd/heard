@@ -46,7 +46,38 @@ export type HermesImage = z.infer<typeof hermesImageSchema>
 export const MAX_CONTROL_IMAGES = 4
 export const MAX_CONTROL_IMAGE_BYTES = 5 * 1024 * 1024
 export class ControlMediaError extends Error {}
+export const hermesControlsSchema = z.object({
+  commands: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+        description: z.string().max(300),
+      }),
+    )
+    .max(300),
+  approvals: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        generation: z.number().int().nonnegative(),
+        description: z.string().max(4000),
+        choices: z.array(z.enum(['once', 'deny'])).max(2),
+      }),
+    )
+    .max(20),
+})
+export type HermesControls = z.infer<typeof hermesControlsSchema>
+export const hermesCommandResultSchema = z.object({
+  type: z.enum(['exec', 'plugin', 'send', 'skill', 'prefill', 'alias']),
+  output: z.string().max(500_000).optional(),
+  message: z.string().max(16000).optional(),
+  target: z.string().max(1000).optional(),
+})
+export type HermesCommandResult = z.infer<typeof hermesCommandResultSchema>
 export interface HermesTransport {
+  controls?(session: string): Promise<HermesControls>
+  command?(session: string, name: string, arg: string): Promise<HermesCommandResult>
+  approve?(session: string, id: string, generation: number, choice: 'once' | 'deny'): Promise<void>
   stageImage?(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage>
   close?(): void
   probe(): Promise<void>

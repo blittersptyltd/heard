@@ -6,6 +6,8 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import {
   hermesImageSchema,
+  hermesControlsSchema,
+  hermesCommandResultSchema,
   MAX_CONTROL_IMAGES,
   MAX_CONTROL_IMAGE_BYTES,
   ControlMediaError,
@@ -13,6 +15,49 @@ import {
   type HermesRun,
   type HermesTransport,
 } from './hermes-client.js'
+
+// Reviewed canonical bot handlers; the generic catalogue also contains CLI-only commands.
+// Keep this conservative until native discovery exposes execution capabilities.
+const BOT_COMMANDS = new Set([
+  'help',
+  'commands',
+  'status',
+  'context',
+  'version',
+  'whoami',
+  'title',
+])
+const commandCatalogSchema = z.object({
+  pairs: z.array(z.tuple([z.string(), z.string()])).max(2000),
+  canon: z.record(z.string(), z.string()).default({}),
+  builtins: z.array(z.string()).default([]),
+  skills: z.array(z.string()).default([]),
+})
+export function supportedBotCommands(value: unknown) {
+  const catalog = commandCatalogSchema.parse(value)
+  const builtins = new Set(catalog.builtins.map((name) => name.replace(/^\//, '')))
+  const skills = new Set(catalog.skills.map((name) => name.replace(/^\//, '')))
+  const seen = new Set<string>()
+  return catalog.pairs
+    .flatMap(([key, description]) => {
+      const name = key.replace(/^\//, '')
+      const canonical = (catalog.canon[name] ?? catalog.canon[key] ?? name).replace(/^\//, '')
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(name) || seen.has(name)) return []
+      // Built-ins win over skills in Hermes. Never misclassify a colliding skill as executable.
+      const supported =
+        BOT_COMMANDS.has(name) ||
+        (BOT_COMMANDS.has(canonical) && builtins.has(canonical)) ||
+        (skills.has(name) &&
+          !builtins.has(name) &&
+          !builtins.has(canonical) &&
+          canonical === name &&
+          !['reload-mcp', 'approve', 'deny', 'always', 'cancel'].includes(name))
+      if (!supported) return []
+      seen.add(name)
+      return [{ name, description: description.slice(0, 80) }]
+    })
+    .slice(0, 200)
+}
 
 class NativeRefusal extends Error {}
 const absolutePath = z.string().min(1).refine(isAbsolute)
@@ -23,13 +68,19 @@ export const nativeConfigSchema = z.object({
 })
 type NativeConfig = z.infer<typeof nativeConfigSchema>
 type NativeRequest = {
-  operation: 'probe' | 'session' | 'submit' | 'status' | 'image'
+  operation:
+    'probe' | 'session' | 'submit' | 'status' | 'image' | 'controls' | 'command' | 'approve'
   session?: string
   text?: string
   key?: string
   admission?: string
   data?: string
   images?: HermesImage[]
+  name?: string
+  arg?: string
+  promptId?: string
+  generation?: number
+  choice?: 'once' | 'deny'
 }
 export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 
@@ -106,6 +157,28 @@ async def run():
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
                 await attach(request['session'])
+                if op == 'controls':
+                    catalog = await client.rpc('commands.catalog', session_id=request['session'])
+                    snapshot = await client.rpc('session.resume', session_id=request['session'], omit_messages=True)
+                    attached.add(request['session'])
+                    import re
+                    command_catalog = {'pairs': catalog.get('pairs', []), 'canon': catalog.get('canon', {}), 'builtins': list(catalog.get('commands', {})), 'skills': list(catalog.get('skills', {}))}
+                    approvals = []
+                    for p in snapshot.get('prompts', []):
+                        if p.get('kind') != 'approval' or len(approvals) >= 5:
+                            continue
+                        detail = '\n'.join(str(p[k]) for k in ('description', 'command') if p.get(k)) or 'Hermes requests approval'
+                        # A truncated or structured edit request is not enough context to approve.
+                        full_review = len(detail) > 1000 or bool(p.get('edit'))
+                        approvals.append({'id': p['prompt_id'], 'generation': p['execution_generation'],
+                            'description': detail[:1000] + ('\nOpen Hermes to review the complete request.' if full_review else ''),
+                            'choices': [] if full_review else [c for c in p.get('choices', []) if c in ('once', 'deny')]})
+                    return {'catalog': command_catalog, 'approvals': approvals}
+                if op == 'command':
+                    result = await client.rpc('command.dispatch', session_id=request['session'], name=request['name'], arg=request['arg'])
+                    return {k: v for k, v in result.items() if k in ('type', 'output', 'message', 'target') and v is not None}
+                if op == 'approve':
+                    return await client.rpc('approval.respond', session_id=request['session'], execution_generation=request['generation'], prompt_id=request['promptId'], choice=request['choice'])
                 if op == 'image':
                     result = await client.rpc('image.attach_bytes', session_id=request['session'], content_base64=request['data'])
                     # Some desktop versions stage in cache/images while admission still honours
@@ -146,7 +219,7 @@ async def run():
                     try:
                         result = await dispatch(json.loads(line))
                     except Exception as exc:
-                        reasons = {'invalid_params', 'permission_denied', 'busy', 'idempotency_conflict', 'request_failed', 'invalid_attachment', 'session_busy', 'not_found', 'stale_generation', 'revision_conflict'}
+                        reasons = {'invalid_params', 'permission_denied', 'busy', 'idempotency_conflict', 'request_failed', 'invalid_attachment', 'session_busy', 'not_found', 'stale_generation', 'revision_conflict', 'unsupported_command', 'stale_prompt'}
                         result = {'error': str(exc) if str(exc) in reasons else 'native_request_failed'}
                     print(json.dumps(result), file=wire, flush=True)
             finally:
@@ -212,6 +285,8 @@ export class HermesNativeClient implements HermesTransport {
                   'not_found',
                   'stale_generation',
                   'revision_conflict',
+                  'unsupported_command',
+                  'stale_prompt',
                   'native_request_failed',
                   'native_connection_failed',
                 ])
@@ -287,6 +362,28 @@ export class HermesNativeClient implements HermesTransport {
       ...(result.progress ? { progress: result.progress } : {}),
       ...(result.output && status === 'completed' ? { output: result.output } : {}),
     }
+  }
+  async controls(session: string) {
+    const result = z
+      .object({ catalog: commandCatalogSchema, approvals: z.unknown() })
+      .parse(await this.rpc({ operation: 'controls', session }))
+    return hermesControlsSchema.parse({
+      commands: supportedBotCommands(result.catalog),
+      approvals: result.approvals,
+    })
+  }
+  async command(session: string, name: string, arg: string) {
+    if (!(await this.controls(session)).commands.some((command) => command.name === name))
+      throw new NativeRefusal('unsupported_command')
+    return hermesCommandResultSchema.parse(
+      await this.rpc({ operation: 'command', session, name, arg }),
+    )
+  }
+  async approve(session: string, promptId: string, generation: number, choice: 'once' | 'deny') {
+    z.object({
+      status: z.enum(['resolved', 'already_resolved']),
+      prompt_id: z.literal(promptId),
+    }).parse(await this.rpc({ operation: 'approve', session, promptId, generation, choice }))
   }
   async stageImage(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage> {
     if (

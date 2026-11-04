@@ -547,3 +547,17 @@ T1 monorepo scaffold
 - After Checkpoint A: T5 to T7 (web identity) and T14 to T15 (agents) can run in parallel sessions.
 - After Checkpoint B: T8/T9 (chat) and T10/T11 (posts) are independent slices.
 - T24 can run any time. T23 must be last and sequential.
+
+
+## Native connected-agent commands — BLI-1852 (4 November 2026)
+
+Approved direction: discover commands from the connected harness, dispatch through native APIs, and bind interactive approvals to the actual pending request. Keep these operations in the existing encrypted owner-only control room.
+
+Execution order: (1) inspect installed gateway contracts and ticket native gaps; (2) add validated discovery/dispatch/approval transport and durable command lane; (3) render command picker and one-time approval/decline cards; (4) verify owner/room boundaries, stale approvals, duplicate/reconnect handling and responsive UI. Never fall back to model interpretation on unsupported commands, and never retry an uncertain mutation automatically. Structured encrypted button actions keep request IDs out of displayed chat text.
+
+BLI-1853 tracks filtering discovery to supported connected-bot commands. The generic Hermes catalogue includes /reload-mcp, but it is not a bot command; catalogue membership does not establish execution capability. Do not add a reload workaround or present this as a missing bot feature. Alias/prefill directive support and permanent approval are outside this first slice. Commands that resolve to a skill/send directive enter the existing durable prompt queue. Checkpoints: read-only discovery and /status verified against installed Hermes; unit/integration fixtures; Storybook at 390/820/1440. No mutating live command tests or deployment in this task.
+
+
+BLI-1853 completion (4 November 2026): native discovery now intersects the generic catalogue with reviewed bot handlers (help, commands, status, context, version, whoami, title) and advertised skills, respecting registry collisions and normalizing slash-prefixed names. Unknown plugin/quick commands remain hidden until reviewed. Both picker discovery and direct native dispatch enforce this filter; unsupported input never falls through to a model turn. /reload-mcp directs the user to manage connections in Hermes. No reload workaround or lifecycle operation was added.
+
+Verification: 57 SDK tests and 7 core tests passed; core/SDK builds, web/SDK typechecks and targeted lint passed. Storybook checks cover commands and bound approval at 390/820/1180/1440px, with screenshots inspected. The installed native bridge reports 75 supported entries (reviewed commands plus skills); /status succeeds and /reload-mcp is refused locally. Existing Liven connection authenticated successfully and lists 22 tools, including liven_read_draft; tools.show exposes those tools for Bot Chat through lazy discovery although the initial session.info tools list omits them. No OAuth re-enrollment, mutating Liven call, live approval, private message submission, production connector restart, push or deployment was performed. Fresh-account installation/OAuth and a real encrypted approval roundtrip remain release/manual validation boundaries, not claimed as verified by these fixture tests.

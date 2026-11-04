@@ -486,3 +486,29 @@ test('chat scrollbar hides when idle without changing the timeline width', async
   await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
   expect(await timeline.evaluate((element) => element.clientWidth)).toBe(width)
 })
+
+test('native command picker and bound approval work across conversation sizes', async ({
+  page,
+}) => {
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--commands&viewMode=story')
+    const field = page.getByRole('textbox', { name: 'Message', exact: true })
+    await expect(page.getByRole('region', { name: 'Agent commands' })).toBeVisible()
+    await page.getByRole('button', { name: '/status Show session status' }).click()
+    await expect(field).toHaveValue('/status ')
+    await expect(field).toBeFocused()
+    await field.fill('/reload-mcp')
+    await expect(page.getByText('No matching commands')).toBeVisible()
+    await page.screenshot({ path: `test-results/management-commands-${width}.png` })
+    await page.getByRole('button', { name: 'Approve once' }).click()
+    await expect(page.getByLabel('Approval response')).toHaveText(
+      JSON.stringify({ id: 'prompt-1', generation: 7, choice: 'once' }),
+    )
+    await expect(page.getByRole('button', { name: 'Approve once' })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/management-commands.png' })
+})

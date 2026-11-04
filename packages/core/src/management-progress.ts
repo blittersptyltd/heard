@@ -132,5 +132,21 @@ export function managementMessageStatus(room: Room, owner: string, sourceEventId
     if (phase === 'done') finished = true
   }
   // Connection, queueing and tool work belong to sending, not reply generation.
-  return finished ? (responseStarted ? 'Read' : 'Not confirmed') : replying ? 'Sent' : 'Sending…'
+  const source = room
+    .getLiveTimeline()
+    .getEvents()
+    .find((event) => event.getId() === sourceEventId && event.getSender() === owner)
+  const command =
+    typeof source?.getContent().body === 'string' &&
+    (source.getContent().body.trimStart().startsWith('/') ||
+      Boolean(source.getContent()['au.heard.approval']))
+  return finished
+    ? responseStarted
+      ? 'Read'
+      : command
+        ? 'Sent'
+        : 'Not confirmed'
+    : replying
+      ? 'Sent'
+      : 'Sending…'
 }

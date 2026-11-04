@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import {
   contactDisplayName,
+  sendManagementApproval,
   managementMessageStatus,
   prepareManagementMessage,
   sendManagementMessage,
@@ -34,6 +35,7 @@ import {
   type Attachment,
 } from '@heard/core'
 import { useConversationScroll } from '@/components/messenger-layout'
+import { CommandApprovals, CommandPicker, useManagementControls } from './management-commands'
 import { ManagementTyping, useManagementActivity } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
@@ -276,6 +278,7 @@ export function RoomChat({
   const management =
     room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner === me
   const activity = useManagementActivity(heard, management ? roomId : null)
+  const controls = useManagementControls(heard, management ? roomId : null)
   const hasActivity = !!activity
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
@@ -671,7 +674,20 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
-        {activity ? <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} /> : null}
+        {management && controls?.approvals.length ? (
+          <li>
+            <CommandApprovals
+              key={roomId}
+              controls={controls}
+              onRespond={async (command) => {
+                await sendManagementApproval(heard.matrix, roomId, command)
+              }}
+            />
+          </li>
+        ) : null}
+        {activity && !(activity.phase === 'approval' && controls?.approvals.length) ? (
+          <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} />
+        ) : null}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
@@ -695,6 +711,9 @@ export function RoomChat({
         />
       ) : null}
       <ChatComposer
+        commands={
+          management ? <CommandPicker text={text} controls={controls} onSelect={setText} /> : null
+        }
         roomId={roomId}
         text={text}
         sending={sending}
@@ -777,6 +796,7 @@ export function ChatComposer({
   onPick,
   onDropFiles,
   linkPreview,
+  commands,
   attachments,
   hasAttachments = false,
   attachmentCount = 0,
@@ -794,6 +814,7 @@ export function ChatComposer({
   onDropFiles?: (files: File[]) => void
   /** Optional row above the field: the link card that will be sent, or its status. */
   linkPreview?: ReactNode
+  commands?: ReactNode
   attachments?: ReactNode
   hasAttachments?: boolean
   attachmentCount?: number
@@ -866,6 +887,7 @@ export function ChatComposer({
         active={dragging || forceDragging}
         label={imagesOnly ? 'Drop to attach images' : 'Drop to send photos or videos'}
       />
+      {commands}
       {linkPreview}
       {attachments}
       {imagesOnly && attachmentCount > 0 ? (
