@@ -18,7 +18,7 @@ import {
   MAX_MANAGEMENT_IMAGES,
   ManagementInputError,
   UploadTooLargeError,
-  loadOlder,
+  loadOlderMessages,
   markGroupChatRead,
   dmLikes,
   toggleDmLike,
@@ -260,6 +260,16 @@ export function RoomChat({
   const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const bottom = useRef<HTMLLIElement>(null)
+  const timeline = useRef<HTMLOListElement>(null)
+  const following = useRef(true)
+  const historyLoader = useRef<(() => Promise<void>) | null>(null)
+  const [history, setHistory] = useState({
+    loading: true,
+    hasMore: true,
+    error: false,
+    undecryptable: 0,
+  })
+
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
   const management =
@@ -274,14 +284,52 @@ export function RoomChat({
   useEffect(() => {
     const target = heard.matrix.getRoom(roomId)
     if (!target) return
-    const refresh = (): void => setMessages(roomMessages(target))
+    let cancelled = false
+    let loading = false
+    following.current = true
+    const refresh = (): void => {
+      if (cancelled) return
+      setMessages(roomMessages(target))
+      const undecryptable = target
+        .getLiveTimeline()
+        .getEvents()
+        .filter((event) => event.isDecryptionFailure()).length
+      setHistory((value) =>
+        value.undecryptable === undecryptable ? value : { ...value, undecryptable },
+      )
+    }
     refresh()
     const stop = watchRoom(heard.matrix, roomId, refresh)
-    // Joining a room does not backfill its history; fetch what was said before we arrived.
-    loadOlder(heard.matrix, target, 50)
-      .then(refresh)
-      .catch(() => undefined)
-    return stop
+    const load = async (): Promise<void> => {
+      if (loading || cancelled) return
+      loading = true
+      setHistory({ loading: true, hasMore: true, error: false, undecryptable: 0 })
+      const element = timeline.current
+      const height = element?.scrollHeight ?? 0
+      const top = element?.scrollTop ?? 0
+      const preserve = !following.current
+      try {
+        const result = await loadOlderMessages(heard.matrix, target, { cancelled: () => cancelled })
+        if (cancelled) return
+        refresh()
+        setHistory({ ...result, loading: false, error: false })
+        if (preserve)
+          requestAnimationFrame(() => {
+            if (!cancelled && element) element.scrollTop = top + element.scrollHeight - height
+          })
+      } catch {
+        if (!cancelled) setHistory((value) => ({ ...value, loading: false, error: true }))
+      } finally {
+        loading = false
+      }
+    }
+    historyLoader.current = load
+    void load()
+    return () => {
+      cancelled = true
+      historyLoader.current = null
+      stop()
+    }
   }, [heard, roomId])
 
   useEffect(() => {
@@ -336,7 +384,7 @@ export function RoomChat({
     if (target) {
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
-    } else bottom.current?.scrollIntoView({ block: 'end' })
+    } else if (following.current) bottom.current?.scrollIntoView({ block: 'end' })
   }, [messages.length, hasActivity])
 
   async function like(eventId: string): Promise<void> {
@@ -482,19 +530,38 @@ export function RoomChat({
 
   return (
     <>
-      <ol data-testid="messages" className="chat-messages">
-        <li className="conversation-introduction px-3 py-6 text-center text-sm text-muted-foreground">
-          <h1 className="mb-1 text-base font-semibold text-foreground">
-            {groupChat ? room?.name || 'Group' : partnerName || 'Conversation'}
-          </h1>
-          <p>
-            Conversation between{' '}
-            {room
-              ?.getJoinedMembers()
-              .map((member) => contactName(heard.matrix, member.userId) || member.name)
-              .join(', ') || 'you and your contact'}
-          </p>
+      <ol
+        ref={timeline}
+        data-testid="messages"
+        className="chat-messages"
+        onScroll={() => {
+          const element = timeline.current
+          if (element)
+            following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+        }}
+      >
+        <li>
+          <ChatHistoryStatus
+            {...history}
+            onLoad={() => {
+              void historyLoader.current?.()
+            }}
+          />
         </li>
+        {!history.hasMore && !history.loading && !history.error ? (
+          <li className="conversation-introduction px-3 py-6 text-center text-sm text-muted-foreground">
+            <h1 className="mb-1 text-base font-semibold text-foreground">
+              {groupChat ? room?.name || 'Group' : partnerName || 'Conversation'}
+            </h1>
+            <p>
+              Conversation between{' '}
+              {room
+                ?.getJoinedMembers()
+                .map((member) => contactName(heard.matrix, member.userId) || member.name)
+                .join(', ') || 'you and your contact'}
+            </p>
+          </li>
+        ) : null}
         {messages.map((m, index) => {
           const run = runs[index]!
           const incoming = m.sender !== me
@@ -608,7 +675,7 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
-        {activity ? <ManagementTyping phase={activity.phase} /> : null}
+        {activity ? <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} /> : null}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
@@ -734,6 +801,25 @@ export function ChatComposer({
   dragging?: boolean
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
+  const shiftEnter = useRef(false)
+  // iOS software keyboards may emit beforeinput without an Enter keydown.
+  useEffect(() => {
+    const element = field.current
+    if (!element) return
+    const beforeInput = (event: InputEvent) => {
+      if (
+        !['insertLineBreak', 'insertParagraph'].includes(event.inputType) ||
+        event.isComposing ||
+        shiftEnter.current
+      )
+        return
+      event.preventDefault()
+      if (!sending && (text.trim() || hasAttachments)) element.form?.requestSubmit()
+    }
+    element.addEventListener('beforeinput', beforeInput)
+    return () => element.removeEventListener('beforeinput', beforeInput)
+  }, [sending, text, hasAttachments])
+
   const [selectionError, setSelectionError] = useState<string | null>(null)
   useLayoutEffect(() => {
     const element = field.current
@@ -820,7 +906,14 @@ export function ChatComposer({
             placeholder="Message"
             autoComplete="off"
             enterKeyHint="send"
+            onKeyUp={() => {
+              shiftEnter.current = false
+            }}
+            onBlur={() => {
+              shiftEnter.current = false
+            }}
             onKeyDown={(event) => {
+              shiftEnter.current = event.key === 'Enter' && event.shiftKey
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
                 if (!sending && (text.trim() || hasAttachments))
@@ -1004,5 +1097,45 @@ function StagedImage({ file }: { file: File }) {
       alt={file.name || 'Attached image'}
       className="h-24 w-24 rounded-xl object-cover"
     />
+  )
+}
+
+/** Explicit history recovery controls, shared with responsive examples. */
+export function ChatHistoryStatus({
+  loading,
+  hasMore,
+  error,
+  undecryptable,
+  onLoad,
+}: {
+  loading: boolean
+  hasMore: boolean
+  error: boolean
+  undecryptable: number
+  onLoad: () => void
+}) {
+  return (
+    <div className="px-3 py-2 text-center text-sm text-muted-foreground" data-testid="chat-history">
+      {loading ? (
+        <p role="status">Loading earlier messages…</p>
+      ) : error ? (
+        <p role="alert">
+          Could not load earlier messages.{' '}
+          <button className="min-h-11 underline" onClick={onLoad}>
+            Retry
+          </button>
+        </p>
+      ) : hasMore ? (
+        <button className="min-h-11 underline" onClick={onLoad}>
+          Load earlier messages
+        </button>
+      ) : null}
+      {undecryptable > 0 ? (
+        <p role="status">
+          Some earlier messages cannot be decrypted on this device yet. Check device recovery in
+          Settings.
+        </p>
+      ) : null}
+    </div>
   )
 }

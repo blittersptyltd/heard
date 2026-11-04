@@ -2727,13 +2727,28 @@ body {
   }
 }
 
-.agent-activity-time {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: inherit;
+.typing-chip {
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 0.65rem 0.8rem;
+}
+.typing-dot {
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot {
+    animation: none;
+  }
 }
