@@ -1,4 +1,4 @@
-import type { HeardClient } from '@heard/core'
+import type { HeardClient, ManagementPhase } from '@heard/core'
 import { ContactNameEditor } from './conversation-profile-panel'
 import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
@@ -15,7 +15,7 @@ import {
   MessengerPanel,
   MessengerThread,
 } from './messenger-layout'
-import { AgentActivityAvatar, ManagementReplyBubble } from './management-activity'
+import { AgentActivityAvatar, ManagementTyping } from './management-activity'
 import { Avatar } from './person'
 import { ProfileSummary } from './profile-about'
 import { ChatComposer, ChatMessageRow } from './room-chat'
@@ -238,7 +238,7 @@ function Conversation({
           </ChatMessageRow>
           {working ? (
             active ? (
-              <ManagementReplyBubble phase="working" />
+              <ManagementTyping phase="working" />
             ) : (
               <ChatMessageRow mine={false}>Completed reply</ChatMessageRow>
             )
@@ -400,4 +400,43 @@ export const GroupChip: Story = {
 
 export const AgentWorking: Story = {
   render: () => <Conversation view="chat" panel={false} working />,
+}
+
+export const AgentActivityPhases: Story = {
+  render: () => <ActivityPhasesPreview />,
+}
+
+function ActivityPhasesPreview() {
+  const [phase, setPhase] = useState<ManagementPhase | 'stale' | 'waiting'>('working')
+  return (
+    <div className="p-4">
+      <label>
+        Activity phase
+        <select value={phase} onChange={(event) => setPhase(event.target.value as typeof phase)}>
+          {[
+            'preparing',
+            'waiting',
+            'received',
+            'queued',
+            'working',
+            'searching',
+            'reading',
+            'tool',
+            'replying',
+            'approval',
+            'input',
+            'uncertain',
+            'stale',
+            'reconnecting',
+            'done',
+          ].map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+      </label>
+      <ol aria-label="Messages">
+        <ManagementTyping phase={phase} />
+      </ol>
+    </div>
+  )
 }

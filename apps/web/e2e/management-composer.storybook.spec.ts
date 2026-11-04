@@ -208,12 +208,12 @@ test('activity lives in the avatar and conversation without a separate status ro
       .getByRole('button', { name: 'Show Kirra Walsh details' })
     await expect(avatar).toBeVisible()
     await expect(avatar.locator('.agent-activity-ring')).toBeVisible()
-    const status = page.getByTestId('management-reply-bubble')
+    const status = page.getByTestId('management-typing')
     const timeline = page.getByRole('list', { name: 'Messages', exact: true })
     await expect(status).toBeVisible()
     await expect(page.getByTestId('management-activity')).toHaveCount(0)
     await expect(avatar.getByLabel('12 seconds elapsed')).toBeVisible()
-    expect(await timeline.locator('[data-testid="management-reply-bubble"]').count()).toBe(1)
+    expect(await timeline.locator('[data-testid="management-typing"]').count()).toBe(1)
     const before = (await timeline.boundingBox())!.y
     await page.getByRole('button', { name: 'Toggle agent work' }).click()
     await expect(status).toHaveCount(0)
@@ -237,7 +237,7 @@ test('mobile activity stays inside the avatar and timeline', async ({ page }) =>
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
     await expect(page.getByLabel('12 seconds elapsed')).toBeVisible()
-    await expect(page.getByTestId('management-reply-bubble')).toBeVisible()
+    await expect(page.getByTestId('management-typing')).toBeVisible()
     await expect(page.getByTestId('management-activity')).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -245,4 +245,38 @@ test('mobile activity stays inside the avatar and timeline', async ({ page }) =>
     )
   }
   await page.screenshot({ path: 'test-results/mobile-agent-timer.png' })
+})
+
+test('ordinary phases share typing while actionable states remain explicit', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
+  const phase = page.getByRole('combobox', { name: 'Activity phase' })
+  const indicator = page.getByTestId('management-typing')
+  for (const value of [
+    'preparing',
+    'waiting',
+    'received',
+    'queued',
+    'working',
+    'searching',
+    'reading',
+    'tool',
+    'replying',
+  ]) {
+    await phase.selectOption(value)
+    await expect(indicator).toHaveText('Typing')
+    await expect(indicator.getByLabel('Typing')).toBeVisible()
+  }
+  for (const [value, text] of [
+    ['approval', 'Waiting for approval'],
+    ['input', 'Waiting for your input'],
+    ['uncertain', 'Execution status is uncertain'],
+    ['stale', 'No recent update'],
+    ['reconnecting', 'Reconnecting to Hermes'],
+  ]) {
+    await phase.selectOption(value!)
+    await expect(indicator).toContainText(text!)
+    await expect(indicator.getByLabel('Typing')).toHaveCount(0)
+  }
+  await phase.selectOption('done')
+  await expect(indicator).toHaveCount(0)
 })

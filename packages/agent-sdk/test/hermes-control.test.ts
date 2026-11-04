@@ -135,7 +135,7 @@ it('resumes a known run after restart without submitting again', async () => {
   await c.tick()
   await x.make().tick()
   expect(x.hermes.submit).toHaveBeenCalledOnce()
-  expect(x.room.send).toHaveBeenCalledWith('Working in Hermes.', expect.any(String))
+  expect(x.room.send).not.toHaveBeenCalledWith('Working in Hermes.', expect.any(String))
   expect(x.room.send).toHaveBeenCalledWith('Done.', expect.any(String))
 })
 it('retains messages arriving while a result is being sent', async () => {
@@ -375,13 +375,13 @@ it('refuses ordinary social SDK startup against reserved management storage', ()
   }
 })
 
-it('maps started to working rather than queued', async () => {
+it('does not post generic status when transient feedback is unavailable', async () => {
   const x = setup()
   x.hermes.status.mockResolvedValue({ run_id: 'r1', status: 'started' })
   const c = x.make()
   c.accept(message)
   await c.tick()
-  expect(x.room.send).toHaveBeenCalledWith('Working in Hermes.', expect.any(String))
+  expect(x.room.send).not.toHaveBeenCalledWith('Working in Hermes.', expect.any(String))
 })
 
 it('uses one transient feedback stream, renews it, and clears it after the reply', async () => {
