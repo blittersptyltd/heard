@@ -231,6 +231,7 @@ export class HermesControl {
           job.runId = run.run_id
           job.state = 'running'
           this.save(job)
+          await this.feedback(job, run.progress === 'uncertain' ? 'uncertain' : 'queued')
         }
       }
       if (job.state === 'running') {
@@ -240,6 +241,7 @@ export class HermesControl {
           await this.feedback(job, phase)
           return
         }
+        if (run.status === 'completed') await this.feedback(job, 'replying')
         job.output =
           run.status === 'completed'
             ? run.output?.trim() || 'Completed in Hermes.'

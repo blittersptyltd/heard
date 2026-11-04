@@ -92,7 +92,7 @@ export function ManagementTyping({
   phase: ManagementPhase | 'stale' | 'waiting'
   elapsed?: number
 }) {
-  if (phase === 'done') return null
+  if (['done', 'waiting', 'received', 'preparing', 'queued'].includes(phase)) return null
   const attention = ['approval', 'input', 'uncertain', 'stale', 'reconnecting'].includes(phase)
   return (
     <li className="flex justify-start px-3 py-2" data-testid="management-typing">

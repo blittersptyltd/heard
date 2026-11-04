@@ -33,4 +33,4 @@ export * from './management-progress.js'
 
 export * from './management-messages.js'
 
-export { contactName, setContactName } from './contact-names.js'
+export { contactName, contactDisplayName, setContactName } from './contact-names.js'

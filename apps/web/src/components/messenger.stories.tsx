@@ -159,7 +159,7 @@ function Conversation({
               onClick={() => setOpen(true)}
             >
               <AgentActivityAvatar active={active}>
-                <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
+                <Avatar heard={null} mxc={null} name="Kirra Walsh" size={40} />
               </AgentActivityAvatar>
             </button>
           }

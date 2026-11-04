@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  contactName,
+  contactDisplayName,
   aiNoticeDismissed,
   dismissAiNotice,
   groupMembers,
@@ -85,7 +85,9 @@ function Conversation() {
   const title = chat
     ? room?.name || 'Group'
     : partner
-      ? (heard ? contactName(heard.matrix, partner) : null) || member?.name || partner
+      ? heard
+        ? contactDisplayName(heard.matrix, partner, member?.name)
+        : member?.name || partner
       : 'Conversation'
   const members = chat && room ? groupMembers(room) : []
   const others = members.filter((m) => m.userId !== heard?.userId)

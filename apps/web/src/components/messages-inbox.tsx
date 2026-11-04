@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import {
-  contactName,
+  contactDisplayName,
   acceptGroupChat,
   groupChats,
   inviterOf,
@@ -68,7 +68,9 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       const item: ConversationItem = {
         id: room.roomId,
         unreadCount: unreadDmRoomCount(heard.matrix, room),
-        name: (partner ? contactName(heard.matrix, partner) : null) ?? member?.name ?? partner,
+        name: partner
+          ? contactDisplayName(heard.matrix, partner, member?.name)
+          : member?.name || 'Conversation',
         userId: partner || undefined,
         avatarMxc: member?.getMxcAvatarUrl() ?? null,
         preview: last?.body ?? 'Say hello',

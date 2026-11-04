@@ -16,6 +16,28 @@ export function contactName(client: MatrixClient, userId: string): string | null
   return result.success && result.data ? result.data : null
 }
 
+/** Keep real profile names; humanise only technical agent handles. */
+export function contactDisplayName(
+  client: MatrixClient,
+  userId: string,
+  profileName?: string | null,
+): string {
+  const saved = contactName(client, userId)
+  if (saved) return saved
+  const handle = userId.replace(/^@/, '').split(':')[0] ?? userId
+  const profile = profileName?.trim()
+  if (profile && profile !== userId && profile.replace(/^@/, '') !== handle) return profile
+  if (!/^(ai|agent)\./.test(handle)) return profile || userId
+  const slug = handle.startsWith('agent.') ? handle.split('.').slice(2).join('.') : handle.slice(3)
+  const friendly = slug
+    .replace(/(?:[._-]management)$/, '')
+    .replace(/[._-]+/g, ' ')
+    .trim()
+  return friendly
+    ? friendly.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase())
+    : profile || userId
+}
+
 export async function setContactName(
   client: MatrixClient,
   userId: string,
