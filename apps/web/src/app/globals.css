@@ -2751,3 +2751,39 @@ body {
     animation: none;
   }
 }
+
+/* Desktop messages share one continuous header row and column boundaries. */
+@media (min-width: 1200px) {
+  .messenger-grid {
+    gap: 0;
+    border-top: 1px solid var(--workspace-border);
+  }
+  .messenger-list {
+    padding-right: 0;
+  }
+  .messenger-list-inner {
+    padding-top: 0;
+  }
+  .messenger-list-head,
+  .messenger-thread-header,
+  .messenger-panel-head {
+    height: 4rem;
+    min-height: 4rem;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--workspace-border);
+  }
+  .messenger-list-inner > :not(.messenger-list-head) {
+    margin-inline: 1rem;
+  }
+  .messenger-thread-body {
+    padding-inline: 1rem;
+  }
+  .messenger-panel {
+    padding: 0 0 1rem;
+  }
+  .messenger-panel-inner > :not(.messenger-panel-head) {
+    margin-inline: 1rem;
+  }
+}
