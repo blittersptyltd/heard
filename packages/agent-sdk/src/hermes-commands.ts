@@ -1,0 +1,167 @@
+import { z } from 'zod'
+import { createHash } from 'node:crypto'
+import type { LocalStore } from './local-store.js'
+import { hermesControlsSchema, type HermesTransport, type HermesControls } from './hermes-client.js'
+import type { ControlConfig, ControlMessage, ControlRoom } from './hermes-control.js'
+
+type CommandJob = {
+  message: ControlMessage
+  state: 'queued' | 'started' | 'finished'
+  output?: string
+  prompt?: string
+}
+/** Separate lane: an approval can release a running turn instead of waiting behind it. */
+export class HermesCommands {
+  private prefix: string
+  private nextRefresh = 0
+  constructor(
+    private store: LocalStore,
+    private config: ControlConfig,
+    private hermes: HermesTransport,
+    private room: ControlRoom,
+    private publish: (controls: HermesControls) => Promise<void>,
+    private enqueue: (message: ControlMessage) => void,
+    private now = Date.now,
+  ) {
+    this.prefix = `hermes_commands:${createHash('sha256').update(JSON.stringify(config)).digest('hex')}:`
+  }
+  accept(message: ControlMessage): boolean {
+    if (message.approval === undefined && !message.body.trimStart().startsWith('/')) return false
+    if (
+      message.roomId !== this.config.roomId ||
+      message.sender !== this.config.ownerUserId ||
+      message.ts < this.config.activatedAt ||
+      message.body.length > 16000
+    )
+      return true
+    const key = this.prefix + createHash('sha256').update(message.eventId).digest('hex')
+    if (this.store.get(key)) return true
+    this.store.transaction(() => {
+      this.store.set(key, { message, state: 'queued' } satisfies CommandJob)
+      this.store.set(this.prefix + 'queue', [
+        ...(this.store.get<string[]>(this.prefix + 'queue') ?? []),
+        key,
+      ])
+    })
+    return true
+  }
+  refresh() {
+    this.nextRefresh = 0
+  }
+  async tick() {
+    const key = this.store.get<string[]>(this.prefix + 'queue')?.[0]
+    if (!key && this.now() < this.nextRefresh) return
+    if (!(await this.room.authorised())) return
+    if (!key) {
+      // The deadline also backs off unavailable command APIs without delaying ordinary chat.
+      this.nextRefresh = this.now() + 15_000
+      if (this.hermes.controls) {
+        const controls = hermesControlsSchema.parse(
+          await this.hermes.controls(this.config.sessionId),
+        )
+        if (await this.room.authorised()) await this.publish(controls)
+      }
+      return
+    }
+    const job = this.store.get<CommandJob>(key)!
+    if (job.state === 'started') {
+      job.state = 'finished'
+      job.output =
+        'Command outcome is uncertain. Check Hermes before trying again; Heard will not repeat it automatically.'
+    }
+    if (job.state === 'queued') {
+      const action = z
+        .object({
+          id: z.string().min(1).max(200),
+          generation: z.number().int().nonnegative(),
+          choice: z.enum(['once', 'deny']),
+        })
+        .safeParse(job.message.approval)
+      const commandText =
+        job.message.approval !== undefined
+          ? action.success
+            ? `/approve ${action.data.generation} ${encodeURIComponent(action.data.id)} ${action.data.choice}`
+            : '/approve'
+          : job.message.body.trim()
+      const parts = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(commandText)
+      job.state = 'started'
+      this.store.set(key, job) // Claim before any native mutation; no blind replay after restart.
+      try {
+        if (job.message.imageCount || job.message.unsupportedMedia) {
+          job.output = 'Send slash commands without attachments.'
+        } else if (!parts || !this.hermes.command || !this.hermes.controls) {
+          job.output = 'Slash commands are unavailable on this connector.'
+        } else {
+          const name = parts[1]!
+          const arg = parts[2] ?? ''
+          const controls = hermesControlsSchema.parse(
+            await this.hermes.controls(this.config.sessionId),
+          )
+          if (!(await this.room.authorised())) return
+          if (name === 'approve' || name === 'deny' || name === 'always' || name === 'cancel') {
+            const match = /^(\d+) ([^ ]+) (once|deny)$/.exec(arg)
+            const pending =
+              match &&
+              controls.approvals.find(
+                (p) =>
+                  p.id === decodeURIComponent(match[2]!) &&
+                  p.generation === Number(match[1]) &&
+                  p.choices.includes(match[3] as 'once' | 'deny'),
+              )
+            if (name !== 'approve' || !pending || !match || !this.hermes.approve) {
+              job.output =
+                'Use the buttons on the current approval request. This command did not approve or cancel anything.'
+            } else {
+              await this.hermes.approve(
+                this.config.sessionId,
+                pending.id,
+                pending.generation,
+                match[3] as 'once' | 'deny',
+              )
+              job.output = match[3] === 'once' ? 'Approval sent to Hermes.' : 'Request declined.'
+            }
+          } else if (!controls.commands.some((c) => c.name === name)) {
+            job.output = `/${name} is not supported by this connected Hermes bot. It was not sent to the model.`
+            if (name === 'reload-mcp') job.output += ' Manage MCP connections in Hermes.'
+          } else {
+            const result = await this.hermes.command(this.config.sessionId, name, arg)
+            if (result.type === 'send' || result.type === 'skill') {
+              if (!result.message) throw new Error('invalid_directive')
+              job.prompt = result.message
+              job.output = `/${name} accepted by Hermes.`
+            } else if (result.type === 'prefill' || result.type === 'alias') {
+              job.output =
+                'This command requires an interactive Hermes client. Open Hermes to continue.'
+            } else {
+              job.output = result.output?.trim() || `/${name} completed.`
+            }
+          }
+        }
+      } catch (error) {
+        job.output =
+          error instanceof Error && error.message === 'unsupported_command'
+            ? 'This Hermes gateway does not support that command. Run it in Hermes directly; it was not sent to the model.'
+            : 'Command did not return a confirmed result. Check Hermes before retrying; Heard will not repeat it automatically.'
+      }
+      job.state = 'finished'
+      this.store.set(key, job)
+    }
+    if (!(await this.room.authorised())) return
+    if (job.prompt) this.enqueue({ ...job.message, eventId: job.message.eventId, body: job.prompt })
+    for (const [index, chunk] of (job.output ?? 'Command finished.')
+      .match(/[\s\S]{1,8000}/g)!
+      .entries()) {
+      if (!(await this.room.authorised())) return
+      await this.room.send(chunk, `${key}:result:${index}`)
+    }
+    await this.room.feedback?.(job.prompt ? 'queued' : 'done', job.message.eventId)
+    this.store.transaction(() => {
+      this.store.set(key, { state: 'finished' })
+      this.store.set(
+        this.prefix + 'queue',
+        (this.store.get<string[]>(this.prefix + 'queue') ?? []).filter((k) => k !== key),
+      )
+    })
+    this.nextRefresh = 0
+  }
+}

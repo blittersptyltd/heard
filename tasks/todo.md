@@ -64,3 +64,9 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] T23 Deploy: live at heardme.app and verified from Brad's iPhone 2026-09-20; backups and image pin waived while prototyping (Brad's call)
 - [x] T24 Licence and public repo docs
 - [ ] Checkpoint E: family and friends invited (in-app invites shipped 2026-09-20; Brad invites people from Home)
+
+
+## Native agent commands
+
+- [x] BLI-1852: native command discovery/dispatch, durable command lane and bound one-time approval UI (implemented locally; release pending).
+- [x] BLI-1853: filter discovery to reviewed native commands and session-advertised skills; reject unsupported commands before dispatch. Verified existing Liven OAuth connection and 22 session-discoverable tools. Local implementation; release pending.

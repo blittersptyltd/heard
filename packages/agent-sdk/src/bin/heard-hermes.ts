@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { HermesCommands } from '../hermes-commands.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -73,6 +74,7 @@ async function main() {
         .regex(/^@[^:]+:.+$/)
         .optional()
         .parse(process.env['HEARD_SOCIAL_USER_ID'])
+    const commands: { current?: HermesCommands } = {}
     const control: { current?: HermesControl } = {}
     agent = new HeardAgent({
       ...saved,
@@ -108,6 +110,7 @@ async function main() {
               roomId: existing.roomId,
               async onMessage(message) {
                 if (!control.current) throw new Error('Management journal not ready.')
+                if (commands.current?.accept(message)) return
                 control.current.accept(message)
                 await control.current.acknowledge(message)
               },
@@ -188,7 +191,7 @@ async function main() {
       throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
     const connectedAgent = agent
     let typingActive = false
-    control.current = new HermesControl(agent.activity.store, config, hermes, {
+    const controlRoom = {
       async authorised() {
         try {
           return (
@@ -202,7 +205,7 @@ async function main() {
           return false
         }
       },
-      async readImage(eventId, index) {
+      async readImage(eventId: string, index: number) {
         const image = await connectedAgent.readImage(
           config.roomId,
           eventId,
@@ -214,7 +217,8 @@ async function main() {
           throw new ControlMediaError('An image exceeds 5 MB. Resize it and send again.')
         return image
       },
-      async feedback(phase, sourceEventId) {
+      async feedback(phase: import('../hermes-control.js').ControlPhase, sourceEventId: string) {
+        if (phase === 'approval') commands.current?.refresh()
         await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.progress', {
           version: 1,
           'm.relates_to': { rel_type: 'au.heard.feedback' },
@@ -231,10 +235,25 @@ async function main() {
         if (phase === 'replying')
           await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)
       },
-      async send(body, actionId) {
+      async send(body: string, actionId: string) {
         return connectedAgent.sendText(config.roomId, body, actionId)
       },
-    })
+    }
+    control.current = new HermesControl(agent.activity.store, config, hermes, controlRoom)
+    commands.current = new HermesCommands(
+      agent.activity.store,
+      config,
+      hermes,
+      controlRoom,
+      async (snapshot) => {
+        await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.controls', {
+          version: 1,
+          ...snapshot,
+          expiresAt: Date.now() + 60_000,
+        })
+      },
+      (message) => control.current!.accept(message),
+    )
     await agent.start()
     const stop = () => {
       stopping = true
@@ -248,6 +267,11 @@ async function main() {
       while (!stopping) {
         try {
           await control.current.tick()
+          try {
+            await commands.current?.tick()
+          } catch {
+            // Capability discovery failing must never prevent regular chat processing.
+          }
         } catch {
           console.error(
             'Management connection unavailable; queued work retained. Check Hermes and room permissions.',

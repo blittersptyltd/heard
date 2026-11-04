@@ -29,6 +29,7 @@ export interface ControlMessage {
   body: string
   ts: number
   imageCount?: number
+  approval?: unknown
   unsupportedMedia?: boolean
 }
 export type ControlPhase =

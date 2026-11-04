@@ -34,3 +34,5 @@ export * from './management-progress.js'
 export * from './management-messages.js'
 
 export { contactName, contactDisplayName, setContactName } from './contact-names.js'
+
+export * from './management-controls.js'

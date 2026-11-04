@@ -1,3 +1,4 @@
+import { CommandPicker, CommandApprovals } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
 import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
@@ -472,3 +473,45 @@ function HistoryArrivalPreview() {
     </div>
   )
 }
+
+function CommandsFixture() {
+  const [text, setText] = useState('/')
+  const [response, setResponse] = useState('')
+  const controls = {
+    version: 1 as const,
+    expiresAt: NOW + 60000,
+    commands: [
+      { name: 'status', description: 'Show session status' },
+      { name: 'help', description: 'Command help' },
+    ],
+    approvals: [
+      {
+        id: 'prompt-1',
+        generation: 7,
+        description: 'Allow this operation?',
+        choices: ['once', 'deny'] as ('once' | 'deny')[],
+      },
+    ],
+  }
+  return (
+    <div className="mx-auto max-w-lg p-3">
+      <CommandApprovals
+        controls={controls}
+        onRespond={async (value) => {
+          setResponse(JSON.stringify(value))
+        }}
+      />
+      <ChatComposer
+        roomId="commands"
+        text={text}
+        sending={false}
+        onChange={setText}
+        onSubmit={(e) => e.preventDefault()}
+        onPick={() => {}}
+        commands={<CommandPicker text={text} controls={controls} onSelect={setText} />}
+      />
+      <output aria-label="Approval response">{response}</output>
+    </div>
+  )
+}
+export const Commands: Story = { render: () => <CommandsFixture /> }

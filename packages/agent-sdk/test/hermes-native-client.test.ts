@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HermesNativeClient } from '../src/hermes-native-client.js'
+import { HermesNativeClient, supportedBotCommands } from '../src/hermes-native-client.js'
 
 const config = { python: '/test/python', source: '/test/source', home: '/test/home' }
 const receipt = { admission_id: 'admission', session: 'bot', status: 'queued', outcome: null }
@@ -96,4 +96,68 @@ it('rejects oversized or unsupported native image payloads before RPC', async ()
   ] as const)
     await expect(client.stageImage('bot', bytes, mime)).rejects.toThrow('Use PNG')
   expect(rpc).not.toHaveBeenCalled()
+})
+
+it('uses canonical command and generation-fenced approval RPCs', async () => {
+  const rpc = vi
+    .fn()
+    .mockResolvedValue({ catalog: { pairs: [['status', 'Session status']] }, approvals: [] })
+  const client = new HermesNativeClient(config, rpc)
+  await client.controls('bot')
+  expect(rpc).toHaveBeenLastCalledWith({ operation: 'controls', session: 'bot' })
+  rpc
+    .mockResolvedValueOnce({ catalog: { pairs: [['status', 'Session status']] }, approvals: [] })
+    .mockResolvedValueOnce({ type: 'exec', output: 'Idle' })
+  expect(await client.command('bot', 'status', '')).toEqual({ type: 'exec', output: 'Idle' })
+  rpc.mockResolvedValue({ status: 'resolved', prompt_id: 'p1' })
+  await client.approve('bot', 'p1', 3, 'once')
+  expect(rpc).toHaveBeenLastCalledWith({
+    operation: 'approve',
+    session: 'bot',
+    promptId: 'p1',
+    generation: 3,
+    choice: 'once',
+  })
+  rpc.mockResolvedValue({ status: 'resolved', prompt_id: 'wrong' })
+  await expect(client.approve('bot', 'p1', 3, 'once')).rejects.toThrow()
+})
+
+it('filters the generic catalogue without confusing built-ins, aliases and skills', () => {
+  expect(
+    supportedBotCommands({
+      pairs: [
+        ['/status', 'Status'],
+        ['status', 'Duplicate'],
+        ['s', 'Alias'],
+        ['reload-mcp', 'Reload'],
+        ['model', 'Model'],
+        ['liven-setup', 'Skill'],
+        ['plugin', 'Unknown plugin'],
+        ['approve', 'Approve'],
+        ['bad name', 'Invalid'],
+      ],
+      canon: { s: 'status' },
+      builtins: ['status', 'reload-mcp', 'model', 'approve'],
+      skills: ['/liven-setup', '/reload-mcp', '/model', '/approve'],
+    }),
+  ).toEqual([
+    { name: 'status', description: 'Status' },
+    { name: 's', description: 'Alias' },
+    { name: 'liven-setup', description: 'Skill' },
+  ])
+})
+it('rejects unsupported direct calls before native dispatch even if the generic catalogue lists them', async () => {
+  const rpc = vi.fn().mockResolvedValue({
+    catalog: { pairs: [['reload-mcp', 'Reload MCP']], skills: ['reload-mcp'] },
+    approvals: [],
+  })
+  const client = new HermesNativeClient(config, rpc)
+  expect((await client.controls('bot')).commands).toEqual([])
+  await expect(client.command('bot', 'reload-mcp', '')).rejects.toThrow('unsupported_command')
+  expect(rpc.mock.calls.every(([request]) => request.operation === 'controls')).toBe(true)
+})
+it('fails closed if discovery is malformed or missing', async () => {
+  const rpc = vi.fn().mockResolvedValue({ commands: [{ name: 'status' }], approvals: [] })
+  await expect(new HermesNativeClient(config, rpc).command('bot', 'status', '')).rejects.toThrow()
+  expect(rpc).toHaveBeenCalledTimes(1)
 })
