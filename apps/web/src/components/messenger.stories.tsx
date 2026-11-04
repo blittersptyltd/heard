@@ -2,7 +2,7 @@ import type { HeardClient, ManagementPhase } from '@heard/core'
 import { ContactNameEditor } from './conversation-profile-panel'
 import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ProvenanceText, AgentDetails } from './agent-badge'
 import { ConversationList, type ConversationItem } from './conversation-list'
@@ -10,6 +10,7 @@ import { AgentInterests, ProfilePanelFrame } from './conversation-profile-panel'
 import { DmParticipantHeading } from './dm-participant-heading'
 import { NewMessageMenu } from './new-message-menu'
 import {
+  useConversationScroll,
   MessengerEmpty,
   MessengerLayout,
   MessengerPanel,
@@ -471,6 +472,47 @@ function HistoryRecoveryPreview() {
       <ol>
         <ChatMessageRow mine={false}>Latest reply remains visible</ChatMessageRow>
       </ol>
+    </div>
+  )
+}
+
+export const HistoryArrival: Story = { render: () => <HistoryArrivalPreview /> }
+
+function HistoryArrivalPreview() {
+  const [room, setRoom] = useState('first')
+  const [count, setCount] = useState(1)
+  const { timeline } = useConversationScroll(room)
+  useEffect(() => {
+    const first = setTimeout(() => setCount(10), 50)
+    const second = setTimeout(() => setCount(25), 150)
+    return () => {
+      clearTimeout(first)
+      clearTimeout(second)
+    }
+  }, [])
+  return (
+    <div>
+      <button onClick={() => setCount((value) => value + 1)}>Receive message</button>
+      <button onClick={() => setRoom((value) => (value === 'first' ? 'second' : 'first'))}>
+        Switch conversation
+      </button>
+      <ol
+        ref={timeline}
+        aria-label="Messages"
+        className="chat-messages"
+        style={{ height: 400, flex: 'none' }}
+      >
+        {Array.from({ length: count }, (_, index) => (
+          <li
+            key={index}
+            style={{ minHeight: 80 }}
+            data-testid={index === 0 ? 'delayed-media' : undefined}
+          >
+            Message {index + 1}
+          </li>
+        ))}
+      </ol>
+      <span data-testid="history-count">{count}</span>
     </div>
   )
 }

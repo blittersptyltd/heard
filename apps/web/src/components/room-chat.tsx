@@ -32,6 +32,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
+import { useConversationScroll } from '@/components/messenger-layout'
 import { ManagementTyping, useManagementActivity } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
@@ -260,8 +261,7 @@ export function RoomChat({
   const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const bottom = useRef<HTMLLIElement>(null)
-  const timeline = useRef<HTMLOListElement>(null)
-  const following = useRef(true)
+  const { timeline, following } = useConversationScroll(roomId)
   const historyLoader = useRef<(() => Promise<void>) | null>(null)
   const [history, setHistory] = useState({
     loading: true,
@@ -286,7 +286,6 @@ export function RoomChat({
     if (!target) return
     let cancelled = false
     let loading = false
-    following.current = true
     const refresh = (): void => {
       if (cancelled) return
       setMessages(roomMessages(target))
@@ -330,7 +329,7 @@ export function RoomChat({
       historyLoader.current = null
       stop()
     }
-  }, [heard, roomId])
+  }, [heard, roomId, timeline, following])
 
   useEffect(() => {
     if (!latestOutgoingId || latestOutgoingId.startsWith('~')) return
@@ -385,7 +384,7 @@ export function RoomChat({
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
     } else if (following.current) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, hasActivity])
+  }, [messages.length, hasActivity, following])
 
   async function like(eventId: string): Promise<void> {
     if (liking) return
@@ -530,20 +529,12 @@ export function RoomChat({
 
   return (
     <>
-      <ol
-        ref={timeline}
-        data-testid="messages"
-        className="chat-messages"
-        onScroll={() => {
-          const element = timeline.current
-          if (element)
-            following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
-        }}
-      >
+      <ol ref={timeline} data-testid="messages" className="chat-messages">
         <li>
           <ChatHistoryStatus
             {...history}
             onLoad={() => {
+              following.current = false
               void historyLoader.current?.()
             }}
           />
