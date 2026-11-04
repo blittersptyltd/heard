@@ -127,12 +127,16 @@ test('friendly name can be saved, reopened and failed changes preserve the previ
   page,
 }) => {
   await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit name' }).click()
   await page.getByLabel('Friendly name', { exact: true }).fill('Elon')
   await page.getByRole('button', { name: 'Save name' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Name saved' })).toBeVisible()
   await expect(page.getByLabel('Saved friendly name')).toHaveText('Elon')
   await page.getByRole('button', { name: 'Toggle details' }).click()
   await page.getByRole('button', { name: 'Toggle details' }).click()
+  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit name' }).click()
   await expect(page.getByLabel('Friendly name', { exact: true })).toHaveValue('Elon')
   await page.getByLabel('Simulate offline').check()
   await page.getByLabel('Friendly name', { exact: true }).fill('Another name')
@@ -193,7 +197,7 @@ test('agent details show reported runtime and explicit unavailable model', async
   await page.screenshot({ path: 'test-results/agent-details.png' })
 })
 
-test('desktop activity stays in the header and avatar ring stops without shifting messages', async ({
+test('activity lives in the avatar and conversation without a separate status row', async ({
   page,
 }) => {
   for (const width of [820, 1180, 1440]) {
@@ -204,15 +208,17 @@ test('desktop activity stays in the header and avatar ring stops without shiftin
       .getByRole('button', { name: 'Show Kirra Walsh details' })
     await expect(avatar).toBeVisible()
     await expect(avatar.locator('.agent-activity-ring')).toBeVisible()
-    const status = page.getByTestId('management-activity')
+    const status = page.getByTestId('management-reply-bubble')
     const timeline = page.getByRole('list', { name: 'Messages', exact: true })
     await expect(status).toBeVisible()
-    expect(
-      (await status.boundingBox())!.y + (await status.boundingBox())!.height,
-    ).toBeLessThanOrEqual((await timeline.boundingBox())!.y)
+    await expect(page.getByTestId('management-activity')).toHaveCount(0)
+    await expect(avatar.getByLabel('12 seconds elapsed')).toBeVisible()
+    expect(await timeline.locator('[data-testid="management-reply-bubble"]').count()).toBe(1)
     const before = (await timeline.boundingBox())!.y
     await page.getByRole('button', { name: 'Toggle agent work' }).click()
     await expect(status).toHaveCount(0)
+    await expect(timeline).toContainText('Completed reply')
+    await expect(avatar.getByLabel('12 seconds elapsed')).toHaveCount(0)
     await expect(avatar.locator('.agent-activity-ring')).toHaveCount(0)
     expect((await timeline.boundingBox())!.y).toBe(before)
     await page.getByRole('button', { name: 'Toggle agent work' }).click()
@@ -224,4 +230,19 @@ test('desktop activity stays in the header and avatar ring stops without shiftin
     )
   }
   await page.screenshot({ path: 'test-results/desktop-agent-working.png' })
+})
+
+test('mobile activity stays inside the avatar and timeline', async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
+    await expect(page.getByLabel('12 seconds elapsed')).toBeVisible()
+    await expect(page.getByTestId('management-reply-bubble')).toBeVisible()
+    await expect(page.getByTestId('management-activity')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/mobile-agent-timer.png' })
 })

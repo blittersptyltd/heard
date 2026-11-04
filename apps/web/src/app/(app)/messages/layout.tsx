@@ -73,6 +73,7 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
                 aria-label={`Show ${title} details`}
               >
                 <AgentActivityAvatar
+                  elapsed={activity?.elapsed}
                   active={
                     (!!activity &&
                       !['approval', 'input', 'uncertain', 'stale', 'done'].includes(

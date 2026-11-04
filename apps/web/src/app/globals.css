@@ -2700,21 +2700,6 @@ body {
   }
 }
 
-/* Keep desktop agent status outside the scrolling timeline and composer. */
-.messenger-header-activity {
-  display: none;
-}
-@media (min-width: 768px) {
-  .messenger-header-activity {
-    display: block;
-    min-height: 41px;
-    flex-shrink: 0;
-    border-bottom: 1px solid var(--workspace-border);
-  }
-  .messenger-thread-header {
-    flex-shrink: 0;
-  }
-}
 .agent-activity-avatar {
   position: relative;
   display: inline-flex;
@@ -2740,4 +2725,15 @@ body {
   .agent-activity-ring {
     animation: none;
   }
+}
+
+.agent-activity-time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
 }

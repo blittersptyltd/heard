@@ -32,7 +32,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
-import { ManagementActivityLive } from '@/components/management-activity'
+import { ManagementReplyBubble, useManagementActivity } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import {
@@ -264,6 +264,8 @@ export function RoomChat({
   const room = heard.matrix.getRoom(roomId)
   const management =
     room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner === me
+  const activity = useManagementActivity(heard, management ? roomId : null)
+  const hasActivity = !!activity
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
@@ -335,7 +337,7 @@ export function RoomChat({
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
     } else bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length])
+  }, [messages.length, hasActivity])
 
   async function like(eventId: string): Promise<void> {
     if (liking) return
@@ -606,6 +608,7 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
+        {activity ? <ManagementReplyBubble phase={activity.phase} /> : null}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
@@ -627,11 +630,6 @@ export function RoomChat({
             ),
           )}
         />
-      ) : null}
-      {management ? (
-        <div className="md:hidden">
-          <ManagementActivityLive heard={heard} roomId={roomId} />
-        </div>
       ) : null}
       <ChatComposer
         roomId={roomId}

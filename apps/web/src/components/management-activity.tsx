@@ -67,13 +67,20 @@ export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; 
 export function AgentActivityAvatar({
   active,
   children,
+  elapsed,
 }: {
+  elapsed?: number
   active: boolean
   children: ReactNode
 }) {
   return (
     <span className="agent-activity-avatar" data-active={active}>
-      {children}
+      <span className={elapsed === undefined ? undefined : 'invisible'}>{children}</span>
+      {elapsed !== undefined ? (
+        <span className="agent-activity-time" aria-label={`${elapsed} seconds elapsed`}>
+          {elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m`}
+        </span>
+      ) : null}
       {active ? (
         <>
           <span className="agent-activity-ring" aria-hidden="true" />
@@ -81,5 +88,29 @@ export function AgentActivityAvatar({
         </>
       ) : null}
     </span>
+  )
+}
+
+export function ManagementReplyBubble({ phase }: { phase: ManagementPhase | 'stale' | 'waiting' }) {
+  const label = ['working', 'received', 'queued', 'waiting', 'reconnecting'].includes(phase)
+    ? (
+        {
+          working: 'Working…',
+          received: 'Starting…',
+          queued: 'Queued…',
+          waiting: 'Connecting…',
+          reconnecting: 'Reconnecting…',
+        } as Record<string, string>
+      )[phase]
+    : MANAGEMENT_PHASE_LABELS[phase]
+  return (
+    <li className="flex justify-start px-1" data-testid="management-reply-bubble">
+      <div
+        role="status"
+        className="max-w-[85%] rounded-2xl bg-gray-100 px-4 py-3 text-sm text-muted-foreground dark:bg-gray-800"
+      >
+        {label}
+      </div>
+    </li>
   )
 }

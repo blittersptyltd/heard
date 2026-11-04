@@ -211,9 +211,39 @@ export function ConversationProfilePanel({
 
 export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userId: string }) {
   const [name, setName] = useState(() => contactName(heard.matrix, userId) ?? '')
+  const [editing, setEditing] = useState(false)
+  const [savedName, setSavedName] = useState(name)
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
+  if (!editing)
+    return (
+      <div className="mt-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs text-muted-foreground">Friendly name</p>
+            <p>{savedName || 'Use profile name'}</p>
+          </div>
+          <button
+            type="button"
+            className="heard-glass-action min-h-11 px-4"
+            onClick={() => {
+              setName(savedName)
+              setError('')
+              setFeedback('')
+              setEditing(true)
+            }}
+          >
+            Edit name
+          </button>
+        </div>
+        {feedback ? (
+          <p role="status" className="text-sm">
+            {feedback}
+          </p>
+        ) : null}
+      </div>
+    )
   return (
     <form
       className="mt-4 space-y-2"
@@ -225,6 +255,8 @@ export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userI
         setFeedback('')
         try {
           await setContactName(heard.matrix, userId, name)
+          setSavedName(name.trim())
+          setEditing(false)
           setFeedback('Name saved')
         } catch {
           setError('Could not save the name. Please try again.')
@@ -252,6 +284,17 @@ export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userI
       />
       <button className="heard-glass-action min-h-11 px-4" disabled={saving}>
         {saving ? 'Saving…' : 'Save name'}
+      </button>
+      <button
+        type="button"
+        disabled={saving}
+        className="min-h-11 px-4"
+        onClick={() => {
+          setEditing(false)
+          setError('')
+        }}
+      >
+        Cancel
       </button>
       {feedback ? (
         <p role="status" className="text-sm">
