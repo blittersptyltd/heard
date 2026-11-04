@@ -86,8 +86,10 @@ export function roomMessages(room: Room): HeardMessage[] {
  * the SDK's scrollback treats that as "already at the start". In that case we ask the
  * server for the most recent messages explicitly, seed the token, and carry on.
  */
+const historyStarted = new WeakSet<Room>()
+
 export async function loadOlder(client: MatrixClient, room: Room, limit = 30): Promise<number> {
-  if (room.oldState.paginationToken === null && room.getLiveTimeline().getEvents().length < limit) {
+  if (room.oldState.paginationToken === null && !historyStarted.has(room)) {
     const res = await client.createMessagesRequest(room.roomId, null, limit, Direction.Backward)
     const events = res.chunk.map(client.getEventMapper())
     room.addEventsToTimeline(events, true, true, room.getLiveTimeline())
@@ -95,7 +97,51 @@ export async function loadOlder(client: MatrixClient, room: Room, limit = 30): P
   } else {
     await client.scrollback(room, limit)
   }
+  historyStarted.add(room)
   return room.getLiveTimeline().getEvents().length
+}
+
+/** Fetch bounded pages of actual messages, not just progress/reaction events. */
+export async function loadOlderMessages(
+  client: MatrixClient,
+  room: Room,
+  options: { count?: number; maxPages?: number; cancelled?: () => boolean } = {},
+): Promise<{ hasMore: boolean; undecryptable: number }> {
+  const initial = roomMessages(room).length
+  const count = options.count ?? 30
+  for (let page = 0; page < (options.maxPages ?? 5); page++) {
+    if (options.cancelled?.()) break
+    const before = room.oldState.paginationToken
+    await loadOlder(client, room, 50)
+    // Mapping starts decryption asynchronously; wait before counting visible messages.
+    await Promise.all(
+      room
+        .getLiveTimeline()
+        .getEvents()
+        .filter((event) => event.isEncrypted())
+        .map(async (event) => {
+          try {
+            await client.decryptEventIfNeeded(event)
+          } catch {
+            /* Key recovery can retry later. */
+          }
+        }),
+    )
+    if (
+      options.cancelled?.() ||
+      room.oldState.paginationToken === null ||
+      room.oldState.paginationToken === before ||
+      roomMessages(room).length >= initial + count
+    )
+      break
+  }
+  return {
+    hasMore: room.oldState.paginationToken !== null,
+    undecryptable: room
+      .getLiveTimeline()
+      .getEvents()
+      .filter((event) => event.isDecryptionFailure()).length,
+  }
 }
 
 /**

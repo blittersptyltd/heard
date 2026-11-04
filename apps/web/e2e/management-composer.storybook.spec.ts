@@ -212,7 +212,8 @@ test('activity lives in the avatar and conversation without a separate status ro
     const timeline = page.getByRole('list', { name: 'Messages', exact: true })
     await expect(status).toBeVisible()
     await expect(page.getByTestId('management-activity')).toHaveCount(0)
-    await expect(avatar.getByLabel('12 seconds elapsed')).toBeVisible()
+    await expect(avatar.getByLabel('12 seconds elapsed')).toHaveCount(0)
+    await expect(status.getByLabel('12 seconds elapsed')).toBeVisible()
     expect(await timeline.locator('[data-testid="management-typing"]').count()).toBe(1)
     const before = (await timeline.boundingBox())!.y
     await page.getByRole('button', { name: 'Toggle agent work' }).click()
@@ -279,4 +280,99 @@ test('ordinary phases share typing while actionable states remain explicit', asy
   }
   await phase.selectOption('done')
   await expect(indicator).toHaveCount(0)
+})
+
+test('history errors offer retry and further pages stay discoverable on iPad', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.goto('/iframe.html?id=heard-messenger--history-recovery&viewMode=story')
+  await expect(page.getByRole('alert')).toContainText('Could not load earlier messages')
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Loading earlier messages…')
+  await expect(page.getByText('Latest reply remains visible')).toBeVisible()
+  await page.getByRole('button', { name: 'Finish first page' }).click()
+  await page.getByRole('button', { name: 'Load earlier messages' }).click()
+  await expect(page.getByRole('status')).toHaveText('Loading earlier messages…')
+  await page.getByRole('button', { name: 'Finish history' }).click()
+  await expect(page.getByRole('button', { name: 'Load earlier messages' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Missing keys' }).click()
+  await expect(page.getByRole('status')).toContainText('cannot be decrypted on this device')
+  await page.screenshot({ path: 'test-results/ipad-history-recovery.png' })
+})
+
+test('software keyboard line break submits without adding a newline', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
+  const field = page.getByRole('textbox', { name: 'Message', exact: true })
+  await field.fill('Mobile send')
+  const cancelled = await field.evaluate(
+    (element) =>
+      !element.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertLineBreak',
+        }),
+      ),
+  )
+  expect(cancelled).toBe(true)
+  await expect(page.getByLabel('Submitted message')).toContainText('Mobile send')
+  await expect(field).toHaveValue('')
+  await field.fill('Composing')
+  const allowed = await field.evaluate((element) =>
+    element.dispatchEvent(
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertParagraph',
+        isComposing: true,
+      }),
+    ),
+  )
+  expect(allowed).toBe(true)
+  await expect(field).toHaveValue('Composing')
+  await field.press('Shift+Enter')
+  await expect(field).toHaveValue('Composing\n')
+})
+
+test('keyboard resize keeps the latest reply visible when reading at the bottom', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-messenger--phone-chat&viewMode=story')
+  const timeline = page.locator('.chat-messages')
+  await timeline.evaluate((element) => {
+    const first = element.firstElementChild as HTMLElement
+    first.style.minHeight = '900px'
+    element.scrollTop = element.scrollHeight
+  })
+  await page.getByRole('textbox', { name: 'Message', exact: true }).focus()
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 420 })
+    window.visualViewport?.dispatchEvent(new Event('resize'))
+  })
+  await expect
+    .poll(() =>
+      timeline.evaluate(
+        (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+      ),
+    )
+    .toBeLessThan(5)
+  await page.screenshot({ path: 'test-results/mobile-keyboard-latest-reply.png' })
+})
+
+test('typing chip animates and elapsed time fits long runs', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
+  const indicator = page.getByTestId('management-typing')
+  const dot = indicator.locator('.typing-dot').first()
+  await expect(dot).toHaveCSS('animation-name', 'typing-bounce')
+  await page.getByRole('spinbutton', { name: 'Elapsed seconds' }).fill('125')
+  await expect(indicator).toContainText('2m 5s')
+  await page.getByRole('spinbutton', { name: 'Elapsed seconds' }).fill('3661')
+  await expect(indicator).toContainText('1h 1m')
+  const bounds = (await indicator.boundingBox())!
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(dot).toHaveCSS('animation-name', 'none')
+  await page.screenshot({ path: 'test-results/typing-chip-long.png' })
 })

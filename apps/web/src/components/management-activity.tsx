@@ -67,20 +67,13 @@ export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; 
 export function AgentActivityAvatar({
   active,
   children,
-  elapsed,
 }: {
-  elapsed?: number
   active: boolean
   children: ReactNode
 }) {
   return (
     <span className="agent-activity-avatar" data-active={active}>
-      <span className={elapsed === undefined ? undefined : 'invisible'}>{children}</span>
-      {elapsed !== undefined ? (
-        <span className="agent-activity-time" aria-label={`${elapsed} seconds elapsed`}>
-          {elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m`}
-        </span>
-      ) : null}
+      {children}
       {active ? (
         <>
           <span className="agent-activity-ring" aria-hidden="true" />
@@ -92,7 +85,13 @@ export function AgentActivityAvatar({
 }
 
 /** Ordinary phases share one quiet indicator; only actionable states need detail. */
-export function ManagementTyping({ phase }: { phase: ManagementPhase | 'stale' | 'waiting' }) {
+export function ManagementTyping({
+  phase,
+  elapsed,
+}: {
+  phase: ManagementPhase | 'stale' | 'waiting'
+  elapsed?: number
+}) {
   if (phase === 'done') return null
   const attention = ['approval', 'input', 'uncertain', 'stale', 'reconnecting'].includes(phase)
   return (
@@ -101,12 +100,15 @@ export function ManagementTyping({ phase }: { phase: ManagementPhase | 'stale' |
         {attention ? (
           MANAGEMENT_PHASE_LABELS[phase]
         ) : (
-          <span aria-label="Typing" className="inline-flex items-center gap-1.5">
+          <span
+            aria-label="Typing"
+            className="typing-chip profile-post-control inline-flex items-center gap-1.5"
+          >
             {[0, 1, 2].map((dot) => (
               <span
                 key={dot}
                 aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-current animate-pulse motion-reduce:animate-none"
+                className="typing-dot h-1.5 w-1.5 rounded-full bg-current"
                 style={{ animationDelay: `${dot * 150}ms` }}
               />
             ))}
@@ -114,6 +116,18 @@ export function ManagementTyping({ phase }: { phase: ManagementPhase | 'stale' |
           </span>
         )}
       </div>
+      {elapsed !== undefined ? (
+        <span
+          className="ml-2 self-center text-xs tabular-nums text-muted-foreground"
+          aria-label={`${elapsed} seconds elapsed`}
+        >
+          {elapsed < 60
+            ? `${elapsed}s`
+            : elapsed < 3600
+              ? `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`
+              : `${Math.floor(elapsed / 3600)}h ${Math.floor((elapsed % 3600) / 60)}m`}
+        </span>
+      ) : null}
     </li>
   )
 }

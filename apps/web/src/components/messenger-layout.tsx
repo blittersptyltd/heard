@@ -23,7 +23,12 @@ export function MessengerLayout({
   useEffect(() => {
     if (view !== 'chat') return
     const viewport = window.visualViewport
+    let frame = 0
     const resize = () => {
+      const timeline = shell.current?.querySelector<HTMLOListElement>('.chat-messages')
+      const atBottom =
+        timeline && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80
+
       shell.current?.style.setProperty(
         '--chat-viewport-height',
         `${viewport?.height ?? innerHeight}px`,
@@ -34,11 +39,18 @@ export function MessengerLayout({
         shell.current.dataset.keyboard = String(
           document.documentElement.clientHeight - (viewport?.height ?? innerHeight) > 150,
         )
+      if (atBottom) {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(() => {
+          if (timeline.isConnected) timeline.scrollTop = timeline.scrollHeight
+        })
+      }
     }
     resize()
     viewport?.addEventListener('resize', resize)
     viewport?.addEventListener('scroll', resize)
     return () => {
+      cancelAnimationFrame(frame)
       viewport?.removeEventListener('resize', resize)
       viewport?.removeEventListener('scroll', resize)
     }

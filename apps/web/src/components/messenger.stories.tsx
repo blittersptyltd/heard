@@ -18,7 +18,7 @@ import {
 import { AgentActivityAvatar, ManagementTyping } from './management-activity'
 import { Avatar } from './person'
 import { ProfileSummary } from './profile-about'
-import { ChatComposer, ChatMessageRow } from './room-chat'
+import { ChatComposer, ChatMessageRow, ChatHistoryStatus } from './room-chat'
 
 /** Fixed clock so time labels stay stable in visual review. */
 const NOW = new Date(2026, 9, 28, 22, 0).getTime()
@@ -157,7 +157,7 @@ function Conversation({
               aria-label="Show Kirra Walsh details"
               onClick={() => setOpen(true)}
             >
-              <AgentActivityAvatar active={active} elapsed={active ? 12 : undefined}>
+              <AgentActivityAvatar active={active}>
                 <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
               </AgentActivityAvatar>
             </button>
@@ -238,7 +238,7 @@ function Conversation({
           </ChatMessageRow>
           {working ? (
             active ? (
-              <ManagementTyping phase="working" />
+              <ManagementTyping phase="working" elapsed={12} />
             ) : (
               <ChatMessageRow mine={false}>Completed reply</ChatMessageRow>
             )
@@ -407,6 +407,7 @@ export const AgentActivityPhases: Story = {
 }
 
 function ActivityPhasesPreview() {
+  const [elapsed, setElapsed] = useState<number | undefined>()
   const [phase, setPhase] = useState<ManagementPhase | 'stale' | 'waiting'>('working')
   return (
     <div className="p-4">
@@ -434,8 +435,41 @@ function ActivityPhasesPreview() {
           ))}
         </select>
       </label>
+      <label>
+        Elapsed seconds
+        <input
+          type="number"
+          value={elapsed ?? ''}
+          onChange={(event) => setElapsed(Number(event.target.value))}
+        />
+      </label>
       <ol aria-label="Messages">
-        <ManagementTyping phase={phase} />
+        <ManagementTyping phase={phase} elapsed={elapsed} />
+      </ol>
+    </div>
+  )
+}
+
+export const HistoryRecovery: Story = {
+  render: () => <HistoryRecoveryPreview />,
+}
+
+function HistoryRecoveryPreview() {
+  const [state, setState] = useState('error')
+  return (
+    <div className="max-w-xl">
+      <ChatHistoryStatus
+        loading={state === 'loading'}
+        error={state === 'error'}
+        hasMore={state !== 'done'}
+        undecryptable={state === 'locked' ? 1 : 0}
+        onLoad={() => setState('loading')}
+      />
+      <button onClick={() => setState('more')}>Finish first page</button>
+      <button onClick={() => setState('done')}>Finish history</button>
+      <button onClick={() => setState('locked')}>Missing keys</button>
+      <ol>
+        <ChatMessageRow mine={false}>Latest reply remains visible</ChatMessageRow>
       </ol>
     </div>
   )
