@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { MatrixClient } from 'matrix-js-sdk'
-import { contactName, setContactName } from '../src/contact-names.js'
+import { contactName, contactDisplayName, setContactName } from '../src/contact-names.js'
 
 it('persists a trimmed per-contact name and clears it without changing another contact', async () => {
   const data = new Map<string, { name: string }>()
@@ -41,4 +41,24 @@ it('uses gateway-safe keys and retains legacy names until explicitly cleared', a
   expect(contactName(client, id)).toBe('Elon')
   await setContactName(client, id, '')
   expect(contactName(client, id)).toBeNull()
+})
+
+it('derives agent names while preserving profile names and private overrides', async () => {
+  const data = new Map<string, { name: string }>()
+  const client = {
+    getAccountData: (key: string) =>
+      data.has(key) ? { getContent: () => data.get(key) } : undefined,
+    setAccountData: async (key: string, value: { name: string }) => {
+      data.set(key, value)
+    },
+  } as unknown as MatrixClient
+  const id = '@ai.elon_management:heardme.app'
+  expect(contactDisplayName(client, id, 'ai.elon_management')).toBe('Elon')
+  expect(contactDisplayName(client, '@agent.brad.kenny-trader:heardme.app')).toBe('Kenny Trader')
+  expect(contactDisplayName(client, id, 'Elon Assistant')).toBe('Elon Assistant')
+  expect(contactDisplayName(client, '@brad:heardme.app', 'Brad Down')).toBe('Brad Down')
+  await setContactName(client, id, 'My Assistant')
+  expect(contactDisplayName(client, id, 'Elon Assistant')).toBe('My Assistant')
+  await setContactName(client, id, '')
+  expect(contactDisplayName(client, id)).toBe('Elon')
 })

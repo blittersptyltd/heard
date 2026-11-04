@@ -97,3 +97,43 @@ export function managementProgress(room: Room, owner: string, now = Date.now()) 
     startedAt: source.getTs(),
   }
 }
+
+/** Delivery to Hermes, not the Matrix server or the local connector. */
+export function managementMessageStatus(room: Room, owner: string, sourceEventId: string) {
+  const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
+  const members = room.getMembers().filter((m) => ['join', 'invite'].includes(m.membership ?? ''))
+  if (
+    metadata?.version !== 1 ||
+    metadata.owner !== owner ||
+    !room.hasEncryptionStateEvent() ||
+    members.length !== 2 ||
+    members.some((m) => m.membership !== 'join') ||
+    !members.some((m) => m.userId === owner)
+  )
+    return null
+  const partner = members.find((m) => m.userId !== owner)!.userId
+  let accepted = false
+  let started = false
+  let finished = false
+  for (const event of room.getLiveTimeline().getEvents()) {
+    if (
+      event.getType() !== MANAGEMENT_PROGRESS_EVENT ||
+      event.getSender() !== partner ||
+      !event.isEncrypted() ||
+      event.isDecryptionFailure() ||
+      event.isRedacted()
+    )
+      continue
+    const parsed = managementProgressSchema.safeParse(event.getContent())
+    if (!parsed.success || parsed.data.sourceEventId !== sourceEventId) continue
+    const phase = parsed.data.phase
+    if (phase === 'queued') accepted = true
+    if (
+      ['working', 'searching', 'reading', 'tool', 'replying', 'approval', 'input'].includes(phase)
+    )
+      started = true
+    if (phase === 'done') finished = true
+  }
+  // Expired heartbeats still prove admission; reconnects must not regress delivery.
+  return started ? 'Read' : accepted ? 'Sent' : finished ? 'Not confirmed' : 'Sending…'
+}

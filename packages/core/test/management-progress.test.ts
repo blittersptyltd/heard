@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Room } from 'matrix-js-sdk'
-import { managementProgress } from '../src/management-progress.js'
+import { managementProgress, managementMessageStatus } from '../src/management-progress.js'
 const now = 100_000
 const event = (
   type: string,
@@ -89,4 +89,35 @@ describe('private management progress', () => {
       managementProgress(room([source, progress('done'), newer]), '@owner:test', now)?.phase,
     ).toBe('waiting')
   })
+})
+
+it('uses correlated Hermes admission and work acknowledgements for message delivery', () => {
+  for (const phase of ['received', 'preparing', 'reconnecting'])
+    expect(managementMessageStatus(room([source, progress(phase)]), '@owner:test', '$source')).toBe(
+      'Sending…',
+    )
+  expect(
+    managementMessageStatus(room([source, progress('queued')]), '@owner:test', '$source'),
+  ).toBe('Sent')
+  expect(
+    managementMessageStatus(
+      room([source, progress('working'), progress('reconnecting')]),
+      '@owner:test',
+      '$source',
+    ),
+  ).toBe('Read')
+  expect(managementMessageStatus(room([source, progress('done')]), '@owner:test', '$source')).toBe(
+    'Not confirmed',
+  )
+  for (const invalid of [
+    progress('working', '@other:test'),
+    progress('working', '@bot:test', false),
+    progress('working', '@bot:test', true, '$other'),
+  ])
+    expect(managementMessageStatus(room([source, invalid]), '@owner:test', '$source')).toBe(
+      'Sending…',
+    )
+  expect(
+    managementMessageStatus(room(undefined, '@owner:test', true), '@owner:test', '$source'),
+  ).toBeNull()
 })

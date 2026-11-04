@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { contactName, isGroupChat, isAgentUserId } from '@heard/core'
+import { contactDisplayName, isGroupChat, isAgentUserId } from '@heard/core'
 import { AgentActivityAvatar, useManagementActivity } from '@/components/management-activity'
 import { Avatar } from '@/components/person'
 import { GroupAvatar } from '@/components/group-avatar'
@@ -45,7 +45,7 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
   const title = group
     ? room?.name || 'Group'
     : partner && heard
-      ? contactName(heard.matrix, partner) || member?.name || partner
+      ? contactDisplayName(heard.matrix, partner, member?.name)
       : 'Conversation'
   return (
     <MessengerLayout
@@ -98,7 +98,6 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
                       mxc={member?.getMxcAvatarUrl() ?? null}
                       name={title}
                       userId={partner ?? undefined}
-                      robotFallback={!!partner && isAgentUserId(partner)}
                       size={40}
                     />
                   )}

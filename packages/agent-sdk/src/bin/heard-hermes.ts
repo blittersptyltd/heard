@@ -226,7 +226,7 @@ async function main() {
           ['working', 'searching', 'reading', 'tool', 'replying'].includes(phase),
           30_000,
         )
-        if (phase === 'received')
+        if (['working', 'searching', 'reading', 'tool', 'replying'].includes(phase))
           await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)
       },
       async send(body, actionId) {

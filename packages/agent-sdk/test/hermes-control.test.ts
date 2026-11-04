@@ -393,11 +393,12 @@ it('uses one transient feedback stream, renews it, and clears it after the reply
   await c.tick()
   expect(feedback.mock.calls).toEqual([
     ['received', message.eventId],
+    ['queued', message.eventId],
     ['reading', message.eventId],
   ])
   expect(x.room.send).not.toHaveBeenCalled()
   await c.tick()
-  expect(feedback).toHaveBeenCalledTimes(2)
+  expect(feedback).toHaveBeenCalledTimes(3)
   x.hermes.status.mockResolvedValue({ run_id: 'r1', status: 'completed', output: 'Finished' })
   await c.tick()
   expect(feedback).toHaveBeenLastCalledWith('done', message.eventId)
@@ -520,4 +521,18 @@ it('keeps already staged images when a later image fails before a restart', asyn
     { path: '/cache/one.png', mime: 'image/png' },
     { path: '/cache/two.png', mime: 'image/png' },
   ])
+})
+
+it('does not acknowledge Hermes delivery when submission fails', async () => {
+  const x = setup()
+  const feedback = vi.fn(async () => {})
+  x.hermes.submit.mockRejectedValue(new Error('Unavailable'))
+  const c = new HermesControl(x.store, config, x.hermes, { ...x.room, feedback })
+  c.accept(message)
+  await expect(c.tick()).rejects.toThrow('Unavailable')
+  expect(feedback.mock.calls).toEqual([
+    ['received', message.eventId],
+    ['reconnecting', message.eventId],
+  ])
+  expect(x.hermes.status).not.toHaveBeenCalled()
 })

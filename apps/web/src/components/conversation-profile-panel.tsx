@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   contactName,
+  contactDisplayName,
   setContactName,
   isAgentUserId,
   heardGroupState,
@@ -189,7 +190,7 @@ export function ConversationProfilePanel({
         key={profileRoomId ?? userId}
         heard={heard}
         roomId={profileRoomId}
-        name={contactName(heard.matrix, userId) || profile?.displayname || name}
+        name={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
         userId={userId}
         profileHref={`/u/${encodeURIComponent(localpart(userId))}`}
@@ -222,7 +223,14 @@ export function ContactNameEditor({ heard, userId }: { heard: HeardClient; userI
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs text-muted-foreground">Friendly name</p>
-            <p>{savedName || 'Use profile name'}</p>
+            <p>
+              {savedName ||
+                contactDisplayName(
+                  heard.matrix,
+                  userId,
+                  heard.matrix.getUser?.(userId)?.displayName,
+                )}
+            </p>
           </div>
           <button
             type="button"

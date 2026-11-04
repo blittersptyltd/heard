@@ -264,17 +264,11 @@ test('ordinary phases share typing while actionable states remain explicit', asy
   await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
   const phase = page.getByRole('combobox', { name: 'Activity phase' })
   const indicator = page.getByTestId('management-typing')
-  for (const value of [
-    'preparing',
-    'waiting',
-    'received',
-    'queued',
-    'working',
-    'searching',
-    'reading',
-    'tool',
-    'replying',
-  ]) {
+  for (const value of ['preparing', 'waiting', 'received', 'queued']) {
+    await phase.selectOption(value)
+    await expect(indicator).toHaveCount(0)
+  }
+  for (const value of ['working', 'searching', 'reading', 'tool', 'replying']) {
     await phase.selectOption(value)
     await expect(indicator).toHaveText('Typing')
     await expect(indicator.getByLabel('Typing')).toBeVisible()

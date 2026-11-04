@@ -12,7 +12,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  contactName,
+  contactDisplayName,
+  managementMessageStatus,
   prepareManagementMessage,
   sendManagementMessage,
   MAX_MANAGEMENT_IMAGES,
@@ -548,7 +549,7 @@ export function RoomChat({
               Conversation between{' '}
               {room
                 ?.getJoinedMembers()
-                .map((member) => contactName(heard.matrix, member.userId) || member.name)
+                .map((member) => contactDisplayName(heard.matrix, member.userId, member.name))
                 .join(', ') || 'you and your contact'}
             </p>
           </li>
@@ -579,18 +580,22 @@ export function RoomChat({
               ? null
               : m.sendState === 'failed' || (m.sendState === 'sending' && latestMine)
                 ? messageStatusLabel(m, { kind: 'group', readers: [], others: 0 })
-                : latestMine && partnerId
-                  ? messageStatusLabel(m, {
-                      kind: 'dm',
-                      status: dmMessageStatus(heard, roomId, m.eventId),
-                    })
-                  : latestMine && groupChat
+                : latestMine && management
+                  ? { text: managementMessageStatus(room, me, m.eventId) ?? 'Sending…' }
+                  : latestMine && partnerId
                     ? messageStatusLabel(m, {
-                        kind: 'group',
-                        readers: heard.readBy(roomId, m.eventId).map((id) => memberName(room, id)),
-                        others: Math.max(0, room.getJoinedMemberCount() - 1),
+                        kind: 'dm',
+                        status: dmMessageStatus(heard, roomId, m.eventId),
                       })
-                    : null
+                    : latestMine && groupChat
+                      ? messageStatusLabel(m, {
+                          kind: 'group',
+                          readers: heard
+                            .readBy(roomId, m.eventId)
+                            .map((id) => memberName(room, id)),
+                          others: Math.max(0, room.getJoinedMemberCount() - 1),
+                        })
+                      : null
           return (
             <ChatMessageRow
               key={m.eventId}
