@@ -154,10 +154,10 @@ export class HermesControl {
     if (this.busy) return
     this.busy = true
     try {
-      if (!(await this.room.authorised())) return
       const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
       const id = queue[0]
       if (!id) return
+      if (!(await this.room.authorised())) return
       const job = this.store.get<Job>(this.prefix + id)!
       if (job.state === 'held') {
         await this.feedback(job, 'uncertain')

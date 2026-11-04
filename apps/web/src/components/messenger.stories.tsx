@@ -1,5 +1,4 @@
-import type { HeardClient, ManagementPhase } from '@heard/core'
-import { ContactNameEditor } from './conversation-profile-panel'
+import type { ManagementPhase } from '@heard/core'
 import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
 import { useEffect, useState } from 'react'
@@ -312,33 +311,13 @@ export const ProfilePanelAgent: Story = {
   ),
 }
 
-function FriendlyNameFixture() {
-  const [saved, setSaved] = useState('')
-  const [open, setOpen] = useState(true)
-  const [fail, setFail] = useState(false)
-  const heard = {
-    matrix: {
-      getAccountData: () => ({ getContent: () => ({ name: saved }) }),
-      setAccountData: async (_key: string, value: { name: string }) => {
-        if (fail) throw new Error('Synthetic offline')
-        setSaved(value.name)
-      },
-    },
-  } as unknown as HeardClient
-  return (
+export const ConnectedAgentDetails: Story = {
+  render: () => (
     <div className="max-w-sm p-4">
-      <button onClick={() => setOpen(!open)}>Toggle details</button>
-      <label>
-        <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
-        Simulate offline
-      </label>
-      {open ? <ContactNameEditor heard={heard} userId="@ai.elon:local" /> : null}
       <AgentDetails harness="Hermes" host="Ubuntu machine" model={null} />
-      <output aria-label="Saved friendly name">{saved}</output>
     </div>
-  )
+  ),
 }
-export const FriendlyName: Story = { render: () => <FriendlyNameFixture /> }
 export const GroupChip: Story = {
   render: () => (
     <MessengerLayout

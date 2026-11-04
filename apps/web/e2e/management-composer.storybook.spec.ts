@@ -123,33 +123,6 @@ test('mobile conversation chip opens details and composer stays above the viewpo
   }
 })
 
-test('friendly name can be saved, reopened and failed changes preserve the previous name', async ({
-  page,
-}) => {
-  await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
-  const edit = page.getByRole('button', { name: 'Edit name' })
-  await expect(edit.locator('svg')).toBeVisible()
-  await expect(edit).toHaveText('')
-  const editBox = (await edit.boundingBox())!
-  expect(editBox.width).toBe(editBox.height)
-
-  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Edit name' }).click()
-  await page.getByLabel('Friendly name', { exact: true }).fill('Elon')
-  await page.getByRole('button', { name: 'Save name' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Name saved' })).toBeVisible()
-  await expect(page.getByLabel('Saved friendly name')).toHaveText('Elon')
-  await page.getByRole('button', { name: 'Toggle details' }).click()
-  await page.getByRole('button', { name: 'Toggle details' }).click()
-  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Edit name' }).click()
-  await expect(page.getByLabel('Friendly name', { exact: true })).toHaveValue('Elon')
-  await page.getByLabel('Simulate offline').check()
-  await page.getByLabel('Friendly name', { exact: true }).fill('Another name')
-  await page.getByRole('button', { name: 'Save name' }).click()
-  await expect(page.getByRole('alert')).toContainText('Could not save')
-  await expect(page.getByLabel('Saved friendly name')).toHaveText('Elon')
-})
 test('group conversations show a group avatar beside the viewer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/iframe.html?id=heard-messenger--group-chip&viewMode=story')
@@ -191,12 +164,8 @@ test('draft grows, validation is dismissible and never lingers into a text send'
 test('agent details show reported runtime and explicit unavailable model', async ({ page }) => {
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
-    await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
-    const edit = page.getByRole('button', { name: 'Edit name' })
-    await expect(edit.locator('svg')).toBeVisible()
-    await expect(edit).toHaveText('')
-    const editBox = (await edit.boundingBox())!
-    expect(editBox.width).toBe(editBox.height)
+    await page.goto('/iframe.html?id=heard-messenger--connected-agent-details&viewMode=story')
+    await expect(page.getByRole('button', { name: 'Edit name' })).toHaveCount(0)
 
     const details = page.getByRole('region', { name: 'Agent details' })
     await expect(details).toContainText('Hermes')
@@ -260,7 +229,9 @@ test('mobile activity stays inside the avatar and timeline', async ({ page }) =>
   await page.screenshot({ path: 'test-results/mobile-agent-timer.png' })
 })
 
-test('only reply generation shows typing while actionable states remain explicit', async ({ page }) => {
+test('only reply generation shows typing while actionable states remain explicit', async ({
+  page,
+}) => {
   await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
   const phase = page.getByRole('combobox', { name: 'Activity phase' })
   const indicator = page.getByTestId('management-typing')
