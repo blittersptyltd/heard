@@ -468,3 +468,47 @@ test('desktop message column dividers join along a common header row', async ({ 
     await page.screenshot({ path: `test-results/chat-grid-${width}.png` })
   }
 })
+
+test('dark outgoing bubbles use warm glass and desktop scrollbars have clearance', async ({
+  page,
+}) => {
+  for (const width of [390, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      '/iframe.html?id=heard-messenger--agent-working&viewMode=story&globals=theme:dark',
+    )
+    const bubble = page.locator('.chat-message-row[data-sender="me"] .chat-message').first()
+    await expect(bubble).toBeVisible()
+    await expect(bubble).toHaveCSS('background-color', 'rgba(181, 139, 81, 0.25)')
+    await expect(bubble).toHaveCSS('color', 'rgb(255, 243, 226)')
+    if (width >= 1200) {
+      const gap = await bubble.evaluate((element) => {
+        const timeline = element.closest('.chat-messages')!
+        return timeline.getBoundingClientRect().right - element.getBoundingClientRect().right
+      })
+      expect(gap).toBeGreaterThanOrEqual(16)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `test-results/chat-glass-${width}.png` })
+  }
+})
+
+test('chat scrollbar hides when idle without changing the timeline width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto('/iframe.html?id=heard-messenger--history-arrival&viewMode=story')
+  const timeline = page.getByRole('list', { name: 'Messages', exact: true })
+  await expect(page.getByTestId('history-count')).toHaveText('25')
+  await page.mouse.move(0, 0)
+  await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
+  const width = await timeline.evaluate((element) => element.clientWidth)
+  await timeline.hover()
+  await expect(timeline).not.toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
+  await page.mouse.wheel(0, -500)
+  await expect(timeline).toHaveAttribute('data-scrolling', 'true')
+  await page.mouse.move(0, 0)
+  await expect(timeline).not.toHaveAttribute('data-scrolling', 'true')
+  await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
+  expect(await timeline.evaluate((element) => element.clientWidth)).toBe(width)
+})

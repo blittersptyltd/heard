@@ -115,9 +115,12 @@ async def run():
                     if not destination.is_relative_to(home) or not staged.resolve().is_relative_to(home):
                         raise ValueError('nonlocal')
                     if staged.resolve().parent != destination:
-                        from tui_gateway.prompt_attachments import _decode_attach_base64, stage_image_bytes
+                        import base64
+                        from tui_gateway.prompt_attachments import stage_image_bytes
                         ext = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp'}[result['mime']]
-                        data = _decode_attach_base64(request['data'], mime_prefix='image/')
+                        data = base64.b64decode(request['data'].split(',', 1)[1], validate=True)
+                        if not data or len(data) > 5 * 1024 * 1024:
+                            raise ValueError('invalid_attachment')
                         staged = await asyncio.to_thread(stage_image_bytes, destination, data, ext, prefix='heard')
                     return {'path': str(staged), 'mime': result.get('mime')}
                 if op == 'submit':
