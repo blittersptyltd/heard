@@ -237,17 +237,7 @@ export class HermesControl {
         const run = await this.hermes.status(job.runId!)
         if (['queued', 'started', 'running'].includes(run.status)) {
           const phase = run.status === 'queued' ? 'queued' : (run.progress ?? 'working')
-          if (this.room.feedback) {
-            await this.feedback(job, phase)
-          } else {
-            const status = run.status === 'queued' ? 'Queued in Hermes.' : 'Working in Hermes.'
-            if (job.statusSent !== status) {
-              if (!(await this.room.authorised())) return
-              await this.room.send(status, `hermes:${job.id}:${run.status}`)
-              job.statusSent = status
-              this.save(job)
-            }
-          }
+          await this.feedback(job, phase)
           return
         }
         job.output =

@@ -32,7 +32,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
-import { ManagementReplyBubble, useManagementActivity } from '@/components/management-activity'
+import { ManagementTyping, useManagementActivity } from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import {
@@ -608,7 +608,7 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
-        {activity ? <ManagementReplyBubble phase={activity.phase} /> : null}
+        {activity ? <ManagementTyping phase={activity.phase} /> : null}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&

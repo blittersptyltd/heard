@@ -91,25 +91,28 @@ export function AgentActivityAvatar({
   )
 }
 
-export function ManagementReplyBubble({ phase }: { phase: ManagementPhase | 'stale' | 'waiting' }) {
-  const label = ['working', 'received', 'queued', 'waiting', 'reconnecting'].includes(phase)
-    ? (
-        {
-          working: 'Working…',
-          received: 'Starting…',
-          queued: 'Queued…',
-          waiting: 'Connecting…',
-          reconnecting: 'Reconnecting…',
-        } as Record<string, string>
-      )[phase]
-    : MANAGEMENT_PHASE_LABELS[phase]
+/** Ordinary phases share one quiet indicator; only actionable states need detail. */
+export function ManagementTyping({ phase }: { phase: ManagementPhase | 'stale' | 'waiting' }) {
+  if (phase === 'done') return null
+  const attention = ['approval', 'input', 'uncertain', 'stale', 'reconnecting'].includes(phase)
   return (
-    <li className="flex justify-start px-1" data-testid="management-reply-bubble">
-      <div
-        role="status"
-        className="max-w-[85%] rounded-2xl bg-gray-100 px-4 py-3 text-sm text-muted-foreground dark:bg-gray-800"
-      >
-        {label}
+    <li className="flex justify-start px-3 py-2" data-testid="management-typing">
+      <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
+        {attention ? (
+          MANAGEMENT_PHASE_LABELS[phase]
+        ) : (
+          <span aria-label="Typing" className="inline-flex items-center gap-1.5">
+            {[0, 1, 2].map((dot) => (
+              <span
+                key={dot}
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-current animate-pulse motion-reduce:animate-none"
+                style={{ animationDelay: `${dot * 150}ms` }}
+              />
+            ))}
+            <span className="sr-only">Typing</span>
+          </span>
+        )}
       </div>
     </li>
   )
