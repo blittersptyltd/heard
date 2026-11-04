@@ -376,3 +376,33 @@ test('typing chip animates and elapsed time fits long runs', async ({ page }) =>
   await expect(dot).toHaveCSS('animation-name', 'none')
   await page.screenshot({ path: 'test-results/typing-chip-long.png' })
 })
+
+test('initial history and late media stay at latest until the reader scrolls back', async ({
+  page,
+}) => {
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-messenger--history-arrival&viewMode=story')
+    const timeline = page.getByRole('list', { name: 'Messages', exact: true })
+    const bottomGap = () =>
+      timeline.evaluate(
+        (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
+      )
+    await expect(page.getByTestId('history-count')).toHaveText('25')
+    await expect.poll(bottomGap).toBeLessThan(5)
+    // Media can resize without a React render or a new message count.
+    await page.getByTestId('delayed-media').evaluate((element) => {
+      element.style.minHeight = '600px'
+    })
+    await expect.poll(bottomGap).toBeLessThan(5)
+    await timeline.hover()
+    await page.mouse.wheel(0, -600)
+    await expect.poll(bottomGap).toBeGreaterThan(100)
+    const position = await timeline.evaluate((element) => element.scrollTop)
+    await page.getByRole('button', { name: 'Receive message', exact: true }).click()
+    await expect(page.getByTestId('history-count')).toHaveText('26')
+    await expect.poll(() => timeline.evaluate((element) => element.scrollTop)).toBe(position)
+    await page.getByRole('button', { name: 'Switch conversation' }).click()
+    await expect.poll(bottomGap).toBeLessThan(5)
+  }
+})

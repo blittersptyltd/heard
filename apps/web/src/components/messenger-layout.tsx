@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, type ReactNode, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 
 /**
  * Messages frame: the app header (main navigation) on top, then the conversation list beside
@@ -136,4 +136,74 @@ export function MessengerPanel({
       </aside>
     </>
   )
+}
+
+/** Follow initial/late layout until the reader deliberately navigates older messages. */
+export function useConversationScroll(roomId: string) {
+  const timeline = useRef<HTMLOListElement>(null)
+  const following = useRef(true)
+  const previousRoom = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (previousRoom.current !== roomId) {
+      previousRoom.current = roomId
+      following.current = !new URLSearchParams(window.location.search).has('event')
+    }
+    if (following.current && timeline.current)
+      timeline.current.scrollTop = timeline.current.scrollHeight
+  })
+  useEffect(() => {
+    const element = timeline.current
+    if (!element) return
+    let frame = 0
+    const pin = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (following.current) element.scrollTop = element.scrollHeight
+      })
+    }
+    const resize = new ResizeObserver(pin)
+    const observe = () => {
+      resize.disconnect()
+      resize.observe(element)
+      for (const child of element.children) resize.observe(child)
+      pin()
+    }
+    const mutations = new MutationObserver(observe)
+    mutations.observe(element, { childList: true, subtree: true, characterData: true })
+    observe()
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) following.current = false
+    }
+    const touch = () => {
+      following.current = false
+    }
+    const key = (event: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key))
+        following.current = false
+    }
+    const pointer = (event: PointerEvent) => {
+      // Dragging the scrollbar is reader navigation; clicking a message is not.
+      if (event.clientX >= element.getBoundingClientRect().right - 16) following.current = false
+    }
+    const scroll = () => {
+      if (!following.current && element.scrollHeight - element.scrollTop - element.clientHeight < 8)
+        following.current = true
+    }
+    element.addEventListener('wheel', wheel, { passive: true })
+    element.addEventListener('touchmove', touch, { passive: true })
+    element.addEventListener('keydown', key)
+    element.addEventListener('pointerdown', pointer)
+    element.addEventListener('scroll', scroll, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      mutations.disconnect()
+      element.removeEventListener('wheel', wheel)
+      element.removeEventListener('touchmove', touch)
+      element.removeEventListener('keydown', key)
+      element.removeEventListener('pointerdown', pointer)
+      element.removeEventListener('scroll', scroll)
+    }
+  }, [roomId])
+  return { timeline, following }
 }
