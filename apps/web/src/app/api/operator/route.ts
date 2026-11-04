@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { deactivateOperatorAccount } from '@/lib/server/operator-account'
+import { accountDeactivationDeps } from '@/lib/server/operator-deps'
 import { KudosityError, kudositySenders } from '@/lib/server/kudosity'
 import { NextResponse, type NextRequest } from 'next/server'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -92,6 +94,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     } catch {
       return reply({ error: 'Invalid request.' }, 400)
     }
+    if (
+      input &&
+      typeof input === 'object' &&
+      'action' in input &&
+      input.action === 'account.deactivate'
+    )
+      return reply(await deactivateOperatorAccount(accountDeactivationDeps(), me, input))
     return reply(await operatorAction(operatorDeps(), me, input))
   } catch (error) {
     return failure(error)
