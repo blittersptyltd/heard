@@ -29,6 +29,11 @@ export function MessengerLayout({
         `${viewport?.height ?? innerHeight}px`,
       )
       shell.current?.style.setProperty('--chat-viewport-top', `${viewport?.offsetTop ?? 0}px`)
+      // iOS retains the home-indicator safe area while its keyboard already occupies that space.
+      if (shell.current)
+        shell.current.dataset.keyboard = String(
+          document.documentElement.clientHeight - (viewport?.height ?? innerHeight) > 150,
+        )
     }
     resize()
     viewport?.addEventListener('resize', resize)

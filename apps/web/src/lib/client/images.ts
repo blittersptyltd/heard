@@ -143,11 +143,12 @@ export async function prepareCroppedPicture(
 /** Validate the whole selection before adding anything to the existing draft. */
 export function managementImageSelectionError(files: File[], existingCount: number): string | null {
   if (existingCount + files.length > MAX_MANAGEMENT_IMAGES)
-    return `Attach up to ${MAX_MANAGEMENT_IMAGES} images. You already have ${existingCount}; choose fewer files or remove an image.`
+    return existingCount
+      ? `Up to ${MAX_MANAGEMENT_IMAGES} images. ${existingCount} attached; choose ${Math.max(0, MAX_MANAGEMENT_IMAGES - existingCount)} more or remove one.`
+      : `Choose up to ${MAX_MANAGEMENT_IMAGES} images.`
   for (const file of files) {
     const name = file.name || 'This file'
-    if (!file.type.startsWith('image/'))
-      return `${name}: choose an image. Videos, audio and documents are not supported yet.`
+    if (!file.type.startsWith('image/')) return 'Images only. No documents, audio or video yet.'
     if (!file.size) return `${name} is empty. Choose another image.`
     if (file.size > MAX_MANAGEMENT_SOURCE_BYTES)
       return `${name} is larger than 24 MB. Choose a smaller image.`
