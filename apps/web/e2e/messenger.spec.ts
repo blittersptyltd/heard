@@ -190,17 +190,17 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
   await ben.goBack()
   await expect(ben.getByTestId('messages')).toBeVisible({ timeout: 30_000 })
 
-  // 1280px: closed by default; the toggle opens it and the choice survives a reload.
+  // 1280px: closed by default; the participant opens it and the choice survives a reload.
   await ben.setViewportSize({ width: 1280, height: 900 })
   await ben.reload()
   await expect(ben.getByTestId('messages')).toBeVisible({ timeout: 30_000 })
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
   await ben.screenshot({ path: '/tmp/heard-messenger-1280.png' })
-  await ben.getByTestId('profile-toggle').click()
+  await ben.getByTestId('dm-participant').click()
   await expect(ben.getByTestId('profile-panel')).toBeVisible()
   await ben.reload()
   await expect(ben.getByTestId('profile-panel')).toBeVisible({ timeout: 30_000 })
-  await ben.getByTestId('profile-toggle').click()
+  await ben.getByRole('button', { name: 'Close profile', exact: true }).click()
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
   await ben.setViewportSize({ width: 1440, height: 900 })
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
@@ -211,11 +211,11 @@ test('messenger: list beside chat, profile panel per width, phone swipe and old 
   await ben.reload()
   await expect(ben.getByTestId('messenger-list')).toBeVisible({ timeout: 30_000 })
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
-  await ben.getByTestId('profile-toggle').click()
+  await ben.getByTestId('dm-participant').click()
   await expect(ben.getByTestId('profile-panel')).toBeVisible()
   await ben.keyboard.press('Escape')
   await expect(ben.getByTestId('profile-panel')).toHaveCount(0)
-  await expect(ben.getByTestId('profile-toggle')).toBeFocused()
+  await expect(ben.getByTestId('dm-participant')).toBeFocused()
 
   // Arrow keys move between conversations in the list (one here: focus stays put).
   await ben.getByTestId('dms').getByRole('link').first().focus()
