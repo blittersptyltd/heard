@@ -4,7 +4,15 @@ import { expect, test } from '@playwright/test'
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Object.assign(window, {
-      __heard: { isStarted: true, matrix: { getAccessToken: () => 'ui-test-token' } },
+      __heard: {
+        isStarted: true,
+        matrix: {
+          getAccessToken: () => 'ui-test-token',
+          getRooms: () => [],
+          on: () => undefined,
+          off: () => undefined,
+        },
+      },
     })
   })
 })
@@ -151,3 +159,62 @@ test('Kudosity connects with key and secret before sender selection', async ({ p
     'braddown',
   )
 })
+
+for (const width of [390, 820, 1180, 1440]) {
+  test(`account deactivation confirms the exact identity at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const account = {
+      userId: '@salem:localhost',
+      displayName: 'Salem',
+      admin: false,
+      locked: false,
+      deactivated: false,
+    }
+    const actions: unknown[] = []
+    await page.route('**/api/operator**', async (route) => {
+      if (route.request().method() === 'POST') {
+        actions.push(route.request().postDataJSON())
+        account.deactivated = true
+        await route.fulfill({
+          json: { account, message: 'Account deactivated and removed from AI discovery.' },
+        })
+      } else if (route.request().url().includes('userId=')) await route.fulfill({ json: account })
+      else
+        await route.fulfill({
+          json: {
+            me: '@braddown:localhost',
+            providers: [],
+            invites: [],
+            reports: [],
+            audit: [],
+            deliveries: [],
+          },
+        })
+    })
+    await page.goto('/operator')
+    await page.getByLabel('Username', { exact: true }).fill('salem')
+    await page.getByRole('button', { name: 'Look up account' }).click()
+    const button = page.getByRole('button', { name: 'Deactivate account', exact: true })
+    await expect(button).toBeDisabled()
+    await page.getByLabel('Confirm account ID').fill('@ai.salem_silva:localhost')
+    await expect(button).toBeDisabled()
+    await page.getByLabel('Confirm account ID').fill('@salem:localhost')
+    await expect(button).toBeEnabled()
+    await page.screenshot({ path: `/tmp/heard-deactivate-${width}.png`, fullPage: true })
+    await button.click()
+    expect(actions).toEqual([
+      {
+        action: 'account.deactivate',
+        userId: '@salem:localhost',
+        confirmation: '@salem:localhost',
+      },
+    ])
+    await expect(page.getByRole('status')).toContainText('Account deactivated')
+    await expect(button).toBeDisabled()
+    await page.getByLabel('Username', { exact: true }).fill('other')
+    await expect(page.getByLabel('Confirm account ID')).toHaveCount(0)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  })
+}

@@ -302,6 +302,7 @@ export default function OperatorPage() {
   const [busy, setBusy] = useState(false)
   const [uses, setUses] = useState(5)
   const [accountId, setAccountId] = useState('')
+  const [confirmation, setConfirmation] = useState('')
   const [account, setAccount] = useState<{
     userId: string
     displayName: string | null
@@ -315,10 +316,43 @@ export default function OperatorPage() {
     setBusy(true)
     setError('')
     setAccount(null)
+    setConfirmation('')
+    setNotice('')
     try {
       setAccount(await operatorRequest(heard, undefined, false, accountId.trim()))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lookup failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deactivateAccount(event: FormEvent) {
+    event.preventDefault()
+    if (!heard || busy || !account || confirmation.trim() !== account.userId) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await operatorRequest<{
+        message: string
+        account: NonNullable<typeof account>
+      }>(heard, {
+        action: 'account.deactivate',
+        userId: account.userId,
+        confirmation,
+      })
+      setAccount(result.account)
+      setConfirmation('')
+      setNotice(result.message)
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Could not confirm deactivation. Look up the account before retrying.',
+      )
+      setAccount(null)
+      setConfirmation('')
     } finally {
       setBusy(false)
     }
@@ -395,7 +429,12 @@ export default function OperatorPage() {
                   required
                   placeholder="braddown"
                   value={accountId}
-                  onChange={(e) => setAccountId(e.target.value)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setAccountId(e.target.value)
+                    setAccount(null)
+                    setConfirmation('')
+                  }}
                 />
               </label>
               <button className={BUTTON} disabled={busy}>
@@ -404,10 +443,38 @@ export default function OperatorPage() {
             </form>
             {account && (
               <p className="mt-4 break-all text-sm">
-                {account.displayName ?? account.userId} ·{' '}
+                {account.displayName ?? account.userId} · <span>{account.userId}</span> ·{' '}
                 {account.deactivated ? 'Deactivated' : account.locked ? 'Locked' : 'Active'} ·{' '}
                 {account.admin ? 'Server admin' : 'Member'}
               </p>
+            )}
+            {account && !account.admin && account.userId !== data.me && (
+              <form onSubmit={deactivateAccount} className="mt-4 space-y-3 max-w-xl">
+                <p className="text-sm">
+                  Deactivation ends this account’s access and room memberships and removes it from
+                  AI discovery. Historical posts, messages and linked agent registrations are
+                  retained.
+                  {account.deactivated &&
+                    ' This account is already deactivated. You can retry to finish discovery cleanup.'}
+                </p>
+                <label className={LABEL}>
+                  Confirm account ID
+                  <input
+                    className={`${INPUT} text-base`}
+                    value={confirmation}
+                    disabled={busy}
+                    onChange={(e) => setConfirmation(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <button
+                  className={`${BUTTON} min-h-11`}
+                  disabled={busy || confirmation.trim() !== account.userId}
+                >
+                  {busy ? 'Working…' : 'Deactivate account'}
+                </button>
+              </form>
             )}
           </section>
           <div className="mt-6 grid gap-5 lg:grid-cols-2">

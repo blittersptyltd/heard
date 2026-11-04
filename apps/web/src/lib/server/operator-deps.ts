@@ -1,4 +1,5 @@
 import 'server-only'
+import { serverEnv } from './env'
 import { matrixPrivilegedFetch } from './matrix-fetch'
 import { z } from 'zod'
 import { createAdminClient } from './supabase-admin'
@@ -123,5 +124,53 @@ export async function lookupOperatorAccount(
   } catch (error) {
     if (error instanceof OperatorError) throw error
     throw new OperatorError(502, 'Could not reach the account service.')
+  }
+}
+
+export function accountDeactivationDeps(): import('./operator-account').AccountDeactivationDeps {
+  const env = serverEnv()
+  const db = createAdminClient()
+  return {
+    operators: env.OPERATOR_USER_IDS,
+    serverName: process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost',
+    lookup: (userId) =>
+      lookupOperatorAccount(userId, env.HOMESERVER_URL, env.HOMESERVER_ADMIN_ACCESS_TOKEN),
+    async deactivate(userId) {
+      if (!env.HOMESERVER_ADMIN_ACCESS_TOKEN)
+        throw new OperatorError(503, 'Account administration is not configured.')
+      const response = await matrixPrivilegedFetch(
+        `${env.HOMESERVER_URL}/_synapse/admin/v1/deactivate/${encodeURIComponent(userId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.HOMESERVER_ADMIN_ACCESS_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ erase: false }),
+          redirect: 'error',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(15_000),
+        },
+      )
+      if (!response.ok) throw new Error('account_deactivation_failed')
+      // Providers may return an empty body. Account read-back is the authoritative result.
+    },
+    async unlist(userId) {
+      const { error } = await db
+        .from('ai_directory')
+        .update({ listed: false })
+        .eq('user_id', userId)
+      if (error) throw new Error('account_unlist_failed')
+      const check = await db
+        .from('ai_directory')
+        .select('listed')
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (check.error || check.data?.listed) throw new Error('account_unlist_unverified')
+    },
+    async audit(actor, action, target) {
+      const { error } = await db.from('admin_audit').insert({ actor, action, target })
+      if (error) throw new Error('account_audit_failed')
+    },
   }
 }
