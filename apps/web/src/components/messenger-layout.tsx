@@ -155,6 +155,7 @@ export function useConversationScroll(roomId: string) {
     const element = timeline.current
     if (!element) return
     let frame = 0
+    let scrollbarTimer: ReturnType<typeof setTimeout> | undefined
     const pin = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
@@ -186,6 +187,11 @@ export function useConversationScroll(roomId: string) {
       if (event.clientX >= element.getBoundingClientRect().right - 16) following.current = false
     }
     const scroll = () => {
+      element.dataset.scrolling = 'true'
+      clearTimeout(scrollbarTimer)
+      scrollbarTimer = setTimeout(() => {
+        delete element.dataset.scrolling
+      }, 900)
       if (!following.current && element.scrollHeight - element.scrollTop - element.clientHeight < 8)
         following.current = true
     }
@@ -195,6 +201,8 @@ export function useConversationScroll(roomId: string) {
     element.addEventListener('pointerdown', pointer)
     element.addEventListener('scroll', scroll, { passive: true })
     return () => {
+      clearTimeout(scrollbarTimer)
+      delete element.dataset.scrolling
       cancelAnimationFrame(frame)
       resize.disconnect()
       mutations.disconnect()

@@ -984,7 +984,7 @@ export function ChatMessageRow({
       <div
         className={`chat-message rounded-2xl px-4 py-2 text-base ${
           mine
-            ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+            ? 'bg-gray-900 text-white'
             : 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
         }`}
       >
