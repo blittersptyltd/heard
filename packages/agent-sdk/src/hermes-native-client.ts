@@ -71,7 +71,7 @@ async def run():
                         continue
                     kind = event.get('type')
                     phase = None
-                    if kind in ('tool.start', 'tool.started'):
+                    if kind in ('tool.start', 'tool.started', 'tool.generating'):
                         name = str((event.get('payload') or {}).get('name') or (event.get('payload') or {}).get('tool') or '').lower()
                         phase = 'searching' if 'search' in name else 'reading' if any(word in name for word in ('read', 'fetch', 'browse', 'extract')) else 'tool'
                     elif kind in ('tool.complete', 'tool.completed', 'approval.settled', 'clarify.settled'):
@@ -81,8 +81,10 @@ async def run():
                         phase = 'approval'
                     elif kind == 'clarify.request':
                         phase = 'input'
-                    elif kind == 'message.delta':
+                    elif kind == 'message.delta' and isinstance((event.get('payload') or {}).get('text'), str) and (event.get('payload') or {}).get('text'):
                         phase = 'replying'
+                    elif kind in ('reasoning.delta', 'thinking.delta') or kind == 'message.delta':
+                        phase = 'working'
                     if phase:
                         progress[admission] = phase
                         if len(progress) > 100:

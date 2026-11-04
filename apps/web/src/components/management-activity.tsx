@@ -92,8 +92,8 @@ export function ManagementTyping({
   phase: ManagementPhase | 'stale' | 'waiting'
   elapsed?: number
 }) {
-  if (['done', 'waiting', 'received', 'preparing', 'queued'].includes(phase)) return null
-  const attention = ['approval', 'input', 'uncertain', 'stale', 'reconnecting'].includes(phase)
+  const attention = ['approval', 'input', 'uncertain', 'stale'].includes(phase)
+  if (phase !== 'replying' && !attention) return null
   return (
     <li className="flex justify-start px-3 py-2" data-testid="management-typing">
       <div role="status" aria-live="polite" className="text-sm text-muted-foreground">

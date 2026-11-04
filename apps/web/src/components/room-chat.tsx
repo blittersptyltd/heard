@@ -743,8 +743,14 @@ export function MessageMeta({ ts, status }: { ts: number; status: MessageStatusL
           data-testid="dm-message-status"
           data-status={status.text}
           title={status.title}
-          className={status.text === 'Not sent' ? 'font-semibold' : undefined}
+          className={`inline-flex items-center gap-1 ${status.text === 'Not sent' ? 'font-semibold' : ''}`}
         >
+          {status.text === 'Sending…' ? (
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 animate-spin rounded-full border border-current border-r-transparent motion-reduce:animate-none"
+            />
+          ) : null}
           {status.text}
         </span>
       ) : null}

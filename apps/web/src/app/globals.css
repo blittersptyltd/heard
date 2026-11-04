@@ -1286,6 +1286,12 @@ body {
 .chat-message img {
   max-width: 100%;
 }
+.chat-composer-field textarea {
+  scrollbar-width: none;
+}
+.chat-composer-field textarea::-webkit-scrollbar {
+  display: none;
+}
 .dark .chat-message-row[data-sender='me'] .chat-message {
   background: #b58b5140;
   color: #fff3e2;

@@ -223,10 +223,10 @@ async function main() {
         })
         await connectedAgent.client.setTyping(
           config.roomId,
-          ['working', 'searching', 'reading', 'tool', 'replying'].includes(phase),
+          phase === 'replying',
           30_000,
         )
-        if (['working', 'searching', 'reading', 'tool', 'replying'].includes(phase))
+        if (phase === 'replying')
           await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)
       },
       async send(body, actionId) {
