@@ -187,6 +187,7 @@ async function main() {
     if (config.profile !== profile || config.gatewayUrl !== gatewayUrl)
       throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
     const connectedAgent = agent
+    let typingActive = false
     control.current = new HermesControl(agent.activity.store, config, hermes, {
       async authorised() {
         try {
@@ -221,11 +222,12 @@ async function main() {
           phase,
           expiresAt: Date.now() + 45_000,
         })
-        await connectedAgent.client.setTyping(
-          config.roomId,
-          phase === 'replying',
-          30_000,
-        )
+        // Only renew active typing or clear a previously active indicator. Queue/tool
+        // progress must not pay for a redundant Matrix typing request on every phase.
+        if (phase === 'replying' || typingActive) {
+          await connectedAgent.client.setTyping(config.roomId, phase === 'replying', 30_000)
+          typingActive = phase === 'replying'
+        }
         if (phase === 'replying')
           await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)
       },
