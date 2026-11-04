@@ -10,7 +10,7 @@ import {
   looksLikeProfileRoomOf,
   type HeardClient,
 } from '@heard/core'
-import { AgentProvenance } from './agent-badge'
+import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
@@ -200,6 +200,7 @@ export function ConversationProfilePanel({
       {isAgentUserId(userId) ? (
         <ContactNameEditor key={userId} heard={heard} userId={userId} />
       ) : null}
+      <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />

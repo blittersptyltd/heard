@@ -51,7 +51,14 @@ export function useAgentProvenance(
   heard: HeardClient | null,
   roomId: string | null,
   userId: string,
-): { isAgent: boolean; managerName: string | null; runtime: string | null } {
+): {
+  isAgent: boolean
+  managerName: string | null
+  runtime: string | null
+  harness: string | null
+  host: string | null
+  model: string | null
+} {
   const [info, setInfo] = useState<AgentInfo | null>(null)
   const found = findMark(heard, roomId, userId)
   const isAgent = isAgentUserId(userId) || found !== null
@@ -67,7 +74,14 @@ export function useAgentProvenance(
   const manager = found?.mark.owner ?? info?.ownerUserId ?? null
   const runtime = found?.mark.runtime ?? info?.runtimeLabel ?? null
   const managerName = manager ? nameOf(heard, found?.roomId ?? roomId, manager) : null
-  return { isAgent, managerName, runtime }
+  return {
+    isAgent,
+    managerName,
+    runtime,
+    harness: found?.mark.harness ?? null,
+    host: found?.mark.host ?? null,
+    model: found?.mark.model ?? null,
+  }
 }
 
 /** Only the small "AI" tag. Who manages it lives in the profile's small print, not in chats. */
@@ -116,4 +130,48 @@ export function AgentProvenance({
   const { isAgent, managerName, runtime } = useAgentProvenance(heard, roomId, userId)
   if (!isAgent) return null
   return <ProvenanceText managerName={managerName} runtime={runtime} />
+}
+
+export function AgentDetails({
+  harness,
+  host,
+  model,
+}: {
+  harness: string | null
+  host: string | null
+  model: string | null
+}) {
+  return (
+    <section className="mt-4 space-y-2" aria-label="Agent details">
+      <h3 className="text-sm font-semibold">Agent details</h3>
+      <dl className="space-y-2 text-sm">
+        {[
+          ['Harness', harness],
+          ['Runs on', host],
+          ['Model', model],
+        ].map(([label, value]) => (
+          <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words">{value || 'Not reported'}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        Reported by the agent. The model may change between tasks.
+      </p>
+    </section>
+  )
+}
+
+export function ConversationAgentDetails({
+  heard,
+  roomId,
+  userId,
+}: {
+  heard: HeardClient
+  roomId: string
+  userId: string
+}) {
+  const details = useAgentProvenance(heard, roomId, userId)
+  return details.isAgent ? <AgentDetails {...details} /> : null
 }

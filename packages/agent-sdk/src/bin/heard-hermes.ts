@@ -2,6 +2,7 @@
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { platform } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import { HeardAgent } from '../agent.js'
@@ -77,6 +78,29 @@ async function main() {
       ...saved,
       storageDir,
       ownerUserId: owner,
+      runtimeLabel: 'Hermes',
+      runtimeDetails: {
+        harness: 'Hermes',
+        host: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .parse(
+            process.env['HEARD_AGENT_HOST_LABEL'] ||
+              (({ linux: 'Linux', darwin: 'macOS', win32: 'Windows' } as Record<string, string>)[
+                platform()
+              ] ??
+                platform()),
+          ),
+        model: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .optional()
+          .parse(process.env['HEARD_AGENT_MODEL_LABEL']),
+      },
       logLevel: 'silent',
       ...(existing
         ? {

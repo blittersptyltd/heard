@@ -158,15 +158,13 @@ test('draft grows, validation is dismissible and never lingers into a text send'
   )
   expect((await field.boundingBox())!.height).toBeGreaterThan(48)
   expect((await field.boundingBox())!.height).toBeLessThanOrEqual(128)
-  await page
-    .getByTestId('chat-photo-input')
-    .setInputFiles(
-      Array.from({ length: 5 }, (_, i) => ({
-        name: `image-${i}.png`,
-        mimeType: 'image/png',
-        buffer: png,
-      })),
-    )
+  await page.getByTestId('chat-photo-input').setInputFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `image-${i}.png`,
+      mimeType: 'image/png',
+      buffer: png,
+    })),
+  )
   await expect(page.getByRole('alert')).toHaveText('Choose up to 4 images.')
   await page.getByRole('button', { name: 'Dismiss attachment notice' }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -178,4 +176,52 @@ test('draft grows, validation is dismissible and never lingers into a text send'
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(field).toHaveValue('')
   expect((await field.boundingBox())!.height).toBe(48)
+})
+
+test('agent details show reported runtime and explicit unavailable model', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-messenger--friendly-name&viewMode=story')
+    const details = page.getByRole('region', { name: 'Agent details' })
+    await expect(details).toContainText('Hermes')
+    await expect(details).toContainText('Ubuntu machine')
+    await expect(details).toContainText('Not reported')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/agent-details.png' })
+})
+
+test('desktop activity stays in the header and avatar ring stops without shifting messages', async ({
+  page,
+}) => {
+  for (const width of [820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
+    const avatar = page
+      .getByRole('group', { name: 'Your profile and create' })
+      .getByRole('button', { name: 'Show Kirra Walsh details' })
+    await expect(avatar).toBeVisible()
+    await expect(avatar.locator('.agent-activity-ring')).toBeVisible()
+    const status = page.getByTestId('management-activity')
+    const timeline = page.getByRole('list', { name: 'Messages', exact: true })
+    await expect(status).toBeVisible()
+    expect(
+      (await status.boundingBox())!.y + (await status.boundingBox())!.height,
+    ).toBeLessThanOrEqual((await timeline.boundingBox())!.y)
+    const before = (await timeline.boundingBox())!.y
+    await page.getByRole('button', { name: 'Toggle agent work' }).click()
+    await expect(status).toHaveCount(0)
+    await expect(avatar.locator('.agent-activity-ring')).toHaveCount(0)
+    expect((await timeline.boundingBox())!.y).toBe(before)
+    await page.getByRole('button', { name: 'Toggle agent work' }).click()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(avatar.locator('.agent-activity-ring')).toHaveCSS('animation-name', 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await page.screenshot({ path: 'test-results/desktop-agent-working.png' })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   managementProgress,
   MANAGEMENT_PHASE_LABELS,
@@ -40,9 +40,10 @@ export function ManagementActivity({
   )
 }
 
-export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+export function useManagementActivity(heard: HeardClient | null, roomId: string | null) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    if (!heard || !roomId) return
     const refresh = () => setNow(Date.now())
     const unwatch = watchRoom(heard.matrix, roomId, refresh)
     const timer = setInterval(refresh, 1000)
@@ -51,12 +52,34 @@ export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; 
       clearInterval(timer)
     }
   }, [heard, roomId])
-  const room = heard.matrix.getRoom(roomId)
-  const progress = room ? managementProgress(room, heard.userId, now) : null
-  return progress ? (
-    <ManagementActivity
-      phase={progress.phase}
-      elapsed={Math.max(0, Math.floor((now - progress.startedAt) / 1000))}
-    />
-  ) : null
+  const room = heard && roomId ? heard.matrix.getRoom(roomId) : null
+  const progress = room && heard ? managementProgress(room, heard.userId, now) : null
+  return progress
+    ? { phase: progress.phase, elapsed: Math.max(0, Math.floor((now - progress.startedAt) / 1000)) }
+    : null
+}
+
+export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+  const progress = useManagementActivity(heard, roomId)
+  return progress ? <ManagementActivity phase={progress.phase} elapsed={progress.elapsed} /> : null
+}
+
+export function AgentActivityAvatar({
+  active,
+  children,
+}: {
+  active: boolean
+  children: ReactNode
+}) {
+  return (
+    <span className="agent-activity-avatar" data-active={active}>
+      {children}
+      {active ? (
+        <>
+          <span className="agent-activity-ring" aria-hidden="true" />
+          <span className="sr-only">Working</span>
+        </>
+      ) : null}
+    </span>
+  )
 }

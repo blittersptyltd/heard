@@ -628,7 +628,11 @@ export function RoomChat({
           )}
         />
       ) : null}
-      {management ? <ManagementActivityLive heard={heard} roomId={roomId} /> : null}
+      {management ? (
+        <div className="md:hidden">
+          <ManagementActivityLive heard={heard} roomId={roomId} />
+        </div>
+      ) : null}
       <ChatComposer
         roomId={roomId}
         text={text}

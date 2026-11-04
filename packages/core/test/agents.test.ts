@@ -110,3 +110,26 @@ async function waitFor<T>(
     await new Promise((r) => setTimeout(r, 200))
   }
 }
+
+it('reads bounded agent runtime labels and ignores malformed details', () => {
+  const mark = {
+    owner: '@owner:local',
+    runtime: 'Hermes',
+    harness: ' Hermes ',
+    host: 'Ubuntu machine',
+    model: 42,
+  }
+  const room = {
+    getMember: () => ({
+      events: { member: { getContent: () => ({ [HEARD_AGENT_MEMBER_KEY]: mark }) } },
+    }),
+  } as unknown as import('matrix-js-sdk').Room
+  expect(agentMarkOf(room, '@ai.elon:local')).toEqual({
+    owner: '@owner:local',
+    runtime: 'Hermes',
+    harness: 'Hermes',
+    host: 'Ubuntu machine',
+  })
+  mark.host = 'x'.repeat(121)
+  expect(agentMarkOf(room, '@ai.elon:local')?.host).toBeUndefined()
+})

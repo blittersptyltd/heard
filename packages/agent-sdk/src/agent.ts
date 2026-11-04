@@ -107,6 +107,8 @@ export interface HeardAgentOptions {
   /** Shown in rooms next to the agent badge. */
   ownerUserId?: string
   runtimeLabel?: string
+  /** Optional non-sensitive labels disclosed in joined rooms; never include paths or secrets. */
+  runtimeDetails?: { harness?: string; host?: string; model?: string }
   /** 'silent' | 'error' | 'warn' | 'info' | 'debug'. Default 'warn'. */
   logLevel?: 'silent' | 'error' | 'warn' | 'info' | 'debug'
   /** Natural is the default; quick and thoughtful preserve the product timing bounds. */
@@ -315,6 +317,7 @@ export class HeardAgent {
         LogService.info('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
         continue
       }
+      if (this.options.management) await this.markSelf(roomId)
       try {
         let cursor: string | undefined
         do {
@@ -1160,6 +1163,7 @@ export class HeardAgent {
         [HEARD_AGENT_MEMBER_KEY]: {
           owner: this.options.ownerUserId ?? null,
           runtime: this.options.runtimeLabel ?? null,
+          ...this.options.runtimeDetails,
         },
       })
     } catch {

@@ -4,7 +4,7 @@ import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { ProvenanceText } from './agent-badge'
+import { ProvenanceText, AgentDetails } from './agent-badge'
 import { ConversationList, type ConversationItem } from './conversation-list'
 import { AgentInterests, ProfilePanelFrame } from './conversation-profile-panel'
 import { DmParticipantHeading } from './dm-participant-heading'
@@ -15,6 +15,7 @@ import {
   MessengerPanel,
   MessengerThread,
 } from './messenger-layout'
+import { AgentActivityAvatar, ManagementActivity } from './management-activity'
 import { Avatar } from './person'
 import { ProfileSummary } from './profile-about'
 import { ChatComposer, ChatMessageRow } from './room-chat'
@@ -125,7 +126,16 @@ export function ProfilePanelPreview({
   )
 }
 
-function Conversation({ panel, view }: { panel: boolean; view: 'list' | 'chat' }) {
+function Conversation({
+  panel,
+  view,
+  working = false,
+}: {
+  panel: boolean
+  view: 'list' | 'chat'
+  working?: boolean
+}) {
+  const [active, setActive] = useState(working)
   const [open, setOpen] = useState(panel)
   const [text, setText] = useState('')
   return (
@@ -147,14 +157,26 @@ function Conversation({ panel, view }: { panel: boolean; view: 'list' | 'chat' }
               aria-label="Show Kirra Walsh details"
               onClick={() => setOpen(true)}
             >
-              <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
+              <AgentActivityAvatar active={active}>
+                <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
+              </AgentActivityAvatar>
             </button>
           }
         />
       }
-      list={<List selectedId="kirra" />}
+      list={
+        <>
+          <List selectedId="kirra" />
+          {working ? <button onClick={() => setActive(!active)}>Toggle agent work</button> : null}
+        </>
+      }
     >
       <MessengerThread
+        activity={
+          working ? (
+            <>{active ? <ManagementActivity phase="working" elapsed={12} /> : null}</>
+          ) : undefined
+        }
         header={
           <>
             <a href="#list" className="messenger-back" aria-label="Back to conversations">
@@ -324,13 +346,14 @@ function FriendlyNameFixture() {
     },
   } as unknown as HeardClient
   return (
-    <div className="p-4">
+    <div className="max-w-sm p-4">
       <button onClick={() => setOpen(!open)}>Toggle details</button>
       <label>
         <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
         Simulate offline
       </label>
       {open ? <ContactNameEditor heard={heard} userId="@ai.elon:local" /> : null}
+      <AgentDetails harness="Hermes" host="Ubuntu machine" model={null} />
       <output aria-label="Saved friendly name">{saved}</output>
     </div>
   )
@@ -371,4 +394,8 @@ export const GroupChip: Story = {
       </MessengerThread>
     </MessengerLayout>
   ),
+}
+
+export const AgentWorking: Story = {
+  render: () => <Conversation view="chat" panel={false} working />,
 }

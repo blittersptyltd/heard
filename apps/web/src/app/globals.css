@@ -2531,7 +2531,9 @@ body {
 }
 
 /* Conversation actions share the profile chip; the keyboard owns mobile sending. */
-.mobile-conversation-avatar,
+.mobile-conversation-avatar {
+  display: flex;
+}
 .mobile-conversation-back {
   display: none;
 }
@@ -2695,5 +2697,47 @@ body {
 @media (max-width: 767px) {
   .messenger-shell[data-view='chat'] .app-header-with-views > .app-header-actions {
     margin-left: auto;
+  }
+}
+
+/* Keep desktop agent status outside the scrolling timeline and composer. */
+.messenger-header-activity {
+  display: none;
+}
+@media (min-width: 768px) {
+  .messenger-header-activity {
+    display: block;
+    min-height: 41px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--workspace-border);
+  }
+  .messenger-thread-header {
+    flex-shrink: 0;
+  }
+}
+.agent-activity-avatar {
+  position: relative;
+  display: inline-flex;
+  border-radius: 50%;
+  padding: 3px;
+}
+.agent-activity-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #b68b51;
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  border-radius: 50%;
+  animation: agent-activity-spin 1.2s linear infinite;
+  pointer-events: none;
+}
+@keyframes agent-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-activity-ring {
+    animation: none;
   }
 }
