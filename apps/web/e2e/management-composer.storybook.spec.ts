@@ -406,3 +406,30 @@ test('initial history and late media stay at latest until the reader scrolls bac
     await expect.poll(bottomGap).toBeLessThan(5)
   }
 })
+
+test('desktop chat uses contextual profile opening without a panel toggle or composer divider', async ({
+  page,
+}) => {
+  for (const width of [820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-working&viewMode=story')
+    await expect(page.locator('.messenger-panel-toggle')).toHaveCount(0)
+    await expect(page.getByTestId('chat-composer')).toHaveCSS('border-top-width', '0px')
+    const name = page.getByTestId('dm-participant')
+    const badge = page.getByRole('button', { name: 'About AI replies' })
+    const nameBox = (await name.boundingBox())!
+    const badgeBox = (await badge.boundingBox())!
+    expect(badgeBox.x - (nameBox.x + nameBox.width)).toBeLessThanOrEqual(1)
+    await name.click()
+    await expect(page.getByTestId('profile-panel')).toBeVisible()
+    if (width >= 1200) {
+      await name.click()
+      await expect(page.getByTestId('profile-panel')).toBeVisible()
+    }
+    await page.getByRole('button', { name: 'Close profile', exact: true }).click()
+    await expect(page.getByTestId('profile-panel')).toHaveCount(0)
+    await name.click()
+    await expect(page.getByTestId('profile-panel')).toBeVisible()
+  }
+  await page.screenshot({ path: 'test-results/contextual-chat-profile.png' })
+})

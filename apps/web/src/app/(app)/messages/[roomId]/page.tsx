@@ -160,11 +160,6 @@ function Conversation() {
   }
   const viewedMember = viewingMember ? members.find((m) => m.userId === viewingMember) : null
 
-  function toggle(event: React.MouseEvent<HTMLElement>) {
-    opener.current = event.currentTarget
-    setOpen(!open)
-  }
-
   return (
     <>
       <MessengerThread
@@ -196,7 +191,7 @@ function Conversation() {
                   avatarUrl={member?.getMxcAvatarUrl() ?? null}
                   onOpenProfile={() => {
                     opener.current = document.activeElement as HTMLElement | null
-                    setOpen(!open)
+                    setOpen(true)
                   }}
                   profileOpen={open}
                   panelId={PANEL_ID}
@@ -211,47 +206,13 @@ function Conversation() {
                   panelId={PANEL_ID}
                   onToggle={(event) => {
                     opener.current = event.currentTarget
-                    setOpen(!open)
+                    setOpen(true)
                   }}
                 />
               ) : (
                 <span className="text-lg font-semibold">{title}</span>
               )}
             </span>
-            {hasPanel ? (
-              <button
-                type="button"
-                data-testid="profile-toggle"
-                className="messenger-panel-toggle"
-                aria-expanded={open}
-                aria-controls={PANEL_ID}
-                aria-label={
-                  chat
-                    ? open
-                      ? 'Hide group details'
-                      : 'Show group details'
-                    : open
-                      ? 'Hide profile'
-                      : 'Show profile'
-                }
-                onClick={toggle}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M15 4v16" />
-                </svg>
-              </button>
-            ) : null}
           </>
         }
       >

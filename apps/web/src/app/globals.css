@@ -1276,7 +1276,6 @@ body {
   gap: 0.5rem;
   padding: 0.75rem 0;
   flex-shrink: 0;
-  border-top: 1px solid var(--workspace-border);
   background: var(--background);
 }
 @media (min-width: 768px) {

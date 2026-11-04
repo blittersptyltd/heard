@@ -32,7 +32,7 @@ export function DmParticipantHeading({
     </>
   )
   return (
-    <span className="inline-flex max-w-full items-center gap-2">
+    <span className="inline-flex max-w-full items-center gap-0">
       {onOpenProfile ? (
         <button
           type="button"
@@ -41,14 +41,14 @@ export function DmParticipantHeading({
           aria-expanded={profileOpen}
           aria-controls={panelId}
           aria-label={`Show ${name}'s profile`}
-          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 text-left hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-0 text-left hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           {identity}
         </button>
       ) : (
         <Link
           href={`/u/${encodeURIComponent(localpart(userId))}`}
-          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-3 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="inline-flex min-h-11 min-w-0 items-center gap-3 rounded-xl pr-0 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2"
           aria-label={`View ${name}'s profile`}
         >
           {identity}

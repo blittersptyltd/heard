@@ -197,34 +197,11 @@ function Conversation({
                 name={PEOPLE.agent.name}
                 avatarUrl={null}
                 onShowAiNotice={() => {}}
-                onOpenProfile={() => setOpen(!open)}
+                onOpenProfile={() => setOpen(true)}
                 profileOpen={open}
                 panelId="story-profile"
               />
             </span>
-            <button
-              type="button"
-              className="messenger-panel-toggle"
-              aria-expanded={open}
-              aria-controls="story-profile"
-              aria-label={open ? 'Hide profile' : 'Show profile'}
-              onClick={() => setOpen(!open)}
-            >
-              <svg
-                aria-hidden="true"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M15 4v16" />
-              </svg>
-            </button>
           </>
         }
       >
@@ -277,7 +254,7 @@ export const DesktopPanelOpen: Story = {
   globals: { viewport: { value: 'desktop', isRotated: false } },
 }
 
-/** 1200–1439px: the panel starts closed; the header toggle opens it and is remembered. */
+/** 1200–1439px: the panel starts closed; the participant heading opens it and is remembered. */
 export const DesktopPanelClosed: Story = {
   args: { panel: false },
   globals: { viewport: { value: 'laptop', isRotated: false } },
