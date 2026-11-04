@@ -15,7 +15,7 @@ import {
   MessengerPanel,
   MessengerThread,
 } from './messenger-layout'
-import { AgentActivityAvatar, ManagementActivity } from './management-activity'
+import { AgentActivityAvatar, ManagementReplyBubble } from './management-activity'
 import { Avatar } from './person'
 import { ProfileSummary } from './profile-about'
 import { ChatComposer, ChatMessageRow } from './room-chat'
@@ -157,7 +157,7 @@ function Conversation({
               aria-label="Show Kirra Walsh details"
               onClick={() => setOpen(true)}
             >
-              <AgentActivityAvatar active={active}>
+              <AgentActivityAvatar active={active} elapsed={active ? 12 : undefined}>
                 <Avatar heard={null} mxc={null} name="Kirra Walsh" robotFallback size={40} />
               </AgentActivityAvatar>
             </button>
@@ -172,11 +172,6 @@ function Conversation({
       }
     >
       <MessengerThread
-        activity={
-          working ? (
-            <>{active ? <ManagementActivity phase="working" elapsed={12} /> : null}</>
-          ) : undefined
-        }
         header={
           <>
             <a href="#list" className="messenger-back" aria-label="Back to conversations">
@@ -241,6 +236,13 @@ function Conversation({
             Finally. Get her on here before she buys the last piece of my next run.
             <span className="mt-1 block text-right text-xs">9:55 pm</span>
           </ChatMessageRow>
+          {working ? (
+            active ? (
+              <ManagementReplyBubble phase="working" />
+            ) : (
+              <ChatMessageRow mine={false}>Completed reply</ChatMessageRow>
+            )
+          ) : null}
         </ol>
         <ChatComposer
           roomId="story"

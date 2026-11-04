@@ -18,7 +18,6 @@ import { DmParticipantHeading } from '@/components/dm-participant-heading'
 import { GroupChatHeading } from '@/components/group-chat-heading'
 import { GroupChatPanel } from '@/components/group-chat-panel'
 import { MessengerPanel, MessengerThread } from '@/components/messenger-layout'
-import { ManagementActivityLive } from '@/components/management-activity'
 import { RoomChat } from '@/components/room-chat'
 import { useMediaQuery, readStored, writeStored } from '@/lib/client/media-query'
 import {
@@ -170,13 +169,6 @@ function Conversation() {
     <>
       <MessengerThread
         ref={thread}
-        activity={
-          heard &&
-          room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner ===
-            heard.userId ? (
-            <ManagementActivityLive heard={heard} roomId={roomId} />
-          ) : undefined
-        }
         header={
           <>
             <Link href="/messages" className="messenger-back" aria-label="Back to conversations">
