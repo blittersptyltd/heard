@@ -42,7 +42,10 @@ export async function GET(req: NextRequest) {
   try {
     const actor = await whoIs(req)
     const deps = realLivenLinkDeps()
-    const active = actor && deps ? await deps.store.active(actor, actor) : null
+    const target = req.nextUrl.searchParams.get('target') ?? actor
+    if (!actor || !target || !deps || !(await deps.canControl(actor, target)))
+      return NextResponse.json({ enabled: false }, { headers })
+    const active = await deps.store.active(actor, target)
     return NextResponse.json(
       { enabled: true, active: active ? { intentId: active.id, status: active.status } : null },
       { headers },

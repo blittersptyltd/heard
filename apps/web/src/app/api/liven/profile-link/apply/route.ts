@@ -30,6 +30,12 @@ export async function PATCH(req: NextRequest) {
     const input = z
       .strictObject({ operationId: z.uuid(), success: z.boolean(), attemptId: z.uuid() })
       .parse(await req.json())
+    const operation = await deps.store.operation(actor, input.operationId)
+    if (!operation) throw new Error('Operation unavailable')
+    const preview = await import('@/lib/server/liven-preview').then(({ loadLivenPreview }) =>
+      loadLivenPreview(deps, actor, operation.intent_id),
+    )
+    if (preview.targetUserId !== actor) throw new Error('Connector receipt required')
     await deps.store.finishOperation(actor, input.operationId, input.success, input.attemptId)
     return NextResponse.json({ recorded: true }, { headers })
   } catch {

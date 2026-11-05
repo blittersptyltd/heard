@@ -1,5 +1,5 @@
 import 'server-only'
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { verifyLivenProfileContent, livenProfileProjectionSchema } from '@heard/core/liven-profile'
 
@@ -137,6 +137,7 @@ export function createLivenProfileClient(
       target: LivenLinkBinding['target'] & { label: string }
       expectedTargetVersion: string
       mode: 'select' | 'create'
+      sourceProfileId?: string
       descriptionAudience: LivenLinkBinding['descriptionAudience']
       state: string
       challenge: string
@@ -147,6 +148,7 @@ export function createLivenProfileClient(
           target: targetSchema.extend({ label: z.string().trim().min(1).max(240) }),
           expectedTargetVersion: z.uuid(),
           mode: z.enum(['select', 'create']),
+          sourceProfileId: z.uuid().optional(),
           descriptionAudience: audienceSchema,
           state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
           challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -171,6 +173,7 @@ export function createLivenProfileClient(
               target: intent.target,
               expectedTargetVersion: intent.expectedTargetVersion,
               mode: intent.mode,
+              ...(intent.sourceProfileId ? { sourceProfileId: intent.sourceProfileId } : {}),
               descriptionAudience: intent.descriptionAudience,
               redirectUri: config.callback,
               state: intent.state,
@@ -272,7 +275,12 @@ export function createLivenProfileClient(
         throw new Error('Liven returned a different profile')
       return projection
     },
-    async readImage(tokens: LivenIdentityTokens, input: unknown) {
+    async readImage(
+      tokens: LivenIdentityTokens,
+      input: unknown,
+      operationId: string = randomUUID(),
+    ) {
+      const transferOperationId = z.uuid().parse(operationId)
       const grant = tokenSchema.parse(tokens)
       const projection = livenProfileProjectionSchema.parse(input)
       const image = projection.featuredImage
@@ -285,6 +293,7 @@ export function createLivenProfileClient(
             method: 'POST',
             headers: {
               Authorization: `Bearer ${grant.access_token}`,
+              'Idempotency-Key': transferOperationId,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({

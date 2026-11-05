@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { LivenProfileWorker } from '../liven-profile-worker.js'
 import { HermesCommands } from '../hermes-commands.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
@@ -255,6 +256,23 @@ async function main() {
       (message) => control.current!.accept(message),
     )
     await agent.start()
+    const livenProfiles = new LivenProfileWorker(
+      connectedAgent,
+      owner,
+      () => controlRoom.authorised(),
+      'https://heardme.app',
+      config.roomId,
+    )
+    const profileWork = (async () => {
+      while (!stopping) {
+        try {
+          await livenProfiles.tick()
+        } catch {
+          /* Keep profile recovery independent of Hermes chat availability. */
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    })()
     const stop = () => {
       stopping = true
     }
@@ -280,6 +298,7 @@ async function main() {
         await new Promise((resolve) => setTimeout(resolve, 750))
       }
     } finally {
+      await profileWork
       process.removeListener('SIGTERM', stop)
       process.removeListener('SIGINT', stop)
     }

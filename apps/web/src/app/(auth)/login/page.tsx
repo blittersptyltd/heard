@@ -1,4 +1,5 @@
 'use client'
+import { destinationAfterLogin } from '@/lib/client/liven-return'
 
 import Link from 'next/link'
 import { SecurityFactor } from '@/components/security-factor'
@@ -67,7 +68,7 @@ export default function LoginPage() {
       } else {
         next = await nextStepAfterLogin(heard)
       }
-      window.location.href = next
+      window.location.href = next === '/home' ? destinationAfterLogin() : next
     } catch (err) {
       if (err instanceof SecurityRequestError) {
         if (err.methods) {

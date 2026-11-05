@@ -6,9 +6,11 @@ import { loadSession } from '@/lib/client/session'
 
 export function LivenProfileChoice({
   heard,
+  targetUserId = heard.userId,
   onLinkedChange,
 }: {
   heard: Pick<HeardClient, 'userId'>
+  targetUserId?: string
   onLinkedChange?: (linked: boolean) => void
 }) {
   const [availability, setAvailability] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
@@ -22,11 +24,16 @@ export function LivenProfileChoice({
     const controller = new AbortController()
     async function check() {
       try {
-        const result = await fetch('/api/liven/profile-link', {
-          signal: controller.signal,
-          headers: { Authorization: `Bearer ${loadSession()?.accessToken ?? ''}` },
-          cache: 'no-store',
-        })
+        const result = await fetch(
+          targetUserId === heard.userId
+            ? '/api/liven/profile-link'
+            : `/api/liven/profile-link?target=${encodeURIComponent(targetUserId)}`,
+          {
+            signal: controller.signal,
+            headers: { Authorization: `Bearer ${loadSession()?.accessToken ?? ''}` },
+            cache: 'no-store',
+          },
+        )
         if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
           throw new Error('Profile link check failed')
         const body = z
@@ -46,7 +53,7 @@ export function LivenProfileChoice({
     }
     void check()
     return () => controller.abort()
-  }, [onLinkedChange, checkAttempt, heard.userId])
+  }, [onLinkedChange, checkAttempt, heard.userId, targetUserId])
   async function start(mode: 'select' | 'create') {
     if (availability !== 'ready' || busy) return
     setBusy(true)
@@ -57,7 +64,7 @@ export function LivenProfileChoice({
       const result = await fetch('/api/liven/profile-link', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetUserId: heard.userId, mode }),
+        body: JSON.stringify({ targetUserId, mode, autoApply: true }),
       })
       if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
         throw new Error('Connection failed')
@@ -90,23 +97,20 @@ export function LivenProfileChoice({
       setBusy(false)
     }
   }
+  if (targetUserId !== heard.userId && availability !== 'ready') return null
   return (
     <section
-      className="workspace-form mt-8 space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-gray-700"
+      className="mt-4 min-w-0 max-w-full space-y-3 break-words rounded-2xl border border-gray-200 p-4 dark:border-gray-700"
       aria-labelledby="liven-choice-heading"
     >
       <h2 id="liven-choice-heading" className="font-semibold">
-        Your personal profile
+        {targetUserId === heard.userId ? 'Your personal profile' : 'Liven profile'}
       </h2>
-      <p className="text-sm">
-        Use a basic Heard profile, link your existing Liven profile, or create one for yourself. You
-        will review your name and description and crop the featured image for your avatar before
-        applying anything to Heard.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Linking shares your approved profile details. It does not share your chats or give agents
-        access to your personal context.
-      </p>
+      {!active ? (
+        <p className="text-sm text-muted-foreground">
+          Use your Liven name, photo and description on Heard.
+        </p>
+      ) : null}
       {availability === 'loading' ? (
         <p role="status" className="text-sm">
           Checking Liven availability…
@@ -136,42 +140,44 @@ export function LivenProfileChoice({
       ) : null}
       {active ? (
         <div className="space-y-3">
-          <p>
-            Your profile is linked to Liven. Disconnect to edit these details directly in Heard.
-            Disconnecting keeps your current profile.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <a
-              className="inline-flex min-h-11 items-center rounded-full border px-4"
-              href={`/settings/profile/liven?intent=${encodeURIComponent(active)}`}
-            >
-              Check for updates
-            </a>
-            <button
-              type="button"
-              className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={busy}
-              onClick={() => void unlink()}
-            >
-              Disconnect Liven
-            </button>
-          </div>
+          <p className="text-sm">Connected to Liven</p>
+          <details>
+            <summary className="flex min-h-11 cursor-pointer items-center">Manage</summary>
+            <div className="flex flex-wrap gap-3">
+              <a
+                className="inline-flex min-h-11 items-center rounded-full border px-4"
+                href={`/settings/profile/liven?intent=${encodeURIComponent(active)}`}
+              >
+                Update profile or avatar
+              </a>
+              <button
+                type="button"
+                className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={busy}
+                onClick={() => void unlink()}
+              >
+                Disconnect Liven
+              </button>
+            </div>
+          </details>
         </div>
       ) : (
         <div className="flex flex-wrap gap-3">
-          <a
-            className="inline-flex min-h-11 items-center rounded-full border px-4"
-            href="#heard-basic-profile"
-          >
-            Keep basic Heard profile
-          </a>
+          {targetUserId === heard.userId ? (
+            <a
+              className="inline-flex min-h-11 items-center rounded-full border px-4"
+              href="#heard-basic-profile"
+            >
+              Keep basic Heard profile
+            </a>
+          ) : null}
           <button
             type="button"
             disabled={busy || availability !== 'ready'}
             className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void start('select')}
           >
-            Link existing Liven profile
+            {targetUserId === heard.userId ? 'Link existing Liven profile' : 'Link Liven profile'}
           </button>
           <button
             type="button"

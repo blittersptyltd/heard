@@ -15,6 +15,8 @@ const secretSchema = z.strictObject({
   verifier: z.string(),
   targetUserId: z.string(),
   kind: z.enum(['human', 'managed_agent']),
+  autoApply: z.boolean().optional(),
+  sourceProfileId: z.uuid().optional(),
 })
 export interface LivenLinkFlowDeps {
   store: ReturnType<typeof livenLinkStore>
@@ -29,6 +31,8 @@ export async function beginLivenLink(deps: LivenLinkFlowDeps, actor: string, inp
     .strictObject({
       targetUserId: z.string().trim().min(1).max(255),
       mode: z.enum(['select', 'create']),
+      autoApply: z.boolean().optional(),
+      sourceProfileId: z.uuid().optional(),
     })
     .parse(input)
   const kind = await deps.canControl(actor, request.targetUserId)
@@ -41,6 +45,7 @@ export async function beginLivenLink(deps: LivenLinkFlowDeps, actor: string, inp
     target: { accountId: target.id, kind, label: request.targetUserId },
     expectedTargetVersion: target.version,
     mode: request.mode,
+    ...(request.sourceProfileId ? { sourceProfileId: request.sourceProfileId } : {}),
     descriptionAudience: 'encrypted_profile',
     state: proof.state,
     challenge: proof.challenge,
@@ -59,6 +64,8 @@ export async function beginLivenLink(deps: LivenLinkFlowDeps, actor: string, inp
         verifier: proof.verifier,
         targetUserId: request.targetUserId,
         kind,
+        autoApply: request.autoApply ?? false,
+        sourceProfileId: request.sourceProfileId,
       }),
     ),
     status: 'pending',
@@ -106,6 +113,10 @@ export async function finishLivenLink(
       target: { accountId: target.id, kind: secret.kind },
       descriptionAudience: 'encrypted_profile',
     })
+    if (secret.sourceProfileId && tokens.link.profileId !== secret.sourceProfileId) {
+      await deps.client.unlink(tokens.link.id)
+      throw new Error('Source profile changed')
+    }
     const saved = await deps.store.transition(
       intent.id,
       'exchanging',
@@ -114,6 +125,7 @@ export async function finishLivenLink(
         JSON.stringify({
           tokens,
           targetUserId: secret.targetUserId,
+          autoApply: secret.autoApply ?? false,
           tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
         }),
       ),

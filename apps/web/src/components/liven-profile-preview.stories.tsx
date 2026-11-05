@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { LivenTargetPicker } from './liven-target-picker'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { LivenProfileChoice } from './liven-profile-choice'
 import { LivenProfilePreview } from './liven-profile-preview'
@@ -61,4 +63,36 @@ export const PersonalProfileChoices: Story = {
       </form>
     </div>
   ),
+}
+
+export const ManagedProfileChoice: Story = {
+  render: () => (
+    <div className="max-w-sm p-4">
+      <h1>Elon</h1>
+      <LivenProfileChoice
+        heard={{ userId: '@alex:heard.test' }}
+        targetUserId="@ai.elon_management:heard.test"
+      />
+    </div>
+  ),
+}
+
+export const TargetSelection: Story = {
+  render: function TargetSelectionFixture() {
+    const [selected, setSelected] = useState('')
+    const [error, setError] = useState<string | null>(null)
+    return (
+      <LivenTargetPicker
+        targets={[
+          { userId: '@alex:heard.test', name: 'Alex', kind: 'human' },
+          { userId: '@agent.alex:heard.test', name: 'My agent', kind: 'managed_agent' },
+        ]}
+        selected={selected}
+        busy={false}
+        error={error}
+        onSelect={setSelected}
+        onContinue={() => setError('Could not connect to Liven. Please try again.')}
+      />
+    )
+  },
 }

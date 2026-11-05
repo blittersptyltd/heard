@@ -3,6 +3,8 @@ for (const width of [390, 820, 1180, 1440]) {
   test(`crop controls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/iframe.html?id=heard-liven-profile-preview--ready&viewMode=story')
+    await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toBeHidden()
+    await page.getByRole('button', { name: 'Adjust avatar' }).click()
     const zoom = page.getByRole('slider', { name: 'Zoom', exact: true })
     await expect(zoom).toBeEnabled()
     await zoom.focus()
@@ -20,7 +22,7 @@ for (const width of [390, 820, 1180, 1440]) {
     expect(
       Number(await page.getByRole('slider', { name: 'Vertical position' }).inputValue()),
     ).toBeGreaterThan(0.5)
-    await expect(page.getByRole('button', { name: 'Apply profile' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Use this profile' })).toBeEnabled()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-liven-preview-${width}.png`, fullPage: true })
   })
@@ -28,10 +30,10 @@ for (const width of [390, 820, 1180, 1440]) {
 test('preview-only and failed states do not permit applying', async ({ page }) => {
   await page.goto('/iframe.html?id=heard-liven-profile-preview--preview-only&viewMode=story')
   await expect(page.getByText('Preview only. Your Heard profile has not changed.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Apply profile' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Use this profile' })).toHaveCount(0)
   await page.goto('/iframe.html?id=heard-liven-profile-preview--failed&viewMode=story')
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Apply profile' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Use this profile' })).toBeDisabled()
 })
 
 const choiceStory =
@@ -87,7 +89,7 @@ for (const mode of ['create', 'select']) {
       })
       .click()
     await expect(page).toHaveURL('https://liven.test/authorize?intent=fixture')
-    expect(submitted).toEqual({ targetUserId: '@alex:heard.test', mode })
+    expect(submitted).toEqual({ targetUserId: '@alex:heard.test', mode, autoApply: true })
   })
 }
 
@@ -120,11 +122,56 @@ test('linked profiles offer updates and can return to a basic profile', async ({
     route.fulfill({ json: { disconnected: true } }),
   )
   await page.goto(choiceStory)
-  await expect(page.getByRole('link', { name: 'Check for updates' })).toHaveAttribute(
+  await page.getByText('Manage', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toHaveAttribute(
     'href',
     `/settings/profile/liven?intent=${intentId}`,
   )
   await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Disconnect Liven' }).click()
   await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeEnabled()
+})
+
+test('managed agent profile choice uses the agent target and hides unavailable connections', async ({
+  page,
+}) => {
+  let enabled = false
+  await page.route('**/api/liven/profile-link*', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({
+        targetUserId: '@ai.elon_management:heard.test',
+        mode: 'select',
+        autoApply: true,
+      })
+      await route.fulfill({ status: 400, contentType: 'application/json', body: '{}' })
+    } else {
+      expect(new URL(route.request().url()).searchParams.get('target')).toBe(
+        '@ai.elon_management:heard.test',
+      )
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled }) })
+    }
+  })
+  await page.goto(
+    '/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story',
+  )
+  await expect(page.getByRole('button', { name: 'Link Liven profile', exact: true })).toHaveCount(0)
+  enabled = true
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.reload()
+    await page.getByRole('button', { name: 'Link Liven profile', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Could not connect')
+    await page.screenshot({ path: `/tmp/heard-elon-liven-${width}.png` })
+  }
+})
+test('choose an existing target without overflow on phone and desktop', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-liven-profile-preview--target-selection&viewMode=story')
+    await page.getByRole('radio', { name: 'My agent Your agent' }).check()
+    await page.getByRole('button', { name: 'Continue to Liven' }).click()
+    await expect(page.getByRole('alert')).toContainText('Could not connect')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-liven-target-${width}.png`, fullPage: true })
+  }
 })

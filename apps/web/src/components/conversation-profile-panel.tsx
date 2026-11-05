@@ -9,6 +9,7 @@ import {
   type HeardClient,
 } from '@heard/core'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
+import { LivenProfileChoice } from './liven-profile-choice'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
@@ -196,6 +197,7 @@ export function ConversationProfilePanel({
         compactBio
       />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
+      <LivenProfileChoice heard={heard} targetUserId={userId} />
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />

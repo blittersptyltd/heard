@@ -136,7 +136,7 @@ it('validates every authorization URL parameter before sending the user to Liven
   await expect(client.beginIntent(input)).rejects.toThrow('Invalid Liven authorization response')
 })
 it('rejects an image transfer redirect locator before fetching source bytes', async () => {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
     json({
       transferId: 'transfer',
       downloadPath: 'https://other.test/image',
@@ -168,5 +168,11 @@ it('rejects an image transfer redirect locator before fetching source bytes', as
   await expect(
     client.readImage(tokens as Parameters<typeof client.readImage>[0], profile),
   ).rejects.toThrow('Invalid image transfer')
-  expect(fetcher).toHaveBeenCalledTimes(1)
+  const key = new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Idempotency-Key')
+  expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  await expect(
+    client.readImage(tokens as Parameters<typeof client.readImage>[0], profile, key!),
+  ).rejects.toThrow('Invalid image transfer')
+  expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Idempotency-Key')).toBe(key)
+  expect(fetcher).toHaveBeenCalledTimes(2)
 })

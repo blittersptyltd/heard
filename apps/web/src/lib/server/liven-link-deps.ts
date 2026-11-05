@@ -1,5 +1,6 @@
 import 'server-only'
 import { serverEnv } from './env'
+import { connectorBinding } from './liven-connector'
 import { realAgentDeps } from './agent-deps'
 import { encryptSecret, decryptSecret } from './secrets'
 import { createLivenProfileClient } from './liven-profile-client'
@@ -30,7 +31,9 @@ export function realLivenLinkDeps(): LivenLinkFlowDeps | null {
     async canControl(actor, target) {
       const agent = await realAgentDeps().get(target)
       if (agent) return agent.owner_user_id === actor && !agent.revoked_at ? 'managed_agent' : null
-      return actor === target ? 'human' : null
+      const binding = await connectorBinding(target)
+      if (binding) return binding.owner_user_id === actor ? 'managed_agent' : null
+      return actor === target && !target.startsWith('@ai.') ? 'human' : null
     },
   }
 }

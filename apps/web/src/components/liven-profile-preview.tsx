@@ -40,6 +40,7 @@ export function LivenProfilePreview({
   const [vertical, setVertical] = useState(
     initialCrop && initialCrop.height < 1 ? initialCrop.y / (1 - initialCrop.height) : 0.5,
   )
+  const [adjusting, setAdjusting] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const [applying, setApplying] = useState(false)
@@ -70,7 +71,7 @@ export function LivenProfilePreview({
       data-testid="liven-profile-preview"
     >
       <h2 id={`${id}-heading`} className="text-xl font-semibold">
-        Preview your Liven profile
+        Use this profile on Heard
       </h2>
       <p className="text-sm text-gray-600 dark:text-gray-400">
         Your name and avatar are visible on your Heard account. Your description keeps its existing
@@ -83,7 +84,7 @@ export function LivenProfilePreview({
             role="img"
             aria-label="Circular avatar crop preview"
             onPointerDown={(event) => {
-              if (disabled || !loaded) return
+              if (disabled || !loaded || !adjusting) return
               event.currentTarget.setPointerCapture(event.pointerId)
               drag.current = { x: event.clientX, y: event.clientY, horizontal, vertical }
             }}
@@ -140,8 +141,22 @@ export function LivenProfilePreview({
               <p className="p-8 text-center text-sm">Loading image…</p>
             )}
           </div>
-          <p className="text-sm">Drag the image or use the controls to frame your avatar.</p>
-          <fieldset disabled={disabled || !loaded || imageFailed} className="space-y-2">
+          <button
+            type="button"
+            className="min-h-11 rounded-full border px-4"
+            aria-expanded={adjusting}
+            onClick={() => setAdjusting((value) => !value)}
+          >
+            {adjusting ? 'Done adjusting' : 'Adjust avatar'}
+          </button>
+          {adjusting ? (
+            <p className="text-sm">Drag the image or use the controls to frame your avatar.</p>
+          ) : null}
+          <fieldset
+            hidden={!adjusting}
+            disabled={disabled || !loaded || imageFailed}
+            className="space-y-2"
+          >
             <legend className="sr-only">Avatar crop</legend>
             {(
               [
@@ -215,7 +230,7 @@ export function LivenProfilePreview({
             onClick={() => void apply()}
             className="min-h-11 rounded-full bg-stone-200 px-5 text-stone-900 disabled:opacity-50"
           >
-            {applying ? 'Applying…' : 'Apply profile'}
+            {applying ? 'Applying…' : 'Use this profile'}
           </button>
         ) : null}
       </div>

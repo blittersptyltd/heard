@@ -164,3 +164,32 @@ it('rejects private context added to a profile creation request', async () => {
   ).rejects.toThrow()
   expect(deps.client.beginIntent).not.toHaveBeenCalled()
 })
+it('stores background application choice in the authenticated intent', async () => {
+  const { deps } = fixture()
+  await beginLivenLink(deps, '@alex:test', {
+    targetUserId: '@alex:test',
+    mode: 'select',
+    autoApply: true,
+  })
+  const saved = vi.mocked(deps.store.insert).mock.calls[0]![0]
+  expect(JSON.parse(saved.secret_ciphertext!.slice('encrypted:'.length)).autoApply).toBe(true)
+})
+it('forwards the Liven selected source without treating it as authority', async () => {
+  const { deps } = fixture()
+  const sourceProfileId = '11111111-1111-4111-8111-111111111111'
+  await beginLivenLink(deps, '@alex:test', {
+    targetUserId: '@alex:test',
+    mode: 'select',
+    sourceProfileId,
+    autoApply: true,
+  })
+  expect(deps.client.beginIntent).toHaveBeenCalledWith(expect.objectContaining({ sourceProfileId }))
+  vi.mocked(deps.canControl).mockResolvedValue(null)
+  await expect(
+    beginLivenLink(deps, '@other:test', {
+      targetUserId: '@alex:test',
+      mode: 'select',
+      sourceProfileId,
+    }),
+  ).rejects.toThrow('access denied')
+})

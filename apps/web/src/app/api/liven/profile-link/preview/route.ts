@@ -1,3 +1,7 @@
+import { connectorBinding } from '@/lib/server/liven-connector'
+import { createAdminClient } from '@/lib/server/supabase-admin'
+import { decryptSecret } from '@/lib/server/secrets'
+import { avatarCropSchema } from '@heard/core/avatar-crop'
 import { unlinkLivenProfile } from '@/lib/server/liven-unlink'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createAvatarCrop } from '@heard/core/avatar-crop'
@@ -33,8 +37,41 @@ export async function GET(req: NextRequest) {
         },
       })
     }
+    let initialCrop = null
+    if (preview.targetUserId !== actor && preview.linked && preview.projection.featuredImage) {
+      const { data, error } = await createAdminClient()
+        .from('liven_agent_profile_jobs')
+        .select('request_ciphertext')
+        .eq('actor_user_id', actor)
+        .eq('target_user_id', preview.targetUserId)
+        .eq('intent_id', preview.intentId)
+        .eq('status', 'complete')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (error) throw error
+      if (data) {
+        const previous = JSON.parse(decryptSecret(data.request_ciphertext))
+        const source = preview.projection.featuredImage
+        if (
+          previous.source?.assetId === source.assetId &&
+          previous.source?.assetRevision === source.assetRevision
+        )
+          initialCrop = avatarCropSchema.parse(previous.request.crop)
+      }
+    }
+    const binding =
+      preview.targetUserId === actor ? null : await connectorBinding(preview.targetUserId)
     return NextResponse.json(
       {
+        initialCrop,
+        autoApply: preview.autoApply,
+        returnPath:
+          preview.targetUserId === actor
+            ? '/settings/profile'
+            : binding
+              ? `/messages/${encodeURIComponent(binding.room_id)}`
+              : '/messages',
         intentId: preview.intentId,
         targetUserId: preview.targetUserId,
         projection: preview.projection,

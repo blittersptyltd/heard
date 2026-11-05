@@ -1,8 +1,10 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import {
+  createAvatarCrop,
   livenProfileProjectionSchema,
+  avatarCropSchema,
   type HeardClient,
   type AvatarCrop,
   type LivenProfileProjection,
@@ -12,12 +14,18 @@ import { LivenProfilePreview } from '@/components/liven-profile-preview'
 import { ensureStarted } from '@/lib/client/heard'
 import {
   applyLivenProfile,
+  applyManagedLivenProfile,
   readLivenAvatarState,
   readPendingLivenApply,
+  readPendingManagedLivenApply,
 } from '@/lib/client/liven-profile-apply'
 import { loadSession } from '@/lib/client/session'
 
 export default function LivenProfilePage() {
+  const [automaticFailure, setAutomaticFailure] = useState<string | null>(null)
+  const [autoApply, setAutoApply] = useState(false)
+  const [returnPath, setReturnPath] = useState('/settings/profile')
+  const automaticStarted = useRef(false)
   const [heard, setHeard] = useState<HeardClient | null>(null)
   const [initialCrop, setInitialCrop] = useState<AvatarCrop | null>(null)
   const [profile, setProfile] = useState<LivenProfileProjection | null>(null)
@@ -25,6 +33,7 @@ export default function LivenProfilePage() {
   const [error, setError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [target, setTarget] = useState<string | null>(null)
   const [linked, setLinked] = useState(false)
   const [intentId, setIntentId] = useState<string | null>(null)
   const [operationId] = useState(() => crypto.randomUUID())
@@ -34,6 +43,12 @@ export default function LivenProfilePage() {
     let url: string | null = null
     async function load() {
       try {
+        const selectedSource = new URLSearchParams(window.location.search).get('sourceProfileId')
+        if (selectedSource !== null) {
+          const id = z.uuid().parse(selectedSource)
+          window.location.href = `/settings/profile/liven/connect?sourceProfileId=${encodeURIComponent(id)}`
+          return
+        }
         const client = await ensureStarted()
         if (controller.signal.aborted) return
         if (!client) {
@@ -60,10 +75,27 @@ export default function LivenProfilePage() {
         if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
           throw new Error('Preview unavailable')
         const result = z
-          .object({ projection: livenProfileProjectionSchema, linked: z.boolean().default(false) })
+          .object({
+            autoApply: z.boolean().default(false),
+            returnPath: z.string().optional(),
+            initialCrop: avatarCropSchema.nullable().optional(),
+            targetUserId: z.string(),
+            projection: livenProfileProjectionSchema,
+            linked: z.boolean().default(false),
+          })
           .parse(await response.json())
         if (controller.signal.aborted) return
-        const previousAvatar = await readLivenAvatarState(client)
+        setTarget(result.targetUserId)
+        setAutoApply(result.autoApply)
+        if (
+          result.returnPath === '/settings/profile' ||
+          result.returnPath === '/messages' ||
+          result.returnPath?.startsWith('/messages/')
+        )
+          setReturnPath(result.returnPath)
+        if (result.initialCrop) setInitialCrop(result.initialCrop)
+        const previousAvatar =
+          result.targetUserId === client.userId ? await readLivenAvatarState(client) : null
         const source = result.projection.featuredImage
         if (
           previousAvatar &&
@@ -74,7 +106,10 @@ export default function LivenProfilePage() {
         ) {
           setInitialCrop(previousAvatar.crop)
         }
-        const pending = readPendingLivenApply(client.userId, intent)
+        const pending =
+          result.targetUserId === client.userId
+            ? readPendingLivenApply(client.userId, intent)
+            : readPendingManagedLivenApply(client.userId, result.targetUserId, intent)
         if (
           pending &&
           pending.projectionId === result.projection.projectionId &&
@@ -111,18 +146,56 @@ export default function LivenProfilePage() {
       if (url) URL.revokeObjectURL(url)
     }
   }, [])
+  useEffect(() => {
+    if (!autoApply || !heard || !profile || !intentId || !target || automaticStarted.current) return
+    automaticStarted.current = true
+    async function applyAutomatically() {
+      try {
+        const token = loadSession()?.accessToken
+        if (!token) throw new Error('Sign in again')
+        const crop =
+          initialCrop ??
+          (profile!.featuredImage
+            ? createAvatarCrop(profile!.featuredImage.width, profile!.featuredImage.height)
+            : null)
+        if (target !== heard!.userId)
+          await applyManagedLivenProfile(heard!, target!, token, {
+            intentId: intentId!,
+            operationId,
+            projectionId: profile!.projectionId,
+            contentHash: profile!.contentHash,
+            crop,
+          })
+        else await applyLivenProfile(heard!, token, intentId!, operationId, profile!, crop)
+        window.location.href = returnPath
+      } catch {
+        setAutomaticFailure(
+          'Could not finish updating the profile. Retry below to continue the same update.',
+        )
+        setAutoApply(false)
+      }
+    }
+    void applyAutomatically()
+  }, [autoApply, heard, profile, intentId, target, initialCrop, operationId, returnPath])
   return (
     <SettingsShell
       heard={heard}
       active="/settings/profile"
       title="Liven profile"
-      intro="Review the profile you want to use on Heard."
+      intro={
+        target && target !== heard?.userId
+          ? `Review the profile for ${target}.`
+          : 'Review the profile you want to use on Heard.'
+      }
     >
       <div className="workspace-form mt-8">
-        {saved ? (
+        {automaticFailure ? <p role="alert">{automaticFailure}</p> : null}
+        {autoApply ? (
+          <p role="status">Updating your Heard profile…</p>
+        ) : saved ? (
           <>
             <p role="status">Your Liven profile is now on Heard.</p>
-            <a href="/settings/profile" className="inline-flex min-h-11 items-center underline">
+            <a href={returnPath} className="inline-flex min-h-11 items-center underline">
               Back to your profile
             </a>
           </>
@@ -139,14 +212,24 @@ export default function LivenProfilePage() {
                 ? async (crop) => {
                     const token = loadSession()?.accessToken
                     if (!token) throw new Error('Sign in again')
-                    await applyLivenProfile(heard, token, intentId, operationId, profile, crop)
+                    if (target && target !== heard.userId) {
+                      await applyManagedLivenProfile(heard, target, token, {
+                        intentId,
+                        operationId,
+                        projectionId: profile.projectionId,
+                        contentHash: profile.contentHash,
+                        crop,
+                      })
+                    } else
+                      await applyLivenProfile(heard, token, intentId, operationId, profile, crop)
                     setSaved(true)
+                    window.location.href = returnPath
                   }
                 : undefined
             }
             onCancel={() => {
               if (linked) {
-                window.location.href = '/settings/profile'
+                window.location.href = returnPath
                 return
               }
               async function cancel() {
@@ -158,7 +241,7 @@ export default function LivenProfilePage() {
                     { method: 'DELETE', headers: { Authorization: `Bearer ${token ?? ''}` } },
                   )
                   if (!response.ok) throw new Error('Could not disconnect')
-                  window.location.href = '/settings/profile'
+                  window.location.href = returnPath
                 } catch {
                   setError('Could not cancel the link. Please try again.')
                   setCancelling(false)
@@ -175,10 +258,7 @@ export default function LivenProfilePage() {
                   ? 'Profile linking cancelled. Your Heard profile has not changed.'
                   : 'Loading your profile…')}
             </p>
-            <a
-              className="mt-4 inline-flex min-h-11 items-center underline"
-              href="/settings/profile"
-            >
+            <a className="mt-4 inline-flex min-h-11 items-center underline" href={returnPath}>
               Back to your profile
             </a>
           </>

@@ -1,4 +1,5 @@
 'use client'
+import { destinationAfterLogin } from '@/lib/client/liven-return'
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -26,8 +27,7 @@ export default function DeviceApprovePage() {
       await deferDeviceVerification(session.userId, session.deviceId).catch(() => undefined)
     }
     // Full navigation so Home reads the skip from a fresh load.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign('/home')
+    window.location.href = destinationAfterLogin()
   }
 
   useEffect(() => {
@@ -87,7 +87,7 @@ export default function DeviceApprovePage() {
             .catch(() => undefined)
         }
         setState('done')
-        router.replace('/home')
+        window.location.href = destinationAfterLogin()
       })
       .catch((err: Error) => setState(/in time/.test(err.message) ? 'timeout' : 'error'))
   }, [router, attempt])

@@ -18,6 +18,7 @@ export async function loadLivenPreview(deps: LivenLinkFlowDeps, actor: string, i
     .strictObject({
       tokens: tokenSchema,
       targetUserId: z.string().min(1),
+      autoApply: z.boolean().optional(),
       tokenExpiresAt: z.iso.datetime().optional(),
     })
     .parse(JSON.parse(deps.decrypt(intent.secret_ciphertext)))
@@ -77,5 +78,6 @@ export async function loadLivenPreview(deps: LivenLinkFlowDeps, actor: string, i
     targetUserId: candidate.targetUserId,
     tokens: candidate.tokens,
     linked: target.active_intent_id === intentId,
+    autoApply: candidate.autoApply === true && target.active_intent_id !== intentId,
   }
 }

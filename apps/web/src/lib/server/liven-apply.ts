@@ -14,7 +14,12 @@ export const applyInputSchema = z.strictObject({
 })
 
 /** Prepare all media before claiming an operation; consume authorization last, before client writes. */
-export async function prepareLivenApply(deps: LivenLinkFlowDeps, actor: string, input: unknown) {
+export async function prepareLivenApply(
+  deps: LivenLinkFlowDeps,
+  actor: string,
+  input: unknown,
+  connectorTarget?: string,
+) {
   const request = applyInputSchema.parse(input)
   const digest = createHash('sha256').update(JSON.stringify(request)).digest('hex')
   const previous = await deps.store.operation(actor, request.operationId)
@@ -22,7 +27,7 @@ export async function prepareLivenApply(deps: LivenLinkFlowDeps, actor: string, 
     throw new Error('Operation changed')
   if (previous?.status === 'complete') return { status: 'complete' as const }
   const preview = await loadLivenPreview(deps, actor, request.intentId)
-  if (preview.targetUserId !== actor)
+  if (preview.targetUserId !== actor && preview.targetUserId !== connectorTarget)
     throw new Error('Managed-agent profile application is not available yet')
   if (
     preview.projection.projectionId !== request.projectionId ||
@@ -37,7 +42,7 @@ export async function prepareLivenApply(deps: LivenLinkFlowDeps, actor: string, 
     const prepared = await prepareLivenAvatar(bytes, source, request.crop)
     avatar = { base64: prepared.bytes.toString('base64'), mimeType: prepared.mimeType }
   }
-  const target = await deps.store.target(actor)
+  const target = await deps.store.target(preview.targetUserId)
   const operation = await deps.store.claimOperation(
     actor,
     request.intentId,

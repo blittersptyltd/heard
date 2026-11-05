@@ -82,3 +82,21 @@ it('rejects a crop for an image-free profile', async () => {
   ).rejects.toThrow()
   expect(deps.store.claimOperation).not.toHaveBeenCalled()
 })
+
+it('only prepares a managed target when called by its authenticated connector path', async () => {
+  const deps = fixture()
+  vi.mocked(loadLivenPreview).mockResolvedValue({
+    targetUserId: '@bot:test',
+    projection: { ...request, revision: 1, featuredImage: null },
+    tokens: {},
+  } as never)
+  await expect(prepareLivenApply(deps, actor, request)).rejects.toThrow('Managed-agent')
+  expect(deps.store.claimOperation).not.toHaveBeenCalled()
+  await expect(prepareLivenApply(deps, actor, request, '@other:test')).rejects.toThrow(
+    'Managed-agent',
+  )
+  await expect(prepareLivenApply(deps, actor, request, '@bot:test')).resolves.toMatchObject({
+    status: 'authorized',
+  })
+  expect(deps.store.target).toHaveBeenCalledWith('@bot:test')
+})

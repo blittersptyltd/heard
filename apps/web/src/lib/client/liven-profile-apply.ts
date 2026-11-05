@@ -221,3 +221,93 @@ export async function applyLivenProfile(
     throw error
   }
 }
+
+const managedPendingSchema = z.object({
+  request: z.object({
+    intentId: z.uuid(),
+    operationId: z.uuid(),
+    projectionId: z.string(),
+    contentHash: z.string(),
+    crop: avatarCropSchema.nullable(),
+    baseline: z.object({ displayname: z.string(), avatar_url: z.string() }),
+  }),
+})
+
+export function readPendingManagedLivenApply(userId: string, target: string, intentId: string) {
+  try {
+    const saved = localStorage.getItem(`heard.liven.agent-apply:${userId}:${target}:${intentId}`)
+    return saved ? managedPendingSchema.parse(JSON.parse(saved)).request : null
+  } catch {
+    return null
+  }
+}
+
+/** Manager submits an immutable preview; the existing connector owns all target writes. */
+export async function applyManagedLivenProfile(
+  heard: HeardClient,
+  target: string,
+  token: string,
+  input: {
+    intentId: string
+    operationId: string
+    projectionId: string
+    contentHash: string
+    crop: AvatarCrop | null
+  },
+) {
+  const key = `heard.liven.agent-apply:${heard.userId}:${target}:${input.intentId}`
+  const saved = localStorage.getItem(key)
+  let request
+  if (saved) {
+    request = managedPendingSchema.parse(JSON.parse(saved)).request
+    if (
+      request.projectionId !== input.projectionId ||
+      request.contentHash !== input.contentHash ||
+      JSON.stringify(request.crop) !== JSON.stringify(input.crop)
+    )
+      throw new Error('Retry the pending profile before changing the preview')
+  } else {
+    const current = await heard.matrix.getProfileInfo(target)
+    request = {
+      ...input,
+      baseline: { displayname: current.displayname ?? '', avatar_url: current.avatar_url ?? '' },
+    }
+    localStorage.setItem(key, JSON.stringify({ request }))
+  }
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const response = await fetch('/api/liven/profile-link/agent', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) throw new Error('Could not queue profile update; reopen the preview or retry')
+  for (let i = 0; i < 90; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const result = await fetch(
+      `/api/liven/profile-link/agent?operation=${encodeURIComponent(request.operationId)}`,
+      { headers, cache: 'no-store' },
+    )
+    if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
+      throw new Error('Could not check the update; retry to reconcile')
+    const status = z
+      .object({ status: z.enum(['queued', 'processing', 'failed', 'complete']) })
+      .parse(await result.json()).status
+    if (status === 'processing') {
+      try {
+        await heard.matrix.joinRoom(`#u.${target.slice(1)}`)
+      } catch {
+        /* The connector may still be preparing the room invitation. */
+      }
+    }
+    if (status === 'complete') {
+      await heard.matrix.joinRoom(`#u.${target.slice(1)}`)
+      localStorage.removeItem(key)
+      return
+    }
+    if (status === 'failed')
+      throw new Error(
+        'The connector could not complete the update. Retry this preview to reconcile any saved changes.',
+      )
+  }
+  throw new Error('Still waiting for the connector. Retry this preview to check the same update.')
+}

@@ -1,0 +1,137 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { LivenProfileWorker } from '../src/liven-profile-worker.js'
+import type { HeardAgent } from '../src/agent.js'
+const details = { version: 1, bio: 'Old', intro: null }
+vi.mock('../src/persona.js', () => ({
+  PersonaActions: class {
+    constructor(readonly agent: HeardAgent) {}
+    async profileRoom() {
+      return '!profile:test'
+    }
+    async profileDetails() {
+      return details
+    }
+  },
+}))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  details.bio = 'Old'
+})
+const job = {
+  operationId: '4d96da49-4d12-4a72-9eac-417141eb0fe1',
+  attemptId: '4d96da49-4d12-4a72-9eac-417141eb0fe2',
+  leaseId: '4d96da49-4d12-4a72-9eac-417141eb0fe3',
+  intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe4',
+  target: '@bot:test',
+  owner: '@owner:test',
+  expiresAt: '2099-01-01T00:00:00Z',
+  baseline: { displayname: 'Old', avatar_url: '' },
+  projection: {
+    displayName: 'Elon',
+    description: 'New',
+    featuredImage: null,
+    contentHash: 'a'.repeat(64),
+    projectionId: 'p',
+  },
+  crop: null,
+  avatar: null,
+}
+function fixture(input = job) {
+  const state = new Map<string, unknown>()
+  const profile = { displayname: 'Old', avatar_url: '' }
+  const client = {
+    getAccountData: vi.fn(async (key: string) => {
+      if (!state.has(key)) throw { errcode: 'M_NOT_FOUND' }
+      return state.get(key)
+    }),
+    setAccountData: vi.fn(async (key: string, value: unknown) => {
+      state.set(key, structuredClone(value))
+    }),
+    getUserProfile: vi.fn(async () => ({ ...profile })),
+    getRoomStateEvent: vi.fn(async () => ({
+      algorithm: 'm.megolm.v1.aes-sha2',
+      membership: 'join',
+    })),
+    inviteUser: vi.fn(async () => undefined),
+    setDisplayName: vi.fn(async (name: string) => {
+      profile.displayname = name
+    }),
+    setAvatarUrl: vi.fn(async (url: string) => {
+      profile.avatar_url = url
+    }),
+    sendStateEvent: vi.fn(async () => undefined),
+    sendEvent: vi.fn(async (_room: string, _type: string, content: { bio: string }) => {
+      details.bio = content.bio
+      return '$details'
+    }),
+    getRawEvent: vi.fn(async () => ({ type: 'm.room.encrypted' })),
+    uploadContent: vi.fn(async () => 'mxc://test/avatar'),
+  }
+  const fetcher = vi.fn(
+    async (_url: unknown, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === 'GET' ? { job: input } : { recorded: true }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  )
+  vi.stubGlobal('fetch', fetcher)
+  const agent = { userId: '@bot:test', accessToken: 'secret', client } as unknown as HeardAgent
+  return {
+    client,
+    fetcher,
+    worker: new LivenProfileWorker(agent, '@owner:test', async () => true),
+    agent,
+  }
+}
+it('applies approved identity on the same account and reads encrypted details back', async () => {
+  const { worker, client, fetcher } = fixture()
+  await worker.tick()
+  expect(client.setDisplayName).toHaveBeenCalledWith('Elon')
+  expect(client.sendEvent).toHaveBeenCalledWith(
+    '!profile:test',
+    'au.heard.profile_details',
+    expect.objectContaining({ bio: 'New', intro: null }),
+  )
+  expect(client.sendStateEvent).toHaveBeenCalledWith(
+    '!profile:test',
+    'au.heard.profile_details_pointer',
+    '',
+    { event_id: '$details' },
+  )
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).success).toBe(true)
+})
+it('does not fetch or write after management-room authorization is lost', async () => {
+  const { agent, fetcher, client } = fixture()
+  await new LivenProfileWorker(agent, '@owner:test', async () => false).tick()
+  expect(fetcher).not.toHaveBeenCalled()
+  expect(client.setDisplayName).not.toHaveBeenCalled()
+})
+it.each([
+  { ...job, target: '@other:test' },
+  { ...job, expiresAt: '2020-01-01T00:00:00Z' },
+  { ...job, baseline: { displayname: 'Changed', avatar_url: '' } },
+])('rejects wrong target, expired authorization and external profile changes', async (input) => {
+  const { worker, client } = fixture(input)
+  await expect(worker.tick()).rejects.toThrow()
+  expect(client.setDisplayName).not.toHaveBeenCalled()
+})
+it('reports failure instead of success when encrypted readback fails', async () => {
+  const { worker, client, fetcher } = fixture()
+  client.getRawEvent.mockResolvedValue({ type: 'au.heard.profile_details' })
+  await expect(worker.tick()).rejects.toThrow('readback')
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).success).toBe(false)
+})
+it('reconciles a completed Matrix write after a lost completion receipt without another detail event', async () => {
+  const { worker, agent, client, fetcher } = fixture()
+  fetcher
+    .mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ job }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    .mockRejectedValueOnce(new Error('Lost receipt'))
+  await expect(worker.tick()).rejects.toThrow('Lost receipt')
+  await new LivenProfileWorker(agent, '@owner:test', async () => true).tick()
+  expect(client.sendEvent).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(String(fetcher.mock.calls[3]?.[1]?.body)).success).toBe(true)
+})
