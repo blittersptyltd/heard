@@ -48,10 +48,10 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
       async function load() {
         try {
           const id = await heard.ensureProfileRoom()
-          const value = await loadProfileDetails(heard.matrix, id)
+          const value = await loadProfileDetails(heard.matrix, id, { fresh: true })
           const publicRoom = getPublicProfileRoom(heard.matrix)
           const publicValue = publicRoom
-            ? await loadProfileDetails(heard.matrix, publicRoom.roomId)
+            ? await loadProfileDetails(heard.matrix, publicRoom.roomId, { fresh: true })
             : EMPTY_PROFILE_DETAILS
           if (!active) return
           setBio(value.bio)
@@ -122,7 +122,7 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
           bio: bio.trim(),
           intro: await forRoom(intro, id),
         })
-        const previous = await loadProfileDetails(heard.matrix, id)
+        const previous = await loadProfileDetails(heard.matrix, id, { fresh: true })
         const publicRoom = getPublicProfileRoom(heard.matrix)
         const publiclyShared = !!publicRoom && share && isProfilePublic(heard.matrix)
         if (publicRoom) {

@@ -102,10 +102,20 @@ export class ProfileDetailsKeyMissingError extends Error {
 export async function loadProfileDetails(
   client: MatrixClient,
   roomId: string,
+  options: { fresh?: boolean } = {},
 ): Promise<ProfileDetails> {
   const room = client.getRoom(roomId)
   if (!room || heardGroupState(room)?.kind !== 'profile') return EMPTY_PROFILE_DETAILS
-  const pointer = room.currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')
+  const freshPointer = options.fresh
+    ? (await client.roomState(roomId)).find(
+        (event) => event.type === PROFILE_DETAILS_POINTER && event.state_key === '',
+      )
+    : undefined
+  const pointer = options.fresh
+    ? freshPointer
+      ? client.getEventMapper()({ ...freshPointer, room_id: roomId })
+      : null
+    : room.currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')
   if (!pointer || pointer.getSender() !== profileOwner(room)) return EMPTY_PROFILE_DETAILS
   const id = z.string().startsWith('$').safeParse(pointer.getContent()?.event_id)
   if (!id.success) return EMPTY_PROFILE_DETAILS

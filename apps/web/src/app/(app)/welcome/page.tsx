@@ -1,5 +1,6 @@
 'use client'
 
+import { LivenProfileChoice } from '@/components/liven-profile-choice'
 import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor, type ProfileEditorHandle } from '@/components/profile-editor'
 import { usePathname, useRouter } from 'next/navigation'
@@ -16,6 +17,7 @@ export default function WelcomePage() {
   const pathname = usePathname()
   const editing = pathname === '/settings/profile'
   const [heard, setHeard] = useState<HeardClient | null>(null)
+  const [livenLinked, setLivenLinked] = useState(false)
   const [displayName, setDisplayName] = useState('')
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
   const [canLeave, setCanLeave] = useState(false)
@@ -124,78 +126,83 @@ export default function WelcomePage() {
       title={showEditWorkspace ? 'Edit profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
     >
-      <form onSubmit={onSubmit} className="workspace-form mt-8 space-y-6" noValidate>
-        <div className="flex items-center gap-4">
-          <label
-            htmlFor="photo"
-            aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
-            className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-          >
-            {shown ? (
-              // eslint-disable-next-line @next/next/no-img-element -- local preview or authenticated media
-              <img
-                src={shown}
-                alt=""
-                data-testid="avatar-preview"
-                className="h-full w-full object-cover"
-              />
-            ) : existingAvatarUrl ? (
-              <span className="text-lg font-medium text-gray-700 dark:text-gray-200">
-                {initial}
-              </span>
-            ) : profileLoaded ? (
-              'Add photo'
-            ) : null}
-          </label>
-          <input
-            id="photo"
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) choosePhoto(file)
-            }}
-          />
-          <div className="flex-1">
-            <Field
-              label="Your name"
-              id="displayName"
-              value={displayName}
-              onChange={(value) => {
-                nameTyped.current = true
-                setDisplayName(value)
-                setIdentityDirty(true)
+      {editing && heard ? (
+        <LivenProfileChoice heard={heard} onLinkedChange={setLivenLinked} />
+      ) : null}
+      <form onSubmit={onSubmit} className="workspace-form mt-8" noValidate>
+        <fieldset disabled={livenLinked} className="space-y-6">
+          <div className="flex items-center gap-4">
+            <label
+              htmlFor="photo"
+              aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
+              className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+            >
+              {shown ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local preview or authenticated media
+                <img
+                  src={shown}
+                  alt=""
+                  data-testid="avatar-preview"
+                  className="h-full w-full object-cover"
+                />
+              ) : existingAvatarUrl ? (
+                <span className="text-lg font-medium text-gray-700 dark:text-gray-200">
+                  {initial}
+                </span>
+              ) : profileLoaded ? (
+                'Add photo'
+              ) : null}
+            </label>
+            <input
+              id="photo"
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) choosePhoto(file)
               }}
-              autoComplete="name"
             />
+            <div className="flex-1">
+              <Field
+                label="Your name"
+                id="displayName"
+                value={displayName}
+                onChange={(value) => {
+                  nameTyped.current = true
+                  setDisplayName(value)
+                  setIdentityDirty(true)
+                }}
+                autoComplete="name"
+              />
+            </div>
           </div>
-        </div>
-        {heard && showEditWorkspace && (
-          <ProfileEditor
-            ref={profileEditor}
-            heard={heard}
-            onBusyChange={setProfileEditorBusy}
-            onReadyChange={setProfileEditorReady}
-          />
-        )}
-        <FormError message={error} />
-        <PrimaryButton
-          disabled={
-            busy !== null ||
-            !heard ||
-            profileEditorBusy ||
-            (showEditWorkspace && !profileEditorReady)
-          }
-        >
-          {busy ?? (heard ? (editing ? 'Save profile' : 'Continue') : 'Connecting…')}
-        </PrimaryButton>
-        {message && (
-          <p role="status" className="text-sm">
-            {message}
-          </p>
-        )}
+          {heard && showEditWorkspace && (
+            <ProfileEditor
+              ref={profileEditor}
+              heard={heard}
+              onBusyChange={setProfileEditorBusy}
+              onReadyChange={setProfileEditorReady}
+            />
+          )}
+          <FormError message={error} />
+          <PrimaryButton
+            disabled={
+              busy !== null ||
+              !heard ||
+              profileEditorBusy ||
+              (showEditWorkspace && !profileEditorReady)
+            }
+          >
+            {busy ?? (heard ? (editing ? 'Save profile' : 'Continue') : 'Connecting…')}
+          </PrimaryButton>
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
+        </fieldset>
       </form>
     </Shell>
   )
