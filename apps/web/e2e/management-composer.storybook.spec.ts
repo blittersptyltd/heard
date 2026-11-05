@@ -7,6 +7,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
   test(`stages, removes and sends images with text at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-management-composer--images&viewMode=story')
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
       'enterkeyhint',
       'send',
@@ -26,17 +27,25 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       width,
     )
     await page.screenshot({ path: `test-results/management-composer-${width}.png` })
+    const send = page.getByRole('button', { name: 'Send', exact: true })
+    await expect(send).toBeVisible()
     if (width < 768) {
-      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeHidden()
-      await page.getByRole('textbox', { name: 'Message' }).press('Enter')
-    } else await page.getByRole('button', { name: 'Send', exact: true }).click()
+      const emoji = page.locator('.chat-composer-emoji')
+      const emojiBox = (await emoji.boundingBox())!
+      const sendBox = (await send.boundingBox())!
+      expect(sendBox.x).toBeGreaterThanOrEqual(emojiBox.x + emojiBox.width)
+      expect(sendBox.width).toBe(44)
+      expect(sendBox.height).toBe(44)
+      await expect(send.locator('svg')).toBeVisible()
+    }
+    await send.click()
     await expect(page.getByLabel('Submitted message')).toHaveText(
       '1 images: Describe this image and read https://example.com',
     )
     await expect(page.getByLabel('Attached images')).toHaveCount(0)
   })
 }
-test('image-only submission and keyboard controls work in dark mode', async ({ page }) => {
+test('image-only send button and keyboard controls work in dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(
     '/iframe.html?id=heard-management-composer--images&viewMode=story&globals=theme:dark',
@@ -48,8 +57,7 @@ test('image-only submission and keyboard controls work in dark mode', async ({ p
   await remove.focus()
   await expect(remove).toBeFocused()
   await page.screenshot({ path: 'test-results/management-composer-dark.png' })
-  await page.getByRole('textbox', { name: 'Message' }).focus()
-  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
 })
 

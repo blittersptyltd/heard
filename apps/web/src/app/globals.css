@@ -2594,6 +2594,9 @@ body {
 .chat-composer {
   grid-template-columns: minmax(0, 1fr);
 }
+.chat-send-arrow {
+  display: none;
+}
 .chat-composer-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -2637,6 +2640,7 @@ body {
   }
   .chat-composer-field textarea {
     padding-left: 3.25rem;
+    padding-right: 6rem;
     background: transparent;
     border: 0;
   }
@@ -2652,8 +2656,25 @@ body {
   .dark .chat-composer-controls > button:not(.chat-send) {
     color: #e7c99e;
   }
+  .chat-composer-emoji {
+    right: 48px;
+  }
   .chat-send {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .chat-send-label {
     display: none;
+  }
+  .chat-send-arrow {
+    display: block;
   }
 }
 

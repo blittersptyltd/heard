@@ -902,7 +902,7 @@ export function ChatComposer({
     >
       <span id={`chat-drop-help-${roomId}`} className="sr-only">
         {imagesOnly
-          ? 'Drop or paste images, then use the keyboard Send key.'
+          ? 'Drop or paste images, then press Send.'
           : 'You can also drop or paste photos and videos here.'}
       </span>
       <DropHint
@@ -973,7 +973,7 @@ export function ChatComposer({
             value={text}
             onChange={onChange}
             disabled={sending}
-            className="!absolute top-0.5 right-0.5"
+            className="chat-composer-emoji !absolute top-0.5 right-0.5"
           />
         </div>
         <PhotoPicker
@@ -993,10 +993,25 @@ export function ChatComposer({
         />
         <button
           type="submit"
+          aria-label="Send"
           disabled={sending || (!text.trim() && !hasAttachments)}
           className="chat-send heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
         >
-          Send
+          <span className="chat-send-label">Send</span>
+          <svg
+            className="chat-send-arrow"
+            aria-hidden="true"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
         </button>
       </div>
     </form>
