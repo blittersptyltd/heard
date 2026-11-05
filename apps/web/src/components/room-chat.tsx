@@ -1082,9 +1082,11 @@ export function DmLikeButton({
   onClick: () => void
 }) {
   if (readOnly)
-    return count ? <span className="inline-flex items-center">❤️ {people ?? count}</span> : null
+    return count ? (
+      <span className="message-like-actions inline-flex items-center">❤️ {people ?? count}</span>
+    ) : null
   return (
-    <span className="inline-flex items-center">
+    <span className="message-like-actions inline-flex items-center">
       <button
         type="button"
         data-testid="dm-like"

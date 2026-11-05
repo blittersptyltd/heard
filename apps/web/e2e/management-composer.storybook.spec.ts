@@ -575,14 +575,22 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-message-status--group-typing&viewMode=story')
     const like = page.getByRole('button', { name: 'Like message', exact: true })
-    await expect(like).toHaveText('1')
+    await expect(page.getByTestId('like-count')).toHaveText('1')
     await like.click()
     const unlike = page.getByRole('button', { name: 'Unlike message', exact: true })
     await expect(unlike).toHaveAttribute('aria-pressed', 'true')
-    await expect(unlike).toHaveText('2')
+    await expect(page.getByTestId('like-count')).toHaveText('2')
     await page.screenshot({ path: `/tmp/heard-group-likes-${width}.png` })
+    const heartBox = (await unlike.locator('svg').boundingBox())!
+    const countBox = (await page.getByTestId('like-count').boundingBox())!
+    const likeBox = (await unlike.boundingBox())!
+    expect(countBox.x - (heartBox.x + heartBox.width)).toBeLessThanOrEqual(5)
+    expect(countBox.x).toBeGreaterThanOrEqual(likeBox.x + likeBox.width)
+    await page.getByTestId('like-count').click()
+    await expect(page.getByRole('region', { name: 'Liked by' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await unlike.click()
-    await expect(like).toHaveText('1')
+    await expect(page.getByTestId('like-count')).toHaveText('1')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )

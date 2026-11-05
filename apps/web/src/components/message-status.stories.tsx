@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { HeardClient } from '@heard/core'
+import { LikePeople } from './like-people'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AiTag } from './ai-tag'
 import { ProvenanceText } from './agent-badge'
@@ -34,6 +36,17 @@ function Sender({ name, ai = false }: { name: string; ai?: boolean }) {
   )
 }
 
+const reactionPeople = {
+  matrix: {
+    getRoom: () => ({
+      getMember: (id: string) => ({
+        name: id === '@ann:test' ? 'Ann Lee' : 'Brad Down',
+        events: {},
+      }),
+    }),
+  },
+} as unknown as HeardClient
+
 function Thread({
   kind,
   status,
@@ -53,7 +66,18 @@ function Thread({
           mine={false}
           feedback={
             kind === 'group' ? (
-              <DmLikeButton count={liked ? 2 : 1} liked={liked} onClick={() => setLiked(!liked)} />
+              <DmLikeButton
+                count={liked ? 2 : 1}
+                liked={liked}
+                onClick={() => setLiked(!liked)}
+                people={
+                  <LikePeople
+                    heard={reactionPeople}
+                    roomId="!crew:test"
+                    userIds={liked ? ['@ann:test', '@brad:test'] : ['@ann:test']}
+                  />
+                }
+              />
             ) : undefined
           }
         >

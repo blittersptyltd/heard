@@ -1280,6 +1280,15 @@ body {
   justify-content: center;
   font-size: 0.75rem;
 }
+/* Bring the glyphs together without overlapping their separate 44px tap targets. */
+.message-like-actions:has([data-testid='like-count']) > [data-testid='dm-like'] {
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+.message-like-actions > [data-testid='like-count'] {
+  justify-content: flex-start;
+  padding-left: 4px;
+}
 .chat-message {
   min-width: 0;
   overflow-wrap: anywhere;
