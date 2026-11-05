@@ -1,6 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ViewTabs } from '@/components/view-tabs'
-import { FeedSkeleton, Spinner } from '@/components/feed-loading'
+import {
+  FeedSkeleton,
+  Spinner,
+  ChatSkeleton,
+  ConversationsSkeleton,
+} from '@/components/feed-loading'
 import { HOME_VIEWS, HOME_VIEW_LABELS } from '@/lib/client/home-views'
 
 /**
@@ -77,3 +82,10 @@ export const OlderPostsSpinnerPhoneDark: Story = {
   globals: phoneDark,
 }
 export const HomeSkeletonDesktop: Story = { render: () => <HomeLoading />, globals: desktop }
+
+export const ConversationConnecting: Story = { render: () => <ChatSkeleton /> }
+export const ConversationHistory: Story = {
+  render: () => <ChatSkeleton compact label="Loading earlier messages…" />,
+}
+
+export const ConversationList: Story = { render: () => <ConversationsSkeleton /> }

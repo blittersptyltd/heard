@@ -54,3 +54,57 @@ export function Spinner({
     </div>
   )
 }
+
+/** Quiet conversation placeholders; older-history loads never replace existing messages. */
+export function ChatSkeleton({
+  compact = false,
+  label = 'Connecting…',
+}: {
+  compact?: boolean
+  label?: string
+}) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      data-testid="chat-skeleton"
+      className="w-full space-y-4 px-3 py-3"
+    >
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: compact ? 1 : 3 }, (_, index) => (
+        <div
+          key={index}
+          aria-hidden="true"
+          className={`space-y-2 rounded-2xl bg-gray-100 p-4 dark:bg-gray-800/60 ${index === 1 ? 'ml-auto w-1/2' : 'w-3/4'} max-w-md`}
+        >
+          <span className="skeleton-block h-3 w-4/5 rounded-full" />
+          <span className="skeleton-block h-3 w-3/5 rounded-full" />
+          {!compact && index !== 1 ? (
+            <span className="skeleton-block h-3 w-2/3 rounded-full" />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function ConversationsSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="space-y-2" data-testid="conversations-skeleton">
+      <span className="sr-only">Loading conversations…</span>
+      {Array.from({ length: 4 }, (_, index) => (
+        <div
+          key={index}
+          aria-hidden="true"
+          className="flex items-center gap-3 rounded-2xl px-3 py-4"
+        >
+          <span className="skeleton-block h-11 w-11 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <span className="skeleton-block h-3 w-1/2 rounded-full" />
+            <span className="skeleton-block h-3 w-4/5 rounded-full" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

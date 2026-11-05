@@ -275,6 +275,8 @@ test('history errors offer retry and further pages stay discoverable on iPad', a
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('Loading earlier messages…')
   await expect(page.getByText('Latest reply remains visible')).toBeVisible()
+  await expect(page.getByTestId('chat-skeleton')).toHaveAttribute('aria-busy', 'true')
+  await page.screenshot({ path: '/tmp/heard-chat-history-skeleton.png' })
   await page.getByRole('button', { name: 'Finish first page' }).click()
   await page.getByRole('button', { name: 'Load earlier messages' }).click()
   await expect(page.getByRole('status')).toHaveText('Loading earlier messages…')

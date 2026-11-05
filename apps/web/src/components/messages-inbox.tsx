@@ -1,5 +1,7 @@
 'use client'
 
+import { ConversationsSkeleton } from '@/components/feed-loading'
+
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import {
@@ -123,7 +125,7 @@ export function MessagesInbox({
           {error || failure}
         </p>
       )}
-      {!heard && !error && <p role="status">Loading conversations…</p>}
+      {!heard && !error && <ConversationsSkeleton />}
       {heard && invites.length + chatInvites.length > 0 && (
         <section aria-labelledby="message-requests" className="messenger-requests">
           <h2 id="message-requests" className="text-sm font-semibold">

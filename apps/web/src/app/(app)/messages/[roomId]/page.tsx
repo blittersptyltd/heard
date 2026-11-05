@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ChatSkeleton } from '@/components/feed-loading'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -41,7 +42,7 @@ export default function ConversationPage() {
     <Suspense
       fallback={
         <MessengerThread>
-          <p role="status">Connecting…</p>
+          <ChatSkeleton />
         </MessengerThread>
       }
     >
@@ -223,7 +224,7 @@ function Conversation() {
             {error}
           </p>
         ) : null}
-        {!heard && !error ? <p role="status">Connecting…</p> : null}
+        {!heard && !error ? <ChatSkeleton /> : null}
         {heard &&
           partner &&
           isPersonaUserId(partner) &&

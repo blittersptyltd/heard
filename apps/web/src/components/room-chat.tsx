@@ -1,5 +1,7 @@
 'use client'
 
+import { ChatSkeleton } from '@/components/feed-loading'
+
 import {
   useCallback,
   useEffect,
@@ -1141,7 +1143,7 @@ export function ChatHistoryStatus({
   return (
     <div className="px-3 py-2 text-center text-sm text-muted-foreground" data-testid="chat-history">
       {loading ? (
-        <p role="status">Loading earlier messages…</p>
+        <ChatSkeleton compact label="Loading earlier messages…" />
       ) : error ? (
         <p role="alert">
           Could not load earlier messages.{' '}
