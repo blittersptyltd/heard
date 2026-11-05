@@ -472,22 +472,36 @@ test('dark outgoing bubbles use warm glass and desktop scrollbars have clearance
   }
 })
 
-test('chat scrollbar hides when idle without changing the timeline width', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 844 })
-  await page.goto('/iframe.html?id=heard-messenger--history-arrival&viewMode=story')
-  const timeline = page.getByRole('list', { name: 'Messages', exact: true })
-  await expect(page.getByTestId('history-count')).toHaveText('25')
-  await page.mouse.move(0, 0)
-  await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
-  const width = await timeline.evaluate((element) => element.clientWidth)
-  await timeline.hover()
-  await expect(timeline).not.toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
-  await page.mouse.wheel(0, -500)
-  await expect(timeline).toHaveAttribute('data-scrolling', 'true')
-  await page.mouse.move(0, 0)
-  await expect(timeline).not.toHaveAttribute('data-scrolling', 'true')
-  await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
-  expect(await timeline.evaluate((element) => element.clientWidth)).toBe(width)
+test('chat scrollbar hides without moving bubbles on hover or scroll', async ({ page }) => {
+  for (const viewportWidth of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width: viewportWidth, height: 844 })
+    await page.goto('/iframe.html?id=heard-messenger--history-arrival&viewMode=story')
+    const timeline = page.getByRole('list', { name: 'Messages', exact: true })
+    await expect(page.getByTestId('history-count')).toHaveText('25')
+    await page.mouse.move(0, 0)
+    await expect(timeline).toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
+    const geometry = () =>
+      timeline.evaluate((element) => ({
+        width: element.clientWidth,
+        bubbles: [...element.querySelectorAll('.chat-message')].map((bubble) => ({
+          x: bubble.getBoundingClientRect().x,
+          width: bubble.getBoundingClientRect().width,
+        })),
+      }))
+    await expect(timeline).toHaveCSS('scrollbar-gutter', 'stable')
+    await expect(timeline).toHaveCSS('scrollbar-width', 'thin')
+    const before = await geometry()
+    const bounds = (await timeline.boundingBox())!
+    await page.mouse.move(bounds.x + bounds.width - 2, bounds.y + bounds.height / 2)
+    await expect(timeline).not.toHaveCSS('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
+    expect(await geometry()).toEqual(before)
+    await page.mouse.wheel(0, -500)
+    await expect(timeline).toHaveAttribute('data-scrolling', 'true')
+    expect(await geometry()).toEqual(before)
+    await page.mouse.move(0, 0)
+    await expect(timeline).not.toHaveAttribute('data-scrolling', 'true')
+    expect(await geometry()).toEqual(before)
+  }
 })
 
 test('native command picker and bound approval work across conversation sizes', async ({

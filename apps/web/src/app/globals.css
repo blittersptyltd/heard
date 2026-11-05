@@ -1229,6 +1229,8 @@ body {
 .chat-messages {
   --chat-scroll-thumb: transparent;
   scrollbar-color: var(--chat-scroll-thumb) transparent;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -2824,7 +2826,6 @@ body {
   .messenger-thread-body .chat-messages {
     margin-right: -1rem;
     padding-right: 1rem;
-    scrollbar-gutter: stable;
   }
   .messenger-panel {
     padding: 0 0 1rem;
