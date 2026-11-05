@@ -548,7 +548,6 @@ T1 monorepo scaffold
 - After Checkpoint B: T8/T9 (chat) and T10/T11 (posts) are independent slices.
 - T24 can run any time. T23 must be last and sequential.
 
-
 ## Native connected-agent commands — BLI-1852 (4 November 2026)
 
 Approved direction: discover commands from the connected harness, dispatch through native APIs, and bind interactive approvals to the actual pending request. Keep these operations in the existing encrypted owner-only control room.
@@ -557,7 +556,15 @@ Execution order: (1) inspect installed gateway contracts and ticket native gaps;
 
 BLI-1853 tracks filtering discovery to supported connected-bot commands. The generic Hermes catalogue includes /reload-mcp, but it is not a bot command; catalogue membership does not establish execution capability. Do not add a reload workaround or present this as a missing bot feature. Alias/prefill directive support and permanent approval are outside this first slice. Commands that resolve to a skill/send directive enter the existing durable prompt queue. Checkpoints: read-only discovery and /status verified against installed Hermes; unit/integration fixtures; Storybook at 390/820/1440. No mutating live command tests or deployment in this task.
 
-
 BLI-1853 completion (4 November 2026): native discovery now intersects the generic catalogue with reviewed bot handlers (help, commands, status, context, version, whoami, title) and advertised skills, respecting registry collisions and normalizing slash-prefixed names. Unknown plugin/quick commands remain hidden until reviewed. Both picker discovery and direct native dispatch enforce this filter; unsupported input never falls through to a model turn. /reload-mcp directs the user to manage connections in Hermes. No reload workaround or lifecycle operation was added.
 
 Verification: 57 SDK tests and 7 core tests passed; core/SDK builds, web/SDK typechecks and targeted lint passed. Storybook checks cover commands and bound approval at 390/820/1180/1440px, with screenshots inspected. The installed native bridge reports 75 supported entries (reviewed commands plus skills); /status succeeds and /reload-mcp is refused locally. Existing Liven connection authenticated successfully and lists 22 tools, including liven_read_draft; tools.show exposes those tools for Bot Chat through lazy discovery although the initial session.info tools list omits them. No OAuth re-enrollment, mutating Liven call, live approval, private message submission, production connector restart, push or deployment was performed. Fresh-account installation/OAuth and a real encrypted approval roundtrip remain release/manual validation boundaries, not claimed as verified by these fixture tests.
+
+## Human Liven profiles — 5 November 2026 (BLI-1848)
+
+Approved scope: give people Keep basic / Link existing / Create a Liven profile from Edit profile. Reuse the accepted identity-only contract (BLI-1844) and Liven create-and-return (BLI-1871), targeting the current human account. Show unavailable/check-failure/retry states honestly; never silently hide the choice or imply a successful creation. Preserve explicit preview/crop/Apply, original Heard identity and description audience.
+
+1. Implement and verify the human-first choice panel and basic-editor anchor, including disabled and temporary-error states.
+2. Verify the actual controller sends create/select to the server for the current account, never context or messages. Cover human target binding and callbacks with unit tests and responsive browser fixtures at 390/820/1180/1440.
+3. Before enabling production, complete shared HTTPS OAuth qualification, client configuration and migration checks (BLI-1849/BLI-1872). Mocked tests cannot clear this gate.
+4. Separately define and build selected personal-context grants for named agents (BLI-1905), with Liven-owned storage/access contract, revocation, and action permissions distinct from profile linking. No Liven repository edits in this session.

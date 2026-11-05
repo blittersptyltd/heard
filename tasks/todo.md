@@ -65,8 +65,14 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] T24 Licence and public repo docs
 - [ ] Checkpoint E: family and friends invited (in-app invites shipped 2026-09-20; Brad invites people from Home)
 
-
 ## Native agent commands
 
 - [x] BLI-1852: native command discovery/dispatch, durable command lane and bound one-time approval UI (implemented locally; release pending).
 - [x] BLI-1853: filter discovery to reviewed native commands and session-advertised skills; reject unsupported commands before dispatch. Verified existing Liven OAuth connection and 22 session-discoverable tools. Local implementation; release pending.
+
+## Human Liven profiles — BLI-1848
+
+- [x] Human-first profile choices, visible unavailable state and retry, basic-editor anchor.
+- [x] Create/select controller and human target-binding checks; responsive browser verification (mocked Liven transport).
+- [ ] Shared Liven HTTPS qualification and production enablement (BLI-1849/BLI-1872).
+- [ ] Selected personal-context grants for agents — separate follow-up BLI-1905.

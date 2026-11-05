@@ -33,3 +33,98 @@ test('preview-only and failed states do not permit applying', async ({ page }) =
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply profile' })).toBeDisabled()
 })
+
+const choiceStory =
+  '/iframe.html?id=heard-liven-profile-preview--personal-profile-choices&viewMode=story'
+
+test('personal profile choices stay usable when Liven is unavailable', async ({ page }) => {
+  await page.route('**/api/liven/profile-link', (route) =>
+    route.fulfill({ json: { enabled: false } }),
+  )
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(`${choiceStory}&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
+    await expect(page.getByRole('status')).toContainText('not available yet')
+    await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Link existing Liven profile' })).toBeDisabled()
+    await page.getByRole('link', { name: 'Keep basic Heard profile' }).click()
+    await expect(page).toHaveURL(/#heard-basic-profile$/)
+    await page.getByLabel('Your name').fill('Alex updated')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-personal-profile-${width}.png`, fullPage: true })
+  }
+})
+
+for (const mode of ['create', 'select']) {
+  test(`personal profile ${mode} sends only the current account and intent`, async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        'heard.session',
+        JSON.stringify({
+          userId: '@alex:heard.test',
+          accessToken: 'fixture-only',
+          deviceId: 'fixture',
+          homeserverUrl: 'https://matrix.heard.test',
+        }),
+      ),
+    )
+    let submitted: unknown
+    await page.route('**/api/liven/profile-link', async (route) => {
+      if (route.request().method() === 'POST') {
+        submitted = route.request().postDataJSON()
+        await route.fulfill({
+          json: { authorizationUrl: 'https://liven.test/authorize?intent=fixture' },
+        })
+      } else await route.fulfill({ json: { enabled: true, active: null } })
+    })
+    await page.route('https://liven.test/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p>Liven handoff fixture</p>' }),
+    )
+    await page.goto(choiceStory)
+    await page
+      .getByRole('button', {
+        name: mode === 'create' ? 'Create a Liven profile' : 'Link existing Liven profile',
+      })
+      .click()
+    await expect(page).toHaveURL('https://liven.test/authorize?intent=fixture')
+    expect(submitted).toEqual({ targetUserId: '@alex:heard.test', mode })
+  })
+}
+
+test('failed availability checks can be retried without hiding the basic editor', async ({
+  page,
+}) => {
+  let checks = 0
+  await page.route('**/api/liven/profile-link', async (route) => {
+    checks += 1
+    await route.fulfill(
+      checks === 1 ? { status: 503, body: '' } : { json: { enabled: true, active: null } },
+    )
+  })
+  await page.goto(choiceStory)
+  await expect(page.getByRole('alert')).toContainText('Could not check')
+  await expect(page.getByLabel('Your name')).toBeEnabled()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeEnabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('linked profiles offer updates and can return to a basic profile', async ({ page }) => {
+  const intentId = '4d96da49-4d12-4a72-9eac-417141eb0fe3'
+  await page.route('**/api/liven/profile-link', (route) =>
+    route.fulfill({
+      json: { enabled: true, active: { intentId } },
+    }),
+  )
+  await page.route('**/api/liven/profile-link/preview?*', (route) =>
+    route.fulfill({ json: { disconnected: true } }),
+  )
+  await page.goto(choiceStory)
+  await expect(page.getByRole('link', { name: 'Check for updates' })).toHaveAttribute(
+    'href',
+    `/settings/profile/liven?intent=${intentId}`,
+  )
+  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Disconnect Liven' }).click()
+  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeEnabled()
+})

@@ -129,7 +129,13 @@ export default function WelcomePage() {
       {editing && heard ? (
         <LivenProfileChoice heard={heard} onLinkedChange={setLivenLinked} />
       ) : null}
-      <form onSubmit={onSubmit} className="workspace-form mt-8" noValidate>
+      <form
+        id="heard-basic-profile"
+        tabIndex={-1}
+        onSubmit={onSubmit}
+        className="workspace-form mt-8"
+        noValidate
+      >
         <fieldset disabled={livenLinked} className="space-y-6">
           <div className="flex items-center gap-4">
             <label

@@ -137,3 +137,30 @@ it('cancels without exchanging or retaining the verifier', async () => {
   expect(intent.secret_ciphertext).toBeNull()
   expect(exchange).not.toHaveBeenCalled()
 })
+
+it('creates a human profile journey bound to the existing account with identity-only inputs', async () => {
+  const { deps, target } = fixture()
+  await beginLivenLink(deps, '@alex:test', { targetUserId: '@alex:test', mode: 'create' })
+  expect(deps.client.beginIntent).toHaveBeenCalledWith({
+    target: { accountId: target.id, kind: 'human', label: '@alex:test' },
+    expectedTargetVersion: target.version,
+    mode: 'create',
+    descriptionAudience: 'encrypted_profile',
+    state: expect.any(String),
+    challenge: expect.any(String),
+    operationId: expect.any(String),
+  })
+  expect(deps.store.transition).not.toHaveBeenCalled()
+})
+
+it('rejects private context added to a profile creation request', async () => {
+  const { deps } = fixture()
+  await expect(
+    beginLivenLink(deps, '@alex:test', {
+      targetUserId: '@alex:test',
+      mode: 'create',
+      biography: 'private context',
+    }),
+  ).rejects.toThrow()
+  expect(deps.client.beginIntent).not.toHaveBeenCalled()
+})
