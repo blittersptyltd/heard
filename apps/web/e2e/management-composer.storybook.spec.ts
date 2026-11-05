@@ -592,6 +592,7 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
       .locator('.message-like-actions')
       .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width))
     expect(widths[0]).toBe(widths[1])
+    expect(widths[0]).toBe(72)
     expect(countBox.x - (heartBox.x + heartBox.width)).toBeLessThanOrEqual(5)
     expect(countBox.x).toBeGreaterThanOrEqual(likeBox.x + likeBox.width)
     await page.getByTestId('like-count').click()

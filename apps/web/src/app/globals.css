@@ -1280,9 +1280,13 @@ body {
   justify-content: center;
   font-size: 0.75rem;
 }
-/* Bring the glyphs together without overlapping their separate 44px tap targets. */
+/* Keep compact, separate controls with the same space reserved for empty counts. */
 .message-like-actions:has(> [data-testid='dm-like']) {
-  min-width: 88px;
+  min-width: 72px;
+}
+.message-like-actions > [data-testid='dm-like'],
+.message-like-actions > [data-testid='like-count'] {
+  min-width: 36px;
 }
 .message-like-actions > [data-testid='dm-like'] {
   justify-content: flex-end;
