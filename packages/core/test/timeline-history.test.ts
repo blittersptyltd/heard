@@ -64,7 +64,7 @@ describe('chat history pagination', () => {
   })
   it('bounds empty-page scanning and leaves further history available', async () => {
     const x = fixture(Array.from({ length: 8 }, () => [event()]))
-    expect((await loadOlderMessages(x.client, x.room)).hasMore).toBe(true)
+    expect((await loadOlderMessages(x.client, x.room, { maxPages: 5 })).hasMore).toBe(true)
     expect(x.client.scrollback).toHaveBeenCalledTimes(4)
   })
   it('propagates failure so callers can offer retry', async () => {
@@ -93,4 +93,45 @@ describe('chat history pagination', () => {
     expect(result.hasMore).toBe(true)
     expect(x.client.scrollback).not.toHaveBeenCalled()
   })
+})
+
+it('finds messages beyond five pages of Hermes progress events on normal load', async () => {
+  const x = fixture([
+    ...Array.from({ length: 8 }, () => Array.from({ length: 50 }, () => event())),
+    [event(true)],
+  ])
+  const result = await loadOlderMessages(x.client, x.room)
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(result.hasMore).toBe(false)
+})
+
+it('stops when pagination repeats a token rather than showing a false end of history', async () => {
+  const x = fixture([[event()], [event()], [event(true)]])
+  vi.mocked(x.client.scrollback).mockResolvedValue(x.room)
+  await expect(loadOlderMessages(x.client, x.room)).rejects.toThrow('did not advance')
+  expect(x.client.scrollback).toHaveBeenCalledTimes(1)
+})
+it('cancels a long hidden-event scan after the current request', async () => {
+  const x = fixture(Array.from({ length: 10 }, () => [event()]))
+  let cancelled = false
+  const original = x.client.scrollback
+  vi.mocked(x.client.scrollback).mockImplementationOnce(async () => {
+    cancelled = true
+    x.room.oldState.paginationToken = 'next'
+    return x.room
+  })
+  await loadOlderMessages(x.client, x.room, { cancelled: () => cancelled })
+  expect(original).toHaveBeenCalledTimes(1)
+})
+
+it('continues when the SDK adds cached events without changing its server token', async () => {
+  const x = fixture([[event()], [event(true)]])
+  const next = x.client.scrollback
+  vi.mocked(x.client.scrollback).mockImplementationOnce(async () => {
+    x.room.getLiveTimeline().getEvents().unshift(event())
+    return x.room
+  })
+  await loadOlderMessages(x.client, x.room)
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(next).toHaveBeenCalledTimes(2)
 })

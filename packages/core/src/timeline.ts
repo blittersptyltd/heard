@@ -101,7 +101,7 @@ export async function loadOlder(client: MatrixClient, room: Room, limit = 30): P
   return room.getLiveTimeline().getEvents().length
 }
 
-/** Fetch bounded pages of actual messages, not just progress/reaction events. */
+/** Fetch a page of visible messages, scanning past hidden progress/reaction events. */
 export async function loadOlderMessages(
   client: MatrixClient,
   room: Room,
@@ -109,17 +109,26 @@ export async function loadOlderMessages(
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
   const initial = roomMessages(room).length
   const count = options.count ?? 30
-  for (let page = 0; page < (options.maxPages ?? 5); page++) {
+  const visitedTokens = new Map<string, number>()
+  const decrypted = new Set<MatrixEvent>()
+  for (let page = 0; page < (options.maxPages ?? Number.POSITIVE_INFINITY); page++) {
     if (options.cancelled?.()) break
     const before = room.oldState.paginationToken
+    const beforeCount = room.getLiveTimeline().getEvents().length
+    if (before !== null) {
+      if (visitedTokens.get(before) === beforeCount)
+        throw new Error('Chat history pagination did not advance')
+      visitedTokens.set(before, beforeCount)
+    }
     await loadOlder(client, room, 50)
     // Mapping starts decryption asynchronously; wait before counting visible messages.
     await Promise.all(
       room
         .getLiveTimeline()
         .getEvents()
-        .filter((event) => event.isEncrypted())
+        .filter((event) => event.isEncrypted() && !decrypted.has(event))
         .map(async (event) => {
+          decrypted.add(event)
           try {
             await client.decryptEventIfNeeded(event)
           } catch {
@@ -128,9 +137,14 @@ export async function loadOlderMessages(
         }),
     )
     if (
+      room.oldState.paginationToken !== null &&
+      room.oldState.paginationToken === before &&
+      room.getLiveTimeline().getEvents().length === beforeCount
+    )
+      throw new Error('Chat history pagination did not advance')
+    if (
       options.cancelled?.() ||
       room.oldState.paginationToken === null ||
-      room.oldState.paginationToken === before ||
       roomMessages(room).length >= initial + count
     )
       break
