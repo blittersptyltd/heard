@@ -38,7 +38,11 @@ import {
 } from '@heard/core'
 import { useConversationScroll } from '@/components/messenger-layout'
 import { CommandApprovals, CommandPicker, useManagementControls } from './management-commands'
-import { ManagementTyping, useManagementActivity } from '@/components/management-activity'
+import {
+  ManagementTyping,
+  TypingChip,
+  useManagementActivity,
+} from '@/components/management-activity'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { prepareVideo, VideoInputError, isVideoFile } from '@/lib/client/videos'
 import {
@@ -705,6 +709,7 @@ export function RoomChat({
       {!management && (partnerId || groupChat) ? (
         <ChatTyping
           testId={partnerId ? 'dm-partner-typing' : 'chat-typing'}
+          showNames={Boolean(groupChat)}
           label={typingLabel(
             typingIds.map((id) =>
               id === partnerId && partnerName ? partnerName : memberName(room, id),
@@ -779,12 +784,27 @@ export function MessageMeta({ ts, status }: { ts: number; status: MessageStatusL
   )
 }
 
-/** The line above the composer that says who is replying; keeps its height when empty. */
-export function ChatTyping({ label, testId }: { label: string | null; testId: string }) {
+/** Reserve chip height so typing notifications do not move the composer. */
+export function ChatTyping({
+  label,
+  testId,
+  showNames = false,
+}: {
+  label: string | null
+  testId: string
+  showNames?: boolean
+}) {
   return (
-    <p data-testid={testId} role="status" aria-live="polite" className="chat-presence">
-      {label ?? '\u00a0'}
-    </p>
+    <div data-testid={testId} role="status" aria-live="polite" className="chat-presence">
+      {label ? (
+        <>
+          <span aria-hidden="true" className="shrink-0">
+            <TypingChip />
+          </span>
+          <span className={showNames ? 'min-w-0 truncate' : 'sr-only'}>{label}</span>
+        </>
+      ) : null}
+    </div>
   )
 }
 

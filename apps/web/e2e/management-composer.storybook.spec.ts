@@ -351,6 +351,7 @@ test('keyboard resize keeps the latest reply visible when reading at the bottom'
 test('typing chip animates and elapsed time fits long runs', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
+  await page.getByRole('combobox', { name: 'Activity phase' }).selectOption('replying')
   const indicator = page.getByTestId('management-typing')
   const dot = indicator.locator('.typing-dot').first()
   await expect(dot).toHaveCSS('animation-name', 'typing-bounce')
@@ -513,4 +514,28 @@ test('native command picker and bound approval work across conversation sizes', 
     )
   }
   await page.screenshot({ path: 'test-results/management-commands.png' })
+})
+
+test('ordinary chats share animated typing chips and group names', async ({ page }) => {
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const kind of ['dm', 'group']) {
+      await page.goto(`/iframe.html?id=heard-message-status--${kind}-typing&viewMode=story`)
+      const indicator = page.getByTestId(kind === 'dm' ? 'dm-partner-typing' : 'chat-typing')
+      await expect(indicator.locator('.typing-dot')).toHaveCount(3)
+      await expect(indicator.locator('.typing-dot').first()).toHaveCSS(
+        'animation-name',
+        'typing-bounce',
+      )
+      const name = indicator
+        .locator('span')
+        .filter({ hasText: /replying/ })
+        .last()
+      if (kind === 'dm') await expect(name).toHaveClass('sr-only')
+      else await expect(name).not.toHaveClass('sr-only')
+      await page.screenshot({ path: `test-results/${kind}-typing-${width}.png` })
+    }
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('.typing-dot').first()).toHaveCSS('animation-name', 'none')
 })

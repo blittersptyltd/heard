@@ -97,24 +97,7 @@ export function ManagementTyping({
   return (
     <li className="flex justify-start px-3 py-2" data-testid="management-typing">
       <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
-        {attention ? (
-          MANAGEMENT_PHASE_LABELS[phase]
-        ) : (
-          <span
-            aria-label="Typing"
-            className="typing-chip profile-post-control inline-flex items-center gap-1.5"
-          >
-            {[0, 1, 2].map((dot) => (
-              <span
-                key={dot}
-                aria-hidden="true"
-                className="typing-dot h-1.5 w-1.5 rounded-full bg-current"
-                style={{ animationDelay: `${dot * 150}ms` }}
-              />
-            ))}
-            <span className="sr-only">Typing</span>
-          </span>
-        )}
+        {attention ? MANAGEMENT_PHASE_LABELS[phase] : <TypingChip />}
       </div>
       {elapsed !== undefined ? (
         <span
@@ -129,5 +112,25 @@ export function ManagementTyping({
         </span>
       ) : null}
     </li>
+  )
+}
+
+/** Shared dots for Matrix and connected-agent typing notifications. */
+export function TypingChip() {
+  return (
+    <span
+      aria-label="Typing"
+      className="typing-chip profile-post-control inline-flex items-center gap-1.5"
+    >
+      {[0, 1, 2].map((dot) => (
+        <span
+          key={dot}
+          aria-hidden="true"
+          className="typing-dot h-1.5 w-1.5 rounded-full bg-current"
+          style={{ animationDelay: `${dot * 150}ms` }}
+        />
+      ))}
+      <span className="sr-only">Typing</span>
+    </span>
   )
 }

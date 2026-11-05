@@ -67,6 +67,7 @@ function Thread({
       <ChatTyping
         testId={kind === 'dm' ? 'dm-partner-typing' : 'chat-typing'}
         label={typingLabel(typing)}
+        showNames={kind === 'group'}
       />
       <ChatComposer
         roomId="story"

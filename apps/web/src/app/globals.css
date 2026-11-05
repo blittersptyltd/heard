@@ -1301,7 +1301,10 @@ body {
   backdrop-filter: blur(16px);
 }
 .chat-presence {
-  min-height: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 30px;
   padding: 0 0.5rem;
   color: var(--workspace-muted);
   font-size: 0.875rem;
