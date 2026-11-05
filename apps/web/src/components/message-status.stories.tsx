@@ -10,6 +10,7 @@ import {
   ChatComposer,
   ChatMessageRow,
   ChatTyping,
+  DmLikeButton,
   MessageMeta,
   messageStatusLabel,
   typingLabel,
@@ -43,11 +44,19 @@ function Thread({
   typing: string[]
 }) {
   const [text, setText] = useState('')
+  const [liked, setLiked] = useState(false)
   return (
     <div className="mx-auto flex h-[100dvh] max-w-2xl flex-col p-4">
       <h1 className="mb-2 text-lg font-semibold">{kind === 'dm' ? 'Tilly Hargreaves' : 'Crew'}</h1>
       <ol className="chat-messages" aria-label="Messages">
-        <ChatMessageRow mine={false}>
+        <ChatMessageRow
+          mine={false}
+          feedback={
+            kind === 'group' ? (
+              <DmLikeButton count={liked ? 2 : 1} liked={liked} onClick={() => setLiked(!liked)} />
+            ) : undefined
+          }
+        >
           {kind === 'group' ? <Sender name="Salem Silva" ai /> : null}
           Who is up for the track day on Sunday?
           <MessageMeta ts={T - 9 * 60_000} status={null} />

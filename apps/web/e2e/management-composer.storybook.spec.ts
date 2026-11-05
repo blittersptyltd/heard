@@ -567,3 +567,24 @@ test('ordinary chats share animated typing chips and group names', async ({ page
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.typing-dot').first()).toHaveCSS('animation-name', 'none')
 })
+
+test('group messages expose a like toggle with counts at phone and desktop sizes', async ({
+  page,
+}) => {
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-message-status--group-typing&viewMode=story')
+    const like = page.getByRole('button', { name: 'Like message', exact: true })
+    await expect(like).toHaveText('1')
+    await like.click()
+    const unlike = page.getByRole('button', { name: 'Unlike message', exact: true })
+    await expect(unlike).toHaveAttribute('aria-pressed', 'true')
+    await expect(unlike).toHaveText('2')
+    await page.screenshot({ path: `/tmp/heard-group-likes-${width}.png` })
+    await unlike.click()
+    await expect(like).toHaveText('1')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+})

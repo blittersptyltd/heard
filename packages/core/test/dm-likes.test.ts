@@ -3,7 +3,7 @@ import { MatrixEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { reactions } from '../src/comments.js'
 import { dmLikes, toggleDmLike, HEARD_DM_LIKE_EVENT_TYPE } from '../src/dm.js'
 
-function fixture() {
+function fixture(kind = 'dm') {
   const message = new MatrixEvent({
     event_id: '$message',
     room_id: '!dm',
@@ -17,7 +17,7 @@ function fixture() {
   const room = {
     getLiveTimeline: () => ({ getEvents: () => events }),
     getPendingEvents: () => [],
-    currentState: { getStateEvents: () => ({ getContent: () => ({ kind: 'dm' }) }) },
+    currentState: { getStateEvents: () => ({ getContent: () => ({ kind }) }) },
     hasEncryptionStateEvent: () => true,
     getMyMembership: () => 'join',
   } as unknown as Room
@@ -109,4 +109,35 @@ it('counts each person once in reaction lists and omits removed likes', () => {
   expect(reactions(room, '$post', '@me')).toEqual([
     { key: '❤️', count: 2, mine: true, userIds: ['@me', '@other'] },
   ])
+})
+
+it('allows group likes and unlikes while retaining other members likes', async () => {
+  const f = fixture('shared')
+  f.like('$member-like', 2, true, '@third')
+  await toggleDmLike(f.client, '!dm', '$message')
+  expect(f.client.sendEvent).toHaveBeenLastCalledWith(
+    '!dm',
+    HEARD_DM_LIKE_EVENT_TYPE,
+    expect.objectContaining({ liked: true }),
+  )
+  f.like('$my-like', 3, true)
+  expect(dmLikes(f.room, '$message', '@me')).toEqual({
+    count: 2,
+    mine: true,
+    userIds: ['@third', '@me'],
+  })
+  await toggleDmLike(f.client, '!dm', '$message')
+  expect(f.client.sendEvent).toHaveBeenLastCalledWith(
+    '!dm',
+    HEARD_DM_LIKE_EVENT_TYPE,
+    expect.objectContaining({ liked: false }),
+  )
+  f.like('$my-unlike', 4, false)
+  expect(dmLikes(f.room, '$message', '@me')).toEqual({ count: 1, mine: false, userIds: ['@third'] })
+})
+
+it.each(['profile', 'unknown'])('rejects message likes in %s rooms', async (kind) => {
+  const f = fixture(kind)
+  await expect(toggleDmLike(f.client, '!dm', '$message')).rejects.toThrow('encrypted')
+  expect(f.client.sendEvent).not.toHaveBeenCalled()
 })

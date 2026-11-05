@@ -69,13 +69,14 @@ export function dmLikes(room: Room, eventId: string, me: string | null) {
 
 export async function toggleDmLike(client: MatrixClient, roomId: string, eventId: string) {
   const room = client.getRoom(roomId)
+  const kind = room ? heardGroupState(room)?.kind : null
   if (
     !room ||
-    heardGroupState(room)?.kind !== 'dm' ||
+    (kind !== 'dm' && kind !== 'shared') ||
     !room.hasEncryptionStateEvent() ||
     room.getMyMembership() !== KnownMembership.Join
   )
-    throw new Error('Likes require an encrypted direct conversation.')
+    throw new Error('Likes require an encrypted direct or group conversation.')
   const message = roomMessages(room).find((item) => item.eventId === eventId)
   if (
     !message ||

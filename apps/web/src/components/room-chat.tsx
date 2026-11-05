@@ -582,7 +582,7 @@ export function RoomChat({
                 'spacer'
               )
             ) : undefined
-          const heart = room && partnerId ? dmLikes(room, m.eventId, me) : null
+          const heart = room && (partnerId || groupChat) ? dmLikes(room, m.eventId, me) : null
           const latestMine = m.eventId === latestOutgoingId && room
           const status =
             m.sender !== me || !room
