@@ -2670,6 +2670,17 @@ body {
     padding: 0;
     border-radius: 50%;
   }
+  .chat-send.heard-glass-action,
+  .dark .chat-send.heard-glass-action {
+    background: #735333;
+    border-color: #735333;
+    color: #fffaf0;
+    box-shadow: none;
+  }
+  .chat-send.heard-glass-action:not(:disabled):hover {
+    background: #604526;
+    border-color: #604526;
+  }
   .chat-send-label {
     display: none;
   }

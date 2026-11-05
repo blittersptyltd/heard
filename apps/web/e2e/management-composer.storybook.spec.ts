@@ -37,6 +37,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       expect(sendBox.width).toBe(44)
       expect(sendBox.height).toBe(44)
       await expect(send.locator('svg')).toBeVisible()
+      await expect(send).toHaveCSS('background-color', 'rgb(115, 83, 51)')
+      await expect(send).toHaveCSS('color', 'rgb(255, 250, 240)')
     }
     await send.click()
     await expect(page.getByLabel('Submitted message')).toHaveText(
@@ -56,6 +58,10 @@ test('image-only send button and keyboard controls work in dark mode', async ({ 
   const remove = page.getByRole('button', { name: 'Remove image 1' })
   await remove.focus()
   await expect(remove).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS(
+    'background-color',
+    'rgb(115, 83, 51)',
+  )
   await page.screenshot({ path: 'test-results/management-composer-dark.png' })
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')

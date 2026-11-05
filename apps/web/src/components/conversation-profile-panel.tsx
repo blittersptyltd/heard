@@ -73,7 +73,7 @@ export function ProfilePanelFrame({
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <path d="m15 18-6-6 6-6" />
+              <path d="M19 12H5m6-6-6 6 6 6" />
             </svg>
           </button>
         ) : null}
