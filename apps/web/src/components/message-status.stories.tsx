@@ -86,7 +86,10 @@ function Thread({
           <MessageMeta ts={T - 9 * 60_000} status={null} />
         </ChatMessageRow>
         {kind === 'group' ? (
-          <ChatMessageRow mine={false}>
+          <ChatMessageRow
+            mine={false}
+            feedback={<DmLikeButton count={0} liked={false} onClick={() => {}} />}
+          >
             <Sender name="Ann Lee" />
             Count me in.
             <MessageMeta ts={T - 6 * 60_000} status={null} />

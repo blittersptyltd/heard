@@ -574,7 +574,7 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
   for (const width of [390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-message-status--group-typing&viewMode=story')
-    const like = page.getByRole('button', { name: 'Like message', exact: true })
+    const like = page.getByRole('button', { name: 'Like message', exact: true }).first()
     await expect(page.getByTestId('like-count')).toHaveText('1')
     await like.click()
     const unlike = page.getByRole('button', { name: 'Unlike message', exact: true })
@@ -584,6 +584,14 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
     const heartBox = (await unlike.locator('svg').boundingBox())!
     const countBox = (await page.getByTestId('like-count').boundingBox())!
     const likeBox = (await unlike.boundingBox())!
+    const emptyLike = page.getByRole('button', { name: 'Like message', exact: true }).last()
+    const emptyBox = (await emptyLike.boundingBox())!
+    const emptyHeart = (await emptyLike.locator('svg').boundingBox())!
+    expect(Math.abs(heartBox.x - likeBox.x - (emptyHeart.x - emptyBox.x))).toBeLessThan(1)
+    const widths = await page
+      .locator('.message-like-actions')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width))
+    expect(widths[0]).toBe(widths[1])
     expect(countBox.x - (heartBox.x + heartBox.width)).toBeLessThanOrEqual(5)
     expect(countBox.x).toBeGreaterThanOrEqual(likeBox.x + likeBox.width)
     await page.getByTestId('like-count').click()

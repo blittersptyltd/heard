@@ -1281,7 +1281,10 @@ body {
   font-size: 0.75rem;
 }
 /* Bring the glyphs together without overlapping their separate 44px tap targets. */
-.message-like-actions:has([data-testid='like-count']) > [data-testid='dm-like'] {
+.message-like-actions:has(> [data-testid='dm-like']) {
+  min-width: 88px;
+}
+.message-like-actions > [data-testid='dm-like'] {
   justify-content: flex-end;
   padding-right: 4px;
 }
