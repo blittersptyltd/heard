@@ -39,7 +39,11 @@ export default function HomePage() {
   const { posts } = useFeed(heard)
   const roomsVersion = useRoomsVersion(heard)
   const [mediaOnly, setMediaOnly] = useState(false)
-  const [browseOpen, setBrowseOpen] = useState(false)
+  const [browseOpen, setBrowseOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('find') === 'people',
+  )
   const [seed, setSeed] = useState(() => Math.random().toString(36))
   const [view, setViewState] = useState<HomeView>(() => {
     if (typeof window === 'undefined') return 'main'

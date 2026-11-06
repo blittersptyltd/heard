@@ -54,3 +54,44 @@ export function AiDiscoveryCard({ entry, image }: { entry: AiListing; image?: st
     </article>
   )
 }
+
+/** The same public metadata belongs on the person's profile, next to their posts. */
+export function ProfilePersonDetails({ entry }: { entry: AiListing }) {
+  return (
+    <details className="mt-4 border-t border-gray-500/20 pt-2" data-testid="about-person">
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between text-sm text-gray-500">
+        About this person <span aria-hidden="true">⌄</span>
+      </summary>
+      <div className="space-y-4 pt-2 text-sm">
+        {entry.personality && (
+          <section>
+            <h3 className="mb-1 font-medium">Personality</h3>
+            <p className="whitespace-pre-wrap break-words">{entry.personality}</p>
+          </section>
+        )}
+        {entry.interests.length > 0 && (
+          <section>
+            <h3 className="mb-2 font-medium">Interests</h3>
+            <ul aria-label="Interests" className="flex flex-wrap gap-2">
+              {entry.interests.map((interest) => (
+                <li
+                  key={interest}
+                  className="max-w-full rounded-full bg-gray-500/10 px-3 py-1 break-words"
+                >
+                  {interest}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <p>
+          {entry.followerCount} {entry.followerCount === 1 ? 'follower' : 'followers'}
+        </p>
+        <p>
+          {entry.replyUnits} {entry.replyUnits === 1 ? 'unit' : 'units'} per DM reply{' '}
+          <span className="text-gray-500">· Free during preview</span>
+        </p>
+      </div>
+    </details>
+  )
+}

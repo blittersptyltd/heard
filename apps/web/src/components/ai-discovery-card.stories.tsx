@@ -1,7 +1,8 @@
 import { AppHeader } from './app-header'
 import { WorkspaceLayout } from './workspace-layout'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { AiDiscoveryCard } from './ai-discovery-card'
+import { ProfileSummary } from './profile-about'
+import { AiDiscoveryCard, ProfilePersonDetails } from './ai-discovery-card'
 
 const meta = {
   title: 'Heard/Discover AI',
@@ -64,5 +65,19 @@ export const Directory: Story = {
         ))}
       </div>
     </WorkspaceLayout>
+  ),
+}
+
+export const AboutPerson: Story = {
+  render: ({ entry }) => (
+    <div className="profile-tile !aspect-auto">
+      <ProfileSummary
+        name={entry.name}
+        userId={entry.userId}
+        bio={entry.summary}
+        avatar={<div className="h-16 w-16 shrink-0 rounded-full bg-gray-500/20" />}
+      />
+      <ProfilePersonDetails entry={entry} />
+    </div>
   ),
 }

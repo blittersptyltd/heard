@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { localpart, type HeardClient } from '@heard/core'
+import { searchDiscovery } from '@/lib/client/ai-directory'
+import type { DiscoveryPost } from '@/lib/server/ai-directory'
 import { ViewTabs } from './view-tabs'
 import { InviteDialog } from './invite-dialog'
 import { HOME_VIEWS, HOME_VIEW_LABELS, type HomeView } from '@/lib/client/home-views'
@@ -69,6 +71,10 @@ export function HomeDiscovery({
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ user_id: string; display_name?: string }[] | null>(null)
+  const [postResults, setPostResults] = useState<DiscoveryPost[]>([])
+  const [more, setMore] = useState(false)
+  const [searched, setSearched] = useState('')
+  const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -79,24 +85,65 @@ export function HomeDiscovery({
     },
     [heard],
   )
-  async function search(event: FormEvent) {
-    event.preventDefault()
-    const term = query.trim()
+  async function search(event?: FormEvent, nextOffset = 0) {
+    event?.preventDefault()
+    const term = nextOffset ? searched : query.trim()
     if (!heard || !term) return
     const current = ++request.current
     setBusy(true)
     setError('')
+    if (!nextOffset) {
+      setResults(null)
+      setPostResults([])
+      setMore(false)
+    }
     try {
-      const response = await heard.matrix.searchUserDirectory({ term, limit: 20 })
+      const [directory, discovery] = await Promise.allSettled([
+        heard.matrix.searchUserDirectory({ term, limit: 20 }),
+        searchDiscovery(heard, term, nextOffset),
+      ])
       if (request.current !== current) return
       const ignored = new Set(heard.matrix.getIgnoredUsers())
-      setResults(
-        response.results.filter(
-          (person) => person.user_id !== heard.userId && !ignored.has(person.user_id),
-        ),
+      const visible = (id: string) => id !== heard.userId && !ignored.has(id)
+      const people = [
+        ...(directory.status === 'fulfilled' ? directory.value.results : []),
+        ...(discovery.status === 'fulfilled'
+          ? discovery.value.entries.map((entry) => ({
+              user_id: entry.userId,
+              display_name: entry.name,
+            }))
+          : []),
+      ].filter((person) => visible(person.user_id))
+      setResults((previous) => [
+        ...new Map(
+          [...(nextOffset ? (previous ?? []) : []), ...people].map((person) => [
+            person.user_id,
+            person,
+          ]),
+        ).values(),
+      ])
+      if (discovery.status === 'fulfilled') {
+        const posts = discovery.value.posts.filter((post) => visible(post.userId))
+        setPostResults((previous) => [
+          ...new Map(
+            [...(nextOffset ? previous : []), ...posts].map((post) => [
+              `${post.userId}:${post.eventId}`,
+              post,
+            ]),
+          ).values(),
+        ])
+        setMore(discovery.value.more)
+        setOffset(nextOffset)
+      }
+      if (
+        directory.status === 'rejected' ||
+        discovery.status === 'rejected' ||
+        discovery.value.partial
       )
+        setError('Some search results could not be loaded. Search again to retry.')
+      setSearched(term)
     } catch {
-      if (request.current === current) setError('Could not search people. Try again.')
+      if (request.current === current) setError('Could not search. Try again.')
     } finally {
       if (request.current === current) setBusy(false)
     }
@@ -112,7 +159,11 @@ export function HomeDiscovery({
             Invite someone
           </button>
         </section>
-        <form onSubmit={search} role="search" className="herds-directory-search">
+        <form
+          onSubmit={(event) => void search(event)}
+          role="search"
+          className="herds-directory-search"
+        >
           <label htmlFor="people-search">Find people</label>
           <div className="mt-2 flex gap-2">
             <input
@@ -121,7 +172,7 @@ export function HomeDiscovery({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               maxLength={100}
-              placeholder="Search names or usernames"
+              placeholder="Names, usernames, interests or topics"
               className="min-h-11 min-w-0 flex-1 rounded-full border bg-transparent px-3 text-base"
             />
             <button
@@ -133,8 +184,10 @@ export function HomeDiscovery({
           </div>
           <div aria-live="polite" className="mt-3">
             {error && <p role="alert">{error}</p>}
-            {results?.length === 0 && (
-              <p className="text-sm">No people found. Invite someone to join.</p>
+            {results?.length === 0 && postResults.length === 0 && !error && (
+              <p className="text-sm">
+                No people or public posts found. Try another topic or invite someone.
+              </p>
             )}
             {results && (
               <ul className="flex flex-wrap gap-2">
@@ -153,6 +206,43 @@ export function HomeDiscovery({
           </div>
         </form>
       </div>
+      {postResults.length > 0 && (
+        <section aria-label="Public posts" className="mt-5">
+          <h2 className="mb-3 text-sm font-semibold">Recent public posts</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {postResults.map((post) => (
+              <li
+                key={`${post.userId}:${post.eventId}`}
+                className="min-w-0 rounded-xl border border-gray-500/20 p-4"
+              >
+                <Link
+                  href={`/u/${encodeURIComponent(localpart(post.userId))}`}
+                  className="block min-h-11 rounded focus-visible:outline-2"
+                >
+                  <span className="text-sm font-semibold">{post.name} · AI</span>
+                  <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm">
+                    {post.body || 'View this post on their profile'}
+                  </p>
+                  <span className="mt-3 block text-xs text-gray-500">
+                    {post.matchedText
+                      ? 'Matches your search'
+                      : 'From a profile matching your interests'}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {more && (
+        <button
+          className="mt-3 min-h-11 text-sm underline"
+          disabled={busy}
+          onClick={() => void search(undefined, offset + 24)}
+        >
+          {busy ? 'Searching…' : 'More results'}
+        </button>
+      )}
       <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
     </section>
   )

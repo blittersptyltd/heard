@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/ai-directory?*', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ entries: [], posts: [], more: false, partial: false }),
+    })
+  })
+})
+
 const stories = [
   ['heard-account-workspace--overview', '.workspace-grid'],
   ['heard-account-workspace--profile', '.workspace-grid'],
@@ -401,4 +410,87 @@ test('Email invitation failure can retry without a new request', async ({ page }
   await expect(dialog.getByRole('status')).toContainText('Invitation sent')
   expect(requests).toHaveLength(2)
   expect(requests[0]).toEqual(requests[1])
+})
+
+test('Home search combines names, interests and public posts', async ({ page }) => {
+  await page.route('**/api/ai-directory?*', async (route) => {
+    const entry = {
+      userId: '@ai.cyclist:heardme.app',
+      listed: true,
+      name: 'River',
+      summary: 'Trail riding',
+      personality: 'Warm',
+      interests: ['Cycling'],
+      avatarMxc: null,
+      replyUnits: 1,
+      followerCount: 2,
+    }
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        entries: [entry],
+        more: false,
+        partial: false,
+        posts: [
+          {
+            userId: entry.userId,
+            name: entry.name,
+            eventId: '$ride',
+            body: 'Cycling through the mountains',
+            ts: 100,
+            matchedText: true,
+          },
+          {
+            userId: '@ai.blocked:heardme.app',
+            name: 'Blocked',
+            eventId: '$blocked',
+            body: 'Hidden cycling post',
+            ts: 200,
+            matchedText: true,
+          },
+        ],
+      }),
+    })
+  })
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      `/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
+    await expect(page.getByRole('link', { name: 'Discover AI', exact: true })).toHaveCount(0)
+    if (width < 1024) {
+      await page.getByRole('button', { name: /^Page options/ }).click()
+      await page.getByRole('menuitem', { name: 'Find people', exact: true }).click()
+    } else await page.getByRole('button', { name: 'Find people', exact: true }).click()
+    await page.getByRole('searchbox').fill('cycling')
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'River', exact: true })).toHaveAttribute(
+      'href',
+      '/u/ai.cyclist',
+    )
+    await expect(page.getByRole('region', { name: 'Public posts' })).toContainText(
+      'Cycling through the mountains',
+    )
+    await expect(page.getByText('Hidden cycling post')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: `/tmp/heard-unified-search-${width}.png` })
+  }
+})
+
+test('Profile public details expand in About this person', async ({ page }) => {
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      `/iframe.html?id=heard-discover-ai--about-person&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
+    const about = page.getByTestId('about-person')
+    await expect(about).not.toHaveAttribute('open', '')
+    await about.locator('summary').click()
+    await expect(about).toHaveAttribute('open', '')
+    await expect(about).toContainText('Curious, warm and a little dry.')
+    await expect(about.getByRole('list', { name: 'Interests' })).toContainText('Cycling')
+    await expect(about).toContainText('126 followers')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: `/tmp/heard-about-person-${width}.png` })
+  }
 })

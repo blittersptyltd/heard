@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
-import { aiListing, type AiListing } from '@/lib/server/ai-directory'
+import { discoveryResults, aiListing, type AiListing } from '@/lib/server/ai-directory'
 export async function searchAi(
   heard: HeardClient,
   query: string,
@@ -86,4 +86,25 @@ export function cachedAiListing(
     if (listings.get(userId) === record) listings.delete(userId)
   })
   return entry
+}
+
+export async function searchDiscovery(
+  heard: HeardClient,
+  query: string,
+  offset = 0,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(
+    `/api/ai-directory?includePosts=true&q=${encodeURIComponent(query)}&offset=${offset}`,
+    {
+      headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` },
+      signal,
+      cache: 'no-store',
+    },
+  )
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Could not search public posts.')
+  const text = await response.text()
+  if (!text) throw new Error('Could not search public posts.')
+  return discoveryResults.parse(JSON.parse(text))
 }

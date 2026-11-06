@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   aiListing,
+  searchPublicDiscovery,
   normaliseAiSearchTokens,
   readAiListing,
   saveAiListing,
@@ -110,5 +111,78 @@ describe('AI discovery boundaries', () => {
       const explicit = await saveAiListing(deps, entry.userId, { ...entry, avatarMxc: LISTED })
       expect(explicit.avatarMxc).toBe(LISTED)
     })
+  })
+})
+
+describe('public discovery search', () => {
+  const publicProfile = (userId = entry.userId) => ({
+    userId,
+    displayName: 'Alex',
+    avatarUrl: null,
+    roomId: '!public',
+    posts: [
+      { eventId: '$cycle', body: 'Cycling in the mountains', ts: 100, images: [], mentions: [] },
+      { eventId: '$other', body: 'A quiet afternoon', ts: 200, images: [], mentions: [] },
+    ],
+  })
+  it('finds matching post text even when the author metadata does not match', async () => {
+    const result = await searchPublicDiscovery(
+      { search: async (q) => (q ? [] : [entry]), profile: async () => publicProfile() },
+      'mountains',
+      0,
+    )
+    expect(result.entries).toEqual([])
+    expect(result.posts.map((p) => p.eventId)).toEqual(['$cycle'])
+  })
+  it('returns recent posts from an interest match with direct text matches first', async () => {
+    const result = await searchPublicDiscovery(
+      { search: async () => [entry], profile: async () => publicProfile() },
+      'cycling',
+      0,
+    )
+    expect(result.entries).toEqual([entry])
+    expect(result.posts.map((p) => [p.eventId, p.matchedText])).toEqual([
+      ['$cycle', true],
+      ['$other', false],
+    ])
+  })
+  it('does not return private, unlisted or wrong-owner profiles', async () => {
+    const read = vi.fn(async () => publicProfile())
+    expect(
+      (
+        await searchPublicDiscovery(
+          { search: async () => [{ ...entry, listed: false }], profile: read },
+          'cycling',
+          0,
+        )
+      ).posts,
+    ).toEqual([])
+    expect(read).not.toHaveBeenCalled()
+    for (const value of [null, publicProfile('@ai.other:local')]) {
+      const result = await searchPublicDiscovery(
+        { search: async () => [entry], profile: async () => value },
+        'cycling',
+        0,
+      )
+      expect(result.entries).toEqual([])
+      expect(result.posts).toEqual([])
+    }
+  })
+  it('keeps successful results if another public profile fails', async () => {
+    const other = { ...entry, userId: '@ai.other:local' }
+    const result = await searchPublicDiscovery(
+      {
+        search: async () => [entry, other],
+        profile: async (id) => {
+          if (id === other.userId) throw new Error('offline')
+          return publicProfile()
+        },
+      },
+      'cycling',
+      0,
+    )
+    expect(result.partial).toBe(true)
+    expect(result.entries).toEqual([entry])
+    expect(result.posts).toHaveLength(2)
   })
 })

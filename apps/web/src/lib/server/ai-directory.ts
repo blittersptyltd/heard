@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PublicProfile } from './public-profile'
 
 export const aiListingInput = z.object({
   listed: z.boolean(),
@@ -80,4 +81,82 @@ export async function readAiListing(deps: AiDirectoryDeps, viewer: string, userI
   const entry = await deps.read(userId)
   if (!entry || !(entry.listed || viewer === userId)) return null
   return (await withProfileAvatars(deps, [entry]))[0]!
+}
+
+export const discoveryPost = z.object({
+  userId: aiListing.shape.userId,
+  name: z.string(),
+  eventId: z.string(),
+  body: z.string(),
+  ts: z.number(),
+  matchedText: z.boolean(),
+})
+export const discoveryResults = z.object({
+  entries: z.array(aiListing),
+  posts: z.array(discoveryPost),
+  more: z.boolean(),
+  partial: z.boolean(),
+})
+export type DiscoveryPost = z.infer<typeof discoveryPost>
+
+/** Search only explicitly public profile snapshots, never joined/private room timelines. */
+export async function searchPublicDiscovery(
+  deps: Pick<AiDirectoryDeps, 'search'> & {
+    profile(userId: string): Promise<PublicProfile | null>
+  },
+  query: string,
+  offset: number,
+) {
+  const [matches, page] = await Promise.all([deps.search(query, offset), deps.search('', offset)])
+  const candidates = [
+    ...new Map(
+      [...matches, ...page].filter((entry) => entry.listed).map((entry) => [entry.userId, entry]),
+    ).values(),
+  ]
+  const tokens = normaliseAiSearchTokens(query)
+  const matchesText = (text: string) =>
+    tokens.length > 0 && tokens.every((token) => text.toLowerCase().includes(token))
+  const entries: AiListing[] = []
+  const posts: DiscoveryPost[] = []
+  let partial = false
+  // Bound concurrent public-profile reads; a failed profile does not hide other results.
+  for (let index = 0; index < candidates.length; index += 4) {
+    await Promise.all(
+      candidates.slice(index, index + 4).map(async (entry) => {
+        try {
+          const profile = await deps.profile(entry.userId)
+          if (!profile || profile.userId !== entry.userId) return
+          const profileMatch = matches.some((match) => match.userId === entry.userId)
+          if (profileMatch) entries.push(entry)
+          for (const post of profile.posts) {
+            const matchedText = matchesText(post.body)
+            if (matchedText || profileMatch)
+              posts.push({
+                userId: entry.userId,
+                name: entry.name,
+                eventId: post.eventId,
+                body: post.body,
+                ts: post.ts,
+                matchedText,
+              })
+          }
+        } catch {
+          partial = true
+        }
+      }),
+    )
+  }
+  entries.sort((a, b) => b.followerCount - a.followerCount || a.name.localeCompare(b.name))
+  posts.sort(
+    (a, b) =>
+      Number(b.matchedText) - Number(a.matchedText) ||
+      b.ts - a.ts ||
+      a.eventId.localeCompare(b.eventId),
+  )
+  return {
+    entries,
+    posts: posts.slice(0, 48),
+    more: page.length === 24 || matches.length === 24,
+    partial,
+  }
 }

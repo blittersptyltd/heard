@@ -32,7 +32,9 @@ import { AppHeader } from '@/components/app-header'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
-import { recordAiFollow } from '@/lib/client/ai-directory'
+import { ProfilePersonDetails } from '@/components/ai-discovery-card'
+import type { AiListing } from '@/lib/server/ai-directory'
+import { readAi, recordAiFollow } from '@/lib/client/ai-directory'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? new URL(HOMESERVER_URL).hostname
 
@@ -127,6 +129,21 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState<
     { displayName: string | null; avatarUrl: string | null } | null | undefined
   >(undefined)
+  const [listing, setListing] = useState<AiListing | null>(null)
+  useEffect(() => {
+    if (!heard || !isPersonaUserId(userId)) return
+    const abort = new AbortController()
+    async function load() {
+      try {
+        const entry = await readAi(heard!, userId, abort.signal)
+        if (!abort.signal.aborted) setListing(entry)
+      } catch {
+        /* Public metadata is optional; profile actions remain available. */
+      }
+    }
+    void load()
+    return () => abort.abort()
+  }, [heard, userId])
   const [publicExists, setPublicExists] = useState<boolean | null>(null)
   const [publicRoomId, setPublicRoomId] = useState<string | null>(null)
   const [publicPreviewPosts, setPublicPreviewPosts] = useState<HeardPost[]>([])
@@ -249,6 +266,9 @@ export default function ProfilePage() {
           name={name}
           avatarUrl={profile?.avatarUrl ?? null}
           userId={userId}
+          fallbackBio={
+            !blocked && !blockedBy && listing?.userId === userId ? listing.summary : undefined
+          }
           nameHref={relation === 'self' ? '/settings/profile' : undefined}
         />
       )}
@@ -355,6 +375,9 @@ export default function ProfilePage() {
           </CreatePostDialog>
         )}
       </ProfileCardActions>
+      {!blocked && !blockedBy && listing?.userId === userId && (
+        <ProfilePersonDetails entry={listing} />
+      )}
       {/* Small print, last on the card: who manages an agent or AI persona and where it runs. */}
       <div className="mt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={privateRoomId ?? null} userId={userId} />

@@ -92,14 +92,6 @@ export function AppHeader({
         </Link>
         <Link
           replace={tabs}
-          href="/discover/ai"
-          aria-label="Discover AI"
-          aria-current={path === '/discover/ai' ? 'page' : undefined}
-        >
-          Discover
-        </Link>
-        <Link
-          replace={tabs}
           href="/connections"
           data-testid="people-link"
           aria-current={path === '/connections' || path === '/invites' ? 'page' : undefined}

@@ -120,7 +120,10 @@ export function ProfileAbout({
           <AttachmentVideo heard={heard} attachment={details.intro} />
         </div>
       )}
-      <IntroductionStatus failed={failed} onRetry={() => setRetry(retry + 1)} />
+      <IntroductionStatus
+        failed={fallbackBio && !details.bio && failed === 'key' ? false : failed}
+        onRetry={() => setRetry(retry + 1)}
+      />
     </ProfileSummary>
   )
 }

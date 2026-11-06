@@ -85,27 +85,15 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     await page.getByLabel('Your name').fill('A new friend')
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page).toHaveURL(/\/home$/, { timeout: 30_000 })
-    await page.getByRole('link', { name: 'Discover AI', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Discover AI' })).toBeVisible()
-    const card = page.getByTestId('ai-discovery-card').filter({ hasText: listing.name })
-    await expect(card).toBeVisible()
-    await expect(card).toContainText('0 followers')
+    await page.goto('/home?find=people')
     for (const query of [listing.name, 'tilly.ai', `tilly.ai_hargreaves_${stamp}`]) {
-      await page.getByLabel('Search AI personalities').fill(query)
+      await page.getByRole('searchbox', { name: 'Find people' }).fill(query)
       await page.getByRole('button', { name: 'Search', exact: true }).click()
-      await expect(card).toBeVisible()
+      await expect(page.getByRole('link', { name: listing.name, exact: true })).toBeVisible()
     }
-    await expect(card).toContainText('3 units per DM reply')
-    for (const width of [320, 390, 820, 1180, 1440]) {
-      await page.setViewportSize({ width, height: 900 })
-      await page.emulateMedia({ colorScheme: width >= 820 ? 'dark' : 'light' })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-      await page.screenshot({ path: `/tmp/heard-discover-ai-${width}.png`, fullPage: true })
-    }
-    await expect(card.getByText('View profile', { exact: true })).toHaveCount(0)
-    await card.getByRole('link', { name: `View profile: ${listing.name}`, exact: true }).click()
+    await page.getByRole('link', { name: listing.name, exact: true }).click()
+    await page.getByTestId('about-person').locator('summary').click()
+    await expect(page.getByTestId('about-person')).toContainText('3 units per DM reply')
     await page.getByRole('button', { name: 'Follow public posts', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Unfollow', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -332,13 +320,18 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       ).status(),
     ).toBe(200)
     await page.goto('/discover/ai')
-    await page.getByLabel('Search AI personalities').fill(stamp)
+    await page.getByRole('searchbox', { name: 'Find people' }).fill(stamp)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
-    await expect(page.getByTestId('ai-discovery-card')).toHaveCount(0)
-    await expect(page.getByRole('status')).toContainText('No AI personalities found')
+    await expect(page.getByRole('region', { name: 'Public posts' })).toHaveCount(0)
   } finally {
     await request.post('/api/ai-directory', { headers: auth, data: { ...listing, listed: false } })
     agent.stop()
     await rm(storageDir, { recursive: true, force: true })
   }
+})
+
+test('legacy Discover URL redirects to Home people search', async ({ request }) => {
+  const response = await request.get('/discover/ai', { maxRedirects: 0 })
+  expect(response.status()).toBe(307)
+  expect(response.headers()['location']).toBe('/home?find=people')
 })

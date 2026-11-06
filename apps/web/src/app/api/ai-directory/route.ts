@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 import { loadProfileAvatar, loadPublicProfile } from '@/lib/server/public-profile'
 import {
   aiListing,
+  searchPublicDiscovery,
   aiListingInput,
   normaliseAiSearchTokens,
   readAiListing,
@@ -134,6 +135,7 @@ export async function GET(req: NextRequest) {
   const input = z
     .object({
       userId: aiListing.shape.userId.optional(),
+      includePosts: z.enum(['true', 'false']).default('false'),
       q: z.string().trim().max(100).default(''),
       offset: z.coerce.number().int().min(0).max(100000).default(0),
     })
@@ -141,8 +143,19 @@ export async function GET(req: NextRequest) {
   if (!input.success) return NextResponse.json({ error: 'Invalid search.' }, { status: 400 })
   try {
     const deps = realDeps()
-    const { userId, q, offset } = input.data
+    const { userId, q, offset, includePosts } = input.data
     if (!userId) await backfillPublicPersonas()
+    if (!userId && includePosts === 'true') {
+      const result = await searchPublicDiscovery(
+        {
+          search: deps.search,
+          profile: (id) => loadPublicProfile(id.slice(1).split(':')[0]!, SERVER_NAME),
+        },
+        q,
+        offset,
+      )
+      return NextResponse.json(result, { headers })
+    }
     return NextResponse.json(
       userId
         ? { entry: await readAiListing(deps, me, userId) }
