@@ -105,10 +105,37 @@ export async function loadOlder(client: MatrixClient, room: Room, limit = 30): P
 export async function loadOlderMessages(
   client: MatrixClient,
   room: Room,
-  options: { count?: number; maxPages?: number; cancelled?: () => boolean } = {},
+  options: { count?: number; maxPages?: number; initial?: boolean; cancelled?: () => boolean } = {},
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
+  // Restore visible cached messages before making any history request. The sync store holds
+  // ciphertext, so cached events may still need local decryption on a fresh browser visit.
+  if (options.initial) {
+    await Promise.all(
+      room
+        .getLiveTimeline()
+        .getEvents()
+        .filter((event) => event.isEncrypted())
+        .map(async (event) => {
+          try {
+            await client.decryptEventIfNeeded(event)
+          } catch {
+            /* Key recovery may retry later. */
+          }
+        }),
+    )
+    if (options.cancelled?.() || roomMessages(room).length > 0) {
+      return {
+        hasMore: room.oldState.paginationToken !== null || !historyStarted.has(room),
+        undecryptable: room
+          .getLiveTimeline()
+          .getEvents()
+          .filter((event) => event.isDecryptionFailure()).length,
+      }
+    }
+  }
   const initial = roomMessages(room).length
-  const count = options.count ?? 30
+  // An empty chat needs its first visible reply, not 30 additional messages before settling.
+  const count = options.count ?? (options.initial ? 1 : 30)
   const visitedTokens = new Map<string, number>()
   const decrypted = new Set<MatrixEvent>()
   for (let page = 0; page < (options.maxPages ?? Number.POSITIVE_INFINITY); page++) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   managementProgress,
   MANAGEMENT_PHASE_LABELS,
@@ -8,6 +8,18 @@ import {
   type HeardClient,
   type ManagementPhase,
 } from '@heard/core'
+
+export const HistoryLoadingContext = createContext<(roomId: string, loading: boolean) => void>(
+  () => {},
+)
+
+export function useHistoryLoading(roomId: string, loading: boolean) {
+  const report = useContext(HistoryLoadingContext)
+  useEffect(() => {
+    report(roomId, loading)
+    return () => report(roomId, false)
+  }, [report, roomId, loading])
+}
 
 export function ManagementActivity({
   phase,
@@ -66,9 +78,11 @@ export function ManagementActivityLive({ heard, roomId }: { heard: HeardClient; 
 
 export function AgentActivityAvatar({
   active,
+  label = 'Working',
   children,
 }: {
   active: boolean
+  label?: string
   children: ReactNode
 }) {
   return (
@@ -77,7 +91,7 @@ export function AgentActivityAvatar({
       {active ? (
         <>
           <span className="agent-activity-ring" aria-hidden="true" />
-          <span className="sr-only">Working</span>
+          <span className="sr-only">{label}</span>
         </>
       ) : null}
     </span>

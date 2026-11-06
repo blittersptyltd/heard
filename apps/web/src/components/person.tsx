@@ -48,7 +48,7 @@ export function Avatar({
     }
   }, [heard, mxc, suppliedSrc, userId])
   const effectiveMxc = mxc ?? (userId ? profileMxc : null)
-  const mediaUrl = useMediaUrl(heard, effectiveMxc, size * 2)
+  const mediaUrl = useMediaUrl(heard, effectiveMxc, size * 2, true)
   const url = suppliedSrc ?? mediaUrl
   const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'

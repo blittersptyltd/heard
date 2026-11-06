@@ -1,10 +1,14 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { contactDisplayName, isGroupChat, isAgentUserId } from '@heard/core'
-import { AgentActivityAvatar, useManagementActivity } from '@/components/management-activity'
+import {
+  HistoryLoadingContext,
+  AgentActivityAvatar,
+  useManagementActivity,
+} from '@/components/management-activity'
 import { Avatar } from '@/components/person'
 import { GroupAvatar } from '@/components/group-avatar'
 import { AppHeader } from '@/components/app-header'
@@ -37,6 +41,15 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
       active = false
     }
   }, [heard])
+  const [historyState, setHistoryState] = useState<{ roomId: string; loading: boolean } | null>(
+    null,
+  )
+  const reportHistory = useCallback(
+    (roomId: string, loading: boolean) => setHistoryState({ roomId, loading }),
+    [],
+  )
+  const historyLoading =
+    !!selectedId && (historyState?.roomId !== selectedId || historyState.loading)
   const activity = useManagementActivity(heard, selectedId)
   const room = selectedId ? heard?.matrix.getRoom(selectedId) : null
   const group = room ? isGroupChat(room) : false
@@ -48,81 +61,84 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
       ? contactDisplayName(heard.matrix, partner, member?.name)
       : 'Conversation'
   return (
-    <MessengerLayout
-      view={selectedId ? 'chat' : 'list'}
-      header={
-        <AppHeader
-          heard={heard}
-          profile={profile}
-          viewNavigation={
-            selectedId ? (
-              <Link
-                className="mobile-conversation-back"
-                href="/messages"
-                aria-label="Back to conversations"
-              >
-                <svg
-                  aria-hidden="true"
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+    <HistoryLoadingContext.Provider value={reportHistory}>
+      <MessengerLayout
+        view={selectedId ? 'chat' : 'list'}
+        header={
+          <AppHeader
+            heard={heard}
+            profile={profile}
+            viewNavigation={
+              selectedId ? (
+                <Link
+                  className="mobile-conversation-back"
+                  href="/messages"
+                  aria-label="Back to conversations"
                 >
-                  <path d="M19 12H5m6-6-6 6 6 6" />
-                </svg>
-              </Link>
-            ) : undefined
-          }
-          conversationAvatar={
-            selectedId && room ? (
-              <Link
-                className="mobile-conversation-avatar profile-post-avatar"
-                href={`/messages/${encodeURIComponent(selectedId)}?panel=profile`}
-                aria-label={`Show ${title} details`}
-              >
-                <AgentActivityAvatar
-                  active={
-                    (!!activity &&
-                      !['approval', 'input', 'uncertain', 'stale', 'done'].includes(
-                        activity.phase,
-                      )) ||
-                    !!(partner && isAgentUserId(partner) && member?.typing)
-                  }
+                  <svg
+                    aria-hidden="true"
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M19 12H5m6-6-6 6 6 6" />
+                  </svg>
+                </Link>
+              ) : undefined
+            }
+            conversationAvatar={
+              selectedId && room ? (
+                <Link
+                  className="mobile-conversation-avatar profile-post-avatar"
+                  href={`/messages/${encodeURIComponent(selectedId)}?panel=profile`}
+                  aria-label={`Show ${title} details`}
                 >
-                  {group ? (
-                    <GroupAvatar
-                      heard={heard}
-                      mxc={room.getMxcAvatarUrl() ?? null}
-                      name={title}
-                      members={room
-                        .getJoinedMembers()
-                        .filter((m) => m.userId !== heard?.userId)
-                        .map((m) => ({ userId: m.userId, name: m.name }))}
-                      size={40}
-                    />
-                  ) : (
-                    <Avatar
-                      heard={heard}
-                      mxc={member?.getMxcAvatarUrl() ?? null}
-                      name={title}
-                      userId={partner ?? undefined}
-                      size={40}
-                    />
-                  )}
-                </AgentActivityAvatar>
-              </Link>
-            ) : undefined
-          }
-          postAction={<MessageCreateAction heard={heard} />}
-        />
-      }
-      list={<MessagesInbox heard={heard} error={error} selectedId={selectedId} />}
-    >
-      {children}
-    </MessengerLayout>
+                  <AgentActivityAvatar
+                    label={historyLoading ? 'Loading messages' : 'Working'}
+                    active={
+                      (!!activity &&
+                        !['approval', 'input', 'uncertain', 'stale', 'done'].includes(
+                          activity.phase,
+                        )) ||
+                      !!(partner && isAgentUserId(partner) && (member?.typing || historyLoading))
+                    }
+                  >
+                    {group ? (
+                      <GroupAvatar
+                        heard={heard}
+                        mxc={room.getMxcAvatarUrl() ?? null}
+                        name={title}
+                        members={room
+                          .getJoinedMembers()
+                          .filter((m) => m.userId !== heard?.userId)
+                          .map((m) => ({ userId: m.userId, name: m.name }))}
+                        size={40}
+                      />
+                    ) : (
+                      <Avatar
+                        heard={heard}
+                        mxc={member?.getMxcAvatarUrl() ?? null}
+                        name={title}
+                        userId={partner ?? undefined}
+                        size={40}
+                      />
+                    )}
+                  </AgentActivityAvatar>
+                </Link>
+              ) : undefined
+            }
+            postAction={<MessageCreateAction heard={heard} />}
+          />
+        }
+        list={<MessagesInbox heard={heard} error={error} selectedId={selectedId} />}
+      >
+        {children}
+      </MessengerLayout>
+    </HistoryLoadingContext.Provider>
   )
 }

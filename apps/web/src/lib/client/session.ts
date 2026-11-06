@@ -1,3 +1,5 @@
+import { clearAvatarCache } from './media-cache'
+
 /**
  * Browser session record. T5 keeps it minimal; T6 owns persistence and restore.
  * Never stores the password. The access token is per device and revocable.
@@ -51,6 +53,7 @@ export function saveSession(session: StoredSession): void {
  * stays, so the next password login on this browser is the same device.
  */
 export function clearSession(): void {
+  void clearAvatarCache()
   try {
     window.localStorage.removeItem(KEY)
     notify()

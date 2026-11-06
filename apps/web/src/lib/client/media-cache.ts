@@ -45,3 +45,42 @@ export function createMediaCache(
     size: () => entries.size,
   }
 }
+
+const AVATAR_CACHE = 'heard-profile-images-v1'
+
+/** Only profile images, never decrypted message attachments. MXC URLs are immutable. */
+export async function cachedAvatar(
+  account: string,
+  http: string,
+  load: () => Promise<Blob | null>,
+  storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
+): Promise<Blob | null> {
+  const key = `https://heard.invalid/avatar/${encodeURIComponent(account)}/${encodeURIComponent(http)}`
+  let cache: Cache | undefined
+  try {
+    cache = await storage?.open(AVATAR_CACHE)
+    const saved = await cache?.match(key)
+    if (saved) return await saved.blob()
+  } catch {
+    // Storage restrictions must not prevent loading a profile photo.
+  }
+  const blob = await load()
+  if (blob && blob.type.startsWith('image/') && blob.size <= 2_000_000) {
+    try {
+      await cache?.put(key, new Response(blob))
+      const keys = (await cache?.keys()) ?? []
+      for (const old of keys.slice(0, Math.max(0, keys.length - 128))) await cache?.delete(old)
+    } catch {
+      // A full or disabled cache falls back to normal authenticated media.
+    }
+  }
+  return blob
+}
+
+export async function clearAvatarCache() {
+  try {
+    if (typeof caches !== 'undefined') await caches.delete(AVATAR_CACHE)
+  } catch {
+    // Logout must continue when browser storage is unavailable.
+  }
+}

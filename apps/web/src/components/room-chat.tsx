@@ -39,6 +39,7 @@ import {
 import { useConversationScroll } from '@/components/messenger-layout'
 import { CommandApprovals, CommandPicker, useManagementControls } from './management-commands'
 import {
+  useHistoryLoading,
   ManagementTyping,
   TypingChip,
   useManagementActivity,
@@ -279,6 +280,8 @@ export function RoomChat({
     undecryptable: 0,
   })
 
+  useHistoryLoading(roomId, history.loading)
+
   const me = heard.userId
   const room = heard.matrix.getRoom(roomId)
   const management =
@@ -309,7 +312,7 @@ export function RoomChat({
     }
     refresh()
     const stop = watchRoom(heard.matrix, roomId, refresh)
-    const load = async (): Promise<void> => {
+    const load = async (initial = false): Promise<void> => {
       if (loading || cancelled) return
       loading = true
       setHistory({ loading: true, hasMore: true, error: false, undecryptable: 0 })
@@ -318,7 +321,10 @@ export function RoomChat({
       const top = element?.scrollTop ?? 0
       const preserve = !following.current
       try {
-        const result = await loadOlderMessages(heard.matrix, target, { cancelled: () => cancelled })
+        const result = await loadOlderMessages(heard.matrix, target, {
+          initial,
+          cancelled: () => cancelled,
+        })
         if (cancelled) return
         refresh()
         setHistory({ ...result, loading: false, error: false })
@@ -332,8 +338,8 @@ export function RoomChat({
         loading = false
       }
     }
-    historyLoader.current = load
-    void load()
+    historyLoader.current = () => load()
+    void load(true)
     return () => {
       cancelled = true
       historyLoader.current = null

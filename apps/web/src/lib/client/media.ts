@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { HeardClient } from '@heard/core'
-import { createMediaCache } from '@/lib/client/media-cache'
+import { cachedAvatar, createMediaCache } from '@/lib/client/media-cache'
 
 /** One fetch per image and size, shared by every component showing it. */
 const sharedMedia = createMediaCache()
@@ -17,8 +17,9 @@ export function useMediaUrl(
   heard: HeardClient | null,
   mxc: string | null,
   size: number | null = 128,
+  avatar = false,
 ): string | null {
-  return useMediaResource(heard, mxc, size).url
+  return useMediaResource(heard, mxc, size, avatar).url
 }
 
 /** Exposes loading separately from missing/failed media for avatar placeholders. */
@@ -26,6 +27,7 @@ export function useMediaResource(
   heard: HeardClient | null,
   mxc: string | null,
   size: number | null = 128,
+  avatar = false,
 ): { url: string | null; loading: boolean } {
   const [result, setResult] = useState<{
     heard: HeardClient
@@ -50,11 +52,14 @@ export function useMediaResource(
           true,
         )
         if (http) {
-          key = `${size ?? 'full'}|${http}`
+          key = `${heard!.userId}|${avatar ? 'avatar' : 'media'}|${size ?? 'full'}|${http}`
           const token = heard!.matrix.getAccessToken() ?? ''
           url = await sharedMedia.acquire(key, async () => {
-            const response = await fetch(http, { headers: { Authorization: `Bearer ${token}` } })
-            return response.ok ? await response.blob() : null
+            const fetchImage = async () => {
+              const response = await fetch(http, { headers: { Authorization: `Bearer ${token}` } })
+              return response.ok ? await response.blob() : null
+            }
+            return avatar ? cachedAvatar(heard!.userId, http, fetchImage) : fetchImage()
           })
         }
       } catch {
@@ -68,7 +73,7 @@ export function useMediaResource(
       cancelled = true
       if (key) sharedMedia.release(key)
     }
-  }, [heard, mxc, size])
+  }, [heard, mxc, size, avatar])
   if (!mxc) return { url: null, loading: false }
   const current = result?.heard === heard && result?.mxc === mxc && result?.size === size
   return { url: current ? result.url : null, loading: !current }

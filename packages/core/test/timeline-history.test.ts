@@ -135,3 +135,33 @@ it('continues when the SDK adds cached events without changing its server token'
   expect(roomMessages(x.room)).toHaveLength(1)
   expect(next).toHaveBeenCalledTimes(2)
 })
+
+it('opens from cached visible messages without requesting older history', async () => {
+  const x = fixture([[event(true)]], [event(true)])
+  const result = await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+  expect(result.hasMore).toBe(true)
+  await loadOlderMessages(x.client, x.room)
+  expect(x.client.createMessagesRequest).toHaveBeenCalledOnce()
+})
+
+it('decrypts cached messages locally before deciding whether to fetch history', async () => {
+  const encrypted = event(true)
+  const type = vi.spyOn(encrypted, 'getType').mockReturnValue('m.room.encrypted')
+  vi.spyOn(encrypted, 'isEncrypted').mockReturnValue(true)
+  const x = fixture([], [encrypted])
+  vi.mocked(x.client.decryptEventIfNeeded).mockImplementation(async () => {
+    type.mockReturnValue('m.room.message')
+  })
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+})
+
+it('stops the initial scan at the first message while leaving older pages available', async () => {
+  const x = fixture([[event()], [event(true)], [event(true)]])
+  const result = await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(result.hasMore).toBe(true)
+  expect(x.client.scrollback).toHaveBeenCalledTimes(1)
+})
