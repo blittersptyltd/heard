@@ -40,7 +40,12 @@ import {
 } from '@heard/core'
 import { requireGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
-import { AttachmentImage } from '@/components/attachment-image'
+import {
+  AttachmentImage,
+  AttachmentReadyContext,
+  attachmentPreviewKey,
+  isAttachmentPreviewCached,
+} from '@/components/attachment-image'
 import {
   attachLinkPreview,
   ComposerLinkPreview,
@@ -212,6 +217,25 @@ export function PostList({
     posts.findIndex((post) => post.eventId === selectedId),
   )
   const shown = shownCount < posts.length ? posts.slice(0, shownCount) : posts
+  const [readyCards, setReadyCards] = useState<Set<string>>(() => new Set())
+  const markReady = useCallback((key: string) => {
+    setReadyCards((previous) => (previous.has(key) ? previous : new Set(previous).add(key)))
+  }, [])
+  // Downloads may finish in any order; reveal only the contiguous ready prefix.
+  const [alreadyRevealed, setAlreadyRevealed] = useState<Set<string>>(() => new Set())
+  let blocked = false
+  const revealed = shown.map((post) => {
+    const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
+    const key = `${post.eventId}:${photo ? attachmentPreviewKey(photo) : ''}`
+    if (photo && !isAttachmentPreviewCached(photo) && !readyCards.has(key)) blocked = true
+    return alreadyRevealed.has(post.eventId) || !blocked
+  })
+  const newlyRevealed = shown.filter(
+    (post, index) => revealed[index] && !alreadyRevealed.has(post.eventId),
+  )
+  if (newlyRevealed.length > 0) {
+    setAlreadyRevealed(new Set([...alreadyRevealed, ...newlyRevealed.map((post) => post.eventId)]))
+  }
   const more = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const element = more.current
@@ -303,9 +327,11 @@ export function PostList({
               <div className="masonry-content">{leading}</div>
             </li>
           ) : null}
-          {shown.map((post) => (
+          {shown.map((post, index) => (
             <PostTile
               key={post.eventId}
+              revealed={revealed[index] ?? false}
+              onReady={markReady}
               heard={heard}
               post={post}
               showAuthor={showAuthor}
@@ -351,6 +377,8 @@ export function PostList({
 }
 
 function PostTile({
+  revealed,
+  onReady,
   heard,
   post,
   showAuthor,
@@ -361,6 +389,8 @@ function PostTile({
   allowEdit,
   onOpen,
 }: {
+  revealed: boolean
+  onReady: (key: string) => void
   heard: HeardClient
   post: HeardPost
   showAuthor: boolean
@@ -377,94 +407,132 @@ function PostTile({
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
   const canEngage = allowEngagement && room?.getMyMembership() === 'join'
+  const tile = useRef<HTMLLIElement>(null)
+  const photoKey = photo ? attachmentPreviewKey(photo) : ''
+  useEffect(() => {
+    const element = tile.current
+    if (revealed || !element) return
+    let timeout: number | undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          // Bound the wait even for unavailable images or video previews.
+          timeout = window.setTimeout(() => onReady(`${post.eventId}:${photoKey}`), 2500)
+        }
+      },
+      { root: scrollRoot(element), rootMargin: FEED_PREFETCH },
+    )
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timeout)
+    }
+  }, [revealed, onReady, post.eventId, photoKey])
+  const ready = useCallback(
+    (key: string) => {
+      if (key === photoKey) onReady(`${post.eventId}:${key}`)
+    },
+    [photoKey, post.eventId, onReady],
+  )
   return (
-    <li data-testid="post" data-event-id={post.eventId} className="min-w-0">
-      <div className="masonry-content">
-        {mobile ? (
-          <PostItem
-            heard={heard}
-            post={post}
-            showAuthor={showAuthor}
-            allowEdit={allowEdit}
-            allowEngagement={canEngage}
-            inline
-            commentsInitiallyOpen={selected}
-          />
-        ) : home ? (
-          <FeedPost
-            heard={heard}
-            post={post}
-            mobile={mobile}
-            selected={selected}
-            allowEngagement={canEngage}
-            onOpen={onOpen}
-          />
-        ) : (
-          <div
-            data-selected={selected}
-            className={photo ? 'post-tile photo-tile' : 'post-tile text-tile'}
-          >
-            <button
-              type="button"
-              className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-              aria-label={
-                selected
-                  ? `Close post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
-                  : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
-              }
-              aria-expanded={selected}
-              aria-controls={selected ? 'post-focus' : undefined}
-              onClick={(event) => onOpen(event.currentTarget)}
+    <AttachmentReadyContext.Provider value={ready}>
+      <li
+        ref={tile}
+        data-testid="post"
+        data-event-id={post.eventId}
+        data-revealed={revealed}
+        inert={!revealed}
+        aria-hidden={!revealed || undefined}
+        className="min-w-0 feed-card-reveal"
+      >
+        <div className="masonry-content">
+          {mobile ? (
+            <PostItem
+              heard={heard}
+              post={post}
+              showAuthor={showAuthor}
+              allowEdit={allowEdit}
+              allowEngagement={canEngage}
+              inline
+              commentsInitiallyOpen={selected}
             />
-            {photo ? (
-              <div className="tile-photo" data-testid="post-images">
-                <AttachmentImage heard={heard} attachment={photo} />
-              </div>
-            ) : null}
-            <span className="tile-meta">
-              {showAuthor ? (
-                <span className="truncate">
-                  {room?.getMember(post.author)?.name ?? localpart(post.author)}
-                </span>
-              ) : null}
-              <span>
-                {isPersonaUserId(post.author) ? 'AI · ' : ''}
-                {when(post.ts)}
-                {post.editedAt ? ' · Edited' : ''}
-              </span>
-              <PostAudienceIcon
-                audience={postAudience(post, room ? heardGroupState(room) : null)}
+          ) : home ? (
+            <FeedPost
+              heard={heard}
+              post={post}
+              mobile={mobile}
+              selected={selected}
+              allowEngagement={canEngage}
+              onOpen={onOpen}
+            />
+          ) : (
+            <div
+              data-selected={selected}
+              className={photo ? 'post-tile photo-tile' : 'post-tile text-tile'}
+            >
+              <button
+                type="button"
+                className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
+                aria-label={
+                  selected
+                    ? `Close post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+                    : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+                }
+                aria-expanded={selected}
+                aria-controls={selected ? 'post-focus' : undefined}
+                onClick={(event) => onOpen(event.currentTarget)}
               />
-              {post.via ? <ViaChip via={post.via} /> : null}
-              {post.question ? (
-                <span
-                  data-testid="question-badge"
-                  className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                >
-                  Question
-                </span>
+              {photo ? (
+                <div className="tile-photo" data-testid="post-images">
+                  <AttachmentImage heard={heard} attachment={photo} />
+                </div>
               ) : null}
-              {post.videos?.length ? <span>▶ Video</span> : null}
-              {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
-            </span>
-            <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
-              <span>{post.body}</span>
-            </span>
-            <span className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
-              <span className="pointer-events-auto relative inline-flex items-center">
-                ❤️
-                <LikePeople
-                  heard={heard}
-                  roomId={post.roomId}
-                  userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
+              <span className="tile-meta">
+                {showAuthor ? (
+                  <span className="truncate">
+                    {room?.getMember(post.author)?.name ?? localpart(post.author)}
+                  </span>
+                ) : null}
+                <span>
+                  {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                  {when(post.ts)}
+                  {post.editedAt ? ' · Edited' : ''}
+                </span>
+                <PostAudienceIcon
+                  audience={postAudience(post, room ? heardGroupState(room) : null)}
                 />
+                {post.via ? <ViaChip via={post.via} /> : null}
+                {post.question ? (
+                  <span
+                    data-testid="question-badge"
+                    className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                  >
+                    Question
+                  </span>
+                ) : null}
+                {post.videos?.length ? <span>▶ Video</span> : null}
+                {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
               </span>
-              <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
-            </span>
-          </div>
-        )}
-      </div>
-    </li>
+              <span className={`tile-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
+                <span>{post.body}</span>
+              </span>
+              <span className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
+                <span className="pointer-events-auto relative inline-flex items-center">
+                  ❤️
+                  <LikePeople
+                    heard={heard}
+                    roomId={post.roomId}
+                    userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
+                  />
+                </span>
+                <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
+              </span>
+            </div>
+          )}
+        </div>
+      </li>
+    </AttachmentReadyContext.Provider>
   )
 }
 

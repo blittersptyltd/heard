@@ -2884,20 +2884,17 @@ body {
   }
 }
 
-/* New feed photos arrive decoded; fade only the pixels, never move the card. */
-@keyframes attachment-reveal {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* Reveal the complete card, never independently animate its photos. */
+.feed-card-reveal {
+  opacity: 1;
+  transition: opacity 160ms ease-out;
 }
-.attachment-reveal {
-  animation: attachment-reveal 160ms ease-out;
+.feed-card-reveal[data-revealed='false'] {
+  opacity: 0;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .attachment-reveal {
-    animation: none;
+  .feed-card-reveal {
+    transition: none;
   }
 }

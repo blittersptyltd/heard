@@ -95,7 +95,7 @@ test('photos preload outside the scroll viewport without moving their reserved s
   const after = await image.boundingBox()
   expect(after!.y).toBe(before!.y)
   expect(after!.height).toBe(before!.height)
-  await expect(image).toHaveCSS('animation-name', 'attachment-reveal')
+  await expect(image).toHaveCSS('animation-name', 'none')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(image).toHaveCSS('animation-name', 'none')
   await page.getByTestId('photo-scroller').evaluate((el) => {
@@ -146,4 +146,51 @@ test('appending feed cards preserves existing positions and chronological placem
     await expect(cards.first()).toHaveCSS('grid-row-end', 'auto')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   }
+})
+
+test('feed reveals whole cards in order despite out-of-order image downloads', async ({ page }) => {
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const routes = new Map<string, import('@playwright/test').Route>()
+    await page.route('**/fixture-photo/*', async (route) => {
+      routes.set(route.request().url().split('/').pop()!, route)
+    })
+    await page.goto('/iframe.html?id=heard-herds-feed--ordered-photos&viewMode=story')
+    await expect.poll(() => routes.size).toBe(3)
+    const cards = page.getByTestId('post')
+    await expect(cards.first()).toHaveAttribute('data-revealed', 'false')
+    const photo =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#8c6544"/></svg>'
+    for (const id of ['third', 'second']) {
+      await routes.get(id)!.fulfill({ contentType: 'image/svg+xml', body: photo })
+    }
+    await expect(cards.nth(1).getByTestId('attachment-image')).toBeAttached()
+    await expect(cards.nth(1)).toHaveCSS('opacity', '0')
+    await expect(cards.nth(2)).toHaveAttribute('inert', '')
+    await routes.get('first')!.fulfill({ contentType: 'image/svg+xml', body: photo })
+    for (const card of await cards.all()) {
+      await expect(card).toHaveAttribute('data-revealed', 'true')
+      await expect(card).toHaveCSS('opacity', '1')
+      await expect(card.getByTestId('attachment-image')).toHaveCSS('animation-name', 'none')
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(cards.first()).toHaveCSS('transition-duration', '0s')
+    await expect(cards.first()).toBeInViewport()
+    await page.screenshot({ path: `/tmp/heard-ordered-cards-${width}.png` })
+    await page.unroute('**/fixture-photo/*')
+  }
+})
+
+test('a stalled first photo cannot indefinitely block later cards', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/fixture-photo/*', async (route) => {
+    if (route.request().url().endsWith('/first')) return
+    await route.abort()
+  })
+  await page.goto('/iframe.html?id=heard-herds-feed--ordered-photos&viewMode=story')
+  const cards = page.getByTestId('post')
+  await expect(cards.first()).toHaveAttribute('data-revealed', 'false')
+  await expect(cards.last()).toHaveAttribute('data-revealed', 'true', { timeout: 5000 })
+  await expect(cards.first()).toHaveCSS('opacity', '1')
+  await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
 })

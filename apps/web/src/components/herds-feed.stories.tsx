@@ -197,3 +197,30 @@ export const IncrementalLoading: Story = {
     )
   },
 }
+
+/** Requests deliberately complete out of order in the browser test. */
+export const OrderedPhotos: Story = {
+  render: () => {
+    const photoClient = {
+      ...heard,
+      matrix: {
+        ...heard.matrix,
+        mxcUrlToHttp: (mxc: string) => `/fixture-photo/${mxc.split('/').pop()}`,
+      },
+    } as unknown as HeardClient
+    const items = ['first', 'second', 'third'].map((id, index) => ({
+      ...post(id, 'Test herd', 'Alex', `Complete card ${index + 1}`, index, 0, 0),
+      images: [
+        {
+          url: `mxc://fixture/${id}`,
+          info: { w: 300, h: 200, mimetype: 'image/svg+xml', size: 100 },
+        },
+      ],
+    }))
+    return (
+      <main className="h-screen p-4">
+        <PostList heard={photoClient} posts={items} roomIds={[]} presentation="home" />
+      </main>
+    )
+  },
+}

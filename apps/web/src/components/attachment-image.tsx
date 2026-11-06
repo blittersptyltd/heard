@@ -1,10 +1,19 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
 import { FEED_PREFETCH, scrollRoot } from '@/lib/client/feed-window'
 
 const cache = new Map<string, string>()
+/** Feed cards coordinate their first photo; other consumers simply display decoded images. */
+export const AttachmentReadyContext = createContext<((key: string) => void) | null>(null)
+export function attachmentPreviewKey(attachment: Attachment): string {
+  const source = attachment.thumbnail ?? attachment
+  return source.file?.url ?? source.url ?? ''
+}
+export function isAttachmentPreviewCached(attachment: Attachment): boolean {
+  return cache.has(attachmentPreviewKey(attachment))
+}
 /** Photos download (and decrypt) once they come this close to the screen, not before. */
 export const PHOTO_PREFETCH = FEED_PREFETCH
 
@@ -30,6 +39,8 @@ export function AttachmentImage({
   fullResolution?: boolean
   backdrop?: boolean
 }) {
+  const onReady = useContext(AttachmentReadyContext)
+  const [failed, setFailed] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<Record<string, string>>({})
   const [full, setFull] = useState(false)
   const source = fullResolution || full || !attachment.thumbnail ? attachment : attachment.thumbnail
@@ -57,6 +68,13 @@ export function AttachmentImage({
   }, [near, src])
 
   useEffect(() => {
+    if (src || failed === key) {
+      onReady?.(key)
+      return
+    }
+  }, [src, failed, key, onReady])
+
+  useEffect(() => {
     if (cache.has(key) || !near) return
     let cancelled = false
     async function load() {
@@ -76,6 +94,7 @@ export function AttachmentImage({
         setLoaded((prev) => ({ ...prev, [key]: url! }))
       } catch {
         if (url) URL.revokeObjectURL(url)
+        if (!cancelled) setFailed(key)
       }
     }
     void load()
@@ -115,7 +134,7 @@ export function AttachmentImage({
       data-testid="attachment-image"
       decoding="async"
       onClick={() => setFull((v) => !v)}
-      className={`cursor-zoom-in ${loaded[key] && !fullResolution ? 'attachment-reveal' : ''} ${
+      className={`cursor-zoom-in ${
         fit === 'contain' ? 'h-full w-full object-contain' : 'w-full rounded-lg object-cover'
       } ${className}`}
     />
