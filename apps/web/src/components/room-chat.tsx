@@ -17,12 +17,17 @@ import {
   contactDisplayName,
   sendManagementApproval,
   managementMessageStatus,
+  managementChannel,
   prepareManagementMessage,
   sendManagementMessage,
   MAX_MANAGEMENT_IMAGES,
   ManagementInputError,
   UploadTooLargeError,
   loadOlderMessages,
+  restoreHistoryCache,
+  startChatTiming,
+  catchUpHistory,
+  saveHistoryCache,
   markGroupChatRead,
   dmLikes,
   toggleDmLike,
@@ -295,13 +300,23 @@ export function RoomChat({
   const linkDraft = useLinkPreviewDraft(heard, previewsOn ? text : '')
 
   useEffect(() => {
-    const target = heard.matrix.getRoom(roomId)
+    const matrix = heard.matrix
+    const target = matrix.getRoom(roomId)
     if (!target) return
     let cancelled = false
+    const finishTiming = startChatTiming('first-readable')
     let loading = false
+    let cacheTimer: ReturnType<typeof setTimeout> | undefined
+    let refreshFrame: number | undefined
     const refresh = (): void => {
       if (cancelled) return
-      setMessages(roomMessages(target))
+      const visible = roomMessages(target)
+      if (visible.length) finishTiming()
+      setMessages(visible)
+      if (cacheTimer) clearTimeout(cacheTimer)
+      cacheTimer = setTimeout(() => {
+        if (!cancelled) void saveHistoryCache(matrix, target)
+      }, 300)
       const undecryptable = target
         .getLiveTimeline()
         .getEvents()
@@ -310,8 +325,15 @@ export function RoomChat({
         value.undecryptable === undecryptable ? value : { ...value, undecryptable },
       )
     }
+    const scheduleRefresh = () => {
+      if (cancelled || refreshFrame !== undefined) return
+      refreshFrame = requestAnimationFrame(() => {
+        refreshFrame = undefined
+        refresh()
+      })
+    }
     refresh()
-    const stop = watchRoom(heard.matrix, roomId, refresh)
+    let stop = watchRoom(matrix, roomId, scheduleRefresh)
     const load = async (initial = false): Promise<void> => {
       if (loading || cancelled) return
       loading = true
@@ -321,13 +343,30 @@ export function RoomChat({
       const top = element?.scrollTop ?? 0
       const preserve = !following.current
       try {
-        const result = await loadOlderMessages(heard.matrix, target, {
+        let cached = 0
+        if (initial) {
+          cached = await restoreHistoryCache(matrix, target)
+          if (cancelled) return
+          stop()
+          stop = watchRoom(matrix, roomId, scheduleRefresh)
+        }
+        if (cancelled) return
+        const result = await loadOlderMessages(matrix, target, {
           initial,
           cancelled: () => cancelled,
         })
         if (cancelled) return
         refresh()
         setHistory({ ...result, loading: false, error: false })
+        if (initial && cached > 0) {
+          void catchUpHistory(matrix, target, () => cancelled)
+            .then(() => {
+              if (!cancelled) refresh()
+            })
+            .catch(() => {
+              /* Cached messages stay available; pagination can retry. */
+            })
+        }
         if (preserve)
           requestAnimationFrame(() => {
             if (!cancelled && element) element.scrollTop = top + element.scrollHeight - height
@@ -343,6 +382,9 @@ export function RoomChat({
     return () => {
       cancelled = true
       historyLoader.current = null
+      if (cacheTimer) clearTimeout(cacheTimer)
+      if (refreshFrame !== undefined) cancelAnimationFrame(refreshFrame)
+      void saveHistoryCache(matrix, target)
       stop()
     }
   }, [heard, roomId, timeline, following])
@@ -596,7 +638,15 @@ export function RoomChat({
               : m.sendState === 'failed' || (m.sendState === 'sending' && latestMine)
                 ? messageStatusLabel(m, { kind: 'group', readers: [], others: 0 })
                 : latestMine && management
-                  ? { text: managementMessageStatus(room, me, m.eventId) ?? 'Sending…' }
+                  ? {
+                      text:
+                        managementMessageStatus(
+                          room,
+                          me,
+                          m.eventId,
+                          managementChannel(heard.matrix, room, me),
+                        ) ?? 'Sending…',
+                    }
                   : latestMine && partnerId
                     ? messageStatusLabel(m, {
                         kind: 'dm',

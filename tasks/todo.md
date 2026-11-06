@@ -76,3 +76,14 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [x] Create/select controller and human target-binding checks; responsive browser verification (mocked Liven transport).
 - [ ] Shared Liven HTTPS qualification and production enablement (BLI-1849/BLI-1872).
 - [ ] Selected personal-context grants for agents — separate follow-up BLI-1905.
+
+## Messaging performance — 6 November 2026
+
+- [ ] BLI-1829: baseline same-device human/AI/Hermes loading with local-only stage timings.
+- [x] BLI-1909: isolated encrypted control room with bound invitations, restart reuse and two-device decryption; existing chat remains usable. Unit and local homeserver checks pass. Web-first/connector-second release pending.
+- [x] BLI-1829: bounded ciphertext-only recent-message cache independent of status events; native IndexedDB/browser and isolation/redaction/logout checks pass locally. Release pending.
+- [x] BLI-1829: bounded background catch-up, resumable legacy pagination, shared page requests and stable cached/live merge implemented locally. Release pending.
+- [ ] BLI-1908: media cache/device verification; rendering optimization only where measured.
+- [ ] BLI-1827: physical-device performance qualification and compatible release, with before/after timings.
+
+Local verification: 34 core and 51 Hermes unit checks; three Chromium checks; production build and type checks pass. Isolated encrypted control-channel test passes; two-device encrypted-channel qualification passes; original chat still sends/decrypts. Physical-device latency targets remain unverified. No production changes.

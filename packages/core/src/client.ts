@@ -1,3 +1,4 @@
+import { clearHistoryCache, forgetHistoryCache } from './history-cache.js'
 import {
   PendingEventOrdering,
   ClientEvent,
@@ -478,6 +479,8 @@ export class HeardClient {
     this.stopDmReceivedWatcher?.()
     this.stopDmReceivedWatcher = null
     this.client.stopClient()
+    forgetHistoryCache(this.client)
+    await clearHistoryCache()
     await this.client.logout(true).catch(() => undefined)
     this.secretStorageKeys.clear()
     this.client = null

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useControlChannel } from './management-activity'
 import {
   managementControls,
   watchRoom,
@@ -9,6 +10,7 @@ import {
 } from '@heard/core'
 
 export function useManagementControls(heard: HeardClient, roomId: string | null) {
+  const channel = useControlChannel(heard, roomId)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!roomId) return
@@ -21,7 +23,7 @@ export function useManagementControls(heard: HeardClient, roomId: string | null)
     }
   }, [heard, roomId])
   const room = roomId ? heard.matrix.getRoom(roomId) : null
-  return room ? managementControls(room, heard.userId, now) : null
+  return room ? managementControls(room, heard.userId, now, channel) : null
 }
 
 export function CommandPicker({

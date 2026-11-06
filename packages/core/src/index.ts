@@ -39,3 +39,9 @@ export * from './management-controls.js'
 
 export * from './liven-profile.js'
 export * from './avatar-crop.js'
+
+export * from './management-channel.js'
+
+export * from './history-cache.js'
+
+export * from './chat-performance.js'

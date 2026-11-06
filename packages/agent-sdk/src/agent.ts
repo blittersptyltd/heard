@@ -238,11 +238,13 @@ export class HeardAgent {
       this.lastSyncedAt = Date.now()
     })
     this.client.on('heard.timeline_gap', (roomId: string) => {
+      if (this.options.management && roomId !== this.options.management.roomId) return
       const checkpoint = this.activity.checkpoints()[roomId] ?? 0
       this.gapRooms.set(roomId, Math.min(this.gapRooms.get(roomId) ?? checkpoint, checkpoint))
       this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
     })
     this.client.on('room.failed_decryption', (roomId: string, event: RawEvent) => {
+      if (this.options.management && roomId !== this.options.management.roomId) return
       this.activity.store.db
         .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
         .run(JSON.stringify([roomId, event.event_id]), roomId, JSON.stringify(event))
@@ -474,6 +476,10 @@ export class HeardAgent {
     this.recovering = true
     try {
       for (const [roomId, checkpoint] of this.gapRooms) {
+        if (this.options.management && roomId !== this.options.management.roomId) {
+          this.gapRooms.delete(roomId)
+          continue
+        }
         let cursor: string | undefined
         do {
           const page = await this.refreshActivity(roomId, cursor)

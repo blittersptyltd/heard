@@ -1,3 +1,4 @@
+import { managementChannel } from './management-channel.js'
 import { z } from 'zod'
 import type { Room, MatrixClient } from 'matrix-js-sdk'
 
@@ -30,6 +31,7 @@ export function managementControls(
   room: Room,
   owner: string,
   now = Date.now(),
+  channel?: Room | null,
 ): ManagementControls | null {
   const meta = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
   if (meta?.version !== 1 || meta.owner !== owner || !room.hasEncryptionStateEvent()) return null
@@ -41,7 +43,7 @@ export function managementControls(
   )
     return null
   const partner = members.find((m) => m.userId !== owner)!.userId
-  const event = [...room.getLiveTimeline().getEvents()]
+  const event = [...(channel ?? room).getLiveTimeline().getEvents()]
     .reverse()
     .find(
       (e) =>
@@ -73,7 +75,12 @@ export async function sendManagementApproval(
   const owner = client.getUserId()
   const pending =
     room && owner
-      ? managementControls(room, owner)?.approvals.find(
+      ? managementControls(
+          room,
+          owner,
+          Date.now(),
+          managementChannel(client, room, owner),
+        )?.approvals.find(
           (p) =>
             p.id === action.id &&
             p.generation === action.generation &&

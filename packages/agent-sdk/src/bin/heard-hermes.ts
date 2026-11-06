@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { LivenProfileWorker } from '../liven-profile-worker.js'
+import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesCommands } from '../hermes-commands.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
@@ -191,6 +192,7 @@ async function main() {
     if (config.profile !== profile || config.gatewayUrl !== gatewayUrl)
       throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
     const connectedAgent = agent
+    let controlChannel: string | null = null
     let typingActive = false
     const controlRoom = {
       async authorised() {
@@ -220,13 +222,26 @@ async function main() {
       },
       async feedback(phase: import('../hermes-control.js').ControlPhase, sourceEventId: string) {
         if (phase === 'approval') commands.current?.refresh()
-        await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.progress', {
-          version: 1,
-          'm.relates_to': { rel_type: 'au.heard.feedback' },
-          sourceEventId,
-          phase,
-          expiresAt: Date.now() + 45_000,
-        })
+        try {
+          if (controlChannel)
+            await publishHermesChannel(
+              connectedAgent.client,
+              config.roomId,
+              controlChannel,
+              owner,
+              botId,
+              'au.heard.management.progress',
+              {
+                version: 1,
+                'm.relates_to': { rel_type: 'au.heard.feedback' },
+                sourceEventId,
+                phase,
+                expiresAt: Date.now() + 45_000,
+              },
+            )
+        } catch {
+          // A failed control update must not abort execution or discard the actual reply.
+        }
         // Only renew active typing or clear a previously active indicator. Queue/tool
         // progress must not pay for a redundant Matrix typing request on every phase.
         if (phase === 'replying' || typingActive) {
@@ -247,15 +262,30 @@ async function main() {
       hermes,
       controlRoom,
       async (snapshot) => {
-        await connectedAgent.client.sendEvent(config.roomId, 'au.heard.management.controls', {
-          version: 1,
-          ...snapshot,
-          expiresAt: Date.now() + 60_000,
-        })
+        if (!controlChannel) return
+        await publishHermesChannel(
+          connectedAgent.client,
+          config.roomId,
+          controlChannel,
+          owner,
+          botId,
+          'au.heard.management.controls',
+          {
+            version: 1,
+            ...snapshot,
+            expiresAt: Date.now() + 60_000,
+          },
+        )
       },
       (message) => control.current!.accept(message),
     )
     await agent.start()
+    try {
+      controlChannel = await ensureHermesChannel(connectedAgent.client, config.roomId, owner, botId)
+    } catch {
+      console.warn('Control channel setup unavailable; chat remains active')
+    }
+    let channelRetryAt = Date.now() + 15_000
     const livenProfiles = new LivenProfileWorker(
       connectedAgent,
       owner,
@@ -284,6 +314,19 @@ async function main() {
     try {
       while (!stopping) {
         try {
+          if (!controlChannel && Date.now() >= channelRetryAt) {
+            channelRetryAt = Date.now() + 15_000
+            try {
+              controlChannel = await ensureHermesChannel(
+                connectedAgent.client,
+                config.roomId,
+                owner,
+                botId,
+              )
+            } catch {
+              /* Retry separately from chat execution. */
+            }
+          }
           await control.current.tick()
           try {
             await commands.current?.tick()

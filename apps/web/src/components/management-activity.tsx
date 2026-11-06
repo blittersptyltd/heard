@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   managementProgress,
+  managementChannel,
   MANAGEMENT_PHASE_LABELS,
   watchRoom,
   type HeardClient,
@@ -52,7 +53,28 @@ export function ManagementActivity({
   )
 }
 
+export function useControlChannel(heard: HeardClient | null, roomId: string | null) {
+  const source = roomId ? heard?.matrix.getRoom(roomId) : null
+  const channel = source && heard ? managementChannel(heard.matrix, source, heard.userId) : null
+  useEffect(() => {
+    if (!heard || !channel) return
+    const seen = new WeakSet<object>()
+    const decrypt = () => {
+      for (const event of channel.getLiveTimeline().getEvents()) {
+        if (event.isEncrypted() && !seen.has(event)) {
+          seen.add(event)
+          void heard.matrix.decryptEventIfNeeded(event).catch(() => undefined)
+        }
+      }
+    }
+    decrypt()
+    return watchRoom(heard.matrix, channel.roomId, decrypt)
+  }, [heard, channel])
+  return channel
+}
+
 export function useManagementActivity(heard: HeardClient | null, roomId: string | null) {
+  const channel = useControlChannel(heard, roomId)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!heard || !roomId) return
@@ -65,7 +87,7 @@ export function useManagementActivity(heard: HeardClient | null, roomId: string 
     }
   }, [heard, roomId])
   const room = heard && roomId ? heard.matrix.getRoom(roomId) : null
-  const progress = room && heard ? managementProgress(room, heard.userId, now) : null
+  const progress = room && heard ? managementProgress(room, heard.userId, now, channel) : null
   return progress
     ? { phase: progress.phase, elapsed: Math.max(0, Math.floor((now - progress.startedAt) / 1000)) }
     : null

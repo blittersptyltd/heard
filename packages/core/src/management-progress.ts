@@ -42,7 +42,12 @@ export const MANAGEMENT_PHASE_LABELS: Record<ManagementPhase | 'stale' | 'waitin
 }
 
 /** Progress is trusted only from the other member of this owner's private control room. */
-export function managementProgress(room: Room, owner: string, now = Date.now()) {
+export function managementProgress(
+  room: Room,
+  owner: string,
+  now = Date.now(),
+  channel?: Room | null,
+) {
   const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
   if (metadata?.version !== 1 || metadata.owner !== owner || !room.hasEncryptionStateEvent())
     return null
@@ -74,14 +79,17 @@ export function managementProgress(room: Room, owner: string, now = Date.now()) 
       event.getContent().msgtype === 'm.text' &&
       !['Queued in Hermes.', 'Working in Hermes.'].includes(String(event.getContent().body)),
   )
-  const candidates = events.filter(
-    (event) =>
-      event.getType() === MANAGEMENT_PROGRESS_EVENT &&
-      event.getSender() === partner &&
-      event.isEncrypted() &&
-      !event.isDecryptionFailure() &&
-      !event.isRedacted(),
-  )
+  const candidates = (channel ?? room)
+    .getLiveTimeline()
+    .getEvents()
+    .filter(
+      (event) =>
+        event.getType() === MANAGEMENT_PROGRESS_EVENT &&
+        event.getSender() === partner &&
+        event.isEncrypted() &&
+        !event.isDecryptionFailure() &&
+        !event.isRedacted(),
+    )
   for (const event of candidates.reverse()) {
     const parsed = managementProgressSchema.safeParse(event.getContent())
     if (!parsed.success || parsed.data.sourceEventId !== source.getId()) continue
@@ -99,7 +107,12 @@ export function managementProgress(room: Room, owner: string, now = Date.now()) 
 }
 
 /** Delivery to Hermes, not the Matrix server or the local connector. */
-export function managementMessageStatus(room: Room, owner: string, sourceEventId: string) {
+export function managementMessageStatus(
+  room: Room,
+  owner: string,
+  sourceEventId: string,
+  channel?: Room | null,
+) {
   const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
   const members = room.getMembers().filter((m) => ['join', 'invite'].includes(m.membership ?? ''))
   if (
@@ -115,7 +128,7 @@ export function managementMessageStatus(room: Room, owner: string, sourceEventId
   let replying = false
   let responseStarted = false
   let finished = false
-  for (const event of room.getLiveTimeline().getEvents()) {
+  for (const event of (channel ?? room).getLiveTimeline().getEvents()) {
     if (
       event.getType() !== MANAGEMENT_PROGRESS_EVENT ||
       event.getSender() !== partner ||

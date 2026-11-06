@@ -32,6 +32,7 @@
   "devDependencies": {
     "@heard/config": "workspace:*",
     "eslint": "^9.36.0",
+    "fake-indexeddb": "^6.2.7",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   },

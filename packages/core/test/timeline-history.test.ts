@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MatrixEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
-import { loadOlderMessages, roomMessages } from '../src/timeline.js'
+import { loadOlder, loadOlderMessages, roomMessages } from '../src/timeline.js'
 
 function fixture(pages: MatrixEvent[][], initial: MatrixEvent[] = []) {
   const events = [...initial]
@@ -190,4 +190,24 @@ it('finishes initial loading as soon as a message decrypts even if another event
   await loadOlderMessages(x.client, x.room, { initial: true })
   expect(roomMessages(x.room)).toHaveLength(1)
   expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+})
+
+it('uses larger history batches for management rooms with encrypted status traffic', async () => {
+  const x = fixture([[event(true)]])
+  Object.assign(x.room, {
+    currentState: { getStateEvents: () => ({ getContent: () => ({ version: 1 }) }) },
+  })
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(x.client.createMessagesRequest).toHaveBeenCalledWith(
+    x.room.roomId,
+    null,
+    500,
+    expect.anything(),
+  )
+})
+
+it('shares a history page request when background and manual loads overlap', async () => {
+  const x = fixture([[event(true)]])
+  await Promise.all([loadOlder(x.client, x.room), loadOlder(x.client, x.room)])
+  expect(x.client.createMessagesRequest).toHaveBeenCalledTimes(1)
 })

@@ -1,3 +1,5 @@
+import { startChatTiming } from './chat-performance.js'
+import { cachedHistoryEvents } from './history-cache.js'
 import { managementImages } from './management-messages.js'
 import { z } from 'zod'
 import { isPersonaUserId } from './agents.js'
@@ -70,7 +72,20 @@ export function timelineWithPending(room: Room): MatrixEvent[] {
   } catch {
     // chronological ordering keeps them in the timeline already
   }
-  return [...room.getLiveTimeline().getEvents(), ...pending]
+  const live = room.getLiveTimeline().getEvents()
+  const cached = cachedHistoryEvents(room)
+  if (!cached.length) return [...live, ...pending]
+  const ids = new Set(live.map((event) => event.getId()))
+  const deleted = new Set(
+    live
+      .filter((event) => event.getType() === 'm.room.redaction')
+      .map((event) => event.getAssociatedId()),
+  )
+  return [
+    ...cached.filter((event) => !ids.has(event.getId()) && !deleted.has(event.getId())),
+    ...live,
+    ...pending,
+  ].sort((a, b) => a.getTs() - b.getTs())
 }
 
 export function roomMessages(room: Room): HeardMessage[] {
@@ -88,7 +103,7 @@ export function roomMessages(room: Room): HeardMessage[] {
  */
 const historyStarted = new WeakSet<Room>()
 
-export async function loadOlder(client: MatrixClient, room: Room, limit = 30): Promise<number> {
+async function loadOlderPage(client: MatrixClient, room: Room, limit = 30): Promise<number> {
   if (room.oldState.paginationToken === null && !historyStarted.has(room)) {
     const res = await client.createMessagesRequest(room.roomId, null, limit, Direction.Backward)
     const events = res.chunk.map(client.getEventMapper())
@@ -99,6 +114,40 @@ export async function loadOlder(client: MatrixClient, room: Room, limit = 30): P
   }
   historyStarted.add(room)
   return room.getLiveTimeline().getEvents().length
+}
+
+const pageLoads = new WeakMap<Room, Promise<number>>()
+export async function loadOlder(client: MatrixClient, room: Room, limit = 30): Promise<number> {
+  const current = pageLoads.get(room)
+  if (current) return current
+  const finishTiming = startChatTiming('history-page')
+  const work = loadOlderPage(client, room, limit)
+  pageLoads.set(room, work)
+  try {
+    return await work
+  } finally {
+    finishTiming()
+    if (pageLoads.get(room) === work) pageLoads.delete(room)
+  }
+}
+
+/** Fill the gap behind a cached display without moving the network cursor into the cache. */
+export async function catchUpHistory(client: MatrixClient, room: Room, cancelled: () => boolean) {
+  const cached = cachedHistoryEvents(room)
+  if (!cached.length) return
+  const anchor = cached[cached.length - 1]!.getId()
+  // A bounded pass avoids runaway scans of the legacy heartbeat backlog.
+  for (let page = 0; page < 8 && !cancelled(); page++) {
+    if (
+      room
+        .getLiveTimeline()
+        .getEvents()
+        .some((event) => event.getId() === anchor)
+    )
+      return
+    const result = await loadOlderMessages(client, room, { maxPages: 1, cancelled })
+    if (!result.hasMore) return
+  }
 }
 
 /** Fetch a page of visible messages, scanning past hidden progress/reaction events. */
@@ -121,18 +170,14 @@ export async function loadOlderMessages(
         } catch {
           /* Key recovery can retry later. */
         }
-        if (roomMessages(room).length > 0) ready?.()
+        if (toHeardMessage(event)) ready?.()
       }),
     )
-    if (!options.initial) {
-      await work
-      return
-    }
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
         work,
-        visible,
+        ...(options.initial ? [visible] : []),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Message keys are still loading; retry history')),
@@ -146,12 +191,7 @@ export async function loadOlderMessages(
   }
   // Existing readable messages require neither a network request nor more decryption.
   if (options.initial) {
-    await decryptForDisplay(
-      room
-        .getLiveTimeline()
-        .getEvents()
-        .filter((event) => event.isEncrypted()),
-    )
+    await decryptForDisplay(timelineWithPending(room).filter((event) => event.isEncrypted()))
     if (options.cancelled?.() || roomMessages(room).length > 0) {
       return {
         hasMore: room.oldState.paginationToken !== null || !historyStarted.has(room),
@@ -176,7 +216,11 @@ export async function loadOlderMessages(
         throw new Error('Chat history pagination did not advance')
       visitedTokens.set(before, beforeCount)
     }
-    await loadOlder(client, room, 50)
+    // Management rooms contain frequent encrypted capability snapshots. Fetch a larger
+    // batch to avoid one network round trip per few minutes of idle connector history.
+    const management =
+      room.currentState?.getStateEvents('au.heard.management', '')?.getContent()?.version === 1
+    await loadOlder(client, room, management ? 500 : 50)
     // Mapping starts decryption asynchronously; wait before counting visible messages.
     const pending = room
       .getLiveTimeline()
@@ -218,7 +262,8 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
     watched.add(event)
     event.on(MatrixEventEvent.Decrypted, onChange)
   }
-  client.getRoom(roomId)?.getLiveTimeline().getEvents().forEach(watchDecryption)
+  const room = client.getRoom(roomId)
+  if (room) timelineWithPending(room).forEach(watchDecryption)
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
     if (room?.roomId !== roomId) return
     watchDecryption(event)

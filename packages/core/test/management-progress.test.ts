@@ -163,3 +163,20 @@ it('accepts only fresh encrypted controls from the private partner', () => {
   const cleared = event('au.heard.management.controls', '@bot:test', { ...snapshot, commands: [] })
   expect(managementControls(room([valid, cleared]), '@owner:test', now)?.commands).toEqual([])
 })
+
+it('reads correlated progress and controls from the separate channel while keeping messages in the chat', () => {
+  const conversation = room([source])
+  const channel = room([progress('replying')])
+  expect(managementProgress(conversation, '@owner:test', now, channel)?.phase).toBe('replying')
+  expect(managementMessageStatus(conversation, '@owner:test', '$source', channel)).toBe('Sent')
+  const snapshot = event('au.heard.management.controls', '@bot:test', {
+    version: 1,
+    expiresAt: now + 60_000,
+    commands: [{ name: 'status', description: 'Status' }],
+    approvals: [],
+  })
+  expect(
+    managementControls(conversation, '@owner:test', now, room([snapshot]))?.commands[0]?.name,
+  ).toBe('status')
+  expect(managementControls(conversation, '@owner:test', now)).toBeNull()
+})

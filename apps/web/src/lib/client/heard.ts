@@ -1,5 +1,6 @@
 import {
   HeardClient,
+  joinManagementChannels,
   isPersonaUserId,
   recordDeletedGroups,
   shareHistoryOnJoin,
@@ -71,6 +72,7 @@ function watchProfileInvites(heard: HeardClient): void {
   const run = (): void => {
     if (!heard.isStarted) return
     void Promise.all([
+      joinManagementChannels(heard.matrix, heard.userId),
       heard.acceptPendingProfileInvites(),
       heard.acceptConnectedDmInvites(),
       heard.acceptConnectedGroupChatInvites(),
