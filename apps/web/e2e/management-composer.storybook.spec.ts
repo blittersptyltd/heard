@@ -193,11 +193,15 @@ test('agent details keep model in conversation context and compact profile actio
     await expect(details).toContainText('Ubuntu machine')
     await expect(details).not.toContainText('Model')
     await expect(page.getByText('Session default model: grok-4.6')).toHaveCount(1)
+    await expect(page.getByRole('meter', { name: 'Context window usage' })).toHaveAttribute(
+      'aria-valuenow',
+      '124000',
+    )
+    await expect(page.getByRole('meter')).toHaveAttribute('aria-valuemax', '256000')
+    await expect(page.getByText('48% full')).toBeVisible()
     await page.getByText('Manage', { exact: true }).click()
     await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
-    const fresh = await page
-      .getByRole('button', { name: 'Reset context', exact: true })
-      .boundingBox()
+    const fresh = await page.getByRole('button', { name: 'Reset', exact: true }).boundingBox()
     const heading = await page.getByRole('heading', { name: 'Conversation context' }).boundingBox()
     expect(
       Math.abs(fresh!.y + fresh!.height / 2 - (heading!.y + heading!.height / 2)),
@@ -619,11 +623,12 @@ test('reset context requires confirmation and preserves reviewed handover text',
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
+  await expect(page.getByText('Context usage not reported')).toBeVisible()
   await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
-  await page.getByRole('button', { name: 'Reset context', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
-  await page.getByRole('button', { name: 'Reset context', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await page.getByLabel('Handover summary (optional)').fill('Keep our launch goal.')
   await page.getByLabel('Simulate failure').check()
   await page.getByRole('button', { name: 'Confirm reset context' }).click()
@@ -644,7 +649,8 @@ test('reset context can omit handover and fits narrow phone and desktop widths',
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
-    await page.getByRole('button', { name: 'Reset context', exact: true }).click()
+    await expect(page.getByText('Context usage not reported')).toBeVisible()
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
     await expect(page.getByLabel('Handover summary (optional)')).toHaveValue('')
     await expect(
       page.getByText('previous messages and images will not be carried over', { exact: false }),

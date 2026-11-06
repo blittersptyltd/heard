@@ -210,3 +210,56 @@ print('ok')
   )
   expect(result.trim()).toBe('ok')
 })
+
+it('reads context usage from native stats without breaking controls when stats are unavailable', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+class Client:
+    async def rpc(self, name, **args):
+        if name == 'commands.catalog': return {}
+        if name == 'session.resume': return {'prompts': []}
+        if name == 'session.info': return {'model': 'chosen'}
+        if name == 'runtime.describe': return {'capabilities': ['local-cli-create-v1']}
+        if name == 'session.stats':
+            assert args == {'session_id': 'bot'}
+            if self.value == 'error': raise RuntimeError('unsupported')
+            return self.value
+        raise AssertionError(name)
+client = Client()
+async def attach(session): pass
+scope = {'client': client, 'attached': set(), 'asyncio': asyncio, 'attach': attach}
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
+for value, expected in [({'context_tokens':124000,'context_length':256000},{'used':124000,'limit':256000}), ({'context_tokens':0,'context_length':256000},{'used':0,'limit':256000}), ({'context_tokens':0,'context_length':None},None), ({'context_tokens':-1,'context_length':100},None), ({'context_tokens':True,'context_length':100},None), ('error',None)]:
+    client.value = value
+    result = asyncio.run(scope['dispatch']({'operation':'controls','session':'bot'}))
+    assert result['session'].get('context') == expected
+    assert result['session']['model'] == 'chosen'
+    assert result['session']['canStartFresh'] is True
+print('ok')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('ok')
+})
+
+it('preserves context metrics in validated control snapshots', async () => {
+  const rpc = vi.fn().mockResolvedValue({
+    catalog: { pairs: [] },
+    approvals: [],
+    session: {
+      id: 'bot',
+      canStartFresh: true,
+      context: { used: 124000, limit: 256000 },
+    },
+  })
+  const client = new HermesNativeClient(config, rpc)
+  expect((await client.controls('bot')).session?.context).toEqual({ used: 124000, limit: 256000 })
+})

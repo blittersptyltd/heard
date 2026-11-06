@@ -1,3 +1,4 @@
+import { managementControlsSchema } from '../src/management-controls.js'
 import { describe, it, expect, vi } from 'vitest'
 import type { MatrixClient, Room } from 'matrix-js-sdk'
 import {
@@ -79,4 +80,21 @@ describe('private control channel', () => {
     await joinManagementChannels(x.client, owner)
     expect(x.client.joinRoom).not.toHaveBeenCalled()
   })
+})
+
+it('accepts context usage without requiring it from older connectors', () => {
+  const schema = managementControlsSchema.shape.session
+  const session = { id: 'bot', canStartFresh: true }
+  expect(schema.parse(session)?.context).toBeUndefined()
+  expect(schema.parse({ ...session, context: { used: 0, limit: 256000 } })?.context).toEqual({
+    used: 0,
+    limit: 256000,
+  })
+  for (const context of [
+    { used: -1, limit: 100 },
+    { used: 1, limit: 0 },
+    { used: 1.5, limit: 100 },
+    { used: Infinity, limit: 100 },
+  ])
+    expect(schema.safeParse({ ...session, context }).success).toBe(false)
 })

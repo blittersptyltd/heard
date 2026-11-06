@@ -198,6 +198,14 @@ async def run():
                     session = {'id': request['session'], 'canStartFresh': 'local-cli-create-v1' in description.get('capabilities', [])}
                     if isinstance(info.get('model'), str):
                         session['model'] = info['model'][:200]
+                    # Optional runtime metrics must never disable commands or approvals.
+                    try:
+                        stats = await asyncio.wait_for(client.rpc('session.stats', session_id=request['session']), timeout=2)
+                        used, limit = stats.get('context_tokens'), stats.get('context_length')
+                        if type(used) is int and type(limit) is int and 0 <= used <= 9007199254740991 and 0 < limit <= 9007199254740991:
+                            session['context'] = {'used': used, 'limit': limit}
+                    except Exception:
+                        pass
                     return {'catalog': command_catalog, 'approvals': approvals, 'session': session}
                 if op == 'command':
                     result = await client.rpc('command.dispatch', session_id=request['session'], name=request['name'], arg=request['arg'])

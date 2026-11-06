@@ -53,6 +53,12 @@ export const hermesControlsSchema = z.object({
       model: z.string().max(200).optional(),
       dedicated: z.boolean().default(false),
       canStartFresh: z.boolean(),
+      context: z
+        .object({
+          used: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+          limit: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        })
+        .optional(),
     })
     .optional(),
   commands: z

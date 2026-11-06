@@ -333,6 +333,7 @@ export const ConnectedAgentDetails: Story = {
         session={{
           id: '20261017_234752_45378c',
           model: 'grok-4.6',
+          context: { used: 124000, limit: 256000 },
           dedicated: false,
           canStartFresh: true,
         }}

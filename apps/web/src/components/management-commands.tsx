@@ -185,7 +185,7 @@ export function AgentSessionCard({
               setError('')
             }}
           >
-            Reset context
+            Reset
           </button>
         ) : null}
       </div>
@@ -195,6 +195,38 @@ export function AgentSessionCard({
             {session.dedicated ? 'Dedicated to Heard' : 'Shared with Hermes desktop'}
           </p>
           <p className="break-all text-xs text-muted-foreground">Session: {session.id}</p>
+          {session.context ? (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                <span>Last reported context</span>
+                <span>
+                  {Math.round((session.context.used / session.context.limit) * 100)}% full
+                </span>
+              </div>
+              <div
+                role="meter"
+                aria-label="Context window usage"
+                aria-valuemin={0}
+                aria-valuemax={session.context.limit}
+                aria-valuenow={Math.min(session.context.used, session.context.limit)}
+                aria-valuetext={`${session.context.used.toLocaleString()} of ${session.context.limit.toLocaleString()} tokens`}
+                className="h-1 overflow-hidden rounded-full bg-gray-500/15"
+              >
+                <div
+                  className="h-full rounded-full bg-current"
+                  style={{
+                    width: `${Math.min(100, (session.context.used / session.context.limit) * 100)}%`,
+                  }}
+                />
+              </div>
+              <p>
+                {session.context.used.toLocaleString()} / {session.context.limit.toLocaleString()}{' '}
+                tokens
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Context usage not reported</p>
+          )}
           {session.model ? (
             <p className="text-xs text-muted-foreground">Session default model: {session.model}</p>
           ) : null}
