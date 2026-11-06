@@ -8,6 +8,7 @@ export function LivenProfilePreview({
   imageUrl,
   busy = false,
   initialCrop,
+  linked = false,
   error,
   onCancel,
   onApply,
@@ -15,6 +16,7 @@ export function LivenProfilePreview({
   profile: LivenProfileProjection
   imageUrl: string | null
   initialCrop?: AvatarCrop | null
+  linked?: boolean
   busy?: boolean
   error?: string | null
   onCancel: () => void
@@ -71,7 +73,7 @@ export function LivenProfilePreview({
       data-testid="liven-profile-preview"
     >
       <h2 id={`${id}-heading`} className="text-xl font-semibold">
-        Use this profile on Heard
+        {linked ? 'Update your linked profile' : 'Use this profile on Heard'}
       </h2>
       <p className="text-sm text-gray-600 dark:text-gray-400">
         Your name and avatar are visible on your Heard account. Your description keeps its existing
@@ -230,7 +232,7 @@ export function LivenProfilePreview({
             onClick={() => void apply()}
             className="min-h-11 rounded-full bg-stone-200 px-5 text-stone-900 disabled:opacity-50"
           >
-            {applying ? 'Applying…' : 'Use this profile'}
+            {applying ? 'Applying…' : linked ? 'Save changes' : 'Use this profile'}
           </button>
         ) : null}
       </div>

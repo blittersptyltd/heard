@@ -18,6 +18,7 @@ export function LivenProfileChoice({
   )
   const [checkAttempt, setCheckAttempt] = useState(0)
   const [active, setActive] = useState<string | null>(null)
+  const [editUrl, setEditUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -39,12 +40,22 @@ export function LivenProfileChoice({
         const body = z
           .object({
             enabled: z.boolean(),
-            active: z.object({ intentId: z.uuid() }).nullable().optional(),
+            active: z
+              .object({
+                intentId: z.uuid(),
+                editUrl: z
+                  .url()
+                  .refine((url) => new URL(url).protocol === 'https:')
+                  .optional(),
+              })
+              .nullable()
+              .optional(),
           })
           .parse(await result.json())
         if (!controller.signal.aborted) {
           setAvailability(body.enabled ? 'ready' : 'unavailable')
           setActive(body.active?.intentId ?? null)
+          setEditUrl(body.active?.editUrl ?? null)
           onLinkedChange?.(Boolean(body.active?.intentId))
         }
       } catch {
@@ -146,11 +157,19 @@ export function LivenProfileChoice({
               <span className="underline underline-offset-4">Manage</span>
             </summary>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-0 text-xs">
+              {editUrl ? (
+                <a
+                  className="inline-flex min-h-11 items-center rounded-md underline underline-offset-4 hover:text-muted-foreground"
+                  href={editUrl}
+                >
+                  Edit in Liven
+                </a>
+              ) : null}
               <a
                 className="inline-flex min-h-11 items-center rounded-md underline underline-offset-4 hover:text-muted-foreground"
                 href={`/settings/profile/liven?intent=${encodeURIComponent(active)}`}
               >
-                Update profile or avatar
+                Adjust avatar crop
               </a>
               <button
                 type="button"

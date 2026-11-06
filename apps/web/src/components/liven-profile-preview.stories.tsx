@@ -44,6 +44,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Ready: Story = {}
+export const Linked: Story = { args: { linked: true } }
 export const PreviewOnly: Story = { args: { onApply: undefined } }
 export const Loading: Story = { args: { imageUrl: null, busy: true } }
 export const Failed: Story = { args: { error: 'The approved image changed. Reopen the preview.' } }

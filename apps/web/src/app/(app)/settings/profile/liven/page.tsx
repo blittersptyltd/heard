@@ -205,6 +205,7 @@ export default function LivenProfilePage() {
             profile={profile}
             imageUrl={imageUrl}
             initialCrop={initialCrop}
+            linked={linked}
             error={error}
             busy={cancelling}
             onApply={

@@ -180,7 +180,13 @@ test('agent details keep model in conversation context and compact profile actio
 }) => {
   await page.route('**/api/liven/profile-link*', (route) =>
     route.fulfill({
-      json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } },
+      json: {
+        enabled: true,
+        active: {
+          intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3',
+          editUrl: 'https://liven.example/#characters',
+        },
+      },
     }),
   )
   for (const width of [320, 390, 820, 1180, 1440]) {
@@ -200,7 +206,7 @@ test('agent details keep model in conversation context and compact profile actio
     await expect(page.getByRole('meter')).toHaveAttribute('aria-valuemax', '256000')
     await expect(page.getByText('48% full')).toBeVisible()
     await page.getByText('Manage', { exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toBeVisible()
     const fresh = await page.getByRole('button', { name: 'Reset', exact: true }).boundingBox()
     const heading = await page.getByRole('heading', { name: 'Conversation context' }).boundingBox()
     expect(

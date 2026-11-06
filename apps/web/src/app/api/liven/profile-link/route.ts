@@ -47,7 +47,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ enabled: false }, { headers })
     const active = await deps.store.active(actor, target)
     return NextResponse.json(
-      { enabled: true, active: active ? { intentId: active.id, status: active.status } : null },
+      {
+        enabled: true,
+        active: active
+          ? {
+              intentId: active.id,
+              status: active.status,
+              editUrl: new URL('/#characters', deps.issuer).href,
+            }
+          : null,
+      },
       { headers },
     )
   } catch {

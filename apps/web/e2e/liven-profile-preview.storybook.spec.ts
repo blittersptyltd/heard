@@ -115,7 +115,7 @@ test('linked profiles offer updates and can return to a basic profile', async ({
   const intentId = '4d96da49-4d12-4a72-9eac-417141eb0fe3'
   await page.route('**/api/liven/profile-link', (route) =>
     route.fulfill({
-      json: { enabled: true, active: { intentId } },
+      json: { enabled: true, active: { intentId, editUrl: 'https://liven.example/#characters' } },
     }),
   )
   await page.route('**/api/liven/profile-link/preview?*', (route) =>
@@ -123,7 +123,11 @@ test('linked profiles offer updates and can return to a basic profile', async ({
   )
   await page.goto(choiceStory)
   await page.getByText('Manage', { exact: true }).click()
-  await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Edit in Liven' })).toHaveAttribute(
+    'href',
+    'https://liven.example/#characters',
+  )
+  await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toHaveAttribute(
     'href',
     `/settings/profile/liven?intent=${intentId}`,
   )
@@ -181,7 +185,13 @@ for (const width of [320, 390, 820, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.route('**/api/liven/profile-link*', (route) =>
       route.fulfill({
-        json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } },
+        json: {
+          enabled: true,
+          active: {
+            intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3',
+            editUrl: 'https://liven.example/#characters',
+          },
+        },
       }),
     )
     await page.goto(
@@ -201,7 +211,14 @@ for (const width of [320, 390, 820, 1440]) {
     ).toBe(true)
     await manage.click()
     await expect(page.getByRole('button', { name: 'Disconnect Liven' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toBeVisible()
     await page.screenshot({ path: `/tmp/heard-liven-connected-${width}.png` })
   })
 }
+
+test('linked preview saves changes instead of offering to link again', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-liven-profile-preview--linked&viewMode=story')
+  await expect(page.getByRole('heading', { name: 'Update your linked profile' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Use this profile' })).toHaveCount(0)
+})
