@@ -129,7 +129,8 @@ export function ManagementTyping({
   elapsed?: number
 }) {
   const attention = ['approval', 'input', 'uncertain', 'stale'].includes(phase)
-  if (phase !== 'replying' && !attention) return null
+  const working = ['working', 'searching', 'reading', 'tool', 'replying'].includes(phase)
+  if (!working && !attention) return null
   return (
     <li className="flex justify-start px-3 py-2" data-testid="management-typing">
       <div role="status" aria-live="polite" className="text-sm text-muted-foreground">

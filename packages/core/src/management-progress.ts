@@ -125,7 +125,7 @@ export function managementMessageStatus(
   )
     return null
   const partner = members.find((m) => m.userId !== owner)!.userId
-  let replying = false
+  let accepted = false
   let responseStarted = false
   let finished = false
   for (const event of (channel ?? room).getLiveTimeline().getEvents()) {
@@ -141,10 +141,22 @@ export function managementMessageStatus(
     if (!parsed.success || parsed.data.sourceEventId !== sourceEventId) continue
     const phase = parsed.data.phase
     if (phase === 'replying') responseStarted = true
-    replying = phase === 'replying'
+    if (
+      [
+        'queued',
+        'working',
+        'searching',
+        'reading',
+        'tool',
+        'approval',
+        'input',
+        'replying',
+      ].includes(phase)
+    )
+      accepted = true
     if (phase === 'done') finished = true
   }
-  // Connection, queueing and tool work belong to sending, not reply generation.
+  // Admission and execution confirm delivery; later reconnects cannot undo that acknowledgement.
   const source = room
     .getLiveTimeline()
     .getEvents()
@@ -156,10 +168,10 @@ export function managementMessageStatus(
   return finished
     ? responseStarted
       ? 'Read'
-      : command
+      : command || accepted
         ? 'Sent'
         : 'Not confirmed'
-    : replying
+    : accepted
       ? 'Sent'
       : 'Sending…'
 }

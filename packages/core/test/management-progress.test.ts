@@ -99,14 +99,14 @@ it('uses correlated Hermes admission and work acknowledgements for message deliv
     )
   expect(
     managementMessageStatus(room([source, progress('queued')]), '@owner:test', '$source'),
-  ).toBe('Sending…')
+  ).toBe('Sent')
   expect(
     managementMessageStatus(
       room([source, progress('working'), progress('reconnecting')]),
       '@owner:test',
       '$source',
     ),
-  ).toBe('Sending…')
+  ).toBe('Sent')
   expect(managementMessageStatus(room([source, progress('done')]), '@owner:test', '$source')).toBe(
     'Not confirmed',
   )
@@ -123,7 +123,7 @@ it('uses correlated Hermes admission and work acknowledgements for message deliv
   ).toBeNull()
 })
 
-it('shows typing delivery only during reply generation and clears it for tool work', () => {
+it('keeps confirmed delivery during tool work and marks a completed reply read', () => {
   expect(
     managementMessageStatus(room([source, progress('replying')]), '@owner:test', '$source'),
   ).toBe('Sent')
@@ -133,7 +133,7 @@ it('shows typing delivery only during reply generation and clears it for tool wo
       '@owner:test',
       '$source',
     ),
-  ).toBe('Sending…')
+  ).toBe('Sent')
   expect(
     managementMessageStatus(
       room([source, progress('replying'), progress('done')]),
@@ -179,4 +179,39 @@ it('reads correlated progress and controls from the separate channel while keepi
     managementControls(conversation, '@owner:test', now, room([snapshot]))?.commands[0]?.name,
   ).toBe('status')
   expect(managementControls(conversation, '@owner:test', now)).toBeNull()
+})
+
+it('confirms admission and execution without mistaking local receipt or uncertainty for delivery', () => {
+  for (const phase of [
+    'queued',
+    'working',
+    'searching',
+    'reading',
+    'tool',
+    'approval',
+    'input',
+    'replying',
+  ]) {
+    expect(managementMessageStatus(room([source, progress(phase)]), '@owner:test', '$source')).toBe(
+      'Sent',
+    )
+    expect(
+      managementMessageStatus(
+        room([source, progress(phase), progress('reconnecting')]),
+        '@owner:test',
+        '$source',
+      ),
+    ).toBe('Sent')
+  }
+  for (const phase of ['received', 'preparing', 'uncertain', 'reconnecting'])
+    expect(managementMessageStatus(room([source, progress(phase)]), '@owner:test', '$source')).toBe(
+      'Sending…',
+    )
+  expect(
+    managementMessageStatus(
+      room([source, progress('queued'), progress('done')]),
+      '@owner:test',
+      '$source',
+    ),
+  ).toBe('Sent')
 })

@@ -242,11 +242,11 @@ async function main() {
         } catch {
           // A failed control update must not abort execution or discard the actual reply.
         }
-        // Only renew active typing or clear a previously active indicator. Queue/tool
-        // progress must not pay for a redundant Matrix typing request on every phase.
-        if (phase === 'replying' || typingActive) {
-          await connectedAgent.client.setTyping(config.roomId, phase === 'replying', 30_000)
-          typingActive = phase === 'replying'
+        // Renew typing throughout execution, and clear it when paused or finished.
+        const working = ['working', 'searching', 'reading', 'tool', 'replying'].includes(phase)
+        if (working || typingActive) {
+          await connectedAgent.client.setTyping(config.roomId, working, 30_000)
+          typingActive = working
         }
         if (phase === 'replying')
           await connectedAgent.client.sendReadReceipt(config.roomId, sourceEventId)

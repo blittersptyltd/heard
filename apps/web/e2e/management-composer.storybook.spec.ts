@@ -243,27 +243,17 @@ test('mobile activity stays inside the avatar and timeline', async ({ page }) =>
   await page.screenshot({ path: 'test-results/mobile-agent-timer.png' })
 })
 
-test('only reply generation shows typing while actionable states remain explicit', async ({
+test('Hermes execution shows typing after delivery while actionable states remain explicit', async ({
   page,
 }) => {
   await page.goto('/iframe.html?id=heard-messenger--agent-activity-phases&viewMode=story')
   const phase = page.getByRole('combobox', { name: 'Activity phase' })
   const indicator = page.getByTestId('management-typing')
-  for (const value of [
-    'preparing',
-    'reconnecting',
-    'waiting',
-    'received',
-    'queued',
-    'working',
-    'searching',
-    'reading',
-    'tool',
-  ]) {
+  for (const value of ['preparing', 'reconnecting', 'waiting', 'received', 'queued']) {
     await phase.selectOption(value)
     await expect(indicator).toHaveCount(0)
   }
-  for (const value of ['replying']) {
+  for (const value of ['working', 'searching', 'reading', 'tool', 'replying']) {
     await phase.selectOption(value)
     await expect(indicator).toHaveText('Typing')
     await expect(indicator.getByLabel('Typing')).toBeVisible()
