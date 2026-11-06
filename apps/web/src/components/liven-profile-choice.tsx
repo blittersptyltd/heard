@@ -100,10 +100,10 @@ export function LivenProfileChoice({
   if (targetUserId !== heard.userId && availability !== 'ready') return null
   return (
     <section
-      className="mt-4 min-w-0 max-w-full space-y-3 break-words rounded-2xl border border-gray-200 p-4 dark:border-gray-700"
+      className={`mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`}
       aria-labelledby="liven-choice-heading"
     >
-      <h2 id="liven-choice-heading" className="font-semibold">
+      <h2 id="liven-choice-heading" className={active ? 'sr-only' : 'font-semibold'}>
         {targetUserId === heard.userId ? 'Your personal profile' : 'Liven profile'}
       </h2>
       {!active ? (
@@ -140,9 +140,11 @@ export function LivenProfileChoice({
       ) : null}
       {active ? (
         <div className="space-y-3">
-          <p className="text-sm">Connected to Liven</p>
           <details>
-            <summary className="flex min-h-11 cursor-pointer items-center">Manage</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Connected to Liven</span>
+              <span className="underline underline-offset-4">Manage</span>
+            </summary>
             <div className="flex flex-wrap gap-3">
               <a
                 className="inline-flex min-h-11 items-center rounded-full border px-4"

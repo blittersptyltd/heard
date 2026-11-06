@@ -8,6 +8,7 @@ import {
   EMPTY_PROFILE_DETAILS,
   ProfileDetailsKeyMissingError,
   loadProfileDetails,
+  watchProfileDetailsPointer,
   watchRoom,
   type HeardClient,
   type ProfileDetails,
@@ -52,6 +53,13 @@ export function ProfileAbout({
   const [failed, setFailed] = useState<false | 'key' | 'error'>(false)
   const [retry, setRetry] = useState(0)
   const [autoRetried, setAutoRetried] = useState(false)
+  const [detailsRoom, setDetailsRoom] = useState(roomId)
+  if (detailsRoom !== roomId) {
+    setDetailsRoom(roomId)
+    setDetails(EMPTY_PROFILE_DETAILS)
+    setFailed(false)
+    setAutoRetried(false)
+  }
   useEffect(() => {
     if (!roomId) return
     let active = true
@@ -73,8 +81,12 @@ export function ProfileAbout({
     const stop = watchRoom(heard.matrix, roomId, () => {
       void load()
     })
+    const stopPointer = watchProfileDetailsPointer(heard.matrix, roomId, () => {
+      void load()
+    })
     return () => {
       active = false
+      stopPointer()
       stop()
     }
   }, [heard, roomId, retry])

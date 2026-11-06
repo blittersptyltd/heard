@@ -29,6 +29,70 @@ const KEY = 'au.heard.liven-profile-operation'
 
 /** Runs on the existing encrypted connector, never inside a Hermes/model turn. */
 export class LivenProfileWorker {
+  private pendingRecovery: { roomId: string; eventId: string; requestId: string } | null = null
+  private nextRecovery = 0
+
+  /** Queue only the manager's fresh requests; processing stays serialized with profile updates. */
+  requestRecovery(roomId: string, raw: unknown) {
+    const event = z
+      .object({
+        type: z.literal('au.heard.profile_details_request'),
+        sender: z.literal(this.owner),
+        event_id: z.string().startsWith('$'),
+        origin_server_ts: z.number(),
+        content: z.object({ version: z.literal(1), event_id: z.string().startsWith('$') }),
+      })
+      .safeParse(raw)
+    if (!event.success || Date.now() < this.nextRecovery || this.pendingRecovery) return
+    const age = Date.now() - event.data.origin_server_ts
+    if (age < -30_000 || age > 120_000) return
+    this.pendingRecovery = {
+      roomId,
+      eventId: event.data.content.event_id,
+      requestId: event.data.event_id,
+    }
+  }
+
+  private async recoverIntroduction() {
+    const request = this.pendingRecovery
+    this.pendingRecovery = null
+    if (!request) return
+    const client = this.agent.client
+    const saved = (await client.getAccountData(KEY)) as { room?: string; detailsEvent?: string }
+    if (saved.room !== request.roomId) return
+    const [membership, encryption, pointer, raw] = await Promise.all([
+      client.getRoomStateEvent(request.roomId, 'm.room.member', this.owner),
+      client.getRoomStateEvent(request.roomId, 'm.room.encryption', ''),
+      client.getRoomStateEvent(request.roomId, 'au.heard.profile_details_pointer', ''),
+      client.getRawEvent(request.roomId, request.requestId),
+    ])
+    if (
+      membership.membership !== 'join' ||
+      encryption.algorithm !== 'm.megolm.v1.aes-sha2' ||
+      pointer.event_id !== request.eventId ||
+      raw.type !== 'm.room.encrypted' ||
+      raw.sender !== this.owner
+    )
+      return
+    this.nextRecovery = Date.now() + 60_000
+    const details = await new PersonaActions(this.agent).profileDetails(request.roomId)
+    if (!(await this.authorised())) return
+    const eventId = await client.sendEvent(request.roomId, 'au.heard.profile_details', details)
+    const encrypted = await client.getRawEvent(request.roomId, eventId)
+    if (encrypted.type !== 'm.room.encrypted') throw new Error('Introduction must stay encrypted')
+    // Do not overwrite a concurrently changed introduction.
+    const latest = await client.getRoomStateEvent(
+      request.roomId,
+      'au.heard.profile_details_pointer',
+      '',
+    )
+    if (latest.event_id !== request.eventId) return
+    await client.sendStateEvent(request.roomId, 'au.heard.profile_details_pointer', '', {
+      event_id: eventId,
+    })
+    await client.setAccountData(KEY, { ...saved, detailsEvent: eventId })
+  }
+
   private next = 0
   private nextRegistration = 0
   constructor(
@@ -57,6 +121,7 @@ export class LivenProfileWorker {
     if (Date.now() < this.next) return
     this.next = Date.now() + 5000
     if (!(await this.authorised())) return
+    await this.recoverIntroduction()
     if (this.roomId && Date.now() >= this.nextRegistration) {
       await this.request('POST', { roomId: this.roomId }, 'connection')
       this.nextRegistration = Date.now() + 30000

@@ -175,3 +175,33 @@ test('choose an existing target without overflow on phone and desktop', async ({
     await page.screenshot({ path: `/tmp/heard-liven-target-${width}.png`, fullPage: true })
   }
 })
+
+for (const width of [320, 390, 820, 1440]) {
+  test(`connected Liven status stays compact at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/liven/profile-link*', (route) =>
+      route.fulfill({
+        json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } },
+      }),
+    )
+    await page.goto(
+      '/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story',
+    )
+    const status = page.getByText('Connected to Liven', { exact: true })
+    const manage = page.getByText('Manage', { exact: true })
+    await expect(status).toBeVisible()
+    const statusBox = await status.boundingBox()
+    const manageBox = await manage.boundingBox()
+    expect(Math.abs(statusBox!.y - manageBox!.y)).toBeLessThan(2)
+    await expect(page.getByRole('heading', { name: 'Liven profile' })).toHaveClass('sr-only')
+    const summary = page.locator('summary')
+    expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    await manage.click()
+    await expect(page.getByRole('button', { name: 'Disconnect Liven' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
+    await page.screenshot({ path: `/tmp/heard-liven-connected-${width}.png` })
+  })
+}

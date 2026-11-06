@@ -303,6 +303,9 @@ async function main() {
       'https://heardme.app',
       config.roomId,
     )
+    connectedAgent.client.on('room.event', (roomId: string, event: unknown) => {
+      livenProfiles.requestRecovery(roomId, event)
+    })
     const profileWork = (async () => {
       while (!stopping) {
         try {

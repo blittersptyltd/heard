@@ -135,3 +135,100 @@ it('reconciles a completed Matrix write after a lost completion receipt without 
   expect(client.sendEvent).toHaveBeenCalledTimes(1)
   expect(JSON.parse(String(fetcher.mock.calls[3]?.[1]?.body)).success).toBe(true)
 })
+
+function recoveryFixture() {
+  const setup = fixture()
+  const { client } = setup
+  client.getAccountData.mockResolvedValue({ room: '!profile:test', detailsEvent: '$old' })
+  client.getRoomStateEvent.mockResolvedValue({
+    membership: 'join',
+    algorithm: 'm.megolm.v1.aes-sha2',
+    event_id: '$old',
+  } as never)
+  client.getRawEvent.mockResolvedValue({ type: 'm.room.encrypted', sender: '@owner:test' } as never)
+  const request = {
+    type: 'au.heard.profile_details_request',
+    sender: '@owner:test',
+    event_id: '$request',
+    origin_server_ts: Date.now(),
+    content: { version: 1, event_id: '$old' },
+  }
+  // Recovery is tested independently of receiving a new profile apply job.
+  setup.fetcher.mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ job: null }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  )
+  return { ...setup, request }
+}
+
+it('re-encrypts only the current introduction for a joined manager and updates its pointer', async () => {
+  const { worker, client, request } = recoveryFixture()
+  worker.requestRecovery('!profile:test', request)
+  await worker.tick()
+  expect(client.sendEvent).toHaveBeenCalledExactlyOnceWith(
+    '!profile:test',
+    'au.heard.profile_details',
+    details,
+  )
+  expect(client.sendStateEvent).toHaveBeenCalledWith(
+    '!profile:test',
+    'au.heard.profile_details_pointer',
+    '',
+    { event_id: '$details' },
+  )
+  expect(client.setDisplayName).not.toHaveBeenCalled()
+  expect(client.setAvatarUrl).not.toHaveBeenCalled()
+})
+
+it.each(['sender', 'old', 'room', 'pointer', 'plaintext', 'left', 'revoked'])(
+  'refuses introduction recovery for %s requests',
+  async (reason) => {
+    const { worker, agent, client, request } = recoveryFixture()
+    if (reason === 'sender') request.sender = '@stranger:test'
+    if (reason === 'old') request.origin_server_ts -= 180000
+    if (reason === 'pointer') request.content.event_id = '$stale'
+    if (reason === 'plaintext')
+      client.getRawEvent.mockResolvedValue({ type: request.type } as never)
+    if (reason === 'left')
+      client.getRoomStateEvent.mockResolvedValue({ membership: 'leave' } as never)
+    const target =
+      reason === 'revoked'
+        ? new LivenProfileWorker(agent, '@owner:test', async () => false)
+        : worker
+    target.requestRecovery(reason === 'room' ? '!other:test' : '!profile:test', request)
+    await target.tick()
+    expect(client.sendEvent).not.toHaveBeenCalled()
+  },
+)
+
+it('does not replace an introduction changed while recovery was encrypting', async () => {
+  const { worker, client, request } = recoveryFixture()
+  client.sendEvent.mockImplementation(async () => {
+    client.getRoomStateEvent.mockResolvedValue({ event_id: '$newer' } as never)
+    return '$recovered'
+  })
+  worker.requestRecovery('!profile:test', request)
+  await worker.tick()
+  expect(client.sendEvent).toHaveBeenCalledTimes(1)
+  expect(client.sendStateEvent).not.toHaveBeenCalled()
+})
+
+it('bounds requests from multiple manager devices', async () => {
+  const { worker, client, request } = recoveryFixture()
+  worker.requestRecovery('!profile:test', request)
+  worker.requestRecovery('!profile:test', { ...request, event_id: '$request2' })
+  await worker.tick()
+  expect(client.sendEvent).toHaveBeenCalledTimes(1)
+  worker.requestRecovery('!profile:test', { ...request, event_id: '$request3' })
+  // Advance only the normal poll, keeping recovery's one-minute cooldown.
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 6000)
+  try {
+    await worker.tick()
+    expect(client.sendEvent).toHaveBeenCalledTimes(1)
+  } finally {
+    clock.mockRestore()
+  }
+})

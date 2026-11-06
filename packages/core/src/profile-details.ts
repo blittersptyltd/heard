@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { MatrixClient } from 'matrix-js-sdk'
+import { RoomStateEvent, type MatrixClient, type MatrixEvent } from 'matrix-js-sdk'
+import { agentMarkOf } from './agents.js'
 import { profileOwner } from './connections.js'
 import { heardGroupState } from './heard-rooms.js'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
@@ -7,6 +8,7 @@ import { profileVideoSchema } from './posts.js'
 
 export const PROFILE_DETAILS_EVENT = 'au.heard.profile_details'
 export const PROFILE_DETAILS_POINTER = 'au.heard.profile_details_pointer'
+const recoveryRequests = new WeakMap<MatrixClient, Map<string, number>>()
 export const profileDetailsSchema = z
   .object({
     version: z.literal(1),
@@ -124,11 +126,63 @@ export async function loadProfileDetails(
     room_id: roomId,
   })
   await client.decryptEventIfNeeded(event)
-  if (event.isDecryptionFailure()) throw new ProfileDetailsKeyMissingError()
+  if (event.isDecryptionFailure()) {
+    // An agent can re-encrypt its current introduction for its manager's new devices.
+    // The request contains no biography or keys and is never a model/chat message.
+    const owner = profileOwner(room)
+    const managed =
+      owner &&
+      client
+        .getRooms()
+        .some(
+          (joined) =>
+            joined.getMyMembership() === 'join' &&
+            agentMarkOf(joined, owner)?.owner === client.getUserId(),
+        )
+    if (managed && room.getMyMembership() === 'join' && room.hasEncryptionStateEvent()) {
+      let attempts = recoveryRequests.get(client)
+      if (!attempts) {
+        attempts = new Map()
+        recoveryRequests.set(client, attempts)
+      }
+      const now = Date.now()
+      if (now - (attempts.get(roomId) ?? 0) >= 60_000) {
+        attempts.set(roomId, now)
+        try {
+          await client.sendEvent(
+            roomId,
+            'au.heard.profile_details_request' as never,
+            {
+              version: 1,
+              event_id: id.data,
+            } as never,
+          )
+        } catch {
+          // Keep the missing-key state; reconnecting/reopening can retry later.
+        }
+      }
+    }
+    throw new ProfileDetailsKeyMissingError()
+  }
   if (event.getType() !== PROFILE_DETAILS_EVENT || event.getSender() !== profileOwner(room))
     return EMPTY_PROFILE_DETAILS
   if (room.hasEncryptionStateEvent() && !event.isEncrypted()) return EMPTY_PROFILE_DETAILS
   const details = profileDetailsSchema.parse(event.getContent())
   validateAudience(details, room.hasEncryptionStateEvent())
   return details
+}
+
+/** Profile state updates can arrive after the encrypted timeline event. */
+export function watchProfileDetailsPointer(
+  client: MatrixClient,
+  roomId: string,
+  onChange: () => void,
+): () => void {
+  const onPointer = (event: MatrixEvent) => {
+    if (event.getRoomId() === roomId && event.getType() === PROFILE_DETAILS_POINTER) onChange()
+  }
+  client.on(RoomStateEvent.Events, onPointer)
+  return () => {
+    client.off(RoomStateEvent.Events, onPointer)
+  }
 }
