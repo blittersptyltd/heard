@@ -49,7 +49,9 @@ export function WorkspaceLayout({
 }) {
   const nav = Boolean(active) || sections !== SETTINGS_SECTIONS
   return (
-    <div className="workspace-shell">
+    <div
+      className={`workspace-shell${nav && sections === SETTINGS_SECTIONS ? ' account-settings-workspace' : ''}`}
+    >
       <a href="#workspace-content" className="workspace-skip">
         Skip to content
       </a>

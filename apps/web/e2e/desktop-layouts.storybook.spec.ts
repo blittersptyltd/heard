@@ -588,6 +588,10 @@ test('Notifications live in settings with a bell, complete replies and dates', a
       .getByRole('link', { name: 'Notifications', exact: true })
     await expect(bell).toHaveAttribute('href', '/notifications')
     await expect(bell.locator('svg')).toBeVisible()
+    await expect(page.getByTestId('settings-link')).toHaveAttribute('aria-label', 'Settings')
+    await expect(page.getByTestId('settings-link').locator('svg')).toBeVisible()
+    await expect(page.locator('.disclosure-chevron')).toBeVisible()
+    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(768)
     await expect(bell).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('link', { name: 'Activity', exact: true })).toHaveCount(0)
     await expect(
@@ -607,5 +611,9 @@ test('Notifications live in settings with a bell, complete replies and dates', a
     await page.getByText('Push notifications and preferences', { exact: true }).click()
     if (width === 390 || width === 1440)
       await page.screenshot({ path: `/tmp/heard-notifications-${width}.png` })
+    await page.goto('/iframe.html?id=heard-account-workspace--overview&viewMode=story')
+    await expect(page.locator('.workspace-content')).toBeVisible()
+    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(768)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
 })

@@ -169,9 +169,19 @@ export default function NotificationsPage() {
       intro="Comments, reactions, mentions and connection requests."
     >
       <div className="max-w-3xl">
-        <details className="mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
-          <summary className="flex min-h-11 cursor-pointer items-center font-medium">
+        <details className="notification-preferences mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-medium">
             Push notifications and preferences
+            <svg
+              className="disclosure-chevron h-4 w-4 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </summary>
           <div className="mt-3">
             <NotificationsToggle heard={heard} />

@@ -2956,3 +2956,24 @@ body {
     margin-top: 0.25rem;
   }
 }
+
+/* Account controls stay readable even on wide displays. */
+.account-settings-workspace .workspace-content {
+  width: 100%;
+  max-width: 48rem;
+}
+.account-settings-workspace .settings-card-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.notification-preferences summary::-webkit-details-marker {
+  display: none;
+}
+.notification-preferences[open] .disclosure-chevron {
+  transform: rotate(180deg);
+}
+@media (min-width: 768px) {
+  .account-settings-workspace .workspace-grid {
+    max-width: 65rem;
+    margin-inline: 0;
+  }
+}
