@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { InviteDialog } from '@/components/invite-dialog'
 import { useState } from 'react'
 import { localpart } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
@@ -9,6 +9,7 @@ import { SettingsShell } from '@/components/settings-shell'
 import { ConnectionRequests } from '@/components/connection-requests'
 
 export default function ConnectionsPage() {
+  const [inviteOpen, setInviteOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const { heard } = useHeard()
@@ -27,15 +28,17 @@ export default function ConnectionsPage() {
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-gray-500">Your people, in one place.</p>
-        <Link
-          href="/invites"
+        <button
+          type="button"
+          onClick={() => setInviteOpen(true)}
           data-testid="invites-link"
           className="heard-glass-action inline-flex min-h-11 items-center justify-center px-5 py-2 text-sm font-medium"
         >
           Invite someone
-        </Link>
+        </button>
       </div>
 
+      <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
       {notice && (
         <p role="status" className="mt-3 text-sm">
           {notice}

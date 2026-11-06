@@ -144,8 +144,8 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(dots).toBeVisible()
   await expect(tabs).toHaveCount(1)
   expect((await tabs.boundingBox())!.width).toBeLessThanOrEqual(1)
-  await expect(selected(page)).toHaveText('All')
-  await expect(announced(page)).toHaveText('All, 1 of 3')
+  await expect(selected(page)).toHaveText('Latest')
+  await expect(announced(page)).toHaveText('Latest, 1 of 6')
 
   // The visible filter indicator is a swipe surface in the same row as Post.
   const indicator = page.locator('.app-view-navigation .view-position')
@@ -154,11 +154,11 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   expect(Math.abs(position.y - postControl.y)).toBeLessThan(8)
   const start = { x: position.x + position.width / 2, y: position.y + position.height / 2 }
   await drag(page, start, { x: start.x - 80, y: start.y }, 100)
-  await expect(page.getByTestId('view-title')).toHaveText('Followed')
+  await expect(page.getByTestId('view-title')).toHaveText('Trending')
   await drag(page, start, { x: start.x + 80, y: start.y }, 100)
-  await expect(page.getByTestId('view-title')).toHaveText('All')
+  await expect(page.getByTestId('view-title')).toHaveText('Latest')
 
-  await expect(page.getByTestId('view-title')).toHaveText('All')
+  await expect(page.getByTestId('view-title')).toHaveText('Latest')
   await expect(page.getByTestId('home-post')).toBeHidden()
   await page.getByTestId('profile-link').click()
   await expect(page).toHaveURL(new RegExp(`/u/swipe_${stamp}$`))
@@ -183,11 +183,11 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await drag(page, mid, { x: 345, y: mid.y + 8 })
   const you = page.getByRole('dialog', { name: 'You' })
   await expect(you).toHaveCount(0)
-  await expect(selected(page)).toHaveText('All')
+  await expect(selected(page)).toHaveText('Latest')
   const box = (await feed.boundingBox())!
   const plainY = Math.max(box.y + 10, (await card.boundingBox())!.y + 24)
   await drag(page, { x: 150, y: plainY }, { x: 330, y: plainY + 6 })
-  await expect(selected(page)).toHaveText('All')
+  await expect(selected(page)).toHaveText('Latest')
 
   // On the second photo a right swipe belongs to the photos, not the page.
   await card.getByRole('button', { name: 'Next photo', exact: true }).click()
@@ -197,10 +197,14 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await page.waitForTimeout(400)
   await expect(you).not.toBeVisible()
 
-  // Swipe left cycles the views and stops at Connected (no wrap).
+  // Ranked views precede Followed and Connected.
   await swipe(page, feed, 'left', plainY)
+  await expect(selected(page)).toHaveText('Trending')
+  await swipe(page, feed, 'left', box.y + 120)
+  await expect(selected(page)).toHaveText('Liked')
+  await swipe(page, feed, 'left', box.y + 120)
   await expect(selected(page)).toHaveText('Followed')
-  await expect(announced(page)).toHaveText('Followed, 2 of 3')
+  await expect(announced(page)).toHaveText('Followed, 4 of 6')
   await expect(page.getByTestId('posts')).not.toContainText(`Swipe post ${stamp}`)
   // No dashed description box on phones.
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)
@@ -210,6 +214,8 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await shot(page, 'home-connections')
   await swipe(page, feed, 'left', box.y + 120)
   await page.waitForTimeout(300)
+  await expect(selected(page)).toHaveText('Followed Mix')
+  await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Connected')
 
   // Remembered on this device.
@@ -221,7 +227,11 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Followed')
   await swipe(page, feed, 'right', box.y + 120)
-  await expect(selected(page)).toHaveText('All')
+  await expect(selected(page)).toHaveText('Liked')
+  await swipe(page, feed, 'right', box.y + 120)
+  await expect(selected(page)).toHaveText('Trending')
+  await swipe(page, feed, 'right', box.y + 120)
+  await expect(selected(page)).toHaveText('Latest')
 
   // The profile is a normal route from every filter, not a drawer.
   await pick(page, 'connections')
@@ -267,7 +277,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(page.getByTestId('profile-link')).toBeVisible()
   await swipe(page, feed, 'left')
   await page.waitForTimeout(300)
-  await expect(selected(page)).toHaveText('All')
+  await expect(selected(page)).toHaveText('Latest')
   await page.getByTestId('view-tab-following').click()
   await expect(selected(page)).toHaveText('Followed')
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)

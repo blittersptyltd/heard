@@ -39,21 +39,25 @@ const posts = [
 ]
 
 describe('Home views', () => {
-  it('are All, Followed and Connected, in swipe order', () => {
+  it('include Latest and ranked views, in swipe order', () => {
     expect(HOME_VIEWS.map((view) => HOME_VIEW_LABELS[view])).toEqual([
-      'All',
+      'Latest',
+      'Trending',
+      'Liked',
       'Followed',
       'Connected',
+      'Followed Mix',
     ])
   })
   it('swipe left moves on and stops at Connected (no wrap)', () => {
-    expect(homeSwipe('main', 'left')).toBe('following')
+    expect(homeSwipe('main', 'left')).toBe('trending')
     expect(homeSwipe('following', 'left')).toBe('connections')
-    expect(homeSwipe('connections', 'left')).toBeNull()
+    expect(homeSwipe('connections', 'left')).toBe('followed-mix')
+    expect(homeSwipe('followed-mix', 'left')).toBeNull()
   })
   it('swipe right goes back one view and stops at All', () => {
     expect(homeSwipe('connections', 'right')).toBe('following')
-    expect(homeSwipe('following', 'right')).toBe('main')
+    expect(homeSwipe('following', 'right')).toBe('liked')
     expect(homeSwipe('main', 'right')).toBeNull()
   })
   it('All shows everything', () => {
@@ -159,5 +163,38 @@ describe('Home relationship snapshot', () => {
     const actual = homeRelationships(heard)
     expect([...actual.followed].sort()).toEqual(['@gav:heardme.app', '@tilly:heardme.app'])
     expect([...actual.connected].sort()).toEqual(['@amy:heardme.app', '@tilly:heardme.app'])
+  })
+})
+
+describe('Home ranking', () => {
+  const now = 1000000000
+  const fresh = { ...posts[3]!, ts: now - 1000 }
+  const older = { ...posts[4]!, ts: now - 100000 }
+  const items = [
+    { post: fresh, likes: [], comments: [] },
+    {
+      post: older,
+      likes: [
+        { userId: me, ts: now - 500 },
+        { userId: '@other:heardme.app', ts: now - 500 },
+      ],
+      comments: [],
+    },
+  ]
+  it('Latest sorts by publication time and Liked/Trending use interaction metadata', () => {
+    expect(homeViewPosts([older, fresh], 'main', me, relationships)).toEqual([fresh, older])
+    for (const view of ['liked', 'trending'] as const) {
+      expect(homeViewPosts([fresh, older], view, me, relationships, { items, now })).toEqual([
+        older,
+      ])
+    }
+  })
+  it('Followed Mix stays within followed authors and never adds unavailable posts', () => {
+    const options = { items, now, seed: 'stable' }
+    const mix = homeViewPosts([fresh, older, posts[2]!], 'followed-mix', me, relationships, options)
+    expect(new Set(mix.map((post) => post.eventId))).toEqual(
+      new Set([fresh.eventId, older.eventId]),
+    )
+    expect(homeViewPosts([fresh], 'liked', me, relationships, options)).toEqual([])
   })
 })

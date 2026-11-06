@@ -13,16 +13,17 @@ import { useRoomsVersion } from '@/lib/client/use-heard'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
-import { ViewTabs } from '@/components/view-tabs'
+import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
+import { mediaOnlyPosts } from '@/lib/client/herd-feed'
 import { FeedSkeleton } from '@/components/feed-loading'
 import {
   HOME_VIEWS,
-  HOME_VIEW_LABELS,
   HOME_VIEW_STORAGE_KEY,
   homeSwipe,
   homeViewPosts,
   isHomeView,
   homeRelationships,
+  homeFeedItems,
   type HomeView,
 } from '@/lib/client/home-views'
 import { readStored, useMediaQuery, writeStored } from '@/lib/client/media-query'
@@ -37,6 +38,9 @@ export default function HomePage() {
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const { posts } = useFeed(heard)
   const roomsVersion = useRoomsVersion(heard)
+  const [mediaOnly, setMediaOnly] = useState(false)
+  const [browseOpen, setBrowseOpen] = useState(false)
+  const [seed, setSeed] = useState(() => Math.random().toString(36))
   const [view, setViewState] = useState<HomeView>(() => {
     if (typeof window === 'undefined') return 'main'
     const stored = readStored(HOME_VIEW_STORAGE_KEY)
@@ -62,8 +66,16 @@ export default function HomePage() {
   const shown = useMemo(() => {
     // Matrix mutates memberships in place, so recompute even without a new post.
     void roomsVersion
-    return heard ? homeViewPosts(posts, view, heard.userId, homeRelationships(heard)) : []
-  }, [heard, posts, view, roomsVersion])
+    return heard
+      ? homeViewPosts(posts, view, heard.userId, homeRelationships(heard), {
+          items:
+            view === 'trending' || view === 'liked' || view === 'followed-mix'
+              ? homeFeedItems(heard, posts)
+              : [],
+          seed,
+        })
+      : []
+  }, [heard, posts, view, roomsVersion, seed])
 
   useEffect(() => {
     if (session === null) {
@@ -108,19 +120,39 @@ export default function HomePage() {
       <AppHeader
         heard={heard}
         profile={profile}
+        pageOptions={[
+          {
+            id: 'media-only',
+            label: 'Media only',
+            checked: mediaOnly,
+            onSelect: () => setMediaOnly(!mediaOnly),
+          },
+          { id: 'find-people', label: 'Find people', onSelect: () => setBrowseOpen(!browseOpen) },
+          ...(view === 'followed-mix'
+            ? [
+                {
+                  id: 'shuffle',
+                  label: 'Shuffle',
+                  onSelect: () => setSeed(Math.random().toString(36)),
+                },
+              ]
+            : []),
+        ]}
         viewNavigation={
           <div className="home-views" data-testid="home-views" {...swipe}>
-            <ViewTabs
-              label="Home views"
-              views={HOME_VIEWS}
-              labels={HOME_VIEW_LABELS}
-              current={view}
+            <HomeNavigation
+              view={view}
               onSelect={(next) => setView(next)}
-              testId="home-view-tabs"
+              mediaOnly={mediaOnly}
+              onMediaOnlyChange={setMediaOnly}
+              browseOpen={browseOpen}
+              onBrowse={() => setBrowseOpen(!browseOpen)}
+              onShuffle={() => setSeed(Math.random().toString(36))}
             />
           </div>
         }
       />
+      {browseOpen && <HomeDiscovery heard={heard} onClose={() => setBrowseOpen(false)} />}
       <UnverifiedDeviceBanner heard={heard} />
       <BlockedNotices heard={heard} />
       <p data-testid="sync-state" className="sr-only">
@@ -133,7 +165,11 @@ export default function HomePage() {
       <div className="home-feed swipe-area" data-testid="home-feed" data-view={view} {...swipe}>
         {heard ? (
           <div key={view} className="swipe-view" data-entered={entered ?? undefined}>
-            <PostList heard={heard} posts={shown} presentation="home" />
+            <PostList
+              heard={heard}
+              posts={mediaOnly ? mediaOnlyPosts(shown) : shown}
+              presentation="home"
+            />
           </div>
         ) : state === 'failed' ? (
           <p role="status" className="p-6">

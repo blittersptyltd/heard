@@ -1,5 +1,8 @@
 import {
   connections,
+  localHerdFeedItems,
+  rankHerdFeed,
+  type HerdFeedItem,
   isPublicProfileRoomOf,
   profileOwner,
   unfollowedPublic,
@@ -8,12 +11,22 @@ import {
 } from '@heard/core'
 import type { FeedSwipeDirection } from '@/lib/client/feed-swipe'
 
-/** Home's three views, in swipe-left order. */
-export const HOME_VIEWS = ['main', 'following', 'connections'] as const
+/** Home views in swipe-left order. Keep main as the stored key for Latest. */
+export const HOME_VIEWS = [
+  'main',
+  'trending',
+  'liked',
+  'following',
+  'connections',
+  'followed-mix',
+] as const
 export type HomeView = (typeof HOME_VIEWS)[number]
 
 export const HOME_VIEW_LABELS: Record<HomeView, string> = {
-  main: 'All',
+  main: 'Latest',
+  trending: 'Trending',
+  liked: 'Liked',
+  'followed-mix': 'Followed Mix',
   following: 'Followed',
   connections: 'Connected',
 }
@@ -26,8 +39,8 @@ export function isHomeView(value: unknown): value is HomeView {
 }
 
 /**
- * What a swipe does on Home. Left moves to the next view and stops at Connected (no wrap).
- * Right goes back one view and stops at All.
+ * What a swipe does on Home. Left moves to the next view and stops at Followed Mix (no wrap).
+ * Right goes back one view and stops at Latest.
  */
 export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeView | null {
   const index = HOME_VIEWS.indexOf(view)
@@ -48,10 +61,37 @@ export function homeViewPosts(
   view: HomeView,
   me: string,
   relationships: HomeRelationships,
+  options: { items?: HerdFeedItem[]; now?: number; seed?: string } = {},
 ): HeardPost[] {
-  if (view === 'main') return [...posts]
-  const authors = view === 'following' ? relationships.followed : relationships.connected
-  return posts.filter((post) => post.author !== me && authors.has(post.author))
+  const authors = view === 'connections' ? relationships.connected : relationships.followed
+  const selected =
+    view === 'following' || view === 'connections' || view === 'followed-mix'
+      ? posts.filter((post) => post.author !== me && authors.has(post.author))
+      : [...posts]
+  if (view === 'main' || view === 'following' || view === 'connections') {
+    return [...selected].sort((a, b) => b.ts - a.ts)
+  }
+  const byId = new Map(
+    (options.items ?? []).map((item) => [`${item.post.roomId}:${item.post.eventId}`, item]),
+  )
+  const items = selected.map((post) => ({
+    post,
+    likes: byId.get(`${post.roomId}:${post.eventId}`)?.likes ?? [],
+    comments: byId.get(`${post.roomId}:${post.eventId}`)?.comments ?? [],
+  }))
+  return rankHerdFeed(items, view, {
+    ...options,
+    viewer: me,
+    followed: new Set(selected.map((post) => post.roomId)),
+  })
+}
+
+/** Read interaction metadata locally; private profile activity never leaves the device. */
+export function homeFeedItems(heard: HeardClient, posts: readonly HeardPost[]): HerdFeedItem[] {
+  return [...new Set(posts.map((post) => post.roomId))].flatMap((id) => {
+    const room = heard.matrix.getRoom(id)
+    return room ? localHerdFeedItems(room) : []
+  })
 }
 
 /** Use the same connection model as People; following means a joined public profile. */

@@ -285,3 +285,69 @@ test('Herd filters default to Latest with no duplicate All view', async ({ page 
     await expect(tab).toHaveAttribute('aria-selected', 'true')
   }
 })
+
+test('Home people discovery searches and invites in a responsive modal', async ({ page }) => {
+  await page.route('**/api/invites*', async (route) => {
+    const invite = {
+      code: 'fixture-invite',
+      uses_left: 5,
+      expires_at: null,
+      created_at: '2026-11-06',
+    }
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(route.request().method() === 'POST' ? { invite } : { invites: [] }),
+    })
+  })
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story')
+    if (width >= 1024) {
+      await expect(page.getByRole('tab', { name: 'Latest', exact: true })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      await page.getByLabel('Media only', { exact: true }).check()
+      await page.getByRole('button', { name: 'Find people', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: /^Page options/ }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Media only' }).click()
+      await page.getByRole('button', { name: /^Page options/ }).click()
+      await page.getByRole('menuitem', { name: 'Find people' }).click()
+    }
+    await page.getByRole('searchbox', { name: 'Find people' }).fill(' Alex ')
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Alex', exact: true })).toHaveAttribute(
+      'href',
+      '/u/alex',
+    )
+    await page.getByRole('button', { name: 'Invite someone', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Invite someone' })
+    await expect(dialog).toBeVisible()
+    expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(width - 32)
+    await dialog.getByRole('button', { name: 'Create an invite link' }).click()
+    await expect(dialog.getByTestId('invite-link')).toContainText('fixture-invite')
+    await page.screenshot({ path: `/tmp/heard-home-invite-${width}.png` })
+    await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
+    await expect(dialog.getByTestId('invite-link')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await expect(page.getByRole('button', { name: 'Invite someone', exact: true })).toBeFocused()
+    await page.screenshot({ path: `/tmp/heard-home-people-${width}.png` })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('Home discovery and invites use dark theme', async ({ page }) => {
+  await page.route('**/api/invites*', async (route) => {
+    await route.fulfill({ contentType: 'application/json', body: '{"invites":[]}' })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(
+    '/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story&globals=theme:dark',
+  )
+  await page.getByRole('button', { name: 'Find people', exact: true }).click()
+  await page.getByRole('button', { name: 'Invite someone', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.screenshot({ path: '/tmp/heard-home-invite-dark.png' })
+})

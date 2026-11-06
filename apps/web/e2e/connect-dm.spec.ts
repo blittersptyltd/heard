@@ -51,7 +51,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   await expect(ann.getByText('No one is waiting.')).toBeVisible()
   await expect(ann.getByText('Share your link to connect with family and friends.')).toBeVisible()
   await ann.getByTestId('invites-link').click()
-  await expect(ann).toHaveURL(/\/invites$/)
+  await expect(ann.getByRole('dialog', { name: 'Invite someone' })).toBeVisible()
 
   // A private introduction is revealed only after the connection is accepted.
   await ben.goto('/settings/profile')

@@ -77,6 +77,9 @@ const POSTS: Record<
   HomeView,
   { name: string; body: string; private?: boolean; photos?: number }[]
 > = {
+  trending: [{ name: 'Salem Silva', body: 'A conversation people are joining today.' }],
+  liked: [{ name: 'Tilly Hargreaves', body: 'A post you liked.' }],
+  'followed-mix': [{ name: 'Gav', body: 'From someone you follow.' }],
   main: [
     {
       name: 'Tilly Hargreaves',

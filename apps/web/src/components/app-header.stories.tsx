@@ -1,3 +1,4 @@
+import { HomeNavigation, HomeDiscovery } from './home-discovery'
 import { NewMessageMenu } from './new-message-menu'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
@@ -240,4 +241,53 @@ export const MessagesCreate: Story = {
   },
   globals: phone,
   parameters: { nextjs: { navigation: { pathname: '/messages' } } },
+}
+
+export const HomeDiscoveryFlow: Story = {
+  render: function HomeDiscoveryFixture() {
+    const [view, setView] = useState<HomeView>('main')
+    const [mediaOnly, setMediaOnly] = useState(false)
+    const [open, setOpen] = useState(false)
+    const client = {
+      userId: '@brad:heardme.app',
+      matrix: {
+        getAccessToken: () => 'fixture-token',
+        getIgnoredUsers: () => [],
+        searchUserDirectory: async ({ term }: { term: string }) => ({
+          results: term.toLowerCase().includes('alex')
+            ? [{ user_id: '@alex:heardme.app', display_name: 'Alex' }]
+            : [],
+        }),
+      },
+    } as unknown as HeardClient
+    return (
+      <>
+        <AppHeader
+          heard={null}
+          profile={{ userId: client.userId, displayName: 'Brad', avatarUrl: null }}
+          pageOptions={[
+            {
+              id: 'media',
+              label: 'Media only',
+              checked: mediaOnly,
+              onSelect: () => setMediaOnly(!mediaOnly),
+            },
+            { id: 'people', label: 'Find people', onSelect: () => setOpen(!open) },
+          ]}
+          viewNavigation={
+            <HomeNavigation
+              view={view}
+              onSelect={setView}
+              mediaOnly={mediaOnly}
+              onMediaOnlyChange={setMediaOnly}
+              browseOpen={open}
+              onBrowse={() => setOpen(!open)}
+              onShuffle={() => undefined}
+            />
+          }
+        />
+        {open && <HomeDiscovery heard={client} onClose={() => setOpen(false)} />}
+      </>
+    )
+  },
 }
