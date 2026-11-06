@@ -195,7 +195,9 @@ test('agent details keep model in conversation context and compact profile actio
     await expect(page.getByText('Session default model: grok-4.6')).toHaveCount(1)
     await page.getByText('Manage', { exact: true }).click()
     await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
-    const fresh = await page.getByRole('button', { name: 'Start fresh', exact: true }).boundingBox()
+    const fresh = await page
+      .getByRole('button', { name: 'Reset context', exact: true })
+      .boundingBox()
     const heading = await page.getByRole('heading', { name: 'Conversation context' }).boundingBox()
     expect(
       Math.abs(fresh!.y + fresh!.height / 2 - (heading!.y + heading!.height / 2)),
@@ -612,45 +614,45 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
   }
 })
 
-test('fresh session requires confirmation and preserves reviewed handover text', async ({
+test('reset context requires confirmation and preserves reviewed handover text', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
   await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
-  await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset context', exact: true }).click()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
-  await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset context', exact: true }).click()
   await page.getByLabel('Handover summary (optional)').fill('Keep our launch goal.')
   await page.getByLabel('Simulate failure').check()
-  await page.getByRole('button', { name: 'Confirm start fresh' }).click()
-  await expect(page.getByRole('alert')).toContainText('Could not request')
+  await page.getByRole('button', { name: 'Confirm reset context' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not reset context')
   await page.getByLabel('Simulate failure').uncheck()
-  await page.getByRole('button', { name: 'Confirm start fresh' }).click()
+  await page.getByRole('button', { name: 'Confirm reset context' }).click()
   await expect(page.getByText('Dedicated to Heard')).toBeVisible()
   await expect(page.getByLabel('Submitted summary')).toHaveText('Keep our launch goal.')
   await expect(
     page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
-  ).toContainText('Fresh session ready')
+  ).toContainText('Context reset')
   await page.screenshot({ path: '/tmp/heard-fresh-session.png' })
 })
 
-test('fresh session can omit handover and fits narrow phone and desktop widths', async ({
+test('reset context can omit handover and fits narrow phone and desktop widths', async ({
   page,
 }) => {
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
-    await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+    await page.getByRole('button', { name: 'Reset context', exact: true }).click()
     await expect(page.getByLabel('Handover summary (optional)')).toHaveValue('')
     await expect(
-      page.getByText('old messages and images will not be copied', { exact: false }),
+      page.getByText('previous messages and images will not be carried over', { exact: false }),
     ).toBeVisible()
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
-    await page.getByRole('button', { name: 'Confirm start fresh' }).click()
+    await page.getByRole('button', { name: 'Confirm reset context' }).click()
     await expect(page.getByText('Dedicated to Heard')).toBeVisible()
     await expect(page.getByLabel('Submitted summary')).toBeEmpty()
   }

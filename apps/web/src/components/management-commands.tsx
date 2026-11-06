@@ -185,7 +185,7 @@ export function AgentSessionCard({
               setError('')
             }}
           >
-            Start fresh
+            Reset context
           </button>
         ) : null}
       </div>
@@ -203,8 +203,8 @@ export function AgentSessionCard({
       {pending ? (
         <p role="status" className="text-sm">
           {complete
-            ? 'Fresh session ready. Your chat history is unchanged.'
-            : 'Waiting for Hermes to start fresh after pending work. Check the conversation for any delivery error.'}
+            ? 'Context reset. Your chat history is unchanged.'
+            : 'Waiting for Hermes to reset context after pending work. Check the conversation for any delivery error.'}
         </p>
       ) : null}
       {editing ? (
@@ -221,15 +221,16 @@ export function AgentSessionCard({
               setEditing(false)
               setSummary('')
             } catch {
-              setError('Could not request a fresh session. Check the connection and try again.')
+              setError('Could not reset context. Check the connection and try again.')
             } finally {
               setSending(false)
             }
           }}
         >
           <p className="text-sm">
-            Start a separate Hermes conversation. Your Heard history stays here; old messages and
-            images will not be copied. Your old desktop session stays available.
+            Reset the context Hermes uses for this chat by starting a new session. Your Heard
+            message history stays visible, but previous messages and images will not be carried
+            over. Your previous Hermes session stays available.
           </p>
           <label className="block text-sm">
             Handover summary (optional)
@@ -251,7 +252,7 @@ export function AgentSessionCard({
               className="heard-glass-action min-h-11 px-4"
               disabled={sending || !session?.canStartFresh}
             >
-              {sending ? 'Requesting…' : 'Confirm start fresh'}
+              {sending ? 'Requesting…' : 'Confirm reset context'}
             </button>
             <button
               type="button"

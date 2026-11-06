@@ -195,7 +195,6 @@ export function ConversationProfilePanel({
         profileHref={`/u/${encodeURIComponent(localpart(userId))}`}
         heading="h3"
         fallbackBio={listing?.summary}
-        compactBio
       />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />

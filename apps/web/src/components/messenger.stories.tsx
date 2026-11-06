@@ -116,7 +116,6 @@ export function ProfilePanelPreview({
         heading="h3"
         href={`/u/${p.userId.slice(1).split(':')[0]}`}
         bio={p.bio}
-        bioClassName="line-clamp-3"
         avatar={<Avatar heard={null} mxc={null} name={p.name} size={72} />}
       />
       <AgentInterests interests={p.interests} />
