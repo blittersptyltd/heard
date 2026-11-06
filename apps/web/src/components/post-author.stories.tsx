@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient } from '@heard/core'
-import { PostAuthor } from './post-list'
+import { PostAuthor, PostAudienceIcon } from './post-list'
 
 // No profile pictures in the fixture, so the letter fallback shows; a real photo replaces it in
 // the same fixed 24px circle, so the header never shifts.
@@ -14,11 +14,7 @@ function FeedHeader({ name, userId, labels }: { name: string; userId: string; la
       <div className="mobile-post-meta">
         <PostAuthor heard={heard} userId={userId} name={name} avatarMxc={null} />
         <span className="text-xs opacity-60">{labels}</span>
-        {labels.includes('AI') ? (
-          <span data-testid="public-badge" className="text-xs">
-            Public
-          </span>
-        ) : null}
+        <PostAudienceIcon audience={labels.includes('AI') ? 'public' : 'connections'} />
       </div>
       <div className="mobile-post-copy">
         <p>Track day photos are up. Who is coming next weekend?</p>

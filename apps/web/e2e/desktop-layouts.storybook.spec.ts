@@ -50,3 +50,62 @@ test('phone and tablet keep their existing gutters', async ({ page }) => {
     }
   }
 })
+
+test('post audience icons stay compact and labelled across layouts', async ({ page }) => {
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-author-header--desktop&viewMode=story')
+    const publicIcon = page.getByRole('img', { name: 'Public', exact: true })
+    await expect(publicIcon).toBeVisible()
+    await expect(publicIcon).toHaveAttribute('title', 'Public')
+    await expect(publicIcon).toHaveText('')
+    await expect(page.getByRole('img', { name: 'Connections', exact: true })).toHaveCount(2)
+    expect((await publicIcon.boundingBox())!.width).toBeLessThanOrEqual(16)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: `/tmp/heard-post-audiences-${width}.png` })
+  }
+})
+
+test('photos preload outside the scroll viewport without moving their reserved space', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  let nearRoute: import('@playwright/test').Route | undefined
+  let farRequests = 0
+  const photo =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="#8c6544"/></svg>'
+  await page.route('**/fixture-photo/*', async (route) => {
+    if (route.request().url().endsWith('/near')) nearRoute = route
+    else {
+      farRequests += 1
+      await route.fulfill({ contentType: 'image/svg+xml', body: photo })
+    }
+  })
+  await page.goto('/iframe.html?id=heard-post-photos--offscreen-photos&viewMode=story')
+  await expect.poll(() => Boolean(nearRoute)).toBe(true)
+  const placeholder = page.getByTestId('attachment-loading').first()
+  const before = await placeholder.boundingBox()
+  expect(before!.y).toBeGreaterThan(844)
+  expect(before!.height).toBe(400)
+  expect(farRequests).toBe(0)
+  await nearRoute!.fulfill({ contentType: 'image/svg+xml', body: photo })
+  const image = page.getByTestId('attachment-image').first()
+  await expect(image).toBeAttached()
+  await expect(image).toHaveJSProperty('naturalWidth', 300)
+  const after = await image.boundingBox()
+  expect(after!.y).toBe(before!.y)
+  expect(after!.height).toBe(before!.height)
+  await expect(image).toHaveCSS('animation-name', 'attachment-reveal')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(image).toHaveCSS('animation-name', 'none')
+  await page.getByTestId('photo-scroller').evaluate((el) => {
+    el.scrollTop = 4500
+  })
+  await expect.poll(() => farRequests).toBe(1)
+  await expect(page.getByTestId('attachment-image')).toHaveCount(2)
+  await page.getByTestId('photo-scroller').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect(page.getByTestId('attachment-image').last()).toBeInViewport()
+  await page.screenshot({ path: '/tmp/heard-smooth-photo-scroll.png' })
+})

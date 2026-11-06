@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
-import { scrollRoot } from '@/lib/client/feed-window'
+import { FEED_PREFETCH, scrollRoot } from '@/lib/client/feed-window'
 
 const cache = new Map<string, string>()
 /** Photos download (and decrypt) once they come this close to the screen, not before. */
-export const PHOTO_PREFETCH = '800px'
+export const PHOTO_PREFETCH = FEED_PREFETCH
 
 /**
  * Renders an attachment through the authenticated media API, decrypting on the device. Offscreen
@@ -59,14 +59,26 @@ export function AttachmentImage({
   useEffect(() => {
     if (cache.has(key) || !near) return
     let cancelled = false
-    downloadAttachment(heard.matrix, source)
-      .then((blob) => {
+    async function load() {
+      let url: string | null = null
+      try {
+        const blob = await downloadAttachment(heard.matrix, source)
         if (cancelled) return
-        const url = URL.createObjectURL(blob)
+        url = URL.createObjectURL(blob)
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
         cache.set(key, url)
-        setLoaded((prev) => ({ ...prev, [key]: url }))
-      })
-      .catch(() => undefined)
+        setLoaded((prev) => ({ ...prev, [key]: url! }))
+      } catch {
+        if (url) URL.revokeObjectURL(url)
+      }
+    }
+    void load()
     return () => {
       cancelled = true
     }
@@ -81,7 +93,7 @@ export function AttachmentImage({
           aspectRatio:
             source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : undefined,
         }}
-        className={`animate-pulse bg-gray-100 dark:bg-gray-800 ${
+        className={`bg-gray-100 dark:bg-gray-800 ${
           fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'
         } ${className}`}
       />
@@ -90,12 +102,20 @@ export function AttachmentImage({
   const image = (
     // eslint-disable-next-line @next/next/no-img-element -- object URL from decrypted bytes
     <img
+      key={src}
       src={src}
       alt={alt}
+      width={source.info.w}
+      height={source.info.h}
+      style={
+        fit === 'cover' && source.info.w && source.info.h
+          ? { aspectRatio: `${source.info.w} / ${source.info.h}` }
+          : undefined
+      }
       data-testid="attachment-image"
       decoding="async"
       onClick={() => setFull((v) => !v)}
-      className={`cursor-zoom-in ${
+      className={`cursor-zoom-in ${loaded[key] && !fullResolution ? 'attachment-reveal' : ''} ${
         fit === 'contain' ? 'h-full w-full object-contain' : 'w-full rounded-lg object-cover'
       } ${className}`}
     />

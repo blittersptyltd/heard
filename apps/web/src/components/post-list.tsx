@@ -120,6 +120,58 @@ function subscribeMobile(callback: () => void) {
 const mobileSnapshot = () => window.matchMedia(MOBILE_QUERY).matches
 const serverMobileSnapshot = () => false
 
+type PostAudience = 'public' | 'connections' | 'group'
+
+function postAudience(post: HeardPost, group: ReturnType<typeof heardGroupState>): PostAudience {
+  if (group?.kind === 'profile') return group.audience === 'everyone' ? 'public' : 'connections'
+  if (!post.wasEncrypted) return 'public'
+  return group?.kind === 'shared' || post.herdName ? 'group' : 'connections'
+}
+
+export function PostAudienceIcon({ audience }: { audience: PostAudience }) {
+  const label =
+    audience === 'public' ? 'Public' : audience === 'group' ? 'Group members' : 'Connections'
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-testid={audience === 'public' ? 'public-badge' : 'post-audience'}
+      className="inline-flex shrink-0 items-center align-middle text-muted-foreground"
+    >
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {audience === 'public' ? (
+          <>
+            <circle cx="12" cy="12" r="9" />
+            <ellipse cx="12" cy="12" rx="4" ry="9" />
+            <path d="M3 12h18" />
+          </>
+        ) : (
+          <>
+            <circle cx={audience === 'group' ? '9' : '12'} cy="8" r="3.5" />
+            <path
+              d={audience === 'group' ? 'M2 21v-2a7 7 0 0 1 14 0v2' : 'M5 21v-2a7 7 0 0 1 14 0v2'}
+            />
+            {audience === 'group' ? (
+              <path d="M17 4.5a3.5 3.5 0 0 1 0 7M19 14a6 6 0 0 1 3 5v2" />
+            ) : null}
+          </>
+        )}
+      </svg>
+    </span>
+  )
+}
+
 export function PostList({
   heard,
   posts: incomingPosts,
@@ -365,9 +417,9 @@ function PostTile({
                 {when(post.ts)}
                 {post.editedAt ? ' · Edited' : ''}
               </span>
-              {room && heardGroupState(room)?.audience === 'everyone' ? (
-                <span data-testid="public-badge">Public</span>
-              ) : null}
+              <PostAudienceIcon
+                audience={postAudience(post, room ? heardGroupState(room) : null)}
+              />
               {post.via ? <ViaChip via={post.via} /> : null}
               {post.question ? (
                 <span
@@ -481,11 +533,7 @@ function FeedPost({
           {when(post.ts)}
           {post.editedAt ? ' · Edited' : ''}
         </span>
-        {room && heardGroupState(room)?.audience === 'everyone' && (
-          <span data-testid="public-badge" className="text-xs">
-            Public
-          </span>
-        )}
+        <PostAudienceIcon audience={postAudience(post, room ? heardGroupState(room) : null)} />
         {post.via && <ViaChip via={post.via} />}
         {post.question ? (
           <span
@@ -711,7 +759,7 @@ function PostHistory({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) void next()
       },
-      { rootMargin: '400px' },
+      { root: scrollRoot(sentinel.current), rootMargin: FEED_PREFETCH },
     )
     observer.observe(sentinel.current)
     return () => observer.disconnect()
@@ -830,7 +878,7 @@ function PostItem({
     })
     return () => cancelAnimationFrame(frame)
   }, [open, post.eventId, room, commentIds])
-  const showPublic = group ? group.audience === 'everyone' : !post.wasEncrypted
+  const audience = postAudience(post, group)
 
   async function onReact(key: string): Promise<void> {
     setBusy(key)
@@ -980,7 +1028,8 @@ function PostItem({
               {isPersonaUserId(post.author) ? 'AI · ' : ''}
               {when(post.ts)}
               {post.editedAt ? ' · Edited' : ''}
-              {showPublic && <span data-testid="public-badge"> · Public</span>}
+              {' · '}
+              <PostAudienceIcon audience={audience} />
             </span>
           </span>
         </Link>
@@ -998,7 +1047,8 @@ function PostItem({
           <span>
             {isPersonaUserId(post.author) ? 'AI · ' : ''}
             {when(post.ts)}
-            {showPublic ? <span data-testid="public-badge"> · Public</span> : null}
+            {' · '}
+            <PostAudienceIcon audience={audience} />
           </span>
         </p>
       )}

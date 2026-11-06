@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { expect, userEvent, within } from 'storybook/test'
+import type { HeardClient } from '@heard/core'
+import { AttachmentImage } from './attachment-image'
 import { PhotoViewerDialog } from './post-images'
 
 function PhotoExample() {
@@ -58,4 +60,34 @@ export const Tablet: Story = {
 export const Desktop: Story = {
   ...Phone,
   globals: { viewport: { value: 'desktop', isRotated: false } },
+}
+
+const scrollingHeard = {
+  matrix: {
+    getAccessToken: () => null,
+    mxcUrlToHttp: (mxc: string) => `/fixture-photo/${mxc.split('/').pop()}`,
+  },
+} as unknown as HeardClient
+
+export const OffscreenPhotos: Story = {
+  render: () => (
+    <div data-testid="photo-scroller" style={{ height: 400, overflowY: 'auto', width: 300 }}>
+      <div style={{ height: 1000 }}>Scroll for photos</div>
+      <AttachmentImage
+        heard={scrollingHeard}
+        attachment={{
+          url: 'mxc://fixture/near',
+          info: { mimetype: 'image/svg+xml', size: 100, w: 300, h: 400 },
+        }}
+      />
+      <div style={{ height: 4000 }} />
+      <AttachmentImage
+        heard={scrollingHeard}
+        attachment={{
+          url: 'mxc://fixture/far',
+          info: { mimetype: 'image/svg+xml', size: 100, w: 300, h: 400 },
+        }}
+      />
+    </div>
+  ),
 }

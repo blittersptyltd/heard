@@ -2882,3 +2882,21 @@ body {
     margin-inline: 1rem;
   }
 }
+
+/* New feed photos arrive decoded; fade only the pixels, never move the card. */
+@keyframes attachment-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.attachment-reveal {
+  animation: attachment-reveal 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .attachment-reveal {
+    animation: none;
+  }
+}
