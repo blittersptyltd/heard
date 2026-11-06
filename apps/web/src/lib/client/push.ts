@@ -3,6 +3,7 @@ import { disablePush, enablePush, syncPushRules, watchRooms, type HeardClient } 
 import { pushPreferencesSchema, type PushPreferences } from '../push-preferences'
 
 const KEY = 'heard.pushkey'
+const OPT_IN = 'heard.push-opt-in'
 
 export type PushState = 'unsupported' | 'denied' | 'off' | 'on'
 
@@ -36,6 +37,7 @@ export async function enableNotifications(heard: HeardClient): Promise<PushState
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     }))
   await registerSubscription(heard, subscription)
+  restorations.delete(heard)
   return 'on'
 }
 
@@ -61,18 +63,29 @@ async function registerSubscription(
   await syncPushRules(heard.matrix)
   await enablePush(heard.matrix, { pushkey, gatewayUrl, deviceName: 'heard web' })
   localStorage.setItem(KEY, pushkey)
+  localStorage.setItem(OPT_IN, 'on')
 }
 
-const restorations = new WeakMap<HeardClient, { checkedAt: number; pending: Promise<PushState> }>()
+const restorations = new WeakMap<
+  HeardClient,
+  { checkedAt: number; running: boolean; pending: Promise<PushState> }
+>()
 
 /** Reconcile opted-in devices without prompting or creating a new browser subscription. */
-export async function restoreNotifications(heard: HeardClient): Promise<PushState> {
+export async function restoreNotifications(
+  heard: HeardClient,
+  { force = false } = {},
+): Promise<PushState> {
   const state = pushState()
-  if (state !== 'on') return state
+  if (state === 'unsupported' || state === 'denied' || Notification.permission !== 'granted')
+    return state
+  if (localStorage.getItem(OPT_IN) === 'off') return 'off'
   const previous = restorations.get(heard)
-  if (previous && Date.now() - previous.checkedAt < 5 * 60_000) return previous.pending
+  if (previous && (previous.running || (!force && Date.now() - previous.checkedAt < 5 * 60_000)))
+    return previous.pending
   const pending = (async (): Promise<PushState> => {
-    const registration = await navigator.serviceWorker.register('/sw.js')
+    await navigator.serviceWorker.register('/sw.js')
+    const registration = await navigator.serviceWorker.ready
     const subscription = await registration.pushManager.getSubscription()
     if (!subscription) {
       localStorage.removeItem(KEY)
@@ -83,12 +96,15 @@ export async function restoreNotifications(heard: HeardClient): Promise<PushStat
     await registerSubscription(heard, subscription)
     return 'on'
   })()
-  restorations.set(heard, { checkedAt: Date.now(), pending })
+  const restoration = { checkedAt: Date.now(), running: true, pending }
+  restorations.set(heard, restoration)
   try {
     return await pending
   } catch (error) {
     restorations.delete(heard)
     throw error
+  } finally {
+    restoration.running = false
   }
 }
 
@@ -107,6 +123,7 @@ export async function disableNotifications(heard: HeardClient): Promise<void> {
   const registration = await navigator.serviceWorker.getRegistration('/sw.js')
   await (await registration?.pushManager.getSubscription())?.unsubscribe()
   localStorage.removeItem(KEY)
+  localStorage.setItem(OPT_IN, 'off')
 }
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {

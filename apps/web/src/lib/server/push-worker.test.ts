@@ -156,3 +156,16 @@ it('labels delayed expired approval pushes without suggesting approval', async (
     }),
   )
 })
+
+it('opens current Messages routes directly from a push', async () => {
+  const w = worker()
+  let pending: unknown
+  w.handlers.notificationclick!({
+    notification: { close: vi.fn(), data: { href: '/messages/room?event=reply' } },
+    waitUntil: (work: unknown) => {
+      pending = work
+    },
+  })
+  await pending
+  expect(w.navigate).toHaveBeenCalledWith('/messages/room?event=reply')
+})

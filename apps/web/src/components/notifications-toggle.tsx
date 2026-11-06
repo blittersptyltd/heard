@@ -20,6 +20,7 @@ export function NotificationSettings({
   error,
   onToggle,
   onChange,
+  onRepair,
 }: {
   state: PushState
   preferences: PushPreferences
@@ -28,6 +29,7 @@ export function NotificationSettings({
   unavailable?: boolean
   error?: string | null
   onToggle: () => void
+  onRepair?: () => void
   onChange: (preferences: PushPreferences) => void
 }) {
   return (
@@ -64,6 +66,16 @@ export function NotificationSettings({
           </button>
         )}
       </div>
+      {onRepair && state === 'on' && (
+        <button
+          type="button"
+          onClick={onRepair}
+          disabled={busy || loading}
+          className="mt-2 min-h-11 text-sm underline disabled:opacity-50"
+        >
+          Check connection
+        </button>
+      )}
       <fieldset disabled={busy || loading || unavailable} className="mt-5 space-y-1">
         <legend className="mb-2 text-sm text-gray-500 dark:text-gray-400">Notify me about</legend>
         {(
@@ -125,7 +137,7 @@ export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
       try {
         const [prefs, deviceState] = await Promise.all([
           notificationPreferences(heard),
-          restoreNotifications(heard),
+          restoreNotifications(heard, { force: attempt > 0 }),
         ])
         if (active) {
           setState(deviceState)
@@ -174,6 +186,7 @@ export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
         unavailable={!loaded}
         onToggle={() => void change()}
         onChange={(next) => void change(next)}
+        onRepair={() => setAttempt((value) => value + 1)}
       />
       {error && (
         <button

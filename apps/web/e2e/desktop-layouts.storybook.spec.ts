@@ -537,3 +537,75 @@ test('Profile relationship lists search, unfollow and keep sharing opt-in', asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
 })
+
+test('Feed skeletons use responsive cards with one quiet loading status', async ({ page }) => {
+  for (const feed of ['home', 'herds']) {
+    for (const width of [320, 390, 820, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.goto(
+        `/iframe.html?id=design-feed-loading--${feed}-skeleton-desktop&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+      )
+      const loader = page.getByTestId('feed-skeleton')
+      await expect(loader).toBeVisible()
+      await expect(loader.getByRole('status')).toHaveCount(0)
+      await expect(page.getByRole('status')).toHaveCount(1)
+      const cards = loader.locator('.skeleton-card')
+      await expect(cards).toHaveCount(8)
+      const first = await cards.nth(0).boundingBox()
+      const second = await cards.nth(1).boundingBox()
+      expect(first).not.toBeNull()
+      expect(second).not.toBeNull()
+      if (width >= 1180 || (feed === 'herds' && width === 820)) {
+        expect(first!.width).toBeLessThan(width / 2)
+        expect(second!.x).toBeGreaterThan(first!.x)
+        expect(second!.y).toBe(first!.y)
+      } else {
+        expect(second!.x).toBe(first!.x)
+        expect(second!.y).toBeGreaterThan(first!.y)
+      }
+      expect(
+        await loader
+          .locator('.skeleton-block')
+          .first()
+          .evaluate((el) => getComputedStyle(el).animationName),
+      ).toBe('none')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      if (width === 390 || width === 1440)
+        await page.screenshot({ path: `/tmp/heard-${feed}-skeleton-${width}.png` })
+    }
+  }
+})
+
+test('Notifications live in settings with a bell, complete replies and dates', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto(
+      `/iframe.html?id=heard-activity--desktop&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
+    const bell = page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Notifications', exact: true })
+    await expect(bell).toHaveAttribute('href', '/notifications')
+    await expect(bell.locator('svg')).toBeVisible()
+    await expect(bell).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('link', { name: 'Activity', exact: true })).toHaveCount(0)
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('link', { name: 'Notifications' }),
+    ).toHaveAttribute('aria-current', 'page')
+    const reply = page.getByTestId('activity-snippet').first()
+    await expect(reply).toContainText('Babe, that wink has me rethinking the whole rooftop plan.')
+    expect(await reply.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await expect(page.locator('time').first()).toHaveAttribute('datetime', /2026-/)
+    await expect(page.getByTestId('notifications')).toContainText('Post:')
+    await page.getByText('Push notifications and preferences', { exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Push notifications' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Check connection' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.getByText('Push notifications and preferences', { exact: true }).click()
+    if (width === 390 || width === 1440)
+      await page.screenshot({ path: `/tmp/heard-notifications-${width}.png` })
+  }
+})

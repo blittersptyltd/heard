@@ -2027,14 +2027,32 @@ body {
 
 /* Feed loading (BLI-1760): skeleton cards and a spinner. Design: Storybook "Design/Feed loading". */
 .feed-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.feed-skeleton-stream {
+  gap: 1.25rem;
+}
+@media (max-width: 1023px) {
+  .feed-skeleton-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Quiet, complete cards: no independently shimmering image/text blocks. */
+.feed-skeleton .skeleton-block {
+  animation: none;
+  background: #e5e7eb;
+}
+.dark .feed-skeleton .skeleton-block {
+  background: #1f2937;
 }
 .skeleton-card {
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid #e5e7eb;
   border-radius: 1rem;
-  padding: 1rem;
   background: var(--background);
 }
 .dark .skeleton-card {
@@ -2053,8 +2071,10 @@ body {
 .skeleton-media {
   width: 100%;
   aspect-ratio: 4 / 5;
-  max-height: 55dvh;
-  border-radius: 0.75rem;
+  border-radius: 0;
+}
+.skeleton-card:nth-of-type(4n + 2) .skeleton-media {
+  aspect-ratio: 4 / 3;
 }
 @keyframes skeleton-shimmer {
   from {

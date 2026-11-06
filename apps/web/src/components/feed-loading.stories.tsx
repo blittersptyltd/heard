@@ -12,7 +12,7 @@ import { HOME_VIEWS, HOME_VIEW_LABELS } from '@/lib/client/home-views'
  * # Feed loading
  *
  * Built in the app: Home (first sync) and /herds (first page of herd posts) show **skeleton post
- * cards** in the middle of the screen until real posts arrive. They hold the feed's shape (author
+ * cards** in the responsive feed columns until real posts arrive. They hold the feed's shape (author
  * row, a photo, text), so it reads as "loading" at a glance and there's nothing to swipe yet.
  * Swipes while loading are harmless: they only change which view will show once posts arrive.
  *
@@ -27,7 +27,7 @@ import { HOME_VIEWS, HOME_VIEW_LABELS } from '@/lib/client/home-views'
  *   changes.
  *
  * **Accessibility**: one polite status ("Loading your feed…"), the list carries `aria-busy` while
- * waiting, and both shimmer and spinner stop animating under reduced motion.
+ * waiting. Feed cards stay still; spinners stop animating under reduced motion.
  */
 const meta = {
   title: 'Design/Feed loading',
@@ -42,7 +42,7 @@ const desktop = { viewport: { value: 'desktop' } }
 
 function HomeLoading() {
   return (
-    <main className="mx-auto max-w-2xl px-3 pt-3">
+    <main className="px-3 pt-3">
       <ViewTabs
         views={HOME_VIEWS}
         labels={HOME_VIEW_LABELS}
@@ -71,7 +71,7 @@ export const HomeSkeletonPhoneDark: Story = { render: () => <HomeLoading />, glo
 export const HerdsSkeletonPhone: Story = {
   render: () => (
     <main className="px-4 pt-20">
-      <FeedSkeleton label="Loading herds…" />
+      <FeedSkeleton presentation="stream" label="Loading herds…" />
     </main>
   ),
   globals: phone,
@@ -89,3 +89,12 @@ export const ConversationHistory: Story = {
 }
 
 export const ConversationList: Story = { render: () => <ConversationsSkeleton /> }
+
+export const HerdsSkeletonDesktop: Story = {
+  render: () => (
+    <main className="px-4 pt-3">
+      <FeedSkeleton presentation="stream" label="Loading herds…" />
+    </main>
+  ),
+  globals: desktop,
+}

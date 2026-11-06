@@ -18,10 +18,11 @@ const quote = (text: string, max: number) =>
 export function activityText(
   n: Pick<HeardNotification, 'kind' | 'body' | 'chat' | 'postId'>,
   { target, group }: ActivityContext,
+  { full = false } = {},
 ): { action: string; snippet: string | null } {
   const where = group ? ` in ${group}` : ''
   const about = target?.trim() ? quote(target, TARGET_PREVIEW) : null
-  const said = n.body.trim() ? quote(n.body, SNIPPET_PREVIEW) : null
+  const said = n.body.trim() ? (full ? n.body.trim() : quote(n.body, SNIPPET_PREVIEW)) : null
   switch (n.kind) {
     case 'comment':
       return { action: `commented${where} on ${about ?? 'your post'}`, snippet: said }

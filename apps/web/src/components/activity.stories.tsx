@@ -2,6 +2,10 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardNotification } from '@heard/core'
 import { activityText } from '@/lib/client/activity-text'
 import { PersonRow } from './person'
+import { WorkspaceLayout } from './workspace-layout'
+import { AppHeader } from './app-header'
+import { NotificationSettings } from './notifications-toggle'
+import { DEFAULT_PUSH_PREFERENCES } from '@/lib/push-preferences'
 
 /**
  * Activity rows with context (BLI-1725): what was commented on, reacted to or replied to, the
@@ -81,38 +85,68 @@ const ROWS: Row[] = [
 
 function Activity() {
   return (
-    <div className="mx-auto max-w-2xl p-4">
-      <h1 className="text-2xl font-semibold">Activity</h1>
-      <ul
-        data-testid="notifications"
-        className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
-      >
-        {ROWS.map((row, i) => {
-          const { action, snippet } = activityText(row.n, { target: row.target, group: row.group })
-          return (
-            <PersonRow
-              key={i}
-              heard={null}
-              href={row.n.chat ? '/messages/crew' : '/home'}
-              userId={row.from}
-              displayName={row.name}
-              action={action}
-              avatarUrl={null}
-              detail={snippet}
-            >
-              <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">{row.ago}</span>
-              {i < 2 ? (
-                <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
-              ) : null}
-            </PersonRow>
-          )
-        })}
-      </ul>
-    </div>
+    <WorkspaceLayout
+      title="Notifications"
+      intro="Comments, reactions, mentions and connection requests."
+      active="/notifications"
+      header={<AppHeader heard={null} profile={null} operator={false} />}
+    >
+      <div className="max-w-3xl">
+        <details className="mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">
+            Push notifications and preferences
+          </summary>
+          <div className="mt-3">
+            <NotificationSettings
+              state="on"
+              preferences={DEFAULT_PUSH_PREFERENCES}
+              onToggle={() => undefined}
+              onChange={() => undefined}
+              onRepair={() => undefined}
+            />
+          </div>
+        </details>
+        <ul
+          data-testid="notifications"
+          className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+        >
+          {ROWS.map((row, i) => {
+            const { action, snippet } = activityText(
+              row.n,
+              { target: row.target, group: row.group },
+              { full: true },
+            )
+            return (
+              <PersonRow
+                key={i}
+                heard={null}
+                href={row.n.chat ? '/messages/crew' : '/home'}
+                userId={row.from}
+                displayName={row.name}
+                action={action}
+                avatarUrl={null}
+                detail={snippet}
+                expanded
+                timestamp={1794000000000 - i * 60000}
+                postTimestamp={row.n.postId ? 1793900000000 : undefined}
+              >
+                {i < 2 ? (
+                  <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                ) : null}
+              </PersonRow>
+            )
+          })}
+        </ul>
+      </div>
+    </WorkspaceLayout>
   )
 }
 
-const meta = { title: 'Heard/Activity', component: Activity } satisfies Meta<typeof Activity>
+const meta = {
+  title: 'Heard/Activity',
+  component: Activity,
+  parameters: { layout: 'fullscreen', nextjs: { navigation: { pathname: '/notifications' } } },
+} satisfies Meta<typeof Activity>
 export default meta
 type Story = StoryObj<typeof meta>
 

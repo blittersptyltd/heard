@@ -22,7 +22,9 @@ describe('restoring an enabled device subscription', () => {
     })
     vi.stubGlobal('window', { PushManager: {} })
     vi.stubGlobal('Notification', { permission: 'granted' })
-    vi.stubGlobal('navigator', { serviceWorker: { register } })
+    vi.stubGlobal('navigator', {
+      serviceWorker: { register, ready: Promise.resolve({ pushManager: { getSubscription } }) },
+    })
     vi.stubGlobal('fetch', fetcher)
     register.mockResolvedValue({ pushManager: { getSubscription } })
     getSubscription.mockResolvedValue({
@@ -31,11 +33,12 @@ describe('restoring an enabled device subscription', () => {
         keys: { p256dh: 'key', auth: 'auth' },
       }),
     })
-    fetcher.mockResolvedValue(
-      new Response(
-        JSON.stringify({ pushkey: 'restored-key', gatewayUrl: 'https://heard.test/push' }),
-        { headers: { 'Content-Type': 'application/json' } },
-      ),
+    fetcher.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ pushkey: 'restored-key', gatewayUrl: 'https://heard.test/push' }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
     )
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -66,6 +69,7 @@ describe('restoring an enabled device subscription', () => {
 
   it('does not enable a device the user turned off', async () => {
     saved.clear()
+    saved.set('heard.push-opt-in', 'off')
     expect(await restoreNotifications(heard)).toBe('off')
     expect(register).not.toHaveBeenCalled()
   })
@@ -76,5 +80,22 @@ describe('restoring an enabled device subscription', () => {
     expect(saved.get('heard.pushkey')).toBe('old-key')
     expect(core.enablePush).not.toHaveBeenCalled()
     expect(await restoreNotifications(heard)).toBe('on')
+  })
+  it('recovers an existing permitted subscription when the local push key is missing', async () => {
+    saved.clear()
+    expect(await restoreNotifications(heard)).toBe('on')
+    expect(saved.get('heard.pushkey')).toBe('restored-key')
+    expect(core.enablePush).toHaveBeenCalledTimes(1)
+  })
+  it('does not create a new subscription or prompt when no subscription exists', async () => {
+    saved.clear()
+    getSubscription.mockResolvedValue(null)
+    expect(await restoreNotifications(heard)).toBe('off')
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+  it('allows a user-requested recheck to bypass the recent successful check', async () => {
+    await restoreNotifications(heard)
+    await restoreNotifications(heard, { force: true })
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 })

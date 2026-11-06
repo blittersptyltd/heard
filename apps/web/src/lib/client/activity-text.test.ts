@@ -58,3 +58,15 @@ describe('activityText', () => {
     ).toEqual({ action: 'mentioned you on “Track day”', snippet: '“look”' })
   })
 })
+
+it('keeps full comments and paragraph breaks for the Notifications view', () => {
+  const body =
+    'A longer comment that should not lose its ending. '.repeat(6) + '\n\nLast paragraph.'
+  expect(
+    activityText(
+      { kind: 'comment', body, postId: 'p', chat: false },
+      { target: 'A post', group: null },
+      { full: true },
+    ).snippet,
+  ).toBe(body)
+})

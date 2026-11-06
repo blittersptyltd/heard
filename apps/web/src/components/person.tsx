@@ -145,6 +145,9 @@ export function PersonRow({
   href,
   detail,
   action,
+  expanded = false,
+  timestamp,
+  postTimestamp,
 }: {
   heard: HeardClient | null
   userId: string
@@ -154,6 +157,9 @@ export function PersonRow({
   children?: React.ReactNode
   /** Activity: what they did, after the name (and its AI tag), e.g. "replied in Crew to …". */
   action?: string
+  expanded?: boolean
+  timestamp?: number
+  postTimestamp?: number
   /** Activity: a short quote of what they said, shown in place of the handle. */
   detail?: string | null
 }) {
@@ -163,7 +169,7 @@ export function PersonRow({
       <Avatar heard={heard} mxc={avatarUrl} name={name} userId={userId} />
       <div className="min-w-0 flex-1">
         <p
-          className={`font-medium ${action !== undefined ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate'}`}
+          className={`font-medium ${expanded ? '[overflow-wrap:anywhere]' : action !== undefined ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate'}`}
         >
           {name}
           {action !== undefined ? (
@@ -184,13 +190,40 @@ export function PersonRow({
         </p>
         {detail ? (
           <p
-            className="line-clamp-2 text-sm text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300"
+            className={`${expanded ? 'mt-2 whitespace-pre-wrap' : 'line-clamp-2'} text-sm text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300`}
             data-testid="activity-snippet"
           >
             {detail}
           </p>
         ) : (
           <p className="truncate text-xs text-gray-500 dark:text-gray-400">{handleOf(userId)}</p>
+        )}
+        {timestamp !== undefined && timestamp > 0 && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+            <time dateTime={new Date(timestamp).toISOString()}>
+              {new Date(timestamp).toLocaleString(undefined, {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </time>
+            {postTimestamp !== undefined && postTimestamp > 0 && (
+              <span>
+                Post:{' '}
+                <time dateTime={new Date(postTimestamp).toISOString()}>
+                  {new Date(postTimestamp).toLocaleString(undefined, {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </time>
+              </span>
+            )}
+          </div>
         )}
       </div>
       {children}
@@ -200,7 +233,7 @@ export function PersonRow({
     <li>
       <Link
         href={href}
-        className="flex items-center gap-3 rounded-lg py-3 hover:bg-gray-500/10 focus-visible:outline-2"
+        className={`flex ${expanded ? 'items-start py-5' : 'items-center py-3'} gap-3 rounded-lg hover:bg-gray-500/10 focus-visible:outline-2`}
       >
         {content}
       </Link>

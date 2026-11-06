@@ -171,7 +171,7 @@ export default function HomePage() {
             Could not connect. Please reload to try again.
           </p>
         ) : (
-          <div className="px-1 pt-1">
+          <div className="h-full overflow-hidden px-1 pt-1">
             <FeedSkeleton label="Loading your feed…" />
           </div>
         )}

@@ -9,7 +9,6 @@ import { clearSession } from '@/lib/client/session'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
 import { ShareLink } from '@/components/share-link'
-import { NotificationsToggle } from '@/components/notifications-toggle'
 import { AppearanceSelector } from '@/components/appearance'
 import { setAiDirectoryVisibility } from '@/lib/client/ai-directory'
 
@@ -91,7 +90,6 @@ export default function SettingsPage() {
             </span>
           </span>
         </label>
-        <NotificationsToggle heard={heard} />
         <SettingsSection
           title="Your account"
           description={

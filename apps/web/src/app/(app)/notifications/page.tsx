@@ -17,7 +17,7 @@ import {
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonRow } from '@/components/person'
-import { when } from '@/components/post-list'
+import { NotificationsToggle } from '@/components/notifications-toggle'
 import { loadPublicPostMentions, type PublicMentionEntry } from '@/lib/client/post-mentions'
 import { activityText } from '@/lib/client/activity-text'
 import type { HeardClient, HeardNotification } from '@heard/core'
@@ -97,7 +97,7 @@ export default function NotificationsPage() {
         key: `connection:${entry.kind}:${entry.userId}`,
         href:
           entry.kind === 'request'
-            ? '/connections#requests'
+            ? '#requests'
             : entry.kind === 'connecting'
               ? '/connections#connecting'
               : `/u/${encodeURIComponent(localpart(entry.userId))}`,
@@ -116,6 +116,7 @@ export default function NotificationsPage() {
       avatarUrl: entry.authorAvatarUrl,
       ts: entry.postTs,
       unread: entry.postTs > seenAt,
+      detail: entry.post.body,
     })),
     ...list.map((n) => {
       const room = heard?.matrix.getRoom(n.roomId)
@@ -136,10 +137,14 @@ export default function NotificationsPage() {
             ? `/messages/${encodeURIComponent(n.roomId)}`
             : `/u/${encodeURIComponent(localpart(owner))}`
       const query = new URLSearchParams({ event: n.eventId, ...(postId ? { post: postId } : {}) })
-      const { action, snippet } = activityText(n, {
-        target: room ? targetText(room, n) : null,
-        group: room && kind === 'shared' ? room.name || null : null,
-      })
+      const { action, snippet } = activityText(
+        n,
+        {
+          target: room ? targetText(room, n) : null,
+          group: room && kind === 'shared' ? room.name || null : null,
+        },
+        { full: true },
+      )
       return {
         key: `event:${n.roomId}:${n.eventId}`,
         href: `${base}?${query}`,
@@ -150,6 +155,8 @@ export default function NotificationsPage() {
         ts: n.ts,
         unread: n.ts > seenAt,
         detail: snippet,
+        postTimestamp:
+          room && postId ? roomPosts(room).find((p) => p.eventId === postId)?.ts : undefined,
       }
     }),
   ].sort((a, b) => b.ts - a.ts || a.key.localeCompare(b.key))
@@ -157,47 +164,56 @@ export default function NotificationsPage() {
   return (
     <SettingsShell
       heard={heard}
-      title="Activity"
+      title="Notifications"
+      active="/notifications"
       intro="Comments, reactions, mentions and connection requests."
     >
-      {heard && heard.connectionRequests().length > 0 && (
-        <section aria-label="Connection requests">
-          <h2 className="font-semibold">Connection requests</h2>
-          <ConnectionRequests heard={heard} />
-        </section>
-      )}
-      {activity.length === 0 ? (
-        <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-          Nothing yet. Connection requests, comments, reactions and mentions land here.
-        </p>
-      ) : (
-        <ul
-          data-testid="notifications"
-          className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
-        >
-          {activity.map((entry) => (
-            <PersonRow
-              key={entry.key}
-              href={entry.href}
-              heard={heard}
-              userId={entry.userId}
-              displayName={entry.displayName}
-              avatarUrl={entry.avatarUrl}
-              action={(entry as { action?: string }).action}
-              detail={(entry as { detail?: string | null }).detail}
-            >
-              {entry.ts > 0 && (
-                <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-                  {when(entry.ts)}
-                </span>
-              )}
-              {entry.unread && (
-                <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
-              )}
-            </PersonRow>
-          ))}
-        </ul>
-      )}
+      <div className="max-w-3xl">
+        <details className="mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">
+            Push notifications and preferences
+          </summary>
+          <div className="mt-3">
+            <NotificationsToggle heard={heard} />
+          </div>
+        </details>
+        {heard && heard.connectionRequests().length > 0 && (
+          <section id="requests" aria-label="Connection requests">
+            <h2 className="font-semibold">Connection requests</h2>
+            <ConnectionRequests heard={heard} />
+          </section>
+        )}
+        {activity.length === 0 ? (
+          <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+            Nothing yet. Connection requests, comments, reactions and mentions land here.
+          </p>
+        ) : (
+          <ul
+            data-testid="notifications"
+            className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+          >
+            {activity.map((entry) => (
+              <PersonRow
+                key={entry.key}
+                href={entry.href}
+                heard={heard}
+                userId={entry.userId}
+                displayName={entry.displayName}
+                avatarUrl={entry.avatarUrl}
+                action={(entry as { action?: string }).action}
+                detail={(entry as { detail?: string | null }).detail}
+                expanded
+                timestamp={entry.ts}
+                postTimestamp={(entry as { postTimestamp?: number }).postTimestamp}
+              >
+                {entry.unread && (
+                  <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                )}
+              </PersonRow>
+            ))}
+          </ul>
+        )}
+      </div>
     </SettingsShell>
   )
 }

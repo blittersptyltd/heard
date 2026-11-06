@@ -12,7 +12,7 @@ function notificationUrl(value) {
         ? `/settings/devices?approval=${encodeURIComponent(approval)}`
         : '/settings/devices'
     }
-    if (!/^\/(dm|g|u)\/[^/]+$/.test(url.pathname)) return '/notifications'
+    if (!/^\/(dm|messages|g|u)\/[^/]+$/.test(url.pathname)) return '/notifications'
     return url.pathname + url.search
   } catch {
     return '/notifications'

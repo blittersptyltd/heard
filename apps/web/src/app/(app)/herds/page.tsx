@@ -253,7 +253,7 @@ function HerdsContent() {
         </div>
       ) : (
         <div className="px-1 pt-1">
-          <FeedSkeleton label="Loading herds…" />
+          <FeedSkeleton presentation="stream" label="Loading herds…" />
         </div>
       )}
     </main>
@@ -265,7 +265,7 @@ export default function HerdsPage() {
     <Suspense
       fallback={
         <div className="px-4 pt-20">
-          <FeedSkeleton label="Loading herds…" />
+          <FeedSkeleton presentation="stream" label="Loading herds…" />
         </div>
       }
     >
