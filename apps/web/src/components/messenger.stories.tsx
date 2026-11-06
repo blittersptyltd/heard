@@ -1,3 +1,4 @@
+import { LivenProfileChoice } from './liven-profile-choice'
 import { AgentSessionCard } from './management-commands'
 import { CommandPicker, CommandApprovals } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
@@ -328,7 +329,20 @@ export const ProfilePanelAgent: Story = {
 export const ConnectedAgentDetails: Story = {
   render: () => (
     <div className="max-w-sm p-4">
-      <AgentDetails harness="Hermes" host="Ubuntu machine" model={null} />
+      <AgentDetails harness="Hermes" host="Ubuntu machine" />
+      <AgentSessionCard
+        session={{
+          id: '20261017_234752_45378c',
+          model: 'grok-4.6',
+          dedicated: false,
+          canStartFresh: true,
+        }}
+        onStart={async () => {}}
+      />
+      <LivenProfileChoice
+        heard={{ userId: '@alex:heard.test' }}
+        targetUserId="@ai.elon_management:heard.test"
+      />
     </div>
   ),
 }

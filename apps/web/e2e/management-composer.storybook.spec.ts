@@ -175,7 +175,14 @@ test('draft grows, validation is dismissible and never lingers into a text send'
   expect((await field.boundingBox())!.height).toBe(48)
 })
 
-test('agent details show reported runtime and explicit unavailable model', async ({ page }) => {
+test('agent details keep model in conversation context and compact profile actions', async ({
+  page,
+}) => {
+  await page.route('**/api/liven/profile-link*', (route) =>
+    route.fulfill({
+      json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } },
+    }),
+  )
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-messenger--connected-agent-details&viewMode=story')
@@ -184,7 +191,16 @@ test('agent details show reported runtime and explicit unavailable model', async
     const details = page.getByRole('region', { name: 'Agent details' })
     await expect(details).toContainText('Hermes')
     await expect(details).toContainText('Ubuntu machine')
-    await expect(details).toContainText('Not reported')
+    await expect(details).not.toContainText('Model')
+    await expect(page.getByText('Session default model: grok-4.6')).toHaveCount(1)
+    await page.getByText('Manage', { exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Update profile or avatar' })).toBeVisible()
+    const fresh = await page.getByRole('button', { name: 'Start fresh', exact: true }).boundingBox()
+    const heading = await page.getByRole('heading', { name: 'Conversation context' }).boundingBox()
+    expect(
+      Math.abs(fresh!.y + fresh!.height / 2 - (heading!.y + heading!.height / 2)),
+    ).toBeLessThan(2)
+    await page.screenshot({ path: `/tmp/heard-profile-actions-${width}.png` })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )

@@ -132,15 +132,7 @@ export function AgentProvenance({
   return <ProvenanceText managerName={managerName} runtime={runtime} />
 }
 
-export function AgentDetails({
-  harness,
-  host,
-  model,
-}: {
-  harness: string | null
-  host: string | null
-  model: string | null
-}) {
+export function AgentDetails({ harness, host }: { harness: string | null; host: string | null }) {
   return (
     <section className="mt-4 space-y-2" aria-label="Agent details">
       <h3 className="text-sm font-semibold">Agent details</h3>
@@ -148,7 +140,6 @@ export function AgentDetails({
         {[
           ['Harness', harness],
           ['Runs on', host],
-          ['Model', model],
         ].map(([label, value]) => (
           <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">{label}</dt>
@@ -156,9 +147,6 @@ export function AgentDetails({
           </div>
         ))}
       </dl>
-      <p className="text-xs text-muted-foreground">
-        Reported by the agent. The model may change between tasks.
-      </p>
     </section>
   )
 }

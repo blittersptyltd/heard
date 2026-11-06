@@ -169,10 +169,26 @@ export function AgentSessionCard({
   if (!session && !pending) return null
   return (
     <section
-      className="mt-5 min-w-0 space-y-3 border-t border-border pt-4"
+      className="mt-5 min-w-0 space-y-2 border-t border-border pt-2"
       aria-label="Hermes session"
     >
-      <h3 className="text-sm font-semibold">Conversation context</h3>
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold">Conversation context</h3>
+        {!editing ? (
+          <button
+            type="button"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-md text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-50"
+            disabled={!session?.canStartFresh || Boolean(pending && !complete)}
+            onClick={() => {
+              setEditing(true)
+              setPending(null)
+              setError('')
+            }}
+          >
+            Start fresh
+          </button>
+        ) : null}
+      </div>
       {session ? (
         <>
           <p className="text-sm">
@@ -191,20 +207,7 @@ export function AgentSessionCard({
             : 'Waiting for Hermes to start fresh after pending work. Check the conversation for any delivery error.'}
         </p>
       ) : null}
-      {!editing ? (
-        <button
-          type="button"
-          className="heard-glass-action min-h-11 px-4"
-          disabled={!session?.canStartFresh || Boolean(pending && !complete)}
-          onClick={() => {
-            setEditing(true)
-            setPending(null)
-            setError('')
-          }}
-        >
-          Start fresh
-        </button>
-      ) : (
+      {editing ? (
         <form
           className="space-y-3"
           onSubmit={async (event) => {
@@ -260,7 +263,7 @@ export function AgentSessionCard({
             </button>
           </div>
         </form>
-      )}
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-red-600">
           {error}

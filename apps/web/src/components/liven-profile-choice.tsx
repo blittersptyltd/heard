@@ -145,16 +145,16 @@ export function LivenProfileChoice({
               <span className="text-muted-foreground">Connected to Liven</span>
               <span className="underline underline-offset-4">Manage</span>
             </summary>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-0 text-xs">
               <a
-                className="inline-flex min-h-11 items-center rounded-full border px-4"
+                className="inline-flex min-h-11 items-center rounded-md underline underline-offset-4 hover:text-muted-foreground"
                 href={`/settings/profile/liven?intent=${encodeURIComponent(active)}`}
               >
                 Update profile or avatar
               </a>
               <button
                 type="button"
-                className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded-md text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={busy}
                 onClick={() => void unlink()}
               >
