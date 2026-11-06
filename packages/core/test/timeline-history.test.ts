@@ -165,3 +165,29 @@ it('stops the initial scan at the first message while leaving older pages availa
   expect(result.hasMore).toBe(true)
   expect(x.client.scrollback).toHaveBeenCalledTimes(1)
 })
+
+it('does not wait on unrelated encrypted events when cached messages are readable', async () => {
+  const blocked = event()
+  vi.spyOn(blocked, 'isEncrypted').mockReturnValue(true)
+  const x = fixture([], [blocked, event(true)])
+  vi.mocked(x.client.decryptEventIfNeeded).mockImplementation(() => new Promise(() => {}))
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(x.client.decryptEventIfNeeded).not.toHaveBeenCalled()
+  expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+})
+
+it('finishes initial loading as soon as a message decrypts even if another event stalls', async () => {
+  const blocked = event()
+  const message = event(true)
+  vi.spyOn(blocked, 'isEncrypted').mockReturnValue(true)
+  vi.spyOn(message, 'isEncrypted').mockReturnValue(true)
+  const type = vi.spyOn(message, 'getType').mockReturnValue('m.room.encrypted')
+  const x = fixture([], [blocked, message])
+  vi.mocked(x.client.decryptEventIfNeeded).mockImplementation(async (candidate) => {
+    if (candidate === blocked) await new Promise(() => {})
+    else type.mockReturnValue('m.room.message')
+  })
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+})

@@ -107,21 +107,50 @@ export async function loadOlderMessages(
   room: Room,
   options: { count?: number; maxPages?: number; initial?: boolean; cancelled?: () => boolean } = {},
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
-  // Restore visible cached messages before making any history request. The sync store holds
-  // ciphertext, so cached events may still need local decryption on a fresh browser visit.
+  const decryptForDisplay = async (events: MatrixEvent[]) => {
+    if (options.initial && roomMessages(room).length > 0) return
+    // A slow/missing key on an unrelated event must not hold visible messages hostage.
+    let ready: (() => void) | undefined
+    const visible = new Promise<void>((resolve) => {
+      ready = resolve
+    })
+    const work = Promise.all(
+      events.map(async (event) => {
+        try {
+          await client.decryptEventIfNeeded(event)
+        } catch {
+          /* Key recovery can retry later. */
+        }
+        if (roomMessages(room).length > 0) ready?.()
+      }),
+    )
+    if (!options.initial) {
+      await work
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        work,
+        visible,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Message keys are still loading; retry history')),
+            10000,
+          )
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  // Existing readable messages require neither a network request nor more decryption.
   if (options.initial) {
-    await Promise.all(
+    await decryptForDisplay(
       room
         .getLiveTimeline()
         .getEvents()
-        .filter((event) => event.isEncrypted())
-        .map(async (event) => {
-          try {
-            await client.decryptEventIfNeeded(event)
-          } catch {
-            /* Key recovery may retry later. */
-          }
-        }),
+        .filter((event) => event.isEncrypted()),
     )
     if (options.cancelled?.() || roomMessages(room).length > 0) {
       return {
@@ -149,20 +178,12 @@ export async function loadOlderMessages(
     }
     await loadOlder(client, room, 50)
     // Mapping starts decryption asynchronously; wait before counting visible messages.
-    await Promise.all(
-      room
-        .getLiveTimeline()
-        .getEvents()
-        .filter((event) => event.isEncrypted() && !decrypted.has(event))
-        .map(async (event) => {
-          decrypted.add(event)
-          try {
-            await client.decryptEventIfNeeded(event)
-          } catch {
-            /* Key recovery can retry later. */
-          }
-        }),
-    )
+    const pending = room
+      .getLiveTimeline()
+      .getEvents()
+      .filter((event) => event.isEncrypted() && !decrypted.has(event))
+    pending.forEach((event) => decrypted.add(event))
+    await decryptForDisplay(pending)
     if (
       room.oldState.paginationToken !== null &&
       room.oldState.paginationToken === before &&
