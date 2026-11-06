@@ -241,20 +241,35 @@ export function PostList({
     if (presentation !== 'home' || !grid.current) return
     const desktop = window.matchMedia('(min-width: 1024px)')
     const elements = Array.from(grid.current.children) as HTMLLIElement[]
-    const resize = () => {
-      const spans = elements.map((item) => {
+    const resizeItems = (items: HTMLLIElement[]) => {
+      // Read all changed sizes before writing, and leave unchanged cards alone.
+      const spans = items.map((item) => {
         const content = item.firstElementChild as HTMLElement | null
         return desktop.matches && content
           ? `span ${Math.ceil((content.getBoundingClientRect().height + 16) / 24)}`
           : ''
       })
-      elements.forEach((item, index) => {
-        item.style.gridRowEnd = spans[index] ?? ''
+      items.forEach((item, index) => {
+        const span = spans[index] ?? ''
+        if (item.style.gridRowEnd !== span) item.style.gridRowEnd = span
       })
     }
-    const observer = new ResizeObserver(resize)
-    for (const item of elements)
-      if (item.firstElementChild) observer.observe(item.firstElementChild)
+    const resize = () => resizeItems(elements)
+    const owners = new Map<Element, HTMLLIElement>()
+    const observer = new ResizeObserver((entries) => {
+      resizeItems(
+        entries.flatMap((entry) => {
+          const item = owners.get(entry.target)
+          return item ? [item] : []
+        }),
+      )
+    })
+    for (const item of elements) {
+      if (item.firstElementChild) {
+        owners.set(item.firstElementChild, item)
+        observer.observe(item.firstElementChild)
+      }
+    }
     desktop.addEventListener('change', resize)
     resize()
     return () => {

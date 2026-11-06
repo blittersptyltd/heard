@@ -435,7 +435,8 @@ body {
 }
 .home-presentation .post-grid {
   grid-auto-rows: 8px;
-  grid-auto-flow: dense;
+  /* Preserve reading order: new posts must not backfill earlier gaps. */
+  grid-auto-flow: row;
   gap: 16px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
 }

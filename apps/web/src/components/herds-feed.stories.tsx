@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost, HerdFeedFilter } from '@heard/core'
 import { PostList } from './post-list'
@@ -171,3 +172,28 @@ export const LikedEmptyPhone: Story = {
 }
 /** Trending: what other people are liking and commenting on. */
 export const TrendingPhone: Story = { args: { filter: 'trending' }, globals: phone }
+
+export const IncrementalLoading: Story = {
+  render: function IncrementalFeed() {
+    const [count, setCount] = useState(8)
+    const items = Array.from({ length: count }, (_, index) => ({
+      ...post(
+        `scroll-${index}`,
+        'Test herd',
+        'Alex',
+        'A stable post while more cards arrive. '.repeat(2 + (index % 4) * 3),
+        index,
+        0,
+        0,
+      ),
+    }))
+    return (
+      <main className="p-4">
+        <button className="min-h-11" onClick={() => setCount(32)}>
+          Load more fixture posts
+        </button>
+        <PostList heard={heard} posts={items} roomIds={[]} presentation="home" />
+      </main>
+    )
+  },
+}

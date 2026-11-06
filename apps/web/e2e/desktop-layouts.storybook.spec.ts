@@ -109,3 +109,41 @@ test('photos preload outside the scroll viewport without moving their reserved s
   await expect(page.getByTestId('attachment-image').last()).toBeInViewport()
   await page.screenshot({ path: '/tmp/heard-smooth-photo-scroll.png' })
 })
+
+test('appending feed cards preserves existing positions and chronological placement', async ({
+  page,
+}) => {
+  for (const width of [1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herds-feed--incremental-loading&viewMode=story')
+    const cards = page.getByTestId('post')
+    await expect(cards).toHaveCount(8)
+    await expect(cards.first()).toHaveCSS('grid-row-end', /span/)
+    const positions = () =>
+      cards.evaluateAll((els) =>
+        els.slice(0, 8).map((el) => {
+          const rect = el.getBoundingClientRect()
+          return { x: rect.x, y: rect.y + window.scrollY }
+        }),
+      )
+    const before = await positions()
+    await page.getByRole('button', { name: 'Load more fixture posts' }).click()
+    await expect.poll(() => cards.count()).toBeGreaterThan(8)
+    expect(await positions()).toEqual(before)
+    await expect(page.locator('.post-grid')).toHaveCSS('grid-auto-flow', 'row')
+    const all = await cards.evaluateAll((els) =>
+      els.map((el) => {
+        const rect = el.getBoundingClientRect()
+        return { x: rect.x, y: rect.y }
+      }),
+    )
+    for (let i = 1; i < all.length; i++) {
+      expect(all[i]!.y).toBeGreaterThanOrEqual(all[i - 1]!.y)
+      if (all[i]!.y === all[i - 1]!.y) expect(all[i]!.x).toBeGreaterThan(all[i - 1]!.x)
+    }
+    await page.screenshot({ path: `/tmp/heard-stable-feed-${width}.png` })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(cards.first()).toHaveCSS('grid-row-end', 'auto')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  }
+})
