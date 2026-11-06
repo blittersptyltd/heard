@@ -2977,3 +2977,13 @@ body {
     margin-inline: 0;
   }
 }
+
+/* Keep the utility icons together beside the profile, with full-size hit areas. */
+@media (min-width: 1024px) {
+  .app-nav [data-testid='settings-link'] {
+    margin-left: -0.5rem;
+  }
+  .app-header > .app-header-actions {
+    margin-left: -0.5rem;
+  }
+}

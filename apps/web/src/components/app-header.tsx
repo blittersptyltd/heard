@@ -87,7 +87,7 @@ export function AppHeader({
       </div>
       <nav ref={navigation} aria-label="Main navigation" className="app-nav">
         <Link replace={tabs} href="/home" aria-current={path === '/home' ? 'page' : undefined}>
-          Home
+          People
         </Link>
         <Link
           replace={tabs}
