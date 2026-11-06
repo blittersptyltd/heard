@@ -121,7 +121,13 @@ describe('public discovery search', () => {
     avatarUrl: null,
     roomId: '!public',
     posts: [
-      { eventId: '$cycle', body: 'Cycling in the mountains', ts: 100, images: [], mentions: [] },
+      {
+        eventId: '$cycle',
+        body: 'Cycling in the mountains',
+        ts: 100,
+        images: [{ url: 'mxc://local/photo', mimetype: 'image/jpeg', w: 600, h: 400 }],
+        mentions: [],
+      },
       { eventId: '$other', body: 'A quiet afternoon', ts: 200, images: [], mentions: [] },
     ],
   })
@@ -131,6 +137,7 @@ describe('public discovery search', () => {
       'mountains',
       0,
     )
+    expect(result.posts[0]?.images).toEqual(publicProfile().posts[0]?.images)
     expect(result.entries).toEqual([])
     expect(result.posts.map((p) => p.eventId)).toEqual(['$cycle'])
   })

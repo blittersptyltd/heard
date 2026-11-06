@@ -90,6 +90,21 @@ export const discoveryPost = z.object({
   body: z.string(),
   ts: z.number(),
   matchedText: z.boolean(),
+  images: z
+    .array(
+      z.object({
+        url: mxc,
+        w: z.number().optional(),
+        h: z.number().optional(),
+        mimetype: z.string(),
+      }),
+    )
+    .max(6)
+    .default([]),
+  videos: z
+    .array(z.object({ url: mxc, duration: z.number(), thumbnailUrl: mxc.optional() }))
+    .max(1)
+    .default([]),
 })
 export const discoveryResults = z.object({
   entries: z.array(aiListing),
@@ -138,6 +153,8 @@ export async function searchPublicDiscovery(
                 body: post.body,
                 ts: post.ts,
                 matchedText,
+                images: post.images,
+                videos: post.videos ?? [],
               })
           }
         } catch {

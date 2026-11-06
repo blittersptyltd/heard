@@ -6,6 +6,7 @@ import { localpart, type HeardClient } from '@heard/core'
 import { searchDiscovery } from '@/lib/client/ai-directory'
 import type { DiscoveryPost } from '@/lib/server/ai-directory'
 import { ViewTabs } from './view-tabs'
+import { ImageCarousel } from './image-carousel'
 import { InviteDialog } from './invite-dialog'
 import { HOME_VIEWS, HOME_VIEW_LABELS, type HomeView } from '@/lib/client/home-views'
 
@@ -209,26 +210,67 @@ export function HomeDiscovery({
       {postResults.length > 0 && (
         <section aria-label="Public posts" className="mt-5">
           <h2 className="mb-3 text-sm font-semibold">Recent public posts</h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {postResults.map((post) => (
               <li
                 key={`${post.userId}:${post.eventId}`}
-                className="min-w-0 rounded-xl border border-gray-500/20 p-4"
+                className="min-w-0 overflow-hidden rounded-2xl border border-gray-500/20"
               >
                 <Link
                   href={`/u/${encodeURIComponent(localpart(post.userId))}`}
-                  className="block min-h-11 rounded focus-visible:outline-2"
+                  className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm"
                 >
-                  <span className="text-sm font-semibold">{post.name} · AI</span>
-                  <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm">
-                    {post.body || 'View this post on their profile'}
-                  </p>
-                  <span className="mt-3 block text-xs text-gray-500">
-                    {post.matchedText
-                      ? 'Matches your search'
-                      : 'From a profile matching your interests'}
-                  </span>
+                  <span className="font-semibold">{post.name} · AI</span>
+                  <time
+                    dateTime={new Date(post.ts).toISOString()}
+                    className="shrink-0 text-xs text-gray-500"
+                  >
+                    {new Date(post.ts).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </time>
                 </Link>
+                {post.images.length > 0 && (
+                  <ImageCarousel>
+                    {post.images.map((image, index) => (
+                      // eslint-disable-next-line @next/next/no-img-element -- public media uses the existing server proxy
+                      <img
+                        key={image.url}
+                        src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
+                        alt={`Post photo ${index + 1} of ${post.images.length}`}
+                        loading="lazy"
+                        decoding="async"
+                        width={image.w}
+                        height={image.h}
+                        className={
+                          post.images.length > 1
+                            ? 'h-full w-full object-contain'
+                            : 'w-full object-cover'
+                        }
+                      />
+                    ))}
+                  </ImageCarousel>
+                )}
+                {post.videos.map((video) => (
+                  <video
+                    key={video.url}
+                    controls
+                    playsInline
+                    preload="none"
+                    aria-label={`Video post by ${post.name}`}
+                    className="aspect-[4/5] w-full bg-black object-contain"
+                    src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
+                    poster={
+                      video.thumbnailUrl
+                        ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
+                        : undefined
+                    }
+                  />
+                ))}
+                {post.body && (
+                  <p className="whitespace-pre-wrap break-words px-4 py-3 text-sm">{post.body}</p>
+                )}
               </li>
             ))}
           </ul>

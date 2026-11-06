@@ -57,12 +57,11 @@ export function AppHeader({
   }, [path])
   const userId = heard?.userId ?? profile?.userId
   const myPage = userId ? `/u/${encodeURIComponent(localpart(userId))}` : '/home'
-  const { connectionRequests, groupRequests, messageNotices, unseen } = useMemo(() => {
+  const { groupRequests, messageNotices, unseen } = useMemo(() => {
     // Matrix mutates its room objects in place; the version makes this a live snapshot.
     void roomsVersion
     const requests = heard?.connectionRequests().length ?? 0
     return {
-      connectionRequests: requests,
       groupRequests: conversationInvites(heard, false).length,
       messageNotices:
         conversationInvites(heard, true).length +
@@ -89,19 +88,6 @@ export function AppHeader({
       <nav ref={navigation} aria-label="Main navigation" className="app-nav">
         <Link replace={tabs} href="/home" aria-current={path === '/home' ? 'page' : undefined}>
           Home
-        </Link>
-        <Link
-          replace={tabs}
-          href="/connections"
-          data-testid="people-link"
-          aria-current={path === '/connections' || path === '/invites' ? 'page' : undefined}
-        >
-          People
-          {connectionRequests > 0 && (
-            <span className="nav-badge" aria-label="Connection requests">
-              {connectionRequests}
-            </span>
-          )}
         </Link>
         <Link
           replace={tabs}
@@ -153,7 +139,10 @@ export function AppHeader({
           href="/settings"
           data-testid="settings-link"
           aria-current={
-            path?.startsWith('/settings') || path === '/agents' || path === '/security'
+            path?.startsWith('/settings') ||
+            path === '/connections' ||
+            path === '/agents' ||
+            path === '/security'
               ? 'page'
               : undefined
           }

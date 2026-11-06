@@ -1,8 +1,9 @@
 'use client'
 
+import { ProfileRelationships, RelationshipList } from '@/components/profile-relationships'
 import { InviteDialog } from '@/components/invite-dialog'
 import { useState } from 'react'
-import { localpart } from '@heard/core'
+import { localpart, followedPeople, followPublic, unfollowPublic } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonProfileCard } from '@/components/people-card'
 import { SettingsShell } from '@/components/settings-shell'
@@ -23,11 +24,12 @@ export default function ConnectionsPage() {
   return (
     <SettingsShell
       heard={heard}
-      title="People"
+      title="Connections"
+      active="/connections"
       intro="Connections share their profile feeds with each other. Herds and messages stay separate."
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-gray-500">Your people, in one place.</p>
+        <p className="text-sm text-gray-500">Manage who you follow and share private posts with.</p>
         <button
           type="button"
           onClick={() => setInviteOpen(true)}
@@ -39,6 +41,7 @@ export default function ConnectionsPage() {
       </div>
 
       <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
+      {heard && <ProfileRelationships heard={heard} userId={heard.userId} settings />}
       {notice && (
         <p role="status" className="mt-3 text-sm">
           {notice}
@@ -108,29 +111,43 @@ export default function ConnectionsPage() {
                 Share your link to connect with family and friends.
               </p>
             ) : (
-              <ul data-testid="connections" className="people-grid mt-4">
-                {people.map((p) => (
-                  <PersonProfileCard
-                    key={p.userId}
-                    heard={heard}
-                    userId={p.userId}
-                    displayName={p.displayName}
-                    avatarUrl={p.avatarUrl}
-                    roomId={p.theirProfileRoomId}
-                    href={`/u/${localpart(p.userId)}`}
-                  >
-                    {(!p.theirProfileRoomId || !p.inOurProfile) && heard && (
+              <div data-testid="connections" className="max-w-2xl">
+                <RelationshipList
+                  heard={heard}
+                  people={people.map((person) => ({
+                    userId: person.userId,
+                    name: person.displayName || localpart(person.userId),
+                    avatarUrl: person.avatarUrl ?? null,
+                  }))}
+                  following={new Set(followedPeople(heard.matrix).map((person) => person.userId))}
+                  onFollow={async (id, follow) => {
+                    if (follow) await followPublic(heard.matrix, id)
+                    else await unfollowPublic(heard.matrix, id)
+                  }}
+                  onDisconnect={async (id) => {
+                    await heard.disconnectConnection(id)
+                    setNotice('Disconnected.')
+                  }}
+                />
+                {people
+                  .filter((person) => !person.theirProfileRoomId || !person.inOurProfile)
+                  .map((person) => (
+                    <div
+                      key={person.userId}
+                      className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"
+                    >
+                      <span>
+                        Finish sharing feeds with {person.displayName || localpart(person.userId)}
+                      </span>
                       <button
-                        className="inline-flex min-h-11 items-center justify-center rounded-full border border-gray-300 px-4 py-2 text-sm dark:border-gray-700"
-                        disabled={busy === p.userId}
+                        className="min-h-11 underline"
+                        disabled={busy !== null}
                         onClick={async () => {
-                          setBusy(p.userId)
+                          setBusy(person.userId)
                           try {
-                            await heard.requestConnection(p.userId)
+                            await heard.requestConnection(person.userId)
                             await heard.acceptPendingProfileInvites()
-                            setNotice(
-                              'Feed sharing requested. The other person may need to accept or open heard to finish connecting.',
-                            )
+                            setNotice('Feed sharing requested.')
                           } catch {
                             setNotice('Could not finish connecting. Try again.')
                           } finally {
@@ -140,10 +157,9 @@ export default function ConnectionsPage() {
                       >
                         Share feeds
                       </button>
-                    )}
-                  </PersonProfileCard>
-                ))}
-              </ul>
+                    </div>
+                  ))}
+              </div>
             )}
           </section>
         </>

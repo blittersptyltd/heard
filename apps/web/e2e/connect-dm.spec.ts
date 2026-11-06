@@ -46,7 +46,7 @@ test('two people connect through a share link and exchange an encrypted DM', asy
     await expect(page.getByTestId('posts')).toContainText(body)
   }
 
-  // People owns invitations, and empty states remain usable on a narrow phone.
+  // Connections settings owns invitations, and empty states remain usable on a narrow phone.
   await ann.goto('/connections')
   await expect(ann.getByText('No one is waiting.')).toBeVisible()
   await expect(ann.getByText('Share your link to connect with family and friends.')).toBeVisible()
@@ -257,7 +257,8 @@ test('two people connect through a share link and exchange an encrypted DM', asy
   // Desktop (1440): the avatar links to your profile page; the You panel is phones only.
   await expect(ben.getByTestId('profile-link')).toBeVisible()
   await expect(ben.getByTestId('you-button')).toHaveCount(0)
-  await expect(ben.getByTestId('people-link')).toBeVisible()
+  await expect(ben.getByTestId('people-link')).toHaveCount(0)
+  await expect(ben.getByTestId('settings-link')).toBeVisible()
   await ben.screenshot({ path: '/tmp/heard-home-nav-1440.png' })
 
   await ann.context().close()

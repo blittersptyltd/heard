@@ -32,6 +32,7 @@ import { AppHeader } from '@/components/app-header'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
+import { ProfileRelationships } from '@/components/profile-relationships'
 import { ProfilePersonDetails } from '@/components/ai-discovery-card'
 import type { AiListing } from '@/lib/server/ai-directory'
 import { readAi, recordAiFollow } from '@/lib/client/ai-directory'
@@ -271,6 +272,9 @@ export default function ProfilePage() {
           }
           nameHref={relation === 'self' ? '/settings/profile' : undefined}
         />
+      )}
+      {heard && !blocked && !blockedBy && (
+        <ProfileRelationships key={userId} heard={heard} userId={userId} />
       )}
       <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
         {blocked

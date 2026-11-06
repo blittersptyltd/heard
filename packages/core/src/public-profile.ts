@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   EventType,
   JoinRule,
@@ -203,6 +204,7 @@ export async function followPublic(
     await loadOlder(client, room, 50)
     await rememberUnfollowed(client, userId, false).catch(() => undefined)
   }
+  await refreshPublicFollowing(client, userId, true)
   return room_id
 }
 
@@ -210,9 +212,13 @@ export async function followPublic(
 export async function unfollowPublic(client: MatrixClient, userId: string): Promise<void> {
   await rememberUnfollowed(client, userId, true)
   const room = findPublicProfileRoom(client, userId)
-  if (!room) return
+  if (!room) {
+    await refreshPublicFollowing(client, userId, false)
+    return
+  }
   await client.leave(room.roomId)
   await client.forget(room.roomId).catch(() => undefined)
+  await refreshPublicFollowing(client, userId, false)
 }
 
 /** Failed auto-follows (no public profile, private, unreachable) wait this long before a retry. */
@@ -278,4 +284,160 @@ export async function autoFollowConnections(
     autoFollowRunning.delete(client)
   }
   return followed
+}
+
+/** Public social lists are opt-in; private connections are never included. */
+export const PUBLIC_SOCIAL_EVENT = 'au.heard.public_social'
+const socialContent = z.object({
+  version: z.literal(1),
+  visible: z.boolean(),
+  following: z.array(z.string().regex(/^@[^\s:]+:[^\s]+$/)).max(10000),
+})
+export interface ProfilePerson {
+  userId: string
+  name: string
+  avatarUrl: string | null
+}
+export function followedPeople(client: MatrixClient): ProfilePerson[] {
+  const me = client.getUserId()
+  const optedOut = unfollowedPublic(client)
+  return Array.from(
+    new Map(
+      client.getRooms().flatMap((room) => {
+        const owner = profileOwner(room)
+        if (
+          !owner ||
+          owner === me ||
+          room.getMyMembership() !== 'join' ||
+          !isPublicProfileRoomOf(room, owner) ||
+          optedOut.has(owner) ||
+          client.isUserIgnored(owner)
+        )
+          return []
+        const member = room.getMember(owner)
+        return [
+          [
+            owner,
+            {
+              userId: owner,
+              name: member?.name ?? localpart(owner),
+              avatarUrl: member?.getMxcAvatarUrl() ?? null,
+            },
+          ] as const,
+        ]
+      }),
+    ).values(),
+  )
+}
+
+export async function setPublicSocialLists(client: MatrixClient, visible: boolean): Promise<void> {
+  const roomId = visible
+    ? await ensurePublicProfileRoom(client)
+    : getPublicProfileRoom(client)?.roomId
+  if (!roomId) return
+  await client.sendStateEvent(
+    roomId,
+    PUBLIC_SOCIAL_EVENT as never,
+    {
+      version: 1,
+      visible,
+      following: visible ? followedPeople(client).map((person) => person.userId) : [],
+    } as never,
+    '',
+  )
+}
+
+async function refreshPublicFollowing(
+  client: MatrixClient,
+  userId: string,
+  following: boolean,
+): Promise<void> {
+  const room = getPublicProfileRoom(client)
+  if (!room) return
+  const current = await client.getStateEvent(room.roomId, PUBLIC_SOCIAL_EVENT, '').catch(() => null)
+  const parsed = socialContent.safeParse(current)
+  if (!parsed.success || !parsed.data.visible) return
+  const ids = new Set(parsed.data.following.filter((id) => !client.isUserIgnored(id)))
+  if (following) ids.add(userId)
+  else ids.delete(userId)
+  await client.sendStateEvent(
+    room.roomId,
+    PUBLIC_SOCIAL_EVENT as never,
+    { version: 1, visible: true, following: [...ids] } as never,
+    '',
+  )
+}
+
+/** Reads public membership only, and only exposes other people's lists when opted in. */
+export async function profileSocialLists(
+  client: MatrixClient,
+  userId: string,
+): Promise<{
+  visible: boolean
+  following: ProfilePerson[]
+  followers: ProfilePerson[]
+}> {
+  const self = userId === client.getUserId()
+  let roomId: string
+  try {
+    roomId = (await client.getRoomIdForAlias(publicAliasFor(userId))).room_id
+  } catch (error) {
+    if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
+    return { visible: false, following: self ? followedPeople(client) : [], followers: [] }
+  }
+  let state: Awaited<ReturnType<MatrixClient['roomState']>>
+  try {
+    state = await client.roomState(roomId)
+  } catch (error) {
+    if (!self && (error as { errcode?: string }).errcode === 'M_FORBIDDEN')
+      return { visible: false, following: [], followers: [] }
+    throw error
+  }
+  const group = state.find(
+    (event) => event.type === HEARD_GROUP_EVENT_TYPE && event.state_key === '',
+  )
+  const rule = state.find(
+    (event) => event.type === EventType.RoomJoinRules && event.state_key === '',
+  )
+  const social = state.find(
+    (event) =>
+      event.type === PUBLIC_SOCIAL_EVENT && event.state_key === '' && event.sender === userId,
+  )
+  const parsed = socialContent.safeParse(social?.content)
+  const visible = parsed.success && parsed.data.visible
+  if (
+    group?.sender !== userId ||
+    group?.content?.kind !== 'profile' ||
+    group.content.audience !== 'everyone' ||
+    (!self && (rule?.content?.join_rule !== 'public' || !visible))
+  ) {
+    return { visible: false, following: [], followers: [] }
+  }
+  const members = state.filter(
+    (event) => event.type === EventType.RoomMember && event.content.membership === 'join',
+  )
+  const person = (id: string): ProfilePerson => {
+    const member = members.find((event) => event.state_key === id)
+    return {
+      userId: id,
+      name:
+        typeof member?.content.displayname === 'string'
+          ? member.content.displayname
+          : localpart(id),
+      avatarUrl: typeof member?.content.avatar_url === 'string' ? member.content.avatar_url : null,
+    }
+  }
+  const following = parsed.success ? parsed.data.following : []
+  const ids = Array.isArray(following)
+    ? following.filter((id): id is string => typeof id === 'string' && /^@[^\s:]+:[^\s]+$/.test(id))
+    : []
+  return {
+    visible,
+    following: self
+      ? followedPeople(client)
+      : [...new Set(ids)].filter((id) => id !== userId && !client.isUserIgnored(id)).map(person),
+    followers: members
+      .filter((event) => event.state_key !== userId && !client.isUserIgnored(event.state_key))
+      .map((event) => person(event.state_key)),
+  }
 }

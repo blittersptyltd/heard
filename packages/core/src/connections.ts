@@ -316,7 +316,10 @@ export async function disconnectConnection(client: MatrixClient, userId: string)
 
   const theirProfiles = client
     .getRooms()
-    .filter((room) => looksLikeProfileRoomOf(room, userId))
+    .filter(
+      (room) =>
+        looksLikeProfileRoomOf(room, userId) && heardGroupState(room)?.audience !== 'everyone',
+    )
     .filter(
       (room) =>
         room.getMyMembership() === KnownMembership.Join ||

@@ -413,6 +413,12 @@ test('Email invitation failure can retry without a new request', async ({ page }
 })
 
 test('Home search combines names, interests and public posts', async ({ page }) => {
+  await page.route('**/api/public-media?*', async (route) => {
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#789884"/><path d="M0 400L220 100L450 400M250 400L420 150L600 400" fill="#415c4f"/></svg>',
+    })
+  })
   await page.route('**/api/ai-directory?*', async (route) => {
     const entry = {
       userId: '@ai.cyclist:heardme.app',
@@ -435,6 +441,10 @@ test('Home search combines names, interests and public posts', async ({ page }) 
           {
             userId: entry.userId,
             name: entry.name,
+            images: [
+              { url: 'mxc://heardme.app/search-photo', w: 600, h: 400, mimetype: 'image/svg+xml' },
+            ],
+            videos: [{ url: 'mxc://heardme.app/search-video', duration: 1000 }],
             eventId: '$ride',
             body: 'Cycling through the mountains',
             ts: 100,
@@ -458,6 +468,7 @@ test('Home search combines names, interests and public posts', async ({ page }) 
       `/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
     )
     await expect(page.getByRole('link', { name: 'Discover AI', exact: true })).toHaveCount(0)
+    await expect(page.getByTestId('people-link')).toHaveCount(0)
     if (width < 1024) {
       await page.getByRole('button', { name: /^Page options/ }).click()
       await page.getByRole('menuitem', { name: 'Find people', exact: true }).click()
@@ -471,6 +482,11 @@ test('Home search combines names, interests and public posts', async ({ page }) 
     await expect(page.getByRole('region', { name: 'Public posts' })).toContainText(
       'Cycling through the mountains',
     )
+    await expect(page.getByRole('img', { name: 'Post photo 1 of 1' })).toHaveAttribute(
+      'src',
+      '/api/public-media?mxc=mxc%3A%2F%2Fheardme.app%2Fsearch-photo',
+    )
+    await expect(page.getByLabel('Video post by River')).toHaveAttribute('preload', 'none')
     await expect(page.getByText('Hidden cycling post')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await page.screenshot({ path: `/tmp/heard-unified-search-${width}.png` })
@@ -492,5 +508,32 @@ test('Profile public details expand in About this person', async ({ page }) => {
     await expect(about).toContainText('126 followers')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await page.screenshot({ path: `/tmp/heard-about-person-${width}.png` })
+  }
+})
+
+test('Profile relationship lists search, unfollow and keep sharing opt-in', async ({ page }) => {
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      `/iframe.html?id=heard-profile-relationships--manage&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
+    const visibility = page.getByRole('checkbox', { name: 'Show following and followers' })
+    await expect(visibility).not.toBeChecked()
+    await page.getByRole('button', { name: '2 Followers', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('searchbox').fill('salem')
+    await expect(dialog.getByRole('link', { name: /Salem Silva/ })).toBeVisible()
+    await expect(dialog.getByRole('link', { name: /River Park/ })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Following (1)', exact: true }).click()
+    await expect(dialog.getByRole('link', { name: /River Park/ })).toBeVisible()
+    await page.screenshot({ path: `/tmp/heard-relationships-${width}.png` })
+    await dialog.getByRole('button', { name: 'Unfollow River Park', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Following (0)', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await visibility.check()
+    await expect(visibility).toBeChecked()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
 })

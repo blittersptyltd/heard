@@ -1,6 +1,11 @@
 import { EventType, KnownMembership, type MatrixClient, type MatrixEvent } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf } from './heard-rooms.js'
-import { getPublicProfileRoom, isPublicProfileRoomOf, publicAliasFor } from './public-profile.js'
+import {
+  getPublicProfileRoom,
+  isPublicProfileRoomOf,
+  publicAliasFor,
+  unfollowPublic,
+} from './public-profile.js'
 import { looksLikeProfileRoomOf, profileAliasFor } from './connections.js'
 import { findDm } from './dm.js'
 
@@ -39,6 +44,7 @@ export async function blockUser(client: MatrixClient, userId: string): Promise<v
       await client.forget(room.roomId).catch(() => undefined)
     }
   }
+  await unfollowPublic(client, userId)
 }
 
 export async function unblockUser(client: MatrixClient, userId: string): Promise<void> {

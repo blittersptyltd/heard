@@ -93,3 +93,16 @@ it('public introduction accepts only owner content without private media keys', 
     ).bio,
   ).toBe('')
 })
+
+it('excludes comments and reactions from public post results', () => {
+  const comment = {
+    ...original,
+    event_id: '$comment',
+    type: 'm.room.message',
+    content: { body: 'Reply', 'm.relates_to': { rel_type: 'm.thread', event_id: '$post' } },
+  }
+  const reaction = { ...original, event_id: '$reaction', type: 'm.reaction' }
+  expect(
+    resolvePublicPosts([comment, reaction, original], original.sender).map((post) => post.eventId),
+  ).toEqual(['$post'])
+})

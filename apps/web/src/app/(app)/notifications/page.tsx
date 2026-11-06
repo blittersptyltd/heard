@@ -1,5 +1,6 @@
 'use client'
 
+import { ConnectionRequests } from '@/components/connection-requests'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import {
@@ -159,6 +160,12 @@ export default function NotificationsPage() {
       title="Activity"
       intro="Comments, reactions, mentions and connection requests."
     >
+      {heard && heard.connectionRequests().length > 0 && (
+        <section aria-label="Connection requests">
+          <h2 className="font-semibold">Connection requests</h2>
+          <ConnectionRequests heard={heard} />
+        </section>
+      )}
       {activity.length === 0 ? (
         <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Nothing yet. Connection requests, comments, reactions and mentions land here.
