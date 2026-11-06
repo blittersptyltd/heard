@@ -191,9 +191,6 @@ export function AgentSessionCard({
       </div>
       {session ? (
         <>
-          <p className="text-sm">
-            {session.dedicated ? 'Dedicated to Heard' : 'Shared with Hermes desktop'}
-          </p>
           <p className="break-all text-xs text-muted-foreground">Session: {session.id}</p>
           {session.context ? (
             <div className="space-y-1 text-xs text-muted-foreground">

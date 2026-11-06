@@ -624,10 +624,10 @@ test('reset context requires confirmation and preserves reviewed handover text',
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
   await expect(page.getByText('Context usage not reported')).toBeVisible()
-  await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
+  await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
+  await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await page.getByLabel('Handover summary (optional)').fill('Keep our launch goal.')
   await page.getByLabel('Simulate failure').check()
@@ -635,7 +635,7 @@ test('reset context requires confirmation and preserves reviewed handover text',
   await expect(page.getByRole('alert')).toContainText('Could not reset context')
   await page.getByLabel('Simulate failure').uncheck()
   await page.getByRole('button', { name: 'Confirm reset context' }).click()
-  await expect(page.getByText('Dedicated to Heard')).toBeVisible()
+  await expect(page.getByText('Session: heard-session', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Submitted summary')).toHaveText('Keep our launch goal.')
   await expect(
     page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
@@ -659,7 +659,7 @@ test('reset context can omit handover and fits narrow phone and desktop widths',
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
     await page.getByRole('button', { name: 'Confirm reset context' }).click()
-    await expect(page.getByText('Dedicated to Heard')).toBeVisible()
+    await expect(page.getByText('Session: heard-session', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Submitted summary')).toBeEmpty()
   }
 })
