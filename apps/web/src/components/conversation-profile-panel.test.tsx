@@ -14,6 +14,7 @@ const heard = {
   userId: '@me:localhost',
   matrix: {
     getRooms: () => [],
+    getAccountData: () => undefined,
     getRoom: () => null,
     getProfileInfo: () => new Promise(() => {}),
     getAccessToken: () => 'token',

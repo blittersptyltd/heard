@@ -9,7 +9,6 @@ import {
   ProfileDetailsKeyMissingError,
   loadProfileDetails,
   watchProfileDetailsPointer,
-  watchRoom,
   type HeardClient,
   type ProfileDetails,
 } from '@heard/core'
@@ -78,16 +77,12 @@ export function ProfileAbout({
       }
     }
     void load()
-    const stop = watchRoom(heard.matrix, roomId, () => {
-      void load()
-    })
     const stopPointer = watchProfileDetailsPointer(heard.matrix, roomId, () => {
       void load()
     })
     return () => {
       active = false
       stopPointer()
-      stop()
     }
   }, [heard, roomId, retry])
   // A missing key can still arrive (another device, key backup); try once more, quietly.

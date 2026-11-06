@@ -1,7 +1,8 @@
+import { EventEmitter } from 'node:events'
 import { blockUser } from '../src/safety.js'
 import { disconnectConnection } from '../src/connections.js'
 import { describe, expect, it, vi } from 'vitest'
-import type { MatrixClient } from 'matrix-js-sdk'
+import { RoomStateEvent, type MatrixClient } from 'matrix-js-sdk'
 import {
   followedPeople,
   profileSocialLists,
@@ -28,6 +29,7 @@ function room(owner: string, audience = 'everyone', membership = 'join') {
   }
 }
 function client(visible = false, joinRule = 'public') {
+  const emitter = new EventEmitter()
   const sendStateEvent = vi.fn(async () => ({}))
   const state = [
     {
@@ -52,8 +54,10 @@ function client(visible = false, joinRule = 'public') {
   ]
   return {
     sendStateEvent,
+    emitter,
     state,
     matrix: {
+      on: emitter.on.bind(emitter),
       getUserId: () => ME,
       getAccountData: () => undefined,
       getRooms: () => [
@@ -181,4 +185,32 @@ it('blocking also removes the public follow and its published list entry', async
     { version: 1, visible: true, following: [] },
     '',
   )
+})
+
+it('shares concurrent and repeated list reads and refreshes when membership changes', async () => {
+  const fake = client(true)
+  const readState = vi.spyOn(fake.matrix, 'roomState')
+  await Promise.all([
+    profileSocialLists(fake.matrix, OTHER),
+    profileSocialLists(fake.matrix, OTHER),
+  ])
+  await profileSocialLists(fake.matrix, OTHER)
+  expect(readState).toHaveBeenCalledTimes(1)
+  fake.emitter.emit(RoomStateEvent.Events, { getType: () => 'm.room.member' })
+  await profileSocialLists(fake.matrix, OTHER)
+  expect(readState).toHaveBeenCalledTimes(2)
+})
+it('expires list reads and retries network failures instead of caching them', async () => {
+  const fake = client(true)
+  const readState = vi.spyOn(fake.matrix, 'roomState')
+  readState.mockRejectedValueOnce(new Error('offline'))
+  await expect(profileSocialLists(fake.matrix, OTHER)).rejects.toThrow('offline')
+  await profileSocialLists(fake.matrix, OTHER)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000)
+  try {
+    await profileSocialLists(fake.matrix, OTHER)
+    expect(readState).toHaveBeenCalledTimes(3)
+  } finally {
+    clock.mockRestore()
+  }
 })

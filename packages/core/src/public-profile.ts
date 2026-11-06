@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import {
   EventType,
+  RoomStateEvent,
+  ClientEvent,
   JoinRule,
   KnownMembership,
   Preset,
@@ -204,12 +206,14 @@ export async function followPublic(
     await loadOlder(client, room, 50)
     await rememberUnfollowed(client, userId, false).catch(() => undefined)
   }
+  socialReads.get(client)?.clear()
   await refreshPublicFollowing(client, userId, true)
   return room_id
 }
 
 /** Stop following. Recorded so auto-follow for connections does not follow them again. */
 export async function unfollowPublic(client: MatrixClient, userId: string): Promise<void> {
+  socialReads.get(client)?.clear()
   await rememberUnfollowed(client, userId, true)
   const room = findPublicProfileRoom(client, userId)
   if (!room) {
@@ -331,6 +335,7 @@ export function followedPeople(client: MatrixClient): ProfilePerson[] {
 }
 
 export async function setPublicSocialLists(client: MatrixClient, visible: boolean): Promise<void> {
+  socialReads.get(client)?.clear()
   const roomId = visible
     ? await ensurePublicProfileRoom(client)
     : getPublicProfileRoom(client)?.roomId
@@ -345,6 +350,7 @@ export async function setPublicSocialLists(client: MatrixClient, visible: boolea
     } as never,
     '',
   )
+  socialReads.get(client)?.clear()
 }
 
 async function refreshPublicFollowing(
@@ -366,10 +372,66 @@ async function refreshPublicFollowing(
     { version: 1, visible: true, following: [...ids] } as never,
     '',
   )
+  socialReads.get(client)?.clear()
+}
+
+type SocialLists = { visible: boolean; following: ProfilePerson[]; followers: ProfilePerson[] }
+type SocialRead = { expires: number; work: Promise<SocialLists> }
+const socialReads = new WeakMap<MatrixClient, Map<string, SocialRead>>()
+function socialReadsFor(client: MatrixClient) {
+  let reads = socialReads.get(client)
+  if (!reads) {
+    reads = new Map<string, SocialRead>()
+    socialReads.set(client, reads)
+    const current = reads
+    client.on(RoomStateEvent.Events, (event) => {
+      if (
+        [
+          PUBLIC_SOCIAL_EVENT,
+          HEARD_GROUP_EVENT_TYPE,
+          EventType.RoomJoinRules,
+          EventType.RoomMember,
+        ].includes(event.getType())
+      )
+        current.clear()
+    })
+    client.on(ClientEvent.AccountData, () => current.clear())
+  }
+  return reads
+}
+
+/** Share concurrent/repeated reads; sync changes and local actions invalidate the short-lived copy. */
+export async function profileSocialLists(
+  client: MatrixClient,
+  userId: string,
+): Promise<SocialLists> {
+  const reads = socialReadsFor(client)
+  let entry = reads.get(userId)
+  if (!entry || entry.expires <= Date.now()) {
+    entry = { expires: Date.now() + 30_000, work: readProfileSocialLists(client, userId) }
+    reads.set(userId, entry)
+    if (reads.size > 100) reads.delete(reads.keys().next().value!)
+  }
+  try {
+    const value = await entry.work
+    if (!value.visible && userId !== client.getUserId() && reads.get(userId) === entry)
+      reads.delete(userId)
+    return {
+      ...value,
+      following:
+        userId === client.getUserId()
+          ? followedPeople(client)
+          : value.following.filter((p) => !client.isUserIgnored(p.userId)),
+      followers: value.followers.filter((p) => !client.isUserIgnored(p.userId)),
+    }
+  } catch (error) {
+    if (reads.get(userId) === entry) reads.delete(userId)
+    throw error
+  }
 }
 
 /** Reads public membership only, and only exposes other people's lists when opted in. */
-export async function profileSocialLists(
+async function readProfileSocialLists(
   client: MatrixClient,
   userId: string,
 ): Promise<{
@@ -416,8 +478,9 @@ export async function profileSocialLists(
   const members = state.filter(
     (event) => event.type === EventType.RoomMember && event.content.membership === 'join',
   )
+  const membersById = new Map(members.map((event) => [event.state_key, event]))
   const person = (id: string): ProfilePerson => {
-    const member = members.find((event) => event.state_key === id)
+    const member = membersById.get(id)
     return {
       userId: id,
       name:

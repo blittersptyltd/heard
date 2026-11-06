@@ -7,14 +7,20 @@ export interface OwnProfile {
 }
 
 let cached: OwnProfile | null = null
+let revision = 0
+let pending = new WeakMap<HeardClient, Promise<OwnProfile>>()
 
 /** Remember what this tab just saved, so screens do not re-read a stale server copy. */
 export function rememberOwnProfile(profile: OwnProfile): void {
+  revision++
+  pending = new WeakMap()
   cached = profile
 }
 
 /** Drop the in-tab copy so the next load reads the server. */
 export function forgetOwnProfile(): void {
+  revision++
+  pending = new WeakMap()
   cached = null
 }
 
@@ -23,19 +29,32 @@ export async function loadOwnProfile(
   { fresh = false } = {},
 ): Promise<OwnProfile> {
   if (cached && cached.userId === heard.userId && !fresh) return cached
-  try {
-    const info = await heard.matrix.getProfileInfo(heard.userId)
-    cached = {
-      userId: heard.userId,
-      displayName: info?.displayname ?? null,
-      avatarUrl: info?.avatar_url || null,
+  const existing = pending.get(heard)
+  if (existing) return existing
+  const started = revision
+  async function read(): Promise<OwnProfile> {
+    try {
+      const info = await heard.matrix.getProfileInfo(heard.userId)
+      const value = {
+        userId: heard.userId,
+        displayName: info?.displayname ?? null,
+        avatarUrl: info?.avatar_url || null,
+      }
+      // A save or logout while this request was running wins over the old response.
+      if (started === revision) cached = value
+      return cached?.userId === heard.userId ? cached : value
+    } catch {
+      // Do not cache a failed first read: the next open should retry.
+      if (cached?.userId === heard.userId) return cached
+      return { userId: heard.userId, displayName: null, avatarUrl: null }
     }
-    return cached
-  } catch {
-    // A failed refresh must not wipe a photo this tab already has.
-    if (cached && cached.userId === heard.userId) return cached
-    cached = { userId: heard.userId, displayName: null, avatarUrl: null }
-    return cached
+  }
+  const work = read()
+  pending.set(heard, work)
+  try {
+    return await work
+  } finally {
+    if (pending.get(heard) === work) pending.delete(heard)
   }
 }
 

@@ -54,3 +54,32 @@ describe('loadOwnProfile', () => {
     })
   })
 })
+
+it('shares concurrent own-profile loads', async () => {
+  const getProfileInfo = vi.fn(async () => ({ displayname: 'Brad' }))
+  const heard = { userId: USER, matrix: { getProfileInfo } } as never
+  await Promise.all([loadOwnProfile(heard), loadOwnProfile(heard), loadOwnProfile(heard)])
+  expect(getProfileInfo).toHaveBeenCalledTimes(1)
+})
+it('does not let an older request overwrite a freshly saved profile', async () => {
+  let finish!: (value: { displayname: string }) => void
+  const response = new Promise<{ displayname: string }>((resolve) => {
+    finish = resolve
+  })
+  const heard = { userId: USER, matrix: { getProfileInfo: () => response } } as never
+  const loading = loadOwnProfile(heard)
+  rememberOwnProfile({ userId: USER, displayName: 'New name', avatarUrl: null })
+  finish({ displayname: 'Old name' })
+  expect((await loading).displayName).toBe('New name')
+  expect((await loadOwnProfile(heard)).displayName).toBe('New name')
+})
+it('retries a failed first load', async () => {
+  const getProfileInfo = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ displayname: 'Brad' })
+  const heard = { userId: USER, matrix: { getProfileInfo } } as never
+  await loadOwnProfile(heard)
+  expect((await loadOwnProfile(heard)).displayName).toBe('Brad')
+  expect(getProfileInfo).toHaveBeenCalledTimes(2)
+})

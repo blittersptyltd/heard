@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { RoomStateEvent, type MatrixClient, type MatrixEvent } from 'matrix-js-sdk'
+import {
+  RoomStateEvent,
+  RoomEvent,
+  MatrixEventEvent,
+  type MatrixClient,
+  type MatrixEvent,
+} from 'matrix-js-sdk'
 import { agentMarkOf } from './agents.js'
 import { profileOwner } from './connections.js'
 import { heardGroupState } from './heard-rooms.js'
@@ -9,6 +15,51 @@ import { profileVideoSchema } from './posts.js'
 export const PROFILE_DETAILS_EVENT = 'au.heard.profile_details'
 export const PROFILE_DETAILS_POINTER = 'au.heard.profile_details_pointer'
 const recoveryRequests = new WeakMap<MatrixClient, Map<string, number>>()
+// Device/session scoped; never persist decrypted introductions or share them across clients.
+type DetailsRead = { id: string; expires: number; work: Promise<MatrixEvent> }
+const detailsReads = new WeakMap<MatrixClient, Map<string, DetailsRead>>()
+function readsFor(client: MatrixClient): Map<string, DetailsRead> {
+  let reads = detailsReads.get(client)
+  if (!reads) {
+    reads = new Map()
+    detailsReads.set(client, reads)
+    const current = reads
+    client.on(RoomEvent.Redaction, (event, room) => {
+      current.delete(room?.roomId ?? event.getRoomId() ?? '')
+    })
+    client.on(RoomStateEvent.Events, (event) => {
+      if (event.getType() === PROFILE_DETAILS_POINTER) current.delete(event.getRoomId() ?? '')
+    })
+  }
+  return reads
+}
+
+async function introductionEvent(client: MatrixClient, roomId: string, id: string, fresh: boolean) {
+  const reads = readsFor(client)
+  const previous = reads.get(roomId)
+  if (!fresh && previous?.id === id && previous.expires > Date.now()) return previous.work
+  async function read() {
+    const event = client.getEventMapper()({
+      ...(await client.fetchRoomEvent(roomId, id)),
+      room_id: roomId,
+    })
+    await client.decryptEventIfNeeded(event)
+    return event
+  }
+  const entry = { id, expires: Date.now() + 60_000, work: read() }
+  reads.set(roomId, entry)
+  // Bound memory even when someone browses many profiles in one tab.
+  if (reads.size > 100) reads.delete(reads.keys().next().value!)
+  try {
+    const event = await entry.work
+    if (event.isDecryptionFailure() && reads.get(roomId) === entry) reads.delete(roomId)
+    return event
+  } catch (error) {
+    if (reads.get(roomId) === entry) reads.delete(roomId)
+    throw error
+  }
+}
+
 export const profileDetailsSchema = z
   .object({
     version: z.literal(1),
@@ -121,11 +172,7 @@ export async function loadProfileDetails(
   if (!pointer || pointer.getSender() !== profileOwner(room)) return EMPTY_PROFILE_DETAILS
   const id = z.string().startsWith('$').safeParse(pointer.getContent()?.event_id)
   if (!id.success) return EMPTY_PROFILE_DETAILS
-  const event = client.getEventMapper()({
-    ...(await client.fetchRoomEvent(roomId, id.data)),
-    room_id: roomId,
-  })
-  await client.decryptEventIfNeeded(event)
+  const event = await introductionEvent(client, roomId, id.data, !!options.fresh)
   if (event.isDecryptionFailure()) {
     // An agent can re-encrypt its current introduction for its manager's new devices.
     // The request contains no biography or keys and is never a model/chat message.
@@ -164,7 +211,11 @@ export async function loadProfileDetails(
     }
     throw new ProfileDetailsKeyMissingError()
   }
-  if (event.getType() !== PROFILE_DETAILS_EVENT || event.getSender() !== profileOwner(room))
+  if (
+    event.isRedacted() ||
+    event.getType() !== PROFILE_DETAILS_EVENT ||
+    event.getSender() !== profileOwner(room)
+  )
     return EMPTY_PROFILE_DETAILS
   if (room.hasEncryptionStateEvent() && !event.isEncrypted()) return EMPTY_PROFILE_DETAILS
   const details = profileDetailsSchema.parse(event.getContent())
@@ -181,8 +232,22 @@ export function watchProfileDetailsPointer(
   const onPointer = (event: MatrixEvent) => {
     if (event.getRoomId() === roomId && event.getType() === PROFILE_DETAILS_POINTER) onChange()
   }
+  const onDetails = (event: MatrixEvent) => {
+    if (event.getRoomId() !== roomId) return
+    const id = client
+      .getRoom(roomId)
+      ?.currentState.getStateEvents(PROFILE_DETAILS_POINTER, '')
+      ?.getContent()?.event_id
+    if (event.getId() === id || event.getAssociatedId() === id) onChange()
+  }
   client.on(RoomStateEvent.Events, onPointer)
+  client.on(RoomEvent.Timeline, onDetails)
+  client.on(MatrixEventEvent.Decrypted, onDetails)
+  client.on(RoomEvent.Redaction, onDetails)
   return () => {
     client.off(RoomStateEvent.Events, onPointer)
+    client.off(RoomEvent.Timeline, onDetails)
+    client.off(MatrixEventEvent.Decrypted, onDetails)
+    client.off(RoomEvent.Redaction, onDetails)
   }
 }

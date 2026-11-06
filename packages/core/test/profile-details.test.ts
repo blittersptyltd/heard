@@ -1,5 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { RoomStateEvent, type MatrixClient } from 'matrix-js-sdk'
+import {
+  RoomStateEvent,
+  RoomEvent,
+  MatrixEvent,
+  MatrixEventEvent,
+  type MatrixClient,
+} from 'matrix-js-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import {
   EMPTY_PROFILE_DETAILS,
@@ -39,7 +45,9 @@ function encryptedProfile(manager = '@owner:test') {
     }),
   }
   const event = { isDecryptionFailure: () => true }
+  const emitter = new EventEmitter()
   const client = {
+    on: emitter.on.bind(emitter),
     getRoom: () => room,
     getRooms: () => [room],
     getUserId: () => '@owner:test',
@@ -87,5 +95,108 @@ it('refreshes on the current profile pointer, not unrelated state, and unsubscri
   expect(changed).toHaveBeenCalledTimes(1)
   stop()
   emit('!profile:test', 'au.heard.profile_details_pointer')
+  expect(changed).toHaveBeenCalledTimes(1)
+})
+
+function readableProfile() {
+  const emitter = new EventEmitter()
+  let pointer = '$first'
+  let failed = false
+  let redacted = false
+  const room = {
+    roomId: '!profile:test',
+    currentState: {
+      getStateEvents: (type: string) =>
+        new MatrixEvent({
+          type,
+          sender: '@owner:test',
+          content: type === 'au.heard.group' ? { kind: 'profile' } : { event_id: pointer },
+        }),
+    },
+    hasEncryptionStateEvent: () => false,
+  }
+  const fetchRoomEvent = vi.fn(async (_room: string, id: string) => ({
+    type: 'au.heard.profile_details',
+    sender: '@owner:test',
+    event_id: id,
+    content: redacted ? {} : { version: 1, bio: id, intro: null },
+    ...(redacted ? { unsigned: { redacted_because: {} } } : {}),
+  }))
+  const client = Object.assign(emitter, {
+    getRoom: () => room,
+    getRooms: () => [],
+    getUserId: () => '@reader:test',
+    getEventMapper: () => (raw: ConstructorParameters<typeof MatrixEvent>[0]) => {
+      const event = new MatrixEvent(raw)
+      event.isDecryptionFailure = () => failed
+      return event
+    },
+    fetchRoomEvent,
+    decryptEventIfNeeded: vi.fn(async () => undefined),
+  }) as unknown as MatrixClient
+  return {
+    client,
+    emitter,
+    room,
+    fetchRoomEvent,
+    setPointer: (value: string) => {
+      pointer = value
+    },
+    fail: (value: boolean) => {
+      failed = value
+    },
+    redact: () => {
+      redacted = true
+    },
+  }
+}
+it('shares concurrent introduction reads and reuses a repeated open, isolated per client', async () => {
+  const a = readableProfile()
+  const read = () => loadProfileDetails(a.client, a.room.roomId)
+  const values = await Promise.all([read(), read(), read()])
+  expect(values.every((value) => value.bio === '$first')).toBe(true)
+  await read()
+  expect(a.fetchRoomEvent).toHaveBeenCalledTimes(1)
+  expect(a.client.decryptEventIfNeeded).toHaveBeenCalledTimes(1)
+  const b = readableProfile()
+  await loadProfileDetails(b.client, b.room.roomId)
+  expect(b.fetchRoomEvent).toHaveBeenCalledTimes(1)
+  a.setPointer('$second')
+  expect((await read()).bio).toBe('$second')
+  expect(a.fetchRoomEvent).toHaveBeenCalledTimes(2)
+})
+it('does not retain missing keys and invalidates a redacted introduction', async () => {
+  const a = readableProfile()
+  a.fail(true)
+  await expect(loadProfileDetails(a.client, a.room.roomId)).rejects.toBeInstanceOf(
+    ProfileDetailsKeyMissingError,
+  )
+  a.fail(false)
+  expect((await loadProfileDetails(a.client, a.room.roomId)).bio).toBe('$first')
+  a.redact()
+  a.emitter.emit(RoomEvent.Redaction, new MatrixEvent({ room_id: a.room.roomId }), a.room)
+  expect(await loadProfileDetails(a.client, a.room.roomId)).toEqual(EMPTY_PROFILE_DETAILS)
+  expect(a.fetchRoomEvent).toHaveBeenCalledTimes(3)
+})
+it('only refreshes for the introduction decryption/redaction and removes listeners', () => {
+  const a = readableProfile()
+  const changed = vi.fn()
+  const stop = watchProfileDetailsPointer(a.client, a.room.roomId, changed)
+  a.emitter.emit(
+    MatrixEventEvent.Decrypted,
+    new MatrixEvent({ room_id: a.room.roomId, event_id: '$chat' }),
+  )
+  a.emitter.emit(RoomEvent.Timeline, new MatrixEvent({ room_id: a.room.roomId, event_id: '$chat' }))
+  expect(changed).not.toHaveBeenCalled()
+  a.emitter.emit(
+    MatrixEventEvent.Decrypted,
+    new MatrixEvent({ room_id: a.room.roomId, event_id: '$first' }),
+  )
+  expect(changed).toHaveBeenCalledTimes(1)
+  stop()
+  a.emitter.emit(
+    MatrixEventEvent.Decrypted,
+    new MatrixEvent({ room_id: a.room.roomId, event_id: '$first' }),
+  )
   expect(changed).toHaveBeenCalledTimes(1)
 })

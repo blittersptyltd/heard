@@ -170,7 +170,7 @@ export function ProfileRelationships({
     return () => {
       active = false
     }
-  }, [heard, userId, refresh, tab])
+  }, [heard, userId, refresh])
   useEffect(() => {
     if (tab && !dialog.current?.open) dialog.current?.showModal()
     if (!tab && dialog.current?.open) dialog.current.close()
@@ -213,7 +213,10 @@ export function ProfileRelationships({
             key={item}
             type="button"
             className="min-h-11 text-sm"
-            onClick={() => setTab(item)}
+            onClick={() => {
+              setTab(item)
+              setRefresh((value) => value + 1)
+            }}
           >
             <strong>{item === 'Followers' && !social ? '—' : lists[item].length}</strong> {item}
           </button>

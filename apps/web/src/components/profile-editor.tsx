@@ -48,11 +48,13 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
       async function load() {
         try {
           const id = await heard.ensureProfileRoom()
-          const value = await loadProfileDetails(heard.matrix, id, { fresh: true })
           const publicRoom = getPublicProfileRoom(heard.matrix)
-          const publicValue = publicRoom
-            ? await loadProfileDetails(heard.matrix, publicRoom.roomId, { fresh: true })
-            : EMPTY_PROFILE_DETAILS
+          const [value, publicValue] = await Promise.all([
+            loadProfileDetails(heard.matrix, id, { fresh: true }),
+            publicRoom
+              ? loadProfileDetails(heard.matrix, publicRoom.roomId, { fresh: true })
+              : EMPTY_PROFILE_DETAILS,
+          ])
           if (!active) return
           setBio(value.bio)
           setIntro(value.intro)
