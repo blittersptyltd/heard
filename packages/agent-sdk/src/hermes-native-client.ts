@@ -69,7 +69,15 @@ export const nativeConfigSchema = z.object({
 type NativeConfig = z.infer<typeof nativeConfigSchema>
 type NativeRequest = {
   operation:
-    'probe' | 'session' | 'submit' | 'status' | 'image' | 'controls' | 'command' | 'approve'
+    | 'fresh'
+    | 'probe'
+    | 'session'
+    | 'submit'
+    | 'status'
+    | 'image'
+    | 'controls'
+    | 'command'
+    | 'approve'
   session?: string
   text?: string
   key?: string
@@ -156,6 +164,18 @@ async def run():
                 if op == 'session':
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
+                if op == 'fresh':
+                    info = await client.rpc('session.info', session_id=request['session'])
+                    description = await client.rpc('runtime.describe')
+                    accepted = set(description.get('session_create', {}).get('parameters', []))
+                    if 'local-cli-create-v1' not in description.get('capabilities', []):
+                        raise ValueError('unsupported_command')
+                    launch = {k: v for k, v in (info.get('launch_request') or {}).items()
+                              if k in accepted and k not in {'request_id', 'title', 'messages', 'images', 'attachments', 'history', 'seed'}}
+                    if info.get('cwd') and 'cwd' in accepted:
+                        launch['cwd'] = info['cwd']
+                    snapshot = await client.rpc('session.create', request_id=request['key'], **launch)
+                    return {'id': snapshot['stored_session_id']}
                 await attach(request['session'])
                 if op == 'controls':
                     catalog = await client.rpc('commands.catalog', session_id=request['session'])
@@ -173,7 +193,12 @@ async def run():
                         approvals.append({'id': p['prompt_id'], 'generation': p['execution_generation'],
                             'description': detail[:1000] + ('\nOpen Hermes to review the complete request.' if full_review else ''),
                             'choices': [] if full_review else [c for c in p.get('choices', []) if c in ('once', 'deny')]})
-                    return {'catalog': command_catalog, 'approvals': approvals}
+                    info = await client.rpc('session.info', session_id=request['session'])
+                    description = await client.rpc('runtime.describe')
+                    session = {'id': request['session'], 'canStartFresh': 'local-cli-create-v1' in description.get('capabilities', [])}
+                    if isinstance(info.get('model'), str):
+                        session['model'] = info['model'][:200]
+                    return {'catalog': command_catalog, 'approvals': approvals, 'session': session}
                 if op == 'command':
                     result = await client.rpc('command.dispatch', session_id=request['session'], name=request['name'], arg=request['arg'])
                     return {k: v for k, v in result.items() if k in ('type', 'output', 'message', 'target') and v is not None}
@@ -363,11 +388,21 @@ export class HermesNativeClient implements HermesTransport {
       ...(result.output && status === 'completed' ? { output: result.output } : {}),
     }
   }
+  async createSession(session: string, requestId: string) {
+    return z
+      .object({ id: z.string().min(1).max(500) })
+      .parse(await this.rpc({ operation: 'fresh', session, key: requestId })).id
+  }
   async controls(session: string) {
     const result = z
-      .object({ catalog: commandCatalogSchema, approvals: z.unknown() })
+      .object({
+        catalog: commandCatalogSchema,
+        approvals: z.unknown(),
+        session: hermesControlsSchema.shape.session,
+      })
       .parse(await this.rpc({ operation: 'controls', session }))
     return hermesControlsSchema.parse({
+      session: result.session,
       commands: supportedBotCommands(result.catalog),
       approvals: result.approvals,
     })

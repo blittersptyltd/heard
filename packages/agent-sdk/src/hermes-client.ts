@@ -47,6 +47,14 @@ export const MAX_CONTROL_IMAGES = 4
 export const MAX_CONTROL_IMAGE_BYTES = 5 * 1024 * 1024
 export class ControlMediaError extends Error {}
 export const hermesControlsSchema = z.object({
+  session: z
+    .object({
+      id: z.string().min(1).max(500),
+      model: z.string().max(200).optional(),
+      dedicated: z.boolean().default(false),
+      canStartFresh: z.boolean(),
+    })
+    .optional(),
   commands: z
     .array(
       z.object({
@@ -75,6 +83,8 @@ export const hermesCommandResultSchema = z.object({
 })
 export type HermesCommandResult = z.infer<typeof hermesCommandResultSchema>
 export interface HermesTransport {
+  createSession?(session: string, requestId: string): Promise<string>
+
   controls?(session: string): Promise<HermesControls>
   command?(session: string, name: string, arg: string): Promise<HermesCommandResult>
   approve?(session: string, id: string, generation: number, choice: 'once' | 'deny'): Promise<void>

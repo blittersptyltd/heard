@@ -7,6 +7,7 @@ import type { ControlConfig, ControlMessage, ControlRoom } from './hermes-contro
 type CommandJob = {
   message: ControlMessage
   state: 'queued' | 'started' | 'finished'
+  sessionId?: string
   output?: string
   prompt?: string
 }
@@ -22,10 +23,12 @@ export class HermesCommands {
     private publish: (controls: HermesControls) => Promise<void>,
     private enqueue: (message: ControlMessage) => void,
     private now = Date.now,
+    private currentSession = () => config.sessionId,
   ) {
     this.prefix = `hermes_commands:${createHash('sha256').update(JSON.stringify(config)).digest('hex')}:`
   }
   accept(message: ControlMessage): boolean {
+    if (message.sessionAction !== undefined) return false
     if (message.approval === undefined && !message.body.trimStart().startsWith('/')) return false
     if (
       message.roomId !== this.config.roomId ||
@@ -37,7 +40,11 @@ export class HermesCommands {
     const key = this.prefix + createHash('sha256').update(message.eventId).digest('hex')
     if (this.store.get(key)) return true
     this.store.transaction(() => {
-      this.store.set(key, { message, state: 'queued' } satisfies CommandJob)
+      this.store.set(key, {
+        message,
+        state: 'queued',
+        sessionId: this.currentSession(),
+      } satisfies CommandJob)
       this.store.set(this.prefix + 'queue', [
         ...(this.store.get<string[]>(this.prefix + 'queue') ?? []),
         key,
@@ -57,7 +64,7 @@ export class HermesCommands {
       this.nextRefresh = this.now() + 15_000
       if (this.hermes.controls) {
         const controls = hermesControlsSchema.parse(
-          await this.hermes.controls(this.config.sessionId),
+          await this.hermes.controls(this.currentSession()),
         )
         if (await this.room.authorised()) await this.publish(controls)
       }
@@ -72,6 +79,7 @@ export class HermesCommands {
     if (job.state === 'queued') {
       const action = z
         .object({
+          sessionId: z.string().min(1).max(500).optional(),
           id: z.string().min(1).max(200),
           generation: z.number().int().nonnegative(),
           choice: z.enum(['once', 'deny']),
@@ -87,7 +95,14 @@ export class HermesCommands {
       job.state = 'started'
       this.store.set(key, job) // Claim before any native mutation; no blind replay after restart.
       try {
-        if (job.message.imageCount || job.message.unsupportedMedia) {
+        if (
+          (job.sessionId && job.sessionId !== this.currentSession()) ||
+          (action.success &&
+            action.data.sessionId &&
+            action.data.sessionId !== this.currentSession())
+        ) {
+          job.output = 'The session changed. Use the controls on the current session.'
+        } else if (job.message.imageCount || job.message.unsupportedMedia) {
           job.output = 'Send slash commands without attachments.'
         } else if (!parts || !this.hermes.command || !this.hermes.controls) {
           job.output = 'Slash commands are unavailable on this connector.'
@@ -95,7 +110,7 @@ export class HermesCommands {
           const name = parts[1]!
           const arg = parts[2] ?? ''
           const controls = hermesControlsSchema.parse(
-            await this.hermes.controls(this.config.sessionId),
+            await this.hermes.controls(this.currentSession()),
           )
           if (!(await this.room.authorised())) return
           if (name === 'approve' || name === 'deny' || name === 'always' || name === 'cancel') {
@@ -113,7 +128,7 @@ export class HermesCommands {
                 'Use the buttons on the current approval request. This command did not approve or cancel anything.'
             } else {
               await this.hermes.approve(
-                this.config.sessionId,
+                this.currentSession(),
                 pending.id,
                 pending.generation,
                 match[3] as 'once' | 'deny',
@@ -124,7 +139,7 @@ export class HermesCommands {
             job.output = `/${name} is not supported by this connected Hermes bot. It was not sent to the model.`
             if (name === 'reload-mcp') job.output += ' Manage MCP connections in Hermes.'
           } else {
-            const result = await this.hermes.command(this.config.sessionId, name, arg)
+            const result = await this.hermes.command(this.currentSession(), name, arg)
             if (result.type === 'send' || result.type === 'skill') {
               if (!result.message) throw new Error('invalid_directive')
               job.prompt = result.message

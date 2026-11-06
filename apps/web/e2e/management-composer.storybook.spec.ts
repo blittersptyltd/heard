@@ -595,3 +595,47 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
     )
   }
 })
+
+test('fresh session requires confirmation and preserves reviewed handover text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
+  await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
+  await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByText('Shared with Hermes desktop')).toBeVisible()
+  await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+  await page.getByLabel('Handover summary (optional)').fill('Keep our launch goal.')
+  await page.getByLabel('Simulate failure').check()
+  await page.getByRole('button', { name: 'Confirm start fresh' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not request')
+  await page.getByLabel('Simulate failure').uncheck()
+  await page.getByRole('button', { name: 'Confirm start fresh' }).click()
+  await expect(page.getByText('Dedicated to Heard')).toBeVisible()
+  await expect(page.getByLabel('Submitted summary')).toHaveText('Keep our launch goal.')
+  await expect(
+    page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
+  ).toContainText('Fresh session ready')
+  await page.screenshot({ path: '/tmp/heard-fresh-session.png' })
+})
+
+test('fresh session can omit handover and fits narrow phone and desktop widths', async ({
+  page,
+}) => {
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
+    await page.getByRole('button', { name: 'Start fresh', exact: true }).click()
+    await expect(page.getByLabel('Handover summary (optional)')).toHaveValue('')
+    await expect(
+      page.getByText('old messages and images will not be copied', { exact: false }),
+    ).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    await page.getByRole('button', { name: 'Confirm start fresh' }).click()
+    await expect(page.getByText('Dedicated to Heard')).toBeVisible()
+    await expect(page.getByLabel('Submitted summary')).toBeEmpty()
+  }
+})

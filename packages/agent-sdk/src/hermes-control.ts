@@ -29,6 +29,7 @@ export interface ControlMessage {
   body: string
   ts: number
   imageCount?: number
+  sessionAction?: unknown
   approval?: unknown
   unsupportedMedia?: boolean
 }
@@ -53,7 +54,15 @@ export interface ControlRoom {
   authorised(): Promise<boolean>
   send(text: string, actionId: string): Promise<unknown>
 }
+export const freshSessionSchema = z.object({
+  expectedSession: z.string().min(1).max(500),
+  summary: z.string().trim().max(4000).default(''),
+})
+
 type Job = {
+  sessionAction?: unknown
+  sessionCreated?: boolean
+  sessionId?: string
   id: string
   ts: number
   body: string
@@ -94,6 +103,9 @@ export class HermesControl {
     store.set('hermes_control_binding', binding)
     this.prefix = `hermes_control:${binding}:`
   }
+  get sessionId() {
+    return this.store.get<string>(this.prefix + 'session') ?? this.config.sessionId
+  }
   accept(message: ControlMessage) {
     if (
       message.roomId !== this.config.roomId ||
@@ -116,6 +128,7 @@ export class HermesControl {
           : message.body,
         sourceEventId: message.eventId,
         state: 'queued',
+        sessionAction: message.sessionAction,
         imageCount: message.imageCount,
         unsupportedMedia: message.unsupportedMedia,
       } satisfies Job)
@@ -164,7 +177,49 @@ export class HermesControl {
         await this.feedback(job, 'uncertain')
         return
       }
+      if (job.sessionAction !== undefined && !job.sessionCreated && job.state === 'queued') {
+        const action = freshSessionSchema.safeParse(job.sessionAction)
+        if (
+          !action.success ||
+          job.imageCount ||
+          job.unsupportedMedia ||
+          !this.hermes.createSession
+        ) {
+          job.output = 'A fresh session is unavailable. Your current session is unchanged.'
+          job.state = 'finished'
+        } else if (action.data.expectedSession !== this.sessionId) {
+          job.output = 'The session has already changed. Reopen the agent profile to start fresh.'
+          job.state = 'finished'
+        } else {
+          job.firstAttempt ??= this.now()
+          if (this.now() - job.firstAttempt >= RETRY_WINDOW) {
+            job.state = 'held'
+            this.save(job)
+            return
+          }
+          this.save(job)
+          const session = await this.hermes.createSession(this.sessionId, `heard-fresh-${job.id}`)
+          if (!session || session === this.sessionId)
+            throw new Error('Fresh session was not created')
+          job.sessionCreated = true
+          job.sessionId = session
+          job.body = action.data.summary
+          job.sessionAction = undefined
+          job.firstAttempt = undefined
+          if (!job.body) {
+            job.output = 'Started a fresh Hermes session. Your Heard history is unchanged.'
+            job.state = 'finished'
+          }
+          this.store.transaction(() => {
+            this.store.set(this.prefix + 'session', session)
+            this.save(job)
+          })
+        }
+        this.save(job)
+      }
       if (job.state === 'queued' || job.state === 'submitting') {
+        job.sessionId ??= this.sessionId
+        this.save(job)
         await this.feedback(job, 'received')
         if (job.firstAttempt !== undefined && this.now() - job.firstAttempt >= RETRY_WINDOW) {
           job.state = 'held'
@@ -177,7 +232,10 @@ export class HermesControl {
         }
         // Recheck the actual capability before any retry, including after a gateway restart.
         await this.hermes.probe()
-        if ((await this.hermes.botSession()) !== this.config.sessionId)
+        if (
+          job.sessionId === this.config.sessionId &&
+          (await this.hermes.botSession()) !== this.config.sessionId
+        )
           throw new Error('Hermes Bot Chat changed. Relink explicitly before sending.')
         try {
           if (
@@ -203,7 +261,7 @@ export class HermesControl {
               const image = await this.room.readImage(job.sourceEventId, index)
               if (!(await this.room.authorised())) return
               job.images.push(
-                await this.hermes.stageImage(this.config.sessionId, image.bytes, image.mimetype),
+                await this.hermes.stageImage(job.sessionId!, image.bytes, image.mimetype),
               )
               this.save(job) // Persist native paths before admission; retries keep the same fingerprint.
             }
@@ -224,7 +282,7 @@ export class HermesControl {
           job.state = 'submitting'
           this.save(job) // durable before the network: same idempotency key on uncertain delivery
           const run = await this.hermes.submit(
-            this.config.sessionId,
+            job.sessionId!,
             job.body,
             `heard-${job.id}`,
             job.images,

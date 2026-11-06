@@ -5,6 +5,14 @@ import type { Room, MatrixClient } from 'matrix-js-sdk'
 export const managementControlsSchema = z.object({
   version: z.literal(1),
   expiresAt: z.number().int().positive(),
+  session: z
+    .object({
+      id: z.string().min(1).max(500),
+      model: z.string().max(200).optional(),
+      dedicated: z.boolean().default(false),
+      canStartFresh: z.boolean(),
+    })
+    .optional(),
   commands: z
     .array(
       z.object({
@@ -61,6 +69,7 @@ export function managementControls(
 }
 
 export const managementApprovalSchema = z.object({
+  sessionId: z.string().min(1).max(500).optional(),
   id: z.string().min(1).max(200),
   generation: z.number().int().nonnegative(),
   choice: z.enum(['once', 'deny']),
@@ -73,14 +82,13 @@ export async function sendManagementApproval(
   const action = managementApprovalSchema.parse(input)
   const room = client.getRoom(roomId)
   const owner = client.getUserId()
-  const pending =
+  const controls =
     room && owner
-      ? managementControls(
-          room,
-          owner,
-          Date.now(),
-          managementChannel(client, room, owner),
-        )?.approvals.find(
+      ? managementControls(room, owner, Date.now(), managementChannel(client, room, owner))
+      : null
+  const pending =
+    !action.sessionId || controls?.session?.id === action.sessionId
+      ? controls?.approvals.find(
           (p) =>
             p.id === action.id &&
             p.generation === action.generation &&
@@ -92,5 +100,34 @@ export async function sendManagementApproval(
     msgtype: 'm.text',
     body: action.choice === 'once' ? 'Approve once' : 'Decline',
     'au.heard.approval': action,
+  } as never)
+}
+
+export async function startManagementSession(
+  client: MatrixClient,
+  roomId: string,
+  expectedSession: string,
+  summary: string,
+) {
+  const action = z
+    .object({
+      expectedSession: z.string().min(1).max(500),
+      summary: z.string().trim().max(4000),
+    })
+    .parse({ expectedSession, summary })
+  const room = client.getRoom(roomId)
+  const owner = client.getUserId()
+  const session =
+    room && owner
+      ? managementControls(room, owner, Date.now(), managementChannel(client, room, owner))?.session
+      : null
+  if (!session?.canStartFresh || session.id !== action.expectedSession)
+    throw new Error('Session controls changed. Reopen the profile and try again.')
+  await client.sendMessage(roomId, {
+    msgtype: 'm.text',
+    body: action.summary
+      ? `Start fresh with this handover:\n\n${action.summary}`
+      : 'Start a fresh Hermes session',
+    'au.heard.session': action,
   } as never)
 }

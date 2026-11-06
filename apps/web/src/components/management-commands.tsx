@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useControlChannel } from './management-activity'
 import {
   managementControls,
+  startManagementSession,
   watchRoom,
   type HeardClient,
   type ManagementControls,
@@ -78,6 +79,7 @@ export function CommandApprovals({
     id: string
     generation: number
     choice: 'once' | 'deny'
+    sessionId?: string
   }) => Promise<void>
 }) {
   const [sent, setSent] = useState<string[]>([])
@@ -107,7 +109,12 @@ export function CommandApprovals({
                       setBusy(key)
                       setError('')
                       try {
-                        await onRespond({ id: prompt.id, generation: prompt.generation, choice })
+                        await onRespond({
+                          id: prompt.id,
+                          generation: prompt.generation,
+                          choice,
+                          sessionId: controls.session?.id,
+                        })
                         setSent((current) => [...current, key])
                       } catch {
                         setError('Could not send your response. Try again.')
@@ -124,6 +131,136 @@ export function CommandApprovals({
           </div>
         )
       })}
+      {error ? (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+export function AgentSessionSettings({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+  const controls = useManagementControls(heard, roomId)
+  return (
+    <AgentSessionCard
+      key={roomId}
+      session={controls?.session}
+      onStart={async (id, summary) => {
+        await startManagementSession(heard.matrix, roomId, id, summary)
+      }}
+    />
+  )
+}
+
+export function AgentSessionCard({
+  session,
+  onStart,
+}: {
+  session: ManagementControls['session']
+  onStart: (id: string, summary: string) => Promise<void>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [summary, setSummary] = useState('')
+  const [pending, setPending] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const complete = Boolean(pending && session && pending !== session.id)
+  if (!session && !pending) return null
+  return (
+    <section
+      className="mt-5 min-w-0 space-y-3 border-t border-border pt-4"
+      aria-label="Hermes session"
+    >
+      <h3 className="text-sm font-semibold">Conversation context</h3>
+      {session ? (
+        <>
+          <p className="text-sm">
+            {session.dedicated ? 'Dedicated to Heard' : 'Shared with Hermes desktop'}
+          </p>
+          <p className="break-all text-xs text-muted-foreground">Session: {session.id}</p>
+          {session.model ? (
+            <p className="text-xs text-muted-foreground">Session default model: {session.model}</p>
+          ) : null}
+        </>
+      ) : null}
+      {pending ? (
+        <p role="status" className="text-sm">
+          {complete
+            ? 'Fresh session ready. Your chat history is unchanged.'
+            : 'Waiting for Hermes to start fresh after pending work. Check the conversation for any delivery error.'}
+        </p>
+      ) : null}
+      {!editing ? (
+        <button
+          type="button"
+          className="heard-glass-action min-h-11 px-4"
+          disabled={!session?.canStartFresh || Boolean(pending && !complete)}
+          onClick={() => {
+            setEditing(true)
+            setPending(null)
+            setError('')
+          }}
+        >
+          Start fresh
+        </button>
+      ) : (
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (!session || sending) return
+            setSending(true)
+            setError('')
+            try {
+              await onStart(session.id, summary)
+              setPending(session.id)
+              setEditing(false)
+              setSummary('')
+            } catch {
+              setError('Could not request a fresh session. Check the connection and try again.')
+            } finally {
+              setSending(false)
+            }
+          }}
+        >
+          <p className="text-sm">
+            Start a separate Hermes conversation. Your Heard history stays here; old messages and
+            images will not be copied. Your old desktop session stays available.
+          </p>
+          <label className="block text-sm">
+            Handover summary (optional)
+            <textarea
+              className="mt-2 min-h-28 w-full rounded-xl border border-border bg-background p-3 text-base"
+              value={summary}
+              maxLength={4000}
+              disabled={sending}
+              onChange={(event) => setSummary(event.target.value)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Write or paste the context you want to carry over. This text will be sent as the first
+            message in the new session.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className="heard-glass-action min-h-11 px-4"
+              disabled={sending || !session?.canStartFresh}
+            >
+              {sending ? 'Requesting…' : 'Confirm start fresh'}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 px-4"
+              disabled={sending}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       {error ? (
         <p role="alert" className="text-sm text-red-600">
           {error}

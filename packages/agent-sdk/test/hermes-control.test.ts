@@ -536,3 +536,110 @@ it('does not acknowledge Hermes delivery when submission fails', async () => {
   ])
   expect(x.hermes.status).not.toHaveBeenCalled()
 })
+
+it('queues a fresh session after existing work, persists it, and keeps subsequent text image-free', async () => {
+  const x = setup()
+  const createSession = vi.fn(async () => 'heard-fresh')
+  const transport = { ...x.hermes, createSession }
+  const make = () => new HermesControl(x.store, config, transport, x.room, () => 2000)
+  let c = make()
+  c.accept(message)
+  c.accept({
+    ...message,
+    eventId: '$fresh',
+    ts: 1002,
+    body: 'Start fresh',
+    sessionAction: { expectedSession: 'bot-session', summary: '' },
+  })
+  c.accept({ ...message, eventId: '$later', ts: 1003, body: 'New question' })
+  await c.tick()
+  expect(createSession).not.toHaveBeenCalled()
+  await c.tick()
+  expect(createSession).toHaveBeenCalledTimes(1)
+  expect(c.sessionId).toBe('heard-fresh')
+  c = make()
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenLastCalledWith(
+    'heard-fresh',
+    'New question',
+    expect.any(String),
+    undefined,
+  )
+  expect(x.hermes.botSession).toHaveBeenCalledTimes(1)
+})
+
+it('retries an uncertain fresh creation with the same key and sends only reviewed handover text', async () => {
+  const x = setup()
+  const createSession = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Disconnected'))
+    .mockResolvedValue('fresh')
+  const make = () =>
+    new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
+  let c = make()
+  const action = {
+    ...message,
+    body: 'Start fresh',
+    sessionAction: { expectedSession: config.sessionId, summary: '  Keep the launch goal.  ' },
+  }
+  c.accept(action)
+  await expect(c.tick()).rejects.toThrow('Disconnected')
+  expect(c.sessionId).toBe(config.sessionId)
+  c = make()
+  await c.tick()
+  expect(createSession.mock.calls[0]).toEqual(createSession.mock.calls[1])
+  expect(x.hermes.submit).toHaveBeenCalledWith(
+    'fresh',
+    'Keep the launch goal.',
+    expect.any(String),
+    undefined,
+  )
+  c.accept(action)
+  await c.tick()
+  expect(createSession).toHaveBeenCalledTimes(2)
+})
+
+it('refuses stale, malformed and attached fresh actions without creating a session or model prompt', async () => {
+  const x = setup()
+  const createSession = vi.fn(async () => 'fresh')
+  const c = new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
+  for (const [index, action] of [
+    { expectedSession: 'outdated' },
+    { expectedSession: config.sessionId, summary: 'x'.repeat(4001) },
+    { expectedSession: config.sessionId, summary: 42 },
+  ].entries()) {
+    c.accept({ ...message, eventId: `$bad${index}`, sessionAction: action })
+    await c.tick()
+  }
+  c.accept({
+    ...message,
+    eventId: '$image',
+    imageCount: 1,
+    sessionAction: { expectedSession: config.sessionId },
+  })
+  await c.tick()
+  c.accept({
+    ...message,
+    sender: '@stranger:test',
+    sessionAction: { expectedSession: config.sessionId },
+  })
+  await c.tick()
+  expect(createSession).not.toHaveBeenCalled()
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+})
+
+it('does not recreate a fresh session when delivering its acknowledgement fails', async () => {
+  const x = setup()
+  const createSession = vi.fn(async () => 'fresh')
+  x.room.send.mockRejectedValueOnce(new Error('offline'))
+  const make = () =>
+    new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
+  let c = make()
+  c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
+  await expect(c.tick()).rejects.toThrow('offline')
+  c = make()
+  await c.tick()
+  expect(createSession).toHaveBeenCalledTimes(1)
+  expect(c.sessionId).toBe('fresh')
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+})

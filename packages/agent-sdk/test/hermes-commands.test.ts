@@ -205,3 +205,23 @@ it('explains unsupported MCP commands without submitting a model turn', async ()
     expect.any(String),
   )
 })
+
+it('leaves fresh-session actions to the serial turn queue', () => {
+  const x = setup()
+  expect(x.make().accept({ ...message, sessionAction: { expectedSession: 'bot' } })).toBe(false)
+})
+
+it('rejects an approval explicitly bound to an older session', async () => {
+  const x = setup()
+  const c = x.make()
+  c.accept({
+    ...message,
+    approval: { id: 'prompt', generation: 3, choice: 'once', sessionId: 'old-session' },
+  })
+  await c.tick()
+  expect(x.hermes.approve).not.toHaveBeenCalled()
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('session changed'),
+    expect.any(String),
+  )
+})

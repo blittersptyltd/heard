@@ -116,6 +116,7 @@ export interface HeardAgentOptions {
 }
 
 export interface AgentMessage {
+  sessionAction?: unknown
   imageCount?: number
   approval?: unknown
   unsupportedMedia?: boolean
@@ -978,6 +979,7 @@ export class HeardAgent {
         await this.options.management.onMessage({
           ...item,
           approval: event.content['au.heard.approval'],
+          sessionAction: event.content['au.heard.session'],
           imageCount: Array.isArray(event.content.images)
             ? event.content.images.length
             : event.content.msgtype === 'm.image'

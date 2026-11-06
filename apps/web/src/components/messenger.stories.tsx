@@ -1,3 +1,4 @@
+import { AgentSessionCard } from './management-commands'
 import { CommandPicker, CommandApprovals } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
 import { GroupAvatar } from './group-avatar'
@@ -527,3 +528,34 @@ function CommandsFixture() {
   )
 }
 export const Commands: Story = { render: () => <CommandsFixture /> }
+
+export const AgentSessions = {
+  render: () => <SessionFixture />,
+}
+function SessionFixture() {
+  const [id, setId] = useState('desktop-session')
+  const [fail, setFail] = useState(false)
+  const [summary, setSummary] = useState('')
+  return (
+    <div className="max-w-sm p-4">
+      <label>
+        <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
+        Simulate failure
+      </label>
+      <AgentSessionCard
+        session={{
+          id,
+          model: 'Session model',
+          dedicated: id !== 'desktop-session',
+          canStartFresh: true,
+        }}
+        onStart={async (_id, text) => {
+          if (fail) throw new Error('offline')
+          setSummary(text)
+          setId('heard-session')
+        }}
+      />
+      <output aria-label="Submitted summary">{summary}</output>
+    </div>
+  )
+}

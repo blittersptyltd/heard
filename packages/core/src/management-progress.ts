@@ -164,7 +164,8 @@ export function managementMessageStatus(
   const command =
     typeof source?.getContent().body === 'string' &&
     (source.getContent().body.trimStart().startsWith('/') ||
-      Boolean(source.getContent()['au.heard.approval']))
+      Boolean(source.getContent()['au.heard.approval']) ||
+      Boolean(source.getContent()['au.heard.session']))
   return finished
     ? responseStarted
       ? 'Read'

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { HermesNativeClient, supportedBotCommands } from '../src/hermes-native-client.js'
 
@@ -160,4 +162,51 @@ it('fails closed if discovery is malformed or missing', async () => {
   const rpc = vi.fn().mockResolvedValue({ commands: [{ name: 'status' }], approvals: [] })
   await expect(new HermesNativeClient(config, rpc).command('bot', 'status', '')).rejects.toThrow()
   expect(rpc).toHaveBeenCalledTimes(1)
+})
+
+it('creates a separate session with stable request identity and validates the returned id', async () => {
+  const rpc = vi.fn().mockResolvedValue({ id: 'new-session' })
+  const client = new HermesNativeClient(config, rpc)
+  expect(await client.createSession('old-session', 'stable-request')).toBe('new-session')
+  expect(rpc).toHaveBeenCalledWith({
+    operation: 'fresh',
+    session: 'old-session',
+    key: 'stable-request',
+  })
+  rpc.mockResolvedValue({ id: '' })
+  await expect(client.createSession('old-session', 'stable-request')).rejects.toThrow()
+})
+
+it('uses the installed native create contract without copying messages, images or title', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+class Client:
+    def __init__(self): self.calls = []
+    async def rpc(self, name, **args):
+        self.calls.append((name, args))
+        if name == 'session.info':
+            return {'cwd': '/workspace', 'launch_request': {'source': 'cli', 'model': 'chosen', 'title': 'Bot Chat', 'request_id': 'old', 'messages': ['private'], 'images': ['old.png']}}
+        if name == 'runtime.describe':
+            return {'capabilities': ['local-cli-create-v1'], 'session_create': {'parameters': ['source', 'model', 'cwd', 'title', 'request_id']}}
+        if name == 'session.create': return {'stored_session_id': 'fresh'}
+        raise AssertionError(name)
+client = Client()
+scope = {'client': client}
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
+result = asyncio.run(scope['dispatch']({'operation': 'fresh', 'session': 'old-session', 'key': 'stable'}))
+assert result == {'id': 'fresh'}
+assert client.calls[-1] == ('session.create', {'request_id': 'stable', 'source': 'cli', 'model': 'chosen', 'cwd': '/workspace'})
+print('ok')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('ok')
 })

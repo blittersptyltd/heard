@@ -1,5 +1,5 @@
-import { managementControls } from '../src/management-controls.js'
-import { describe, it, expect } from 'vitest'
+import { managementControls, startManagementSession } from '../src/management-controls.js'
+import { describe, it, expect, vi } from 'vitest'
 import type { Room } from 'matrix-js-sdk'
 import { managementProgress, managementMessageStatus } from '../src/management-progress.js'
 const now = 100_000
@@ -40,7 +40,12 @@ const progress = (
   )
 function room(events = [source, progress()], owner = '@owner:test', extra = false) {
   return {
-    currentState: { getStateEvents: () => ({ getContent: () => ({ version: 1, owner }) }) },
+    currentState: {
+      getStateEvents: (type: string) =>
+        type === 'au.heard.management.channel'
+          ? null
+          : { getContent: () => ({ version: 1, owner }) },
+    },
     hasEncryptionStateEvent: () => true,
     getMembers: () =>
       ['@owner:test', '@bot:test', ...(extra ? ['@other:test'] : [])].map((userId) => ({
@@ -214,4 +219,39 @@ it('confirms admission and execution without mistaking local receipt or uncertai
       '$source',
     ),
   ).toBe('Sent')
+})
+
+it('sends a fresh-session action only with fresh trusted session controls', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const conversation = room([
+      event('au.heard.management.controls', '@bot:test', {
+        version: 1,
+        expiresAt: now + 60000,
+        commands: [],
+        approvals: [],
+        session: { id: 'current', canStartFresh: true },
+      }),
+    ])
+    const sendMessage = vi.fn(async () => ({}))
+    const client = {
+      getUserId: () => '@owner:test',
+      getRoom: () => conversation,
+      sendMessage,
+    } as never
+    await startManagementSession(client, '!room:test', 'current', '  Keep this goal  ')
+    expect(sendMessage).toHaveBeenCalledWith(
+      '!room:test',
+      expect.objectContaining({
+        'au.heard.session': { expectedSession: 'current', summary: 'Keep this goal' },
+      }),
+    )
+    await expect(startManagementSession(client, '!room:test', 'old', '')).rejects.toThrow()
+    await expect(
+      startManagementSession(client, '!room:test', 'current', 'x'.repeat(4001)),
+    ).rejects.toThrow()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  } finally {
+    clock.mockRestore()
+  }
 })

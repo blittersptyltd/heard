@@ -583,3 +583,17 @@ Evidence: HermesCommands publishes encrypted control snapshots every 15 seconds 
 6. Qualification and release. Same-account/device benchmark on physical iPhone Safari, iPad and desktop, warm/cold/offline/reconnect. Proposed targets, not achieved claims: warm visible messages p95 under 500ms after client readiness; cold latest message p95 under 3s on defined normal network; no growing idle-time penalty; no regression for ordinary chats. Measure app bootstrap separately. Validate multi-device key recovery, approval freshness, edits/deletes and storage eviction. Release connector/control protocol compatibly with web; preserve fallback during rollout. End with measured before/after report. No protocol migration or production change authorized by this planning increment.
 
 References: https://github.com/lnbits/anagram (local reviewed snapshot 0bca0c7, src/stores/messageStore.svelte.ts loadMessages/loadOlderMessages); https://core.telegram.org/tdlib/getting-started ; https://core.telegram.org/api/updates ; https://core.telegram.org/bots/api#sendchataction .
+
+
+## BLI-1910 — Fresh Hermes sessions (6 November)
+
+Approved: current shared Bot Chat remains until owner chooses Start fresh. Preserve Matrix history and old desktop session.
+
+1. Native session.create with stable request ID and inherited supported launch settings; encrypted session ID/model metadata.
+2. Persist session selection locally; serialize fresh actions with turns and reject stale source session. Optional reviewed text handover, no images/history copied. Commands follow active binding; stale queued approvals rejected.
+3. Profile confirmation with optional summary, current shared/dedicated session and session-default model. Pending/result/error states.
+4. Verify native contract, replay/restart/order and invalid actions, browser confirmation/cancel/status, typecheck/build. No production session reset during development.
+
+Dedicated session browsing/switch-back and automatic model-written summary generation are later increments; first release supports reviewed user-supplied handover. No keep-alive traffic.
+
+BLI-1910 implementation complete locally: native capability-gated create with stable request identity; persistent selected session and serial boundary; reviewed text-only handover; session-bound approvals; profile confirmation/cancel/error/status and model display. 65 connector/native tests plus 13 core tests pass, including execution of embedded Python dispatch with fake RPCs. Two browser checks pass at 320/390/1440px. Mobile screenshot inspected, typechecks/lint and production build pass. No production session created, no connector restart, no commit/push/deploy. BLI-1911 tracks generated summaries and selecting prior sessions. Live fresh-session acceptance remains after deployment and explicit user action.

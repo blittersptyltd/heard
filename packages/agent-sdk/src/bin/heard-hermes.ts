@@ -273,11 +273,21 @@ async function main() {
           {
             version: 1,
             ...snapshot,
+            ...(snapshot.session
+              ? {
+                  session: {
+                    ...snapshot.session,
+                    dedicated: control.current!.sessionId !== config.sessionId,
+                  },
+                }
+              : {}),
             expiresAt: Date.now() + 60_000,
           },
         )
       },
       (message) => control.current!.accept(message),
+      Date.now,
+      () => control.current!.sessionId,
     )
     await agent.start()
     try {

@@ -87,3 +87,17 @@ Plan: `tasks/plan.md`. Design: `docs/plans/2026-09-19-heard-design.md`. Linear p
 - [ ] BLI-1827: physical-device performance qualification and compatible release, with before/after timings.
 
 Local verification: 34 core and 51 Hermes unit checks; three Chromium checks; production build and type checks pass. Isolated encrypted control-channel test passes; two-device encrypted-channel qualification passes; original chat still sends/decrypts. Physical-device latency targets remain unverified. No production changes.
+
+
+## BLI-1910 — Fresh Hermes sessions (6 November)
+
+Approved: current shared Bot Chat remains until owner chooses Start fresh. Preserve Matrix history and old desktop session.
+
+1. Native session.create with stable request ID and inherited supported launch settings; encrypted session ID/model metadata.
+2. Persist session selection locally; serialize fresh actions with turns and reject stale source session. Optional reviewed text handover, no images/history copied. Commands follow active binding; stale queued approvals rejected.
+3. Profile confirmation with optional summary, current shared/dedicated session and session-default model. Pending/result/error states.
+4. Verify native contract, replay/restart/order and invalid actions, browser confirmation/cancel/status, typecheck/build. No production session reset during development.
+
+Dedicated session browsing/switch-back and automatic model-written summary generation are later increments; first release supports reviewed user-supplied handover. No keep-alive traffic.
+
+BLI-1910 implementation complete locally: native capability-gated create with stable request identity; persistent selected session and serial boundary; reviewed text-only handover; session-bound approvals; profile confirmation/cancel/error/status and model display. 65 connector/native tests plus 13 core tests pass, including execution of embedded Python dispatch with fake RPCs. Two browser checks pass at 320/390/1440px. Mobile screenshot inspected, typechecks/lint and production build pass. No production session created, no connector restart, no commit/push/deploy. BLI-1911 tracks generated summaries and selecting prior sessions. Live fresh-session acceptance remains after deployment and explicit user action.
