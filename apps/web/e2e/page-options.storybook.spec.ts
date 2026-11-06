@@ -77,7 +77,7 @@ test('shuffle is available only for random feeds and menu stays inside a short v
 }) => {
   await page.setViewportSize({ width: 1180, height: 900 })
   await page.goto('/iframe.html?id=heard-app-header--herds&viewMode=story')
-  for (const name of ['Random', 'Followed Mix', 'All']) {
+  for (const name of ['Random', 'Followed Mix', 'Latest']) {
     await page.setViewportSize({ width: 1180, height: 900 })
     await page.getByRole('tab', { name, exact: true }).click()
     await page.setViewportSize({ width: 390, height: 320 })
@@ -86,7 +86,7 @@ test('shuffle is available only for random feeds and menu stays inside a short v
     const bounds = (await menu.boundingBox())!
     expect(bounds.y).toBeGreaterThanOrEqual(0)
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(320)
-    if (name === 'All') {
+    if (name === 'Latest') {
       await expect(page.getByRole('menuitem', { name: 'Shuffle' })).toHaveCount(0)
       await page.keyboard.press('Escape')
     } else {

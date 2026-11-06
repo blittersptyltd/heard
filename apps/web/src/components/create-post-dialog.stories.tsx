@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { CreatePostDialog } from './create-post-dialog'
 
@@ -51,3 +52,16 @@ export const LongGroupName: Story = {
   globals: { viewport: { value: 'phone', isRotated: false } },
 }
 export const Dark: Story = { ...Group, globals: { theme: 'dark' } }
+
+export const HeaderAction: Story = {
+  args: { ...Profile.args, context: 'Mountain Bikers · Herd members', hideTrigger: true },
+  render: function HeaderComposer(args) {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Header post action</button>
+        <CreatePostDialog {...args} openRequested={open} onRequestClose={() => setOpen(false)} />
+      </>
+    )
+  },
+}

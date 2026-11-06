@@ -32,7 +32,7 @@ import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
 const newSeed = () => Math.random().toString(36).slice(2, 10)
 const filterHref = (filter: HerdFeedFilter, mediaOnly: boolean) => {
   const query = new URLSearchParams()
-  if (filter !== 'all') query.set('filter', filter)
+  if (filter !== 'latest') query.set('filter', filter)
   if (mediaOnly) query.set('media', '1')
   return `/herds${query.size ? `?${query}` : ''}`
 }
@@ -48,7 +48,7 @@ function HerdsContent() {
   const params = useSearchParams()
   const mediaOnly = params.get('media') === '1'
   const requested = params.get('filter')
-  const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'all'
+  const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'latest'
   const [browseOpen, setBrowseOpen] = useState(false)
   const [seed, setSeed] = useState(newSeed)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
@@ -167,7 +167,7 @@ function HerdsContent() {
         : filter === 'liked'
           ? 'Posts you like show here, most recent first.'
           : filter === 'trending'
-            ? 'Nothing other people liked or commented on this week. Try All or Latest.'
+            ? 'Nothing other people liked or commented on this week. Try Latest.'
             : 'No herd posts yet. Join a public herd or create one.'
 
   return (
@@ -238,18 +238,16 @@ function HerdsContent() {
             presentation="home"
             loading={loading}
             leading={
-              <>
-                {!loading && visiblePosts.length === 0 ? (
-                  <p
-                    data-testid="herd-feed-empty"
-                    className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
-                  >
-                    {mediaOnly
-                      ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
-                      : empty}
-                  </p>
-                ) : null}
-              </>
+              !loading && visiblePosts.length === 0 ? (
+                <p
+                  data-testid="herd-feed-empty"
+                  className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
+                >
+                  {mediaOnly
+                    ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
+                    : empty}
+                </p>
+              ) : null
             }
           />
         </div>

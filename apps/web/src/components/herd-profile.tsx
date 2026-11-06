@@ -1,6 +1,9 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useState, type FormEvent } from 'react'
+import Link from 'next/link'
+import { Field, FormError, PrimaryButton } from './auth-form'
+import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
 import {
   DEFAULT_HERD_PROFILE,
   HERD_CONTENT_LABELS,
@@ -186,5 +189,110 @@ export function HerdProfileSettings({
         ) : null}
       </div>
     </SettingsSection>
+  )
+}
+
+/** Shared by the signed-in creation page and its responsive previews. */
+export function NewHerdForm({
+  name,
+  onName,
+  profile,
+  onProfile,
+  details,
+  onDetails,
+  encrypted,
+  onEncrypted,
+  rules,
+  onRules,
+  onImage,
+  onSubmit,
+  busy = false,
+  disabled = false,
+  encryptionLocked = false,
+  error = null,
+}: {
+  name: string
+  onName: (value: string) => void
+  profile: HerdProfile
+  onProfile: (value: HerdProfile) => void
+  details: GroupDetails
+  onDetails: (value: GroupDetails) => void
+  encrypted: boolean
+  onEncrypted: (value: boolean) => void
+  rules: string
+  onRules: (value: string) => void
+  onImage: (file: File) => Promise<void>
+  onSubmit: (event: FormEvent) => void
+  busy?: boolean
+  disabled?: boolean
+  encryptionLocked?: boolean
+  error?: string | null
+}) {
+  return (
+    <form onSubmit={onSubmit} className="new-herd-form" noValidate>
+      <section aria-label="Herd profile" className="min-w-0 space-y-5">
+        <h2 className="text-lg font-semibold">Herd profile</h2>
+        <Field label="Herd name" id="name" value={name} onChange={onName} autoComplete="off" />
+        <HerdProfileFields value={profile} onChange={onProfile} disabled={busy} />
+        <label className="block text-sm">
+          Rules (optional)
+          <textarea
+            aria-label="Rules (optional)"
+            value={rules}
+            onChange={(e) => onRules(e.target.value)}
+            maxLength={5000}
+            className="mt-2 min-h-32 w-full rounded-lg border bg-transparent p-3"
+          />
+          <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+            Shown before joining. Members must accept changes before posting.
+          </span>
+        </label>
+      </section>
+      <section aria-label="Details and access" className="min-w-0 space-y-5">
+        <h2 className="text-lg font-semibold">Details and access</h2>
+        <GroupDetailsFields
+          value={details}
+          onChange={(next) => {
+            onDetails(next)
+            if (next.listed) onEncrypted(false)
+          }}
+          onImage={onImage}
+          busy={busy}
+          encrypted={!details.listed && encrypted}
+        />
+        {!details.listed ? (
+          <label className="flex min-h-11 items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              aria-label="End-to-end encrypt posts"
+              className="mt-0.5 h-5 w-5 shrink-0"
+              checked={encrypted}
+              disabled={busy || encryptionLocked}
+              onChange={(e) => onEncrypted(e.target.checked)}
+            />
+            <span>
+              End-to-end encrypt posts
+              <span className="block text-xs text-gray-500 dark:text-gray-400">
+                Only members’ devices can read posts. It cannot be turned off later, and agents only
+                see what they can decrypt as members.
+              </span>
+            </span>
+          </label>
+        ) : null}
+      </section>
+      <div className="new-herd-actions">
+        <FormError message={error} />
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="w-full sm:w-44">
+            <PrimaryButton disabled={busy || disabled}>
+              {busy ? 'Creating…' : 'Create herd'}
+            </PrimaryButton>
+          </div>
+          <Link href="/herds" className="inline-flex min-h-11 items-center text-sm underline">
+            Cancel
+          </Link>
+        </div>
+      </div>
+    </form>
   )
 }

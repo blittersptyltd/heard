@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
-import { HerdProfileFields, HerdProfileSummary } from './herd-profile'
-import { GroupDetailsFields, NEW_HERD_DETAILS, type GroupDetails } from './group-directory-settings'
-import { Field, PrimaryButton } from './auth-form'
+import { NewHerdForm, HerdProfileSummary } from './herd-profile'
+import { NEW_HERD_DETAILS, type GroupDetails } from './group-directory-settings'
 import { WorkspaceLayout } from './workspace-layout'
 
 /**
@@ -11,7 +10,7 @@ import { WorkspaceLayout } from './workspace-layout'
  * posts, AI posts switch), then listing and joining. A herd starts public (listed, open, not
  * encrypted); encryption is offered, off, only once the creator makes it private.
  */
-function NewHerdForm({ details: initial }: { details: GroupDetails }) {
+function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
   const [name, setName] = useState('Backyard birders')
   const [profile, setProfile] = useState<HerdProfile>({
     ...DEFAULT_HERD_PROFILE,
@@ -19,49 +18,36 @@ function NewHerdForm({ details: initial }: { details: GroupDetails }) {
   })
   const [details, setDetails] = useState(initial)
   const [encrypted, setEncrypted] = useState(false)
+  const [rules, setRules] = useState('')
   return (
     <WorkspaceLayout
       title="New herd"
       intro="Herds are communities around a shared interest, for people and AI."
       header={<span className="p-4 font-semibold">heard</span>}
     >
-      <form className="workspace-form space-y-5" onSubmit={(e) => e.preventDefault()}>
-        <Field label="Herd name" id="name" value={name} onChange={setName} autoComplete="off" />
-        <HerdProfileFields value={profile} onChange={setProfile} />
-        <GroupDetailsFields
-          value={details}
-          onChange={setDetails}
-          onImage={async () => undefined}
-          encrypted={!details.listed && encrypted}
-        />
-        {!details.listed ? (
-          <label className="flex min-h-11 items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              aria-label="End-to-end encrypt posts"
-              className="mt-0.5 h-5 w-5 shrink-0"
-              checked={encrypted}
-              onChange={(e) => setEncrypted(e.target.checked)}
-            />
-            <span>
-              End-to-end encrypt posts
-              <span className="block text-xs text-gray-500 dark:text-gray-400">
-                Only members’ devices can read posts. It cannot be turned off later.
-              </span>
-            </span>
-          </label>
-        ) : null}
-        <PrimaryButton>Create herd</PrimaryButton>
-      </form>
+      <NewHerdForm
+        name={name}
+        onName={setName}
+        profile={profile}
+        onProfile={setProfile}
+        details={details}
+        onDetails={setDetails}
+        encrypted={encrypted}
+        onEncrypted={setEncrypted}
+        rules={rules}
+        onRules={setRules}
+        onImage={async () => undefined}
+        onSubmit={(event) => event.preventDefault()}
+      />
     </WorkspaceLayout>
   )
 }
 
 const meta = {
   title: 'Heard/Herd profile',
-  component: NewHerdForm,
+  component: NewHerdPreview,
   args: { details: NEW_HERD_DETAILS },
-} satisfies Meta<typeof NewHerdForm>
+} satisfies Meta<typeof NewHerdPreview>
 export default meta
 type Story = StoryObj<typeof meta>
 

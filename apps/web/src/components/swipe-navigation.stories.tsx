@@ -483,7 +483,7 @@ function HerdsPanel({ filter, onClose }: { filter: HerdFeedFilter; onClose: () =
 }
 
 function HerdsFlow({
-  initialFilter = 'all',
+  initialFilter = 'latest',
   details,
   menu = false,
 }: {

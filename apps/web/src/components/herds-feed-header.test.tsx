@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { HerdsFeedHeader, HerdsNavigation } from './herds-feed-header'
 
 const base = {
-  filter: 'all' as const,
+  filter: 'latest' as const,
   followCount: 0,
   yourHerds: [{ roomId: '!mtb:local', name: 'Mountain Bikers' }],
   invitations: [],
@@ -21,21 +21,15 @@ describe('HerdsFeedHeader', () => {
     const html = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, filter: 'trending', followCount: 3 }),
     )
-    for (const label of [
-      'All',
-      'Trending',
-      'Liked',
-      'Latest',
-      'Random',
-      'Followed (3)',
-      'Followed Mix',
-    ])
+    for (const label of ['Trending', 'Liked', 'Latest', 'Random', 'Followed (3)', 'Followed Mix'])
       expect(html).toContain(`>${label}</a>`)
     expect(html).toMatch(/aria-current="page"[^>]*data-testid="herd-filter-trending"/)
     expect(html).toContain('href="/herds"')
     expect(html).toContain('href="/herds?filter=followed-mix"')
     expect(html).toContain('Posts other people are liking and commenting on in the last 48 hours.')
     expect(html).not.toMatch(/owned|favourite/i)
+    expect(html).not.toContain('herd-filter-all')
+    expect(html).toMatch(/data-testid="herd-filter-latest"[^>]*href="\/herds"/)
   })
 
   it('shows Shuffle only for Random and Followed Mix', () => {

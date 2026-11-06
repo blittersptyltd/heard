@@ -127,6 +127,9 @@ test('appending feed cards preserves existing positions and chronological placem
         }),
       )
     const before = await positions()
+    const gridBounds = (await page.getByTestId('posts').boundingBox())!
+    expect(before[0]!.x).toBe(gridBounds.x)
+    expect(before[0]!.y).toBe(gridBounds.y)
     await page.getByRole('button', { name: 'Load more fixture posts' }).click()
     await expect.poll(() => cards.count()).toBeGreaterThan(8)
     expect(await positions()).toEqual(before)
@@ -193,4 +196,92 @@ test('a stalled first photo cannot indefinitely block later cards', async ({ pag
   await expect(cards.last()).toHaveAttribute('data-revealed', 'true', { timeout: 5000 })
   await expect(cards.first()).toHaveCSS('opacity', '1')
   await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
+})
+
+test('new herd uses responsive columns and preserves privacy choices', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto('/iframe.html?id=heard-herd-profile--new-herd&viewMode=story')
+    const profile = page.getByRole('region', { name: 'Herd profile', exact: true })
+    const details = page.getByRole('region', { name: 'Details and access' })
+    const left = (await profile.boundingBox())!
+    const right = (await details.boundingBox())!
+    if (width >= 1024) {
+      expect(left.y).toBe(right.y)
+      expect(right.x).toBeGreaterThan(left.x + left.width)
+      expect(left.width).toBeGreaterThan(400)
+    } else {
+      expect(right.y).toBeGreaterThan(left.y)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.getByRole('textbox', { name: 'Herd name', exact: true }).fill('Sydney birders')
+    await page.getByLabel('Herd visibility').selectOption('private')
+    const encryption = page.getByRole('checkbox', { name: 'End-to-end encrypt posts' })
+    await expect(encryption).not.toBeChecked()
+    await encryption.check()
+    await page.getByLabel('Herd visibility').selectOption('listed')
+    await expect(encryption).toHaveCount(0)
+    await page.getByLabel('Herd visibility').selectOption('private')
+    await expect(encryption).not.toBeChecked()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: `/tmp/heard-new-herd-${width}.png`, fullPage: true })
+  }
+})
+
+test('herd card has compact profile actions without duplicate post creation', async ({ page }) => {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herd-card--member&viewMode=story')
+    await expect(page.getByTestId('create-post')).toHaveCount(0)
+    const follow = page.getByTestId('follow-herd')
+    await expect(follow).toHaveAttribute('aria-pressed', 'true')
+    expect((await follow.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect((await follow.boundingBox())!.width).toBeLessThan(120)
+    await follow.click()
+    await expect(follow).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByTestId('herd-settings-link')).toBeVisible()
+    expect((await page.getByTestId('group-cover').boundingBox())!.width).toBe(72)
+    await page.getByTestId('group-about-toggle').click()
+    await expect(page.getByTestId('herd-profile')).toBeVisible()
+    await page.screenshot({ path: `/tmp/heard-profile-card-${width}.png` })
+  }
+  await page.goto('/iframe.html?id=heard-card-posting--header-action&viewMode=story')
+  await expect(page.getByTestId('create-post')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Header post action' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByRole('dialog')).not.toBeVisible()
+})
+
+test('herd layouts remain readable in dark mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(
+    '/iframe.html?id=heard-herd-profile--new-herd-dark&viewMode=story&globals=theme:dark',
+  )
+  await expect(page.getByRole('heading', { name: 'New herd', exact: true })).toBeVisible()
+  await page.screenshot({ path: '/tmp/heard-new-herd-dark.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/iframe.html?id=heard-herd-card--member-dark&viewMode=story&globals=theme:dark')
+  await expect(page.getByTestId('follow-herd')).toHaveAttribute('aria-pressed', 'true')
+  await page.screenshot({ path: '/tmp/heard-profile-card-dark.png' })
+})
+
+test('Herd filters default to Latest with no duplicate All view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/iframe.html?id=heard-app-header--herds&viewMode=story')
+  const tabs = page.getByRole('tablist', { name: 'Herd feed filters' }).getByRole('tab')
+  await expect(tabs).toHaveText([
+    'Latest',
+    'Trending',
+    'Liked',
+    'Random',
+    'Followed',
+    'Followed Mix',
+  ])
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  for (const name of ['Trending', 'Liked', 'Followed', 'Latest']) {
+    const tab = page.getByRole('tab', { name, exact: true })
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+  }
 })

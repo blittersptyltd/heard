@@ -12,6 +12,7 @@ export function CreatePostDialog({
   triggerClassName = 'inline-flex min-h-11 w-full items-center justify-center rounded-full border border-gray-400/40 px-4 text-sm',
   testId = 'create-post',
   openRequested = false,
+  hideTrigger = false,
   onRequestClose,
 }: {
   context: string
@@ -24,6 +25,7 @@ export function CreatePostDialog({
   triggerClassName?: string
   testId?: string
   /** Open from a profile navigation action, alongside the normal card trigger. */
+  hideTrigger?: boolean
   openRequested?: boolean
   onRequestClose?: () => void
 }) {
@@ -68,16 +70,18 @@ export function CreatePostDialog({
   }
   return (
     <>
-      <button
-        type="button"
-        data-testid={testId}
-        className={triggerClassName}
-        aria-haspopup="dialog"
-        aria-label={triggerLabel}
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          data-testid={testId}
+          className={triggerClassName}
+          aria-haspopup="dialog"
+          aria-label={triggerLabel}
+          onClick={() => setOpen(true)}
+        >
+          {label}
+        </button>
+      )}
       <dialog
         ref={dialog}
         className="post-composer-dialog post-editor-dialog"

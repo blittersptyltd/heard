@@ -82,9 +82,7 @@ export function FollowButton({
       aria-label={`${following ? 'Following' : 'Follow'} ${name}`}
       disabled={busy}
       onClick={onToggle}
-      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-medium disabled:opacity-50 ${
-        following ? 'border-gray-900 dark:border-white' : 'border-gray-400 dark:border-gray-500'
-      }`}
+      className="inline-flex min-h-11 items-center gap-1.5 text-sm underline underline-offset-4 disabled:opacity-50"
     >
       {following ? (
         <svg

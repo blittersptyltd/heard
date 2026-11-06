@@ -114,7 +114,7 @@ export const CompactHomeDark: Story = {
 function HerdsWorkspace() {
   const [mediaOnly, setMediaOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(false)
-  const [filter, setFilter] = useState<HerdFeedFilter>('all')
+  const [filter, setFilter] = useState<HerdFeedFilter>('latest')
   const [query, setQuery] = useState('')
   const phone = useMediaQuery(SWIPE_QUERY)
   const swipe = useFeedSwipe({

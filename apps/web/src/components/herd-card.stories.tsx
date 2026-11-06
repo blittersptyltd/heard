@@ -50,15 +50,7 @@ function HerdCard({
         open={open}
         onOpenChange={setOpen}
         action={
-          joined ? (
-            <button
-              type="button"
-              data-testid="create-post"
-              className="heard-glass-action min-h-11 px-5 text-sm"
-            >
-              Create a post
-            </button>
-          ) : (
+          joined ? null : (
             <a
               href="#join"
               className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium"

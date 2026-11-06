@@ -142,14 +142,14 @@ const meta = {
   title: 'Heard/Herds feed',
   component: HerdsFeed,
   parameters: { layout: 'fullscreen' },
-  args: { filter: 'all', followCount: 2 },
+  args: { filter: 'latest', followCount: 2 },
 } satisfies Meta<typeof HerdsFeed>
 export default meta
 type Story = StoryObj<typeof meta>
 
 const desktop = { viewport: { value: 'desktop', isRotated: false } }
 const phone = { viewport: { value: 'phone', isRotated: false } }
-/** All: public herds and yours, popular posts with newer ones weighted higher. */
+/** Latest: newest posts from public herds and yours. */
 export const Desktop: Story = { globals: desktop }
 export const DesktopDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const Phone: Story = { globals: phone }

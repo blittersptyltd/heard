@@ -48,28 +48,25 @@ const rank = (items: HerdFeedItem[], filter: Parameters<typeof rankHerdFeed>[1],
 describe('herd feed filters', () => {
   it('knows its filters', () => {
     expect(HERD_FEED_FILTERS).toEqual([
-      'all',
+      'latest',
       'trending',
       'liked',
-      'latest',
       'random',
       'followed',
       'followed-mix',
     ])
     expect(isHerdFeedFilter('trending')).toBe(true)
     expect(isHerdFeedFilter('owned')).toBe(false)
+    expect(isHerdFeedFilter('all')).toBe(false)
   })
 
-  it('All balances everyone’s engagement with age; Latest is newest first', () => {
+  it('Latest is newest first regardless of engagement', () => {
     const items = [
       item('fresh', 0),
       item('buzzing', 3, people(6, 1), people(3, 1, 'c')),
       item('classic', 200, people(40, 150), people(10, 150, 'c')),
       item('ancient', 24 * 30, people(2, 24 * 29)),
     ]
-    const all = rank(items, 'all')
-    expect(all[0]).toBe('buzzing')
-    expect(all.indexOf('classic')).toBeLessThan(all.indexOf('ancient'))
     expect(rank(items, 'latest')).toEqual(['fresh', 'buzzing', 'classic', 'ancient'])
   })
 

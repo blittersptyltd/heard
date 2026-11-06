@@ -294,6 +294,7 @@ export default function GroupPage() {
                   ) : membership === 'join' ? (
                     ready ? (
                       <CreatePostDialog
+                        hideTrigger
                         key={roomId}
                         openRequested={composeRequested}
                         onRequestClose={() => {

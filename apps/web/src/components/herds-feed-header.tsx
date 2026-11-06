@@ -14,7 +14,6 @@ import {
 } from '@heard/core'
 
 export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdFeedFilter, string> = {
-  all: 'Popular posts from every public herd and yours, newer posts weighted higher.',
   trending: 'Posts other people are liking and commenting on in the last 48 hours.',
   liked: 'Posts you liked, most recently liked first.',
   latest: 'Newest posts first.',
@@ -126,7 +125,7 @@ export function HerdsFeedHeader({
             {HERD_FEED_FILTERS.map((value) => (
               <Link
                 key={value}
-                href={value === 'all' ? '/herds' : `/herds?filter=${value}`}
+                href={value === 'latest' ? '/herds' : `/herds?filter=${value}`}
                 scroll={false}
                 onClick={onPick}
                 aria-current={filter === value ? 'page' : undefined}

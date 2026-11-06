@@ -43,59 +43,54 @@ export function GroupHeader({
   const aboutId = useId()
   return (
     <section className="home-controls group-header" aria-label="Herd information">
-      {cover ? <div className="group-header-cover">{cover}</div> : null}
-      <div className="group-header-row">
+      <div className="flex items-center gap-4">
+        {cover ? <div className="group-header-cover">{cover}</div> : null}
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-widest text-gray-600 dark:text-gray-400">Herd</p>
-          <h1 data-testid="group-title" className="mt-1 break-words text-2xl font-semibold">
+          <h1 data-testid="group-title" className="break-words text-2xl font-semibold">
             {name}
           </h1>
-          {topic ? (
-            <p data-testid="herd-topic" className="mt-1 text-sm break-words">
-              {topic}
-            </p>
-          ) : null}
-          {description ? (
-            <p
-              data-testid="herd-description"
-              className="mt-2 text-sm whitespace-pre-wrap text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300"
-            >
-              {description}
-            </p>
-          ) : null}
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-gray-600 dark:text-gray-400">
-            {membersHref && memberCount !== null ? (
-              <Link
-                href={membersHref}
-                data-testid="members-link"
-                className="inline-flex min-h-8 items-center text-gray-900 underline dark:text-gray-100"
-              >
-                {memberCount} {memberCount === 1 ? 'member' : 'members'}
-              </Link>
-            ) : null}
-            {membersHref && memberCount !== null && access ? (
-              <span aria-hidden="true">·</span>
-            ) : null}
-            {access ? <span data-testid="herd-access">{access}</span> : null}
-          </p>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Herd</p>
         </div>
-        {action || follow ? (
-          <div className="group-header-action">
-            {follow}
-            {action}
-          </div>
-        ) : null}
       </div>
-      {settingsHref ? (
-        <Link
-          href={settingsHref}
-          data-testid="herd-settings-link"
-          className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium underline"
-        >
-          Herd settings
-          <span aria-hidden="true">→</span>
-        </Link>
+      {topic ? (
+        <p data-testid="herd-topic" className="mt-4 break-words text-sm">
+          {topic}
+        </p>
       ) : null}
+      {description ? (
+        <p
+          data-testid="herd-description"
+          className="mt-2 whitespace-pre-wrap text-sm text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300"
+        >
+          {description}
+        </p>
+      ) : null}
+      <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-gray-600 dark:text-gray-400">
+        {membersHref && memberCount !== null ? (
+          <Link
+            href={membersHref}
+            data-testid="members-link"
+            className="inline-flex min-h-11 items-center text-gray-900 underline dark:text-gray-100"
+          >
+            {memberCount} {memberCount === 1 ? 'member' : 'members'}
+          </Link>
+        ) : null}
+        {membersHref && memberCount !== null && access ? <span aria-hidden="true">·</span> : null}
+        {access ? <span data-testid="herd-access">{access}</span> : null}
+      </p>
+      <div className="group-header-action">
+        {follow}
+        {settingsHref ? (
+          <Link
+            href={settingsHref}
+            data-testid="herd-settings-link"
+            className="inline-flex min-h-11 items-center text-sm underline"
+          >
+            Herd settings
+          </Link>
+        ) : null}
+        {action}
+      </div>
       <button
         type="button"
         data-testid="group-about-toggle"

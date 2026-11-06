@@ -16,10 +16,9 @@ import { roomPosts, type HeardPost } from './posts.js'
  * who liked and commented when, so the client and a future server index rank the same way.
  */
 export const HERD_FEED_FILTERS = [
-  'all',
+  'latest',
   'trending',
   'liked',
-  'latest',
   'random',
   'followed',
   'followed-mix',
@@ -27,7 +26,6 @@ export const HERD_FEED_FILTERS = [
 export type HerdFeedFilter = (typeof HERD_FEED_FILTERS)[number]
 
 export const HERD_FEED_FILTER_LABELS: Record<HerdFeedFilter, string> = {
-  all: 'All',
   trending: 'Trending',
   liked: 'Liked',
   latest: 'Latest',
@@ -55,7 +53,7 @@ export interface HerdFeedItem {
 
 /** Counts for one post as seen by one viewer. */
 export interface HerdPostStats {
-  /** Everyone's likes and comments (All uses these). */
+  /** Everyone's likes and comments. */
   likes: number
   comments: number
   /** Likes and comments by other people: not the viewer and not the post's author. */
@@ -200,9 +198,6 @@ export function rankHerdFeed(
   const recent = (item: HerdFeedItem) => item.post.ts >= now - HERD_RANDOM_WINDOW_MS
   let ordered: HerdFeedItem[]
   switch (filter) {
-    case 'all':
-      ordered = [...unique].sort(byScore((item) => herdBestScore(item, now)))
-      break
     case 'trending': {
       // Posts other people liked and commented on lately; the viewer's and author's own activity
       // does not count. Hot decay keeps it moving.

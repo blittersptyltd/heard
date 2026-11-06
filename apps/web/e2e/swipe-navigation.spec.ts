@@ -320,9 +320,9 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   const indicator = (await page.locator('.view-position').boundingBox())!
   const start = { x: indicator.x + indicator.width / 2, y: indicator.y + indicator.height / 2 }
   await drag(page, start, { x: start.x - 80, y: start.y }, 100)
-  await expect(announced(page)).toHaveText('Trending, 2 of 7')
+  await expect(announced(page)).toHaveText('Trending, 2 of 6')
   await drag(page, start, { x: start.x + 80, y: start.y }, 100)
-  await expect(announced(page)).toHaveText('All, 1 of 7')
+  await expect(announced(page)).toHaveText('Latest, 1 of 6')
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(page.getByRole('tablist', { name: 'Herd feed filters' })).toBeVisible()
   await expect(page.getByTestId('herds-browse')).toBeVisible()
