@@ -39,7 +39,7 @@ test('a bad invite code is refused', async ({ page }) => {
   await page.getByLabel('Username').fill(`e2e_bad_${Date.now().toString(36)}`)
   await page.getByLabel('Password').fill('a long enough password')
   await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByTestId('form-error')).toHaveText(/not valid/)
+  await expect(page.getByTestId('form-error')).toHaveText(/expired or has already been used/)
 })
 
 test('a new browser needs the recovery key, and it unlocks the account', async ({
@@ -148,4 +148,25 @@ test('an unverified device can find its way back and start fresh without the key
   await expect(page2.getByTestId('sync-state')).toHaveText('Connected', { timeout: 30_000 })
   await expect(page2.getByTestId('unverified-device')).toHaveCount(0)
   await fresh.close()
+})
+
+test('email invitation links hide tokens and submit them automatically', async ({ page }) => {
+  const token = 'a'.repeat(64)
+  for (const parameter of ['invite', 'code']) {
+    await page.route('**/api/signup', async (route) => {
+      expect(route.request().postDataJSON().inviteCode).toBe(token)
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: '{"error":"invalid_invite"}',
+      })
+    })
+    await page.goto(`/signup?${parameter}=${token}`)
+    await expect(page.getByLabel(/invite code/i)).toHaveCount(0)
+    await page.getByLabel('Username').fill('invited_friend')
+    await page.getByLabel('Password').fill('a long enough password')
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await expect(page.getByTestId('form-error')).toContainText('Ask for a new invitation')
+    await page.unroute('**/api/signup')
+  }
 })

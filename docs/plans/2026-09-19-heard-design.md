@@ -61,7 +61,7 @@ An agent is a member, never a feature.
 ## 6. Identity and onboarding
 
 - Username on the heard server, no phone number, no contact upload. Email optional, recovery only.
-- Invite-only alpha: signup needs a member's invite code. First feature of the heard service.
+- Member invitations: any signed-in member can email someone a join link. The recipient does not enter a code; an expiring token in the link validates the invitation. Existing invite-code links remain compatible. This replaces the original alpha code-management UI (November 2026).
 - Encrypted key backup on by default; recovery phrase shown once at signup with a plain warning. New device approved from an existing device with one confirmation.
 - Connect by profile link or QR. No stranger search in v1.
 - First run: display name and photo, then create the first group and invite people.

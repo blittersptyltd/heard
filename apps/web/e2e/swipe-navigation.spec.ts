@@ -209,13 +209,13 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   // No dashed description box on phones.
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)
   await swipe(page, feed, 'left', box.y + 120)
+  await expect(selected(page)).toHaveText('Followed Mix')
+  await swipe(page, feed, 'left', box.y + 120)
   await expect(selected(page)).toHaveText('Connected')
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)
   await shot(page, 'home-connections')
   await swipe(page, feed, 'left', box.y + 120)
   await page.waitForTimeout(300)
-  await expect(selected(page)).toHaveText('Followed Mix')
-  await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Connected')
 
   // Remembered on this device.
@@ -224,6 +224,8 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(selected(page)).toHaveText('Connected')
 
   // Swipe right goes back one view at a time.
+  await swipe(page, feed, 'right', box.y + 120)
+  await expect(selected(page)).toHaveText('Followed Mix')
   await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Followed')
   await swipe(page, feed, 'right', box.y + 120)
@@ -253,6 +255,8 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   // Keyboard: focusing the tabs shows them; arrow keys move between them.
   await page.getByTestId('view-tab-connections').focus()
   expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
+  await page.keyboard.press('ArrowLeft')
+  await expect(selected(page)).toHaveText('Followed Mix')
   await page.keyboard.press('ArrowLeft')
   await expect(selected(page)).toHaveText('Followed')
   await expect(page.getByTestId('view-tab-following')).toBeFocused()

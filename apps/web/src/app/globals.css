@@ -2916,3 +2916,23 @@ body {
     order: 1;
   }
 }
+
+#people-directory .herds-directory-search {
+  min-width: 0;
+}
+#people-directory .herds-directory-grid {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+#people-directory .people-invite-action {
+  padding-top: 52px;
+}
+@media (max-width: 767px) {
+  #people-directory .herds-directory-grid {
+    align-items: stretch;
+  }
+  #people-directory .people-invite-action {
+    padding-top: 0;
+    margin-top: 0.25rem;
+  }
+}

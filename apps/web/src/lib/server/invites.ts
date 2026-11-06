@@ -1,4 +1,5 @@
 import 'server-only'
+import { z } from 'zod'
 
 /** Members bring people in themselves: a code with a few uses and a short life. */
 export const INVITE_DEFAULT_USES = 5
@@ -68,4 +69,46 @@ export async function revokeInvite(
   code: string,
 ): Promise<boolean> {
   return deps.remove(userId, code)
+}
+
+export const EMAIL_INVITE_SCHEMA = z.object({
+  email: z.string().trim().email().max(254),
+  requestId: z.string().uuid(),
+})
+
+export interface EmailInviteDeps extends InviteDeps {
+  tokenFor(userId: string, email: string, requestId: string): string
+  sendEmail(email: string, token: string, userId: string): Promise<void>
+}
+
+/** The opaque token is sent only in the email, never returned to the inviting client. */
+export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, input: unknown) {
+  const parsed = EMAIL_INVITE_SCHEMA.safeParse(input)
+  if (!parsed.success) return { status: 400, error: 'invalid_input' } as const
+  const { email, requestId } = parsed.data
+  const code = deps.tokenFor(userId, email, requestId)
+  const now = deps.now()
+  const rows = await deps.listMine(userId)
+  const existing = rows.find((row) => row.code === code)
+  if (existing) {
+    // Resend retains idempotency keys for 24 hours. Do not retry beyond that window.
+    if (!isLive(existing, now) || now.getTime() - Date.parse(existing.created_at) >= 86_400_000)
+      return { status: 409, error: 'invite_retry_expired' } as const
+  } else {
+    if (rows.filter((row) => Date.parse(row.created_at) > now.getTime() - 86_400_000).length >= 20)
+      return { status: 429, error: 'too_many_invites' } as const
+    await deps.insert({
+      code,
+      created_by: userId,
+      uses_left: 1,
+      expires_at: new Date(now.getTime() + 7 * 86_400_000).toISOString(),
+    })
+  }
+  try {
+    await deps.sendEmail(email, code, userId)
+    return { status: 200, sent: true } as const
+  } catch {
+    // Keep the token so a retry sends the same link with the same provider idempotency key.
+    return { status: 503, error: 'email_unavailable' } as const
+  }
 }

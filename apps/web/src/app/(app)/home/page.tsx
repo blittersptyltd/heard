@@ -128,15 +128,6 @@ export default function HomePage() {
             onSelect: () => setMediaOnly(!mediaOnly),
           },
           { id: 'find-people', label: 'Find people', onSelect: () => setBrowseOpen(!browseOpen) },
-          ...(view === 'followed-mix'
-            ? [
-                {
-                  id: 'shuffle',
-                  label: 'Shuffle',
-                  onSelect: () => setSeed(Math.random().toString(36)),
-                },
-              ]
-            : []),
         ]}
         viewNavigation={
           <div className="home-views" data-testid="home-views" {...swipe}>

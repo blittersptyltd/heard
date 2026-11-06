@@ -245,6 +245,7 @@ export const MessagesCreate: Story = {
 
 export const HomeDiscoveryFlow: Story = {
   render: function HomeDiscoveryFixture() {
+    const [shuffles, setShuffles] = useState(0)
     const [view, setView] = useState<HomeView>('main')
     const [mediaOnly, setMediaOnly] = useState(false)
     const [open, setOpen] = useState(false)
@@ -282,10 +283,13 @@ export const HomeDiscoveryFlow: Story = {
               onMediaOnlyChange={setMediaOnly}
               browseOpen={open}
               onBrowse={() => setOpen(!open)}
-              onShuffle={() => undefined}
+              onShuffle={() => setShuffles((count) => count + 1)}
             />
           }
         />
+        <output className="sr-only" data-testid="home-shuffles">
+          {shuffles}
+        </output>
         {open && <HomeDiscovery heard={client} onClose={() => setOpen(false)} />}
       </>
     )

@@ -12,7 +12,7 @@ import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-fo
 
 const ERRORS: Record<string, string> = {
   invalid_input: 'Check the details and try again.',
-  invalid_invite: 'That invite code is not valid any more.',
+  invalid_invite: 'That invitation has expired or has already been used. Ask for a new invitation.',
   username_taken: 'That username is taken.',
   rate_limited: 'Too many attempts. Wait a few minutes and try again.',
   homeserver_error: 'The server could not create the account. Try again shortly.',
@@ -22,7 +22,10 @@ const ERRORS: Record<string, string> = {
 function SignupForm() {
   // An invite link carries the code; the person only chooses a name and password.
   const params = useSearchParams()
-  const [inviteCode, setInviteCode] = useState(() => params.get('code')?.trim() ?? '')
+  const [inviteCode, setInviteCode] = useState(
+    () => (params.get('invite') ?? params.get('code'))?.trim() ?? '',
+  )
+  const hasInviteLink = Boolean(params.get('invite') || params.get('code'))
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -72,16 +75,22 @@ function SignupForm() {
   return (
     <AuthShell
       title="Join heard"
-      intro="heard is invite only. Ask someone who is already here for a code."
+      intro={
+        hasInviteLink
+          ? 'You’re invited. Choose a username and password to join.'
+          : 'Open the invitation email from someone on Heard to join.'
+      }
     >
       <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
-        <Field
-          label="Invite code"
-          id="inviteCode"
-          value={inviteCode}
-          onChange={setInviteCode}
-          autoComplete="off"
-        />
+        {!hasInviteLink && (
+          <Field
+            label="Existing invite code"
+            id="inviteCode"
+            value={inviteCode}
+            onChange={setInviteCode}
+            autoComplete="off"
+          />
+        )}
         <Field
           label="Username"
           id="username"

@@ -4,6 +4,8 @@ import {
   INVITE_DEFAULT_USES,
   INVITE_MAX_LIVE,
   createInvite,
+  sendEmailInvite,
+  type EmailInviteDeps,
   listInvites,
   type InviteDeps,
   type InviteRow,
@@ -73,5 +75,78 @@ describe('invites', () => {
     )
     const out = await createInvite(fakeDeps(rows), '@brad:heardme.app')
     expect(out.status).toBe(201)
+  })
+})
+
+describe('email invitations', () => {
+  const input = { email: ' friend@example.com ', requestId: '11111111-1111-4111-8111-111111111111' }
+  function deps(rows: InviteRow[] = []): EmailInviteDeps {
+    return {
+      ...fakeDeps(rows),
+      tokenFor: vi.fn(() => 'opaque-token'),
+      sendEmail: vi.fn(async () => undefined),
+    }
+  }
+  it('emails a hidden single-use link without returning its token', async () => {
+    const d = deps()
+    expect(await sendEmailInvite(d, '@brad:heardme.app', input)).toEqual({
+      status: 200,
+      sent: true,
+    })
+    expect(d.tokenFor).toHaveBeenCalledWith(
+      '@brad:heardme.app',
+      'friend@example.com',
+      input.requestId,
+    )
+    expect(d.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ uses_left: 1, expires_at: '2026-09-27T00:00:00.000Z' }),
+    )
+    expect(d.sendEmail).toHaveBeenCalledWith(
+      'friend@example.com',
+      'opaque-token',
+      '@brad:heardme.app',
+    )
+  })
+  it('rejects invalid addresses before any database or delivery operation', async () => {
+    const d = deps()
+    expect(await sendEmailInvite(d, 'me', { ...input, email: 'invalid' })).toEqual({
+      status: 400,
+      error: 'invalid_input',
+    })
+    expect(d.listMine).not.toHaveBeenCalled()
+    expect(d.sendEmail).not.toHaveBeenCalled()
+  })
+  it('does not mint another token when retrying a failed email', async () => {
+    const d = deps([row({ code: 'opaque-token' })])
+    vi.mocked(d.sendEmail).mockRejectedValueOnce(new Error('timeout'))
+    expect(await sendEmailInvite(d, 'me', input)).toEqual({
+      status: 503,
+      error: 'email_unavailable',
+    })
+    expect(await sendEmailInvite(d, 'me', input)).toEqual({ status: 200, sent: true })
+    expect(d.insert).not.toHaveBeenCalled()
+    expect(d.sendEmail).toHaveBeenCalledTimes(2)
+  })
+  it('limits daily invitations even after earlier invitations were consumed or revoked', async () => {
+    const d = deps(Array.from({ length: 20 }, (_, i) => row({ code: String(i), uses_left: 0 })))
+    expect(await sendEmailInvite(d, 'me', input)).toEqual({
+      status: 429,
+      error: 'too_many_invites',
+    })
+    expect(d.insert).not.toHaveBeenCalled()
+    expect(d.sendEmail).not.toHaveBeenCalled()
+  })
+  it('never resends a revoked or old invitation outside the provider deduplication window', async () => {
+    for (const old of [
+      row({ code: 'opaque-token', uses_left: 0 }),
+      row({ code: 'opaque-token', created_at: '2026-09-18T00:00:00Z' }),
+    ]) {
+      const d = deps([old])
+      expect(await sendEmailInvite(d, 'me', input)).toEqual({
+        status: 409,
+        error: 'invite_retry_expired',
+      })
+      expect(d.sendEmail).not.toHaveBeenCalled()
+    }
   })
 })

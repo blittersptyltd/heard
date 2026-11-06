@@ -17,8 +17,8 @@ export const HOME_VIEWS = [
   'trending',
   'liked',
   'following',
-  'connections',
   'followed-mix',
+  'connections',
 ] as const
 export type HomeView = (typeof HOME_VIEWS)[number]
 
@@ -39,7 +39,7 @@ export function isHomeView(value: unknown): value is HomeView {
 }
 
 /**
- * What a swipe does on Home. Left moves to the next view and stops at Followed Mix (no wrap).
+ * What a swipe does on Home. Left moves to the next view and stops at Connected (no wrap).
  * Right goes back one view and stops at Latest.
  */
 export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeView | null {

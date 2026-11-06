@@ -31,15 +31,14 @@ export function HomeNavigation({
         views={HOME_VIEWS}
         labels={HOME_VIEW_LABELS}
         current={view}
-        onSelect={onSelect}
+        onSelect={(next) => {
+          if (next === 'followed-mix' && next === view) onShuffle()
+          else onSelect(next)
+        }}
+        onActivateCurrent={view === 'followed-mix' ? onShuffle : undefined}
         testId="home-view-tabs"
       />
       <div className="herds-navigation-tools" data-swipe-ignore="">
-        {view === 'followed-mix' && (
-          <button className="min-h-11 px-2 text-sm underline" onClick={onShuffle}>
-            Shuffle
-          </button>
-        )}
         <label className="herds-media-only">
           <input
             type="checkbox"
@@ -108,15 +107,8 @@ export function HomeDiscovery({
         ×
       </button>
       <div className="herds-directory-grid">
-        <section className="herds-directory-owned">
-          <h2 className="text-lg font-semibold">Invite someone</h2>
-          <p className="my-2 text-sm text-gray-500">
-            Bring family and friends to Heard with an invite link.
-          </p>
-          <button
-            className="heard-glass-action min-h-11 px-4 text-sm"
-            onClick={() => setInviteOpen(true)}
-          >
+        <section className="herds-directory-owned people-invite-action">
+          <button className="min-h-11 text-sm underline" onClick={() => setInviteOpen(true)}>
             Invite someone
           </button>
         </section>

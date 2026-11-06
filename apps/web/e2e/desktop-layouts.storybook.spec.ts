@@ -288,16 +288,10 @@ test('Herd filters default to Latest with no duplicate All view', async ({ page 
 
 test('Home people discovery searches and invites in a responsive modal', async ({ page }) => {
   await page.route('**/api/invites*', async (route) => {
-    const invite = {
-      code: 'fixture-invite',
-      uses_left: 5,
-      expires_at: null,
-      created_at: '2026-11-06',
-    }
-    await route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify(route.request().method() === 'POST' ? { invite } : { invites: [] }),
-    })
+    const body = route.request().postDataJSON()
+    expect(body.email).toBe('friend@example.com')
+    expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/)
+    await route.fulfill({ contentType: 'application/json', body: '{"sent":true}' })
   })
   for (const width of [320, 390, 820, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -325,11 +319,11 @@ test('Home people discovery searches and invites in a responsive modal', async (
     const dialog = page.getByRole('dialog', { name: 'Invite someone' })
     await expect(dialog).toBeVisible()
     expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(width - 32)
-    await dialog.getByRole('button', { name: 'Create an invite link' }).click()
-    await expect(dialog.getByTestId('invite-link')).toContainText('fixture-invite')
+    await dialog.getByLabel('Email address').fill('friend@example.com')
+    await dialog.getByRole('button', { name: 'Send invite', exact: true }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Invitation sent to friend@example.com.')
+    await expect(dialog.getByText('Your live invites')).toHaveCount(0)
     await page.screenshot({ path: `/tmp/heard-home-invite-${width}.png` })
-    await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
-    await expect(dialog.getByTestId('invite-link')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(dialog).not.toBeVisible()
     await expect(page.getByRole('button', { name: 'Invite someone', exact: true })).toBeFocused()
@@ -350,4 +344,61 @@ test('Home discovery and invites use dark theme', async ({ page }) => {
   await page.getByRole('button', { name: 'Invite someone', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.screenshot({ path: '/tmp/heard-home-invite-dark.png' })
+})
+
+test('Home Followed Mix is adjacent and reshuffles on reselect', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story')
+  const tabs = page.getByRole('tablist', { name: 'Home views' })
+  await expect(tabs.getByRole('tab')).toHaveText([
+    'Latest',
+    'Trending',
+    'Liked',
+    'Followed',
+    'Followed Mix',
+    'Connected',
+  ])
+  const mix = tabs.getByRole('tab', { name: 'Followed Mix', exact: true })
+  await mix.click()
+  await expect(page.getByTestId('home-shuffles')).toHaveText('0')
+  await mix.click()
+  await expect(page.getByTestId('home-shuffles')).toHaveText('1')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('home-shuffles')).toHaveText('2')
+  await expect(page.getByRole('button', { name: 'Shuffle', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: '/tmp/heard-mix-desktop.png' })
+  await mix.blur()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Followed Mix', exact: true }).click()
+  await expect(page.getByTestId('home-shuffles')).toHaveText('3')
+  await page.screenshot({ path: '/tmp/heard-mix-mobile.png' })
+})
+
+test('Email invitation failure can retry without a new request', async ({ page }) => {
+  const requests: unknown[] = []
+  await page.route('**/api/invites', async (route) => {
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({
+      status: requests.length === 1 ? 503 : 200,
+      contentType: 'application/json',
+      body: requests.length === 1 ? '{"error":"email_unavailable"}' : '{"sent":true}',
+    })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story')
+  await page.getByRole('button', { name: 'Find people', exact: true }).click()
+  const search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+  const invite = page.getByRole('button', { name: 'Invite someone', exact: true })
+  const action = await invite.boundingBox()
+  expect(Math.abs(search!.y - action!.y)).toBeLessThan(2)
+  await invite.click()
+  const dialog = page.getByRole('dialog', { name: 'Invite someone' })
+  await dialog.getByLabel('Email address').fill('friend@example.com')
+  await dialog.getByRole('button', { name: 'Send invite', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Could not send')
+  await expect(dialog.getByRole('status')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Send invite', exact: true }).click()
+  await expect(dialog.getByRole('status')).toContainText('Invitation sent')
+  expect(requests).toHaveLength(2)
+  expect(requests[0]).toEqual(requests[1])
 })

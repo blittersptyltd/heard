@@ -13,14 +13,17 @@ export function ViewTabs<T extends string>({
   current,
   onSelect,
   testId,
+  onActivateCurrent,
 }: {
   label: string
   views: readonly T[]
   labels: Record<T, string>
   current: T
   onSelect: (view: T) => void
+  onActivateCurrent?: () => void
   testId?: string
 }) {
+  const Position = onActivateCurrent ? 'button' : 'div'
   const list = useRef<HTMLDivElement>(null)
   const index = Math.max(0, views.indexOf(current))
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -64,16 +67,23 @@ export function ViewTabs<T extends string>({
           </button>
         ))}
       </div>
-      <div className="view-position" aria-hidden="true">
+      <Position
+        className="view-position"
+        aria-hidden={onActivateCurrent ? undefined : true}
+        type={onActivateCurrent ? 'button' : undefined}
+        onClick={onActivateCurrent}
+        title={onActivateCurrent ? 'Click again to shuffle' : undefined}
+        data-swipe-ignore={onActivateCurrent ? '' : undefined}
+      >
         <span className="view-title" data-testid="view-title">
           {labels[current]}
         </span>
-        <div className="view-dots">
+        <div className="view-dots" aria-hidden="true">
           {views.map((view) => (
             <span key={view} data-active={view === current ? '' : undefined} />
           ))}
         </div>
-      </div>
+      </Position>
       <p className="sr-only" aria-live="polite" data-testid="view-announcement">
         {labels[current]}, {index + 1} of {views.length}
       </p>

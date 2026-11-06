@@ -35,3 +35,24 @@ export async function revokeInvite(heard: HeardClient, code: string): Promise<vo
 export function inviteLink(code: string): string {
   return `${window.location.origin}/signup?code=${encodeURIComponent(code)}`
 }
+
+export async function sendEmailInvite(
+  heard: HeardClient,
+  email: string,
+  requestId: string,
+): Promise<void> {
+  try {
+    const response = await fetch('/api/invites', {
+      method: 'POST',
+      headers: { ...headers(heard), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), requestId }),
+    })
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw new Error('email_unavailable')
+    const text = await response.text()
+    const body = text ? (JSON.parse(text) as { sent?: boolean; error?: string }) : null
+    if (!response.ok || body?.sent !== true) throw new Error(body?.error ?? 'email_unavailable')
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('email_unavailable')
+  }
+}
