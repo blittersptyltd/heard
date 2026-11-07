@@ -85,6 +85,14 @@ export class HermesCommands {
           choice: z.enum(['once', 'deny']),
         })
         .safeParse(job.message.approval)
+      const answer = z
+        .object({
+          sessionId: z.string().min(1).max(500),
+          id: z.string().min(1).max(200),
+          generation: z.number().int().nonnegative(),
+          answer: z.string().trim().max(16000),
+        })
+        .safeParse(job.message.approval)
       const commandText =
         job.message.approval !== undefined
           ? action.success
@@ -97,6 +105,7 @@ export class HermesCommands {
       try {
         if (
           (job.sessionId && job.sessionId !== this.currentSession()) ||
+          (answer.success && answer.data.sessionId !== this.currentSession()) ||
           (action.success &&
             action.data.sessionId &&
             action.data.sessionId !== this.currentSession())
@@ -104,6 +113,25 @@ export class HermesCommands {
           job.output = 'The session changed. Use the controls on the current session.'
         } else if (job.message.imageCount || job.message.unsupportedMedia) {
           job.output = 'Send slash commands without attachments.'
+        } else if (answer.success) {
+          const controls = this.hermes.controls
+            ? hermesControlsSchema.parse(await this.hermes.controls(this.currentSession()))
+            : null
+          const pending = controls?.questions?.find(
+            (p) => p.id === answer.data.id && p.generation === answer.data.generation,
+          )
+          if (!pending || !this.hermes.answer) {
+            job.output = 'This question is no longer available. Check the current request.'
+          } else {
+            if (!(await this.room.authorised())) return
+            await this.hermes.answer(
+              this.currentSession(),
+              pending.id,
+              pending.generation,
+              answer.data.answer,
+            )
+            job.output = answer.data.answer ? 'Answer sent to Hermes.' : 'Question skipped.'
+          }
         } else if (!parts || !this.hermes.command || !this.hermes.controls) {
           job.output = 'Slash commands are unavailable on this connector.'
         } else {

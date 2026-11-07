@@ -221,7 +221,7 @@ async function main() {
         return image
       },
       async feedback(phase: import('../hermes-control.js').ControlPhase, sourceEventId: string) {
-        if (phase === 'approval') commands.current?.refresh()
+        if (phase === 'approval' || phase === 'input') commands.current?.refresh()
         try {
           if (controlChannel)
             await publishHermesChannel(

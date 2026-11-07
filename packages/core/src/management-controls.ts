@@ -27,6 +27,18 @@ export const managementControlsSchema = z.object({
       }),
     )
     .max(300),
+  questions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        generation: z.number().int().nonnegative(),
+        question: z.string().min(1).max(16000),
+        choices: z.array(z.string().min(1).max(4000)).max(50),
+        multiSelect: z.boolean(),
+      }),
+    )
+    .max(20)
+    .optional(),
   approvals: z
     .array(
       z.object({
@@ -135,5 +147,35 @@ export async function startManagementSession(
       ? `Start fresh with this handover:\n\n${action.summary}`
       : 'Start a fresh Hermes session',
     'au.heard.session': action,
+  } as never)
+}
+
+export const managementAnswerSchema = z.object({
+  sessionId: z.string().min(1).max(500),
+  id: z.string().min(1).max(200),
+  generation: z.number().int().nonnegative(),
+  answer: z.string().trim().max(16000),
+})
+export async function sendManagementAnswer(
+  client: MatrixClient,
+  roomId: string,
+  input: z.infer<typeof managementAnswerSchema>,
+) {
+  const action = managementAnswerSchema.parse(input)
+  const room = client.getRoom(roomId)
+  const owner = client.getUserId()
+  const controls =
+    room && owner
+      ? managementControls(room, owner, Date.now(), managementChannel(client, room, owner))
+      : null
+  if (
+    controls?.session?.id !== action.sessionId ||
+    !controls.questions?.some((p) => p.id === action.id && p.generation === action.generation)
+  )
+    throw new Error('This question is no longer available.')
+  await client.sendMessage(roomId, {
+    msgtype: 'm.text',
+    body: action.answer || 'Skip question',
+    'au.heard.approval': action,
   } as never)
 }

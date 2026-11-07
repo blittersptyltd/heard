@@ -302,3 +302,162 @@ export function AgentSessionCard({
     </section>
   )
 }
+
+export function CommandQuestions({
+  controls,
+  onRespond,
+}: {
+  controls: ManagementControls | null
+  onRespond: (response: {
+    sessionId: string
+    id: string
+    generation: number
+    answer: string
+  }) => Promise<void>
+}) {
+  if (!controls?.session || !controls.questions?.length) return null
+  return (
+    <section aria-label="Agent questions" className="space-y-3 px-3 py-2">
+      {controls.questions.map((prompt) => (
+        <QuestionCard
+          key={`${controls.session!.id}:${prompt.generation}:${prompt.id}`}
+          prompt={prompt}
+          sessionId={controls.session!.id}
+          onRespond={onRespond}
+        />
+      ))}
+    </section>
+  )
+}
+
+function QuestionCard({
+  prompt,
+  sessionId,
+  onRespond,
+}: {
+  prompt: NonNullable<ManagementControls['questions']>[number]
+  sessionId: string
+  onRespond: (response: {
+    sessionId: string
+    id: string
+    generation: number
+    answer: string
+  }) => Promise<void>
+}) {
+  const [selected, setSelected] = useState<number[]>([])
+  const [custom, setCustom] = useState(false)
+  const [text, setText] = useState('')
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [error, setError] = useState('')
+  const answer =
+    custom || !prompt.choices.length
+      ? text.trim()
+      : selected.length
+        ? prompt.multiSelect
+          ? JSON.stringify(selected.map((i) => prompt.choices[i]))
+          : prompt.choices[selected[0]!]!
+        : ''
+  async function submit(value: string) {
+    if (status !== 'idle') return
+    setStatus('sending')
+    setError('')
+    try {
+      await onRespond({ sessionId, id: prompt.id, generation: prompt.generation, answer: value })
+      setStatus('sent')
+    } catch {
+      setStatus('idle')
+      setError(
+        'Could not send your answer. The question may have changed; check the current request.',
+      )
+    }
+  }
+  return (
+    <div className="rounded-2xl border border-border bg-muted/40 p-3">
+      <fieldset disabled={status !== 'idle'} className="min-w-0 space-y-2">
+        <legend className="mb-3 whitespace-pre-wrap break-words text-sm font-medium">
+          {prompt.question}
+        </legend>
+        {prompt.multiSelect && prompt.choices.length > 0 && (
+          <p className="text-xs text-muted-foreground">Select all that apply</p>
+        )}
+        {prompt.choices.map((choice, index) => (
+          <label
+            key={index}
+            className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm"
+          >
+            <input
+              className="mt-1 shrink-0"
+              type={prompt.multiSelect ? 'checkbox' : 'radio'}
+              name={`question-${prompt.id}`}
+              checked={!custom && selected.includes(index)}
+              onChange={() => {
+                setCustom(false)
+                setSelected((current) =>
+                  prompt.multiSelect
+                    ? current.includes(index)
+                      ? current.filter((i) => i !== index)
+                      : [...current, index].sort((a, b) => a - b)
+                    : [index],
+                )
+              }}
+            />
+            <span className="min-w-0 whitespace-pre-wrap break-words">{choice}</span>
+          </label>
+        ))}
+        {prompt.choices.length > 0 && (
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="radio"
+              name={`question-${prompt.id}`}
+              checked={custom}
+              onChange={() => {
+                setCustom(true)
+                setSelected([])
+              }}
+            />
+            Other
+          </label>
+        )}
+        {(custom || !prompt.choices.length) && (
+          <label className="block text-sm">
+            Your answer
+            <textarea
+              className="mt-2 block min-h-24 w-full rounded-xl border border-border bg-background p-3 text-base"
+              maxLength={16000}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+        )}
+        {status === 'sent' ? (
+          <p role="status" className="text-sm">
+            Response sent · waiting for Hermes
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="heard-glass-action min-h-11 px-4"
+              disabled={!answer || answer.length > 16000 || status !== 'idle'}
+              onClick={() => void submit(answer)}
+            >
+              {status === 'sending' ? 'Sending…' : 'Confirm'}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 px-4 text-sm underline"
+              onClick={() => void submit('')}
+            >
+              Skip question
+            </button>
+          </div>
+        )}
+      </fieldset>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}

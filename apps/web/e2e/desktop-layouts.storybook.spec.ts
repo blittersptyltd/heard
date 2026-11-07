@@ -617,3 +617,44 @@ test('Notifications live in settings with a bell, complete replies and dates', a
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
 })
+
+test('Hermes questions require explicit answers and support choices, custom text and skip', async ({
+  page,
+}) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto('/iframe.html?id=heard-messenger--agent-questions&viewMode=story')
+    const single = page.getByRole('group', { name: 'Which destination should I use?' })
+    await expect(single.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
+    await single.getByLabel('External drive').check()
+    await single.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(single.getByRole('status')).toContainText('waiting for Hermes')
+    await expect(page.getByLabel('Question response')).toContainText('"answer":"External drive"')
+    const multi = page.getByRole('group', { name: 'Which folders should I copy?' })
+    await multi.getByLabel('Photos', { exact: true }).check()
+    await multi.getByLabel('Documents', { exact: true }).check()
+    await multi.getByRole('button', { name: 'Confirm', exact: true }).click()
+    expect(JSON.parse(await page.getByLabel('Question response').innerText()).answer).toBe(
+      JSON.stringify(['Photos', 'Documents']),
+    )
+    const free = page.getByRole('group', { name: 'What should I name the backup?' })
+    await free.getByLabel('Your answer').fill('November backup')
+    await page.getByLabel('Simulate failure').check()
+    await free.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await page.getByLabel('Simulate failure').uncheck()
+    await free.getByRole('button', { name: 'Skip question' }).click()
+    await expect(page.getByLabel('Question response')).toContainText('"answer":""')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    if (width === 390 || width === 1440)
+      await page.screenshot({ path: `/tmp/heard-questions-${width}.png`, fullPage: true })
+  }
+  await page.reload()
+  const single = page.getByRole('group', { name: 'Which destination should I use?' })
+  await single.getByLabel('Other', { exact: true }).check()
+  await single.getByLabel('Your answer').fill('Use the network share')
+  await single.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByLabel('Question response')).toContainText(
+    '"answer":"Use the network share"',
+  )
+})

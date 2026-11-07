@@ -1,4 +1,8 @@
-import { managementControls, startManagementSession } from '../src/management-controls.js'
+import {
+  managementControls,
+  startManagementSession,
+  sendManagementAnswer,
+} from '../src/management-controls.js'
 import { describe, it, expect, vi } from 'vitest'
 import type { Room } from 'matrix-js-sdk'
 import { managementProgress, managementMessageStatus } from '../src/management-progress.js'
@@ -250,6 +254,54 @@ it('sends a fresh-session action only with fresh trusted session controls', asyn
     await expect(
       startManagementSession(client, '!room:test', 'current', 'x'.repeat(4001)),
     ).rejects.toThrow()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('sends answers only for a fresh encrypted question in the bound session', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const snapshot = {
+      version: 1,
+      expiresAt: now + 60000,
+      commands: [],
+      approvals: [],
+      session: { id: 'current', canStartFresh: true },
+      questions: [
+        { id: 'q1', generation: 2, question: 'Which?', choices: ['One'], multiSelect: false },
+      ],
+    }
+    let conversation = room([event('au.heard.management.controls', '@bot:test', snapshot)])
+    const sendMessage = vi.fn(async () => ({}))
+    const client = {
+      getUserId: () => '@owner:test',
+      getRoom: () => conversation,
+      sendMessage,
+    } as never
+    const answer = { sessionId: 'current', id: 'q1', generation: 2, answer: ' One ' }
+    await sendManagementAnswer(client, '!room:test', answer)
+    expect(sendMessage).toHaveBeenCalledWith(
+      '!room:test',
+      expect.objectContaining({
+        body: 'One',
+        'au.heard.approval': { ...answer, answer: 'One' },
+      }),
+    )
+    for (const change of [
+      { sessionId: 'old' },
+      { generation: 1 },
+      { id: 'gone' },
+      { answer: 'x'.repeat(16001) },
+    ])
+      await expect(
+        sendManagementAnswer(client, '!room:test', { ...answer, ...change }),
+      ).rejects.toThrow()
+    conversation = room([event('au.heard.management.controls', '@bot:test', snapshot, '$p', false)])
+    await expect(sendManagementAnswer(client, '!room:test', answer)).rejects.toThrow()
+    conversation = room([event('au.heard.management.controls', '@stranger:test', snapshot)])
+    await expect(sendManagementAnswer(client, '!room:test', answer)).rejects.toThrow()
     expect(sendMessage).toHaveBeenCalledTimes(1)
   } finally {
     clock.mockRestore()

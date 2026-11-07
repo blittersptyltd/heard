@@ -1,6 +1,6 @@
 import { LivenProfileChoice } from './liven-profile-choice'
 import { AgentSessionCard } from './management-commands'
-import { CommandPicker, CommandApprovals } from './management-commands'
+import { CommandPicker, CommandApprovals, CommandQuestions } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
 import { GroupAvatar } from './group-avatar'
 import { AppHeader } from './app-header'
@@ -570,6 +570,59 @@ function SessionFixture() {
         }}
       />
       <output aria-label="Submitted summary">{summary}</output>
+    </div>
+  )
+}
+
+export const AgentQuestions: Story = { render: () => <QuestionsFixture /> }
+function QuestionsFixture() {
+  const [response, setResponse] = useState('')
+  const [fail, setFail] = useState(false)
+  return (
+    <div className="mx-auto max-w-xl p-3">
+      <label>
+        <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
+        Simulate failure
+      </label>
+      <CommandQuestions
+        controls={{
+          version: 1,
+          expiresAt: NOW + 60000,
+          session: { id: 'session', dedicated: true, canStartFresh: true },
+          commands: [],
+          approvals: [],
+          questions: [
+            {
+              id: 'single',
+              generation: 2,
+              question: 'Which destination should I use?',
+              choices: ['External drive', 'Local folder'],
+              multiSelect: false,
+            },
+            {
+              id: 'multi',
+              generation: 2,
+              question: 'Which folders should I copy?',
+              choices: ['Photos', 'Documents'],
+              multiSelect: true,
+            },
+            {
+              id: 'free',
+              generation: 2,
+              question: 'What should I name the backup?',
+              choices: [],
+              multiSelect: false,
+            },
+          ],
+        }}
+        onRespond={async (value) => {
+          if (fail) throw new Error('Unavailable')
+          setResponse(JSON.stringify(value))
+        }}
+      />
+      <output className="block break-all" aria-label="Question response">
+        {response}
+      </output>
     </div>
   )
 }

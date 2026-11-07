@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom'
 import {
   contactDisplayName,
   sendManagementApproval,
+  sendManagementAnswer,
   managementMessageStatus,
   managementChannel,
   prepareManagementMessage,
@@ -42,7 +43,12 @@ import {
   type Attachment,
 } from '@heard/core'
 import { useConversationScroll } from '@/components/messenger-layout'
-import { CommandApprovals, CommandPicker, useManagementControls } from './management-commands'
+import {
+  CommandQuestions,
+  CommandApprovals,
+  CommandPicker,
+  useManagementControls,
+} from './management-commands'
 import {
   useHistoryLoading,
   ManagementTyping,
@@ -747,7 +753,19 @@ export function RoomChat({
             />
           </li>
         ) : null}
-        {activity && !(activity.phase === 'approval' && controls?.approvals.length) ? (
+        {management && controls?.questions?.length ? (
+          <li>
+            <CommandQuestions
+              controls={controls}
+              onRespond={async (answer) => {
+                await sendManagementAnswer(heard.matrix, roomId, answer)
+              }}
+            />
+          </li>
+        ) : null}
+        {activity &&
+        !(activity.phase === 'approval' && controls?.approvals.length) &&
+        !(activity.phase === 'input' && controls?.questions?.length) ? (
           <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} />
         ) : null}
         <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />

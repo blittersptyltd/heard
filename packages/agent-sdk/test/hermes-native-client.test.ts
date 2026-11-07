@@ -263,3 +263,84 @@ it('preserves context metrics in validated control snapshots', async () => {
   const client = new HermesNativeClient(config, rpc)
   expect((await client.controls('bot')).session?.context).toEqual({ used: 124000, limit: 256000 })
 })
+
+it('projects complete questions and sends native generation-bound answers', async () => {
+  const questions = [
+    {
+      id: 'q1',
+      generation: 8,
+      question: 'Which folders?',
+      choices: ['Photos', 'Documents'],
+      multiSelect: true,
+    },
+  ]
+  const rpc = vi.fn().mockResolvedValue({ catalog: { pairs: [] }, approvals: [], questions })
+  const client = new HermesNativeClient(config, rpc)
+  expect((await client.controls('bot')).questions).toEqual(questions)
+  rpc.mockResolvedValue({ status: 'resolved', prompt_id: 'q1' })
+  await client.answer('bot', 'q1', 8, 'Photos, Documents')
+  expect(rpc).toHaveBeenLastCalledWith({
+    operation: 'answer',
+    session: 'bot',
+    promptId: 'q1',
+    generation: 8,
+    answer: 'Photos, Documents',
+  })
+  rpc.mockResolvedValue({ status: 'resolved', prompt_id: 'wrong' })
+  await expect(client.answer('bot', 'q1', 8, '')).rejects.toThrow()
+})
+
+it('bridges desktop question batches with exact request identity and native skip semantics', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, json, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+class Client:
+    generation = 4
+    locked = {}
+    calls = []
+    async def rpc(self, name, **args):
+        self.calls.append((name, args))
+        if name == 'commands.catalog': return {}
+        if name == 'session.resume': return {'execution_generation':self.generation, 'prompts':[{'kind':'clarify','prompt_id':'single','execution_generation':4,'question':'Single?', 'choices':['Yes'], 'multi_select':False}], 'open_requests':[{'id':'srq-test','method':'clarify','params':{'answers':self.locked,'questions':[{'qid':'q0','question':'Full question?', 'choices':['Photos, old', 'Documents'],'multi_select':True}]}}]}
+        if name == 'session.info': return {}
+        if name == 'runtime.describe': return {}
+        if name == 'session.stats': return {}
+        if name == 'clarify.lock': return {'status':'ok','remaining':[]}
+        if name == 'clarify.respond': return {'status':'resolved','prompt_id':args['prompt_id']}
+        raise AssertionError(name)
+client = Client()
+async def attach(session): pass
+scope = {'client':client,'attached':set(),'asyncio':asyncio,'attach':attach,'json':json}
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
+dispatch = scope['dispatch']
+controls = asyncio.run(dispatch({'operation':'controls','session':'bot'}))
+assert len(controls['questions']) == 2
+prompt = controls['questions'][1]
+assert prompt['question'] == 'Full question?' and prompt['choices'] == ['Photos, old','Documents']
+for answer in ['["Photos, old","Documents"]', 'custom text', '']:
+    asyncio.run(dispatch({'operation':'answer','session':'bot','promptId':prompt['id'],'generation':4,'answer':answer}))
+    assert client.calls[-1] == ('clarify.lock', {'request_id':'srq-test','question_id':'q0','answer':answer or None})
+client.locked = {'q0':'already answered'}
+assert len(asyncio.run(dispatch({'operation':'controls','session':'bot'}))['questions']) == 1
+for generation in [4, 3]:
+    before = sum(name == 'clarify.lock' for name, args in client.calls)
+    try:
+        asyncio.run(dispatch({'operation':'answer','session':'bot','promptId':prompt['id'],'generation':generation,'answer':'Yes'}))
+        raise AssertionError('accepted stale question')
+    except ValueError: pass
+    assert sum(name == 'clarify.lock' for name, args in client.calls) == before
+asyncio.run(dispatch({'operation':'answer','session':'bot','promptId':'single','generation':4,'answer':'Yes'}))
+assert client.calls[-1] == ('clarify.respond', {'session_id':'bot','execution_generation':4,'prompt_id':'single','answer':'Yes'})
+print('ok')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('ok')
+})

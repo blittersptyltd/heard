@@ -78,6 +78,7 @@ type NativeRequest = {
     | 'controls'
     | 'command'
     | 'approve'
+    | 'answer'
   session?: string
   text?: string
   key?: string
@@ -89,6 +90,7 @@ type NativeRequest = {
   promptId?: string
   generation?: number
   choice?: 'once' | 'deny'
+  answer?: string
 }
 export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 
@@ -183,6 +185,24 @@ async def run():
                     attached.add(request['session'])
                     import re
                     command_catalog = {'pairs': catalog.get('pairs', []), 'canon': catalog.get('canon', {}), 'builtins': list(catalog.get('commands', {})), 'skills': list(catalog.get('skills', {}))}
+                    questions = []
+                    for p in snapshot.get('prompts', []):
+                        if p.get('kind') == 'clarify':
+                            questions.append({'id': p['prompt_id'], 'generation': p['execution_generation'],
+                                'question': p.get('question', ''), 'choices': p.get('choices') or [],
+                                'multiSelect': bool(p.get('multi_select'))})
+                    for batch in snapshot.get('open_requests', []):
+                        if batch.get('method') != 'clarify':
+                            continue
+                        params = batch.get('params') or {}
+                        locked = params.get('answers') or {}
+                        for q in params.get('questions', []):
+                            if q['qid'] in locked:
+                                continue
+                            questions.append({'id': json.dumps(['batch', batch['id'], q['qid']], separators=(',', ':')),
+                                'generation': snapshot['execution_generation'],
+                                'question': q.get('question', ''), 'choices': q.get('choices') or [],
+                                'multiSelect': bool(q.get('multi_select'))})
                     approvals = []
                     for p in snapshot.get('prompts', []):
                         if p.get('kind') != 'approval' or len(approvals) >= 5:
@@ -206,10 +226,25 @@ async def run():
                             session['context'] = {'used': used, 'limit': limit}
                     except Exception:
                         pass
-                    return {'catalog': command_catalog, 'approvals': approvals, 'session': session}
+                    return {'catalog': command_catalog, 'approvals': approvals, 'questions': questions, 'session': session}
                 if op == 'command':
                     result = await client.rpc('command.dispatch', session_id=request['session'], name=request['name'], arg=request['arg'])
                     return {k: v for k, v in result.items() if k in ('type', 'output', 'message', 'target') and v is not None}
+                if op == 'answer':
+                    if request['promptId'].startswith('["batch",'):
+                        _, request_id, question_id = json.loads(request['promptId'])
+                        snapshot = await client.rpc('session.resume', session_id=request['session'], omit_messages=True)
+                        batch = next((b for b in snapshot.get('open_requests', []) if b.get('id') == request_id and b.get('method') == 'clarify'), None)
+                        params = (batch or {}).get('params') or {}
+                        if (snapshot.get('execution_generation') != request['generation'] or
+                            question_id in (params.get('answers') or {}) or
+                            not any(q.get('qid') == question_id for q in params.get('questions', []))):
+                            raise ValueError('question_expired')
+                        result = await client.rpc('clarify.lock', request_id=request_id, question_id=question_id, answer=request['answer'] or None)
+                        if result.get('status') != 'ok':
+                            raise ValueError('question_expired')
+                        return {'status': 'resolved', 'prompt_id': request['promptId']}
+                    return await client.rpc('clarify.respond', session_id=request['session'], execution_generation=request['generation'], prompt_id=request['promptId'], answer=request['answer'])
                 if op == 'approve':
                     return await client.rpc('approval.respond', session_id=request['session'], execution_generation=request['generation'], prompt_id=request['promptId'], choice=request['choice'])
                 if op == 'image':
@@ -406,6 +441,7 @@ export class HermesNativeClient implements HermesTransport {
       .object({
         catalog: commandCatalogSchema,
         approvals: z.unknown(),
+        questions: hermesControlsSchema.shape.questions,
         session: hermesControlsSchema.shape.session,
       })
       .parse(await this.rpc({ operation: 'controls', session }))
@@ -413,6 +449,7 @@ export class HermesNativeClient implements HermesTransport {
       session: result.session,
       commands: supportedBotCommands(result.catalog),
       approvals: result.approvals,
+      questions: result.questions,
     })
   }
   async command(session: string, name: string, arg: string) {
@@ -421,6 +458,12 @@ export class HermesNativeClient implements HermesTransport {
     return hermesCommandResultSchema.parse(
       await this.rpc({ operation: 'command', session, name, arg }),
     )
+  }
+  async answer(session: string, promptId: string, generation: number, answer: string) {
+    z.object({
+      status: z.enum(['resolved', 'already_resolved']),
+      prompt_id: z.literal(promptId),
+    }).parse(await this.rpc({ operation: 'answer', session, promptId, generation, answer }))
   }
   async approve(session: string, promptId: string, generation: number, choice: 'once' | 'deny') {
     z.object({

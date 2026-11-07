@@ -30,6 +30,15 @@ function setup() {
     rmSync(dir, { recursive: true, force: true })
   })
   const controls = {
+    questions: [
+      {
+        id: 'q1',
+        generation: 3,
+        question: 'Which option?',
+        choices: ['First', 'Second'],
+        multiSelect: false,
+      },
+    ],
     commands: [{ name: 'status', description: 'Session status' }],
     approvals: [
       {
@@ -44,6 +53,7 @@ function setup() {
     controls: vi.fn(async () => controls),
     command: vi.fn(async () => ({ type: 'exec' as const, output: 'Idle' })),
     approve: vi.fn(async () => {}),
+    answer: vi.fn(async () => {}),
     probe: vi.fn(),
     botSession: vi.fn(),
     submit: vi.fn(),
@@ -222,6 +232,59 @@ it('rejects an approval explicitly bound to an older session', async () => {
   expect(x.hermes.approve).not.toHaveBeenCalled()
   expect(x.room.send).toHaveBeenCalledWith(
     expect.stringContaining('session changed'),
+    expect.any(String),
+  )
+})
+
+it.each(['First', 'A custom answer', ''])(
+  'answers a live question exactly once: %s',
+  async (answer) => {
+    const x = setup(),
+      c = x.make()
+    const request = {
+      ...message,
+      body: answer || 'Skip question',
+      approval: { sessionId: 'bot', id: 'q1', generation: 3, answer },
+    }
+    c.accept(request)
+    c.accept(request)
+    await c.tick()
+    const resumed = x.make()
+    resumed.accept(request)
+    await resumed.tick()
+    expect(x.hermes.answer).toHaveBeenCalledExactlyOnceWith('bot', 'q1', 3, answer)
+    expect(x.hermes.command).not.toHaveBeenCalled()
+    expect(x.enqueue).not.toHaveBeenCalled()
+  },
+)
+it.each([
+  { sessionId: 'old', id: 'q1', generation: 3 },
+  { sessionId: 'bot', id: 'old', generation: 3 },
+  { sessionId: 'bot', id: 'q1', generation: 2 },
+])('rejects stale question identity %j', async (identity) => {
+  const x = setup(),
+    c = x.make()
+  c.accept({ ...message, body: 'First', approval: { ...identity, answer: 'First' } })
+  await c.tick()
+  expect(x.hermes.answer).not.toHaveBeenCalled()
+})
+it('never replays an uncertain native question response after restart', async () => {
+  const x = setup(),
+    c = x.make()
+  x.hermes.answer.mockRejectedValueOnce(new Error('connection lost'))
+  const request = {
+    ...message,
+    body: 'First',
+    approval: { sessionId: 'bot', id: 'q1', generation: 3, answer: 'First' },
+  }
+  c.accept(request)
+  await c.tick()
+  const resumed = x.make()
+  resumed.accept(request)
+  await resumed.tick()
+  expect(x.hermes.answer).toHaveBeenCalledTimes(1)
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('not repeat it automatically'),
     expect.any(String),
   )
 })

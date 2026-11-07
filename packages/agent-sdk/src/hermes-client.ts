@@ -69,6 +69,18 @@ export const hermesControlsSchema = z.object({
       }),
     )
     .max(300),
+  questions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        generation: z.number().int().nonnegative(),
+        question: z.string().min(1).max(16000),
+        choices: z.array(z.string().min(1).max(4000)).max(50),
+        multiSelect: z.boolean(),
+      }),
+    )
+    .max(20)
+    .optional(),
   approvals: z
     .array(
       z.object({
@@ -93,6 +105,7 @@ export interface HermesTransport {
 
   controls?(session: string): Promise<HermesControls>
   command?(session: string, name: string, arg: string): Promise<HermesCommandResult>
+  answer?(session: string, id: string, generation: number, answer: string): Promise<void>
   approve?(session: string, id: string, generation: number, choice: 'once' | 'deny'): Promise<void>
   stageImage?(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage>
   close?(): void
