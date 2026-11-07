@@ -212,7 +212,8 @@ export function ProfileRelationships({
           <button
             key={item}
             type="button"
-            className="min-h-11 text-sm"
+            className="min-h-11 cursor-pointer rounded-sm text-sm underline decoration-current/50 underline-offset-4 hover:decoration-current hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current"
+            aria-haspopup="dialog"
             onClick={() => {
               setTab(item)
               setRefresh((value) => value + 1)
