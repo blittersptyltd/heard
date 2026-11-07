@@ -27,9 +27,15 @@ for (const width of [1180, 1440, 1920, 2560]) {
         for (const selector of ['.app-header', grid]) {
           const bounds = (await page.locator(selector).boundingBox())!
           expect(bounds.x).toBe(24)
-          expect(bounds.width).toBe(width - 48)
+          const available = await page.evaluate(
+            () => document.documentElement.getBoundingClientRect().width,
+          )
+          const capped = selector === grid && story.startsWith('heard-account-workspace')
+          expect(bounds.width).toBe(capped ? Math.min(1040, available - 48) : available - 48)
         }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+          await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+        )
         if (story.includes('directory')) {
           const columns = await page
             .locator('.people-grid, .discovery-grid')
@@ -55,7 +61,9 @@ test('phone and tablet keep their existing gutters', async ({ page }) => {
       await expect(page.locator(grid)).toBeVisible()
       const bounds = (await page.locator('.app-header').boundingBox())!
       expect(bounds.x).toBe(width < 768 ? 16 : 32)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+      )
     }
   }
 })
@@ -70,7 +78,9 @@ test('post audience icons stay compact and labelled across layouts', async ({ pa
     await expect(publicIcon).toHaveText('')
     await expect(page.getByRole('img', { name: 'Connections', exact: true })).toHaveCount(2)
     expect((await publicIcon.boundingBox())!.width).toBeLessThanOrEqual(16)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     await page.screenshot({ path: `/tmp/heard-post-audiences-${width}.png` })
   }
 })
@@ -222,7 +232,9 @@ test('new herd uses responsive columns and preserves privacy choices', async ({ 
     } else {
       expect(right.y).toBeGreaterThan(left.y)
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     await page.getByRole('textbox', { name: 'Herd name', exact: true }).fill('Sydney birders')
     await page.getByLabel('Herd visibility').selectOption('private')
     const encryption = page.getByRole('checkbox', { name: 'End-to-end encrypt posts' })
@@ -337,7 +349,9 @@ test('Home people discovery searches and invites in a responsive modal', async (
     await expect(dialog).not.toBeVisible()
     await expect(page.getByRole('button', { name: 'Invite someone', exact: true })).toBeFocused()
     await page.screenshot({ path: `/tmp/heard-home-people-${width}.png` })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
   }
 })
 
@@ -488,7 +502,9 @@ test('Home search combines names, interests and public posts', async ({ page }) 
     )
     await expect(page.getByLabel('Video post by River')).toHaveAttribute('preload', 'none')
     await expect(page.getByText('Hidden cycling post')).toHaveCount(0)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     await page.screenshot({ path: `/tmp/heard-unified-search-${width}.png` })
   }
 })
@@ -506,7 +522,9 @@ test('Profile public details expand in About this person', async ({ page }) => {
     await expect(about).toContainText('Curious, warm and a little dry.')
     await expect(about.getByRole('list', { name: 'Interests' })).toContainText('Cycling')
     await expect(about).toContainText('126 followers')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     await page.screenshot({ path: `/tmp/heard-about-person-${width}.png` })
   }
 })
@@ -534,7 +552,9 @@ test('Profile relationship lists search, unfollow and keep sharing opt-in', asyn
     await expect(dialog).not.toBeVisible()
     await visibility.check()
     await expect(visibility).toBeChecked()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
   }
 })
 
@@ -570,7 +590,9 @@ test('Feed skeletons use responsive cards with one quiet loading status', async 
           .first()
           .evaluate((el) => getComputedStyle(el).animationName),
       ).toBe('none')
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+      )
       if (width === 390 || width === 1440)
         await page.screenshot({ path: `/tmp/heard-${feed}-skeleton-${width}.png` })
     }
@@ -607,14 +629,18 @@ test('Notifications live in settings with a bell, complete replies and dates', a
     await page.getByText('Push notifications and preferences', { exact: true }).click()
     await expect(page.getByRole('region', { name: 'Push notifications' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Check connection' })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     await page.getByText('Push notifications and preferences', { exact: true }).click()
     if (width === 390 || width === 1440)
       await page.screenshot({ path: `/tmp/heard-notifications-${width}.png` })
     await page.goto('/iframe.html?id=heard-account-workspace--overview&viewMode=story')
     await expect(page.locator('.workspace-content')).toBeVisible()
     expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(768)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
   }
 })
 
@@ -645,7 +671,9 @@ test('Hermes questions require explicit answers and support choices, custom text
     await page.getByLabel('Simulate failure').uncheck()
     await free.getByRole('button', { name: 'Skip question' }).click()
     await expect(page.getByLabel('Question response')).toContainText('"answer":""')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
+    )
     if (width === 390 || width === 1440)
       await page.screenshot({ path: `/tmp/heard-questions-${width}.png`, fullPage: true })
   }
@@ -657,4 +685,30 @@ test('Hermes questions require explicit answers and support choices, custom text
   await expect(page.getByLabel('Question response')).toContainText(
     '"answer":"Use the network share"',
   )
+})
+
+test('desktop header stays aligned when page scrollbar appears, disappears or is locked', async ({
+  page,
+}) => {
+  for (const width of [1180, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-account-workspace--overview&viewMode=story')
+    await expect(page.locator('.app-header')).toBeVisible()
+    const header = page.locator('.app-header')
+    const before = await header.boundingBox()
+    expect(
+      await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter),
+    ).toBe('stable')
+    for (const overflow of ['scroll', 'hidden', 'auto']) {
+      await page.evaluate((value) => {
+        document.documentElement.style.overflowY = value
+        document.body.style.minHeight = value === 'auto' ? '200vh' : ''
+      }, overflow)
+      const after = await header.boundingBox()
+      expect(after!.x).toBe(before!.x)
+      expect(after!.width).toBe(before!.width)
+      expect(await page.evaluate(() => window.scrollX)).toBe(0)
+    }
+    await page.screenshot({ path: `/tmp/heard-stable-nav-${width}.png` })
+  }
 })

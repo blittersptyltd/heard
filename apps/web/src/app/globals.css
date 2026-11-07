@@ -24,6 +24,13 @@
   --selected-ring: var(--heard-mustard);
 }
 
+/* Keep desktop pages the same width when switching between page and panel scrolling. */
+@media (min-width: 1024px) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

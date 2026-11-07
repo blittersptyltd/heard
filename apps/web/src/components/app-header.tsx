@@ -51,10 +51,15 @@ export function AppHeader({
   // iOS edge swipe (history back) has little to go back to, and never to an older page.
   const tabs = useMediaQuery(SWIPE_QUERY)
   useEffect(() => {
-    navigation.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [path])
+    const nav = navigation.current
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!tabs || !nav || !active) return
+    // Scroll only the phone's nav strip, never its ancestors or the document.
+    const bounds = nav.getBoundingClientRect()
+    const item = active.getBoundingClientRect()
+    if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left
+    else if (item.right > bounds.right) nav.scrollLeft += item.right - bounds.right
+  }, [path, tabs])
   const userId = heard?.userId ?? profile?.userId
   const myPage = userId ? `/u/${encodeURIComponent(localpart(userId))}` : '/home'
   const { groupRequests, messageNotices, unseen } = useMemo(() => {
