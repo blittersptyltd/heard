@@ -352,6 +352,12 @@ body {
 .post-composer-dialog::backdrop {
   background: #0008;
 }
+.app-nav .nav-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  line-height: 1.2;
+}
 .nav-badge {
   border-radius: 1rem;
   background: #6366f1;
@@ -2991,6 +2997,9 @@ body {
     margin-left: -0.5rem;
   }
   .app-header > .app-header-actions {
+    /* Two controls plus the optional chat avatar: reserve its slot across routes. */
+    min-width: 150px;
+    justify-content: flex-end;
     margin-left: -0.5rem;
   }
 }

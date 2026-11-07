@@ -712,3 +712,44 @@ test('desktop header stays aligned when page scrollbar appears, disappears or is
     await page.screenshot({ path: `/tmp/heard-stable-nav-${width}.png` })
   }
 })
+
+test('navigation positions stay stable as counts and conversation controls change', async ({
+  page,
+}) => {
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-account-workspace--overview&viewMode=story')
+    const links = page.locator('.app-nav a')
+    await expect(links.first()).toBeVisible()
+    const before = await links.evaluateAll((items) =>
+      items.map((item) => {
+        const { x, width } = item.getBoundingClientRect()
+        return { x, width }
+      }),
+    )
+    await page.evaluate((desktop) => {
+      document.querySelectorAll('.app-nav a').forEach((link) => {
+        link.removeAttribute('aria-current')
+        link.querySelectorAll('.nav-badge').forEach((badge) => badge.remove())
+        const badge = document.createElement('span')
+        badge.className = 'nav-badge'
+        badge.textContent = '99+'
+        link.append(badge)
+      })
+      document.querySelector('.app-nav a')?.setAttribute('aria-current', 'page')
+      if (desktop) {
+        const avatar = document.createElement('span')
+        avatar.className = 'mobile-conversation-avatar profile-post-avatar'
+        document.querySelector('.profile-post-control')?.prepend(avatar)
+      }
+    }, width >= 1024)
+    const after = await links.evaluateAll((items) =>
+      items.map((item) => {
+        const { x, width } = item.getBoundingClientRect()
+        return { x, width }
+      }),
+    )
+    expect(after).toEqual(before)
+    await page.screenshot({ path: `/tmp/heard-nav-counts-${width}.png` })
+  }
+})
