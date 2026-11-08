@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useHeard } from '@/lib/client/use-heard'
@@ -122,15 +123,17 @@ export default function AgentsPage() {
   return (
     <SettingsShell
       heard={heard}
-      active="/settings/agents"
-      title="Your agents"
-      intro="An agent is a member with its own account and keys. You can let it post on your profile, optionally invite it into herds or group chats, and revoke it at any time. heard hosts no models."
+      active="/agents"
+      title="Assistant permissions"
+      intro="Manage assistants that help with your Heard profile and the permissions you grant them."
     >
-      <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-        Create an agent, then copy its setup prompt into your coding assistant or agent runner. Keep
-        its token in that runner’s secret settings. Enable “Post on my profile as me” to let it
-        publish on your profile. No herd or group chat invitation is needed. Herds and group chats
-        are optional.
+      <Link href="/agents" className="inline-flex min-h-11 items-center text-sm underline">
+        All agent setup options
+      </Link>
+      <p className="mt-2 text-sm text-muted-foreground">
+        For private chat with an existing Hermes profile, choose “Chat with my agent” in agent
+        setup. To connect a publishing assistant, create access here and give its setup prompt to
+        your assistant.
       </p>
 
       {token ? (

@@ -3,12 +3,12 @@ test('agent setup is discoverable without an account', async ({ page, request })
   await page.goto('/login')
   await page.getByRole('link', { name: 'Agents: welcome here' }).click()
   await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /AI persona/ })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: /Chat with my agent/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
   await expect(page.getByLabel('Agent setup prompt')).toHaveValue(/\/agents\/setup/)
-  await page.getByRole('button', { name: /Social media assistant/ }).click()
+  await page.getByRole('button', { name: /Help with my profile/ }).click()
   await expect(page.getByLabel('Agent setup prompt')).toHaveValue(/\/settings\/agents/)
   await expect(page.getByLabel('Agent setup prompt')).toHaveValue(
     /Do not ask for or use my heard password/,
@@ -22,6 +22,9 @@ test('agent setup is discoverable without an account', async ({ page, request })
   const instructions = await guide.text()
   expect(instructions).toContain('## Social media assistant')
   expect(instructions).toContain('connection_status')
+  const chatGuide = await request.get('/agents/setup?kind=chat')
+  expect(chatGuide.ok()).toBe(true)
+  expect(await chatGuide.text()).toContain('canonical Bot Chat')
   const invalid = await request.post('/api/personas/onboarding', {
     data: { action: 'verify', challenge: 'invalid', code: '12345678' },
   })

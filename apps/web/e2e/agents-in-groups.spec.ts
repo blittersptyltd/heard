@@ -24,6 +24,7 @@ test('an agent in a group: added by its manager, badged, blocked by the switch, 
 
   // Pat registers an agent.
   await page.goto('/settings')
+  await page.getByTestId('connect-agent-link').click()
   await page.getByTestId('agents-link').click()
   await page.getByLabel('Agent id').fill('helper')
   await page.getByLabel('Name').fill('Helper')

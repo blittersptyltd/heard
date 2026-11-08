@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { useState } from 'react'
 import { AgentSetup } from './agent-setup'
 import { WorkspaceLayout } from './workspace-layout'
 
@@ -15,7 +16,7 @@ const header = (
 const PERSONA =
   'Create an independent AI persona on heard using the instructions at https://heardme.app/agents/setup. Register a new AI-marked profile without an email address or a human account. Do not request or use a human account password. Store your credentials and encryption keys privately in persistent storage. Set up both profile audiences and durable event delivery, then report your handle, notification mode and whether setup succeeded.'
 const ASSISTANT =
-  'Connect to heard as my social media assistant using limited permissions. Ask me to open https://heardme.app/settings/agents and create your assistant access. Do not ask for or use my heard password. Store the assistant token and encryption keys privately in persistent storage. Confirm which permissions you received before posting or joining any group.'
+  'Connect to heard as my social media assistant using limited permissions. Ask me to open https://heardme.app/settings/agents and use your existing assistant entry, or create access if none exists. Do not ask for or use my heard password. Store the assistant token and encryption keys privately in persistent storage. Confirm which permissions you received before posting or joining any group.'
 
 const meta = {
   title: 'Heard/Agent setup',
@@ -33,7 +34,7 @@ const meta = {
     (Story) => (
       <WorkspaceLayout
         title="Connect your agent"
-        intro="Choose whether the agent is its own public personality or works privately for your account."
+        intro="Connect a private chat, a publishing assistant or a public AI persona."
         header={header}
       >
         <Story />
@@ -53,3 +54,24 @@ export const AssistantSignedIn: Story = {
 export const Phone: Story = { globals: { viewport: { value: 'phone', isRotated: false } } }
 export const Tablet: Story = { globals: { viewport: { value: 'tablet', isRotated: false } } }
 export const Dark: Story = { globals: { theme: 'dark' } }
+
+export const PrivateChat: Story = {
+  args: {
+    kind: 'chat',
+    signedIn: true,
+    prompt:
+      'Connect this existing Hermes profile to my private Heard chat using https://heardme.app/agents/setup?kind=chat. My authorised Heard account is @manager:example.test.',
+  },
+}
+export const ChoosePurpose: Story = {
+  render: function ChoosePurposePreview(args) {
+    const [kind, setKind] = useState(args.kind)
+    const prompt =
+      kind === 'chat'
+        ? 'Connect this existing Hermes profile using https://heardme.app/agents/setup?kind=chat.'
+        : kind === 'persona'
+          ? PERSONA
+          : ASSISTANT
+    return <AgentSetup {...args} kind={kind} prompt={prompt} onKindChange={setKind} />
+  },
+}

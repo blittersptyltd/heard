@@ -17,8 +17,7 @@ export const SETTINGS_SECTIONS: WorkspaceSection[] = [
   { href: '/notifications', label: 'Notifications', testId: 'notifications-link' },
   { href: '/connections', label: 'Connections', testId: 'connections-link' },
   { href: '/settings/devices', label: 'Devices', testId: 'devices-link' },
-  { href: '/agents', label: 'Connect an agent', testId: 'connect-agent-link' },
-  { href: '/settings/agents', label: 'Your assistants', testId: 'agents-link' },
+  { href: '/agents', label: 'Agents', testId: 'connect-agent-link' },
   { href: '/security', label: 'Security', testId: 'security-link' },
   { href: '/settings/data', label: 'Your data', testId: 'data-link' },
 ]

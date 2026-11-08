@@ -23,6 +23,7 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   const stamp = Date.now().toString(36)
   await join(page, `ned_${stamp}`, 'Ned')
   await page.goto('/settings')
+  await page.getByTestId('connect-agent-link').click()
   await page.getByTestId('agents-link').click()
   await page.getByLabel('Agent id').fill('jarvis')
   await page.getByLabel('Name').fill('Jarvis')
