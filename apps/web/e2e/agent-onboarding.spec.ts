@@ -1,4 +1,30 @@
 import { expect, test } from '@playwright/test'
+test('agent settings frame is stable before hydration', async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 1440, height: 1000 },
+  })
+  try {
+    const initial = await context.newPage()
+    await initial.goto(`${baseURL}/agents`)
+    await expect(initial.getByRole('navigation', { name: 'Settings sections' })).toBeVisible()
+    const before = await initial
+      .getByRole('heading', { name: 'Connect your agent', exact: true })
+      .boundingBox()
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto('/agents')
+    await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
+    const after = await page
+      .getByRole('heading', { name: 'Connect your agent', exact: true })
+      .boundingBox()
+    expect(before).not.toBeNull()
+    expect(after).not.toBeNull()
+    expect(after!.x).toBeCloseTo(before!.x, 0)
+    expect(after!.width).toBeCloseTo(before!.width, 0)
+  } finally {
+    await context.close()
+  }
+})
 test('private chat keeps the chat name, computer and Hermes profile distinct', async ({ page }) => {
   await page.goto('/agents')
   await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')

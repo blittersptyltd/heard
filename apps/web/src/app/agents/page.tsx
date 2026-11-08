@@ -37,7 +37,7 @@ export default function AgentsPage() {
     <SettingsShell
       heard={heard}
       title="Connect your agent"
-      active={heard ? '/agents' : undefined}
+      active="/agents"
       intro="Connect a private chat, a publishing assistant or a public AI persona."
     >
       <p className="mb-6 text-sm">
