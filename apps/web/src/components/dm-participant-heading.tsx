@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { Avatar } from './person'
 import { localpart } from '@/lib/client/profile'
@@ -14,6 +15,7 @@ export function DmParticipantHeading({
   onOpenProfile,
   profileOpen = false,
   panelId,
+  connectionStatus,
 }: {
   heard: HeardClient | null
   userId: string
@@ -24,6 +26,7 @@ export function DmParticipantHeading({
   onOpenProfile?: () => void
   profileOpen?: boolean
   panelId?: string
+  connectionStatus?: ReactNode
 }) {
   const identity = (
     <>
@@ -81,6 +84,7 @@ export function DmParticipantHeading({
           </svg>
         </button>
       )}
+      {connectionStatus}
     </span>
   )
 }

@@ -1,5 +1,5 @@
 import { LivenProfileChoice } from './liven-profile-choice'
-import { AgentSessionCard } from './management-commands'
+import { AgentSessionCard, ManagementConnectionBadge } from './management-commands'
 import { CommandPicker, CommandApprovals, CommandQuestions } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
 import { GroupAvatar } from './group-avatar'
@@ -132,10 +132,12 @@ function Conversation({
   panel,
   view,
   working = false,
+  connection,
 }: {
   panel: boolean
   view: 'list' | 'chat'
   working?: boolean
+  connection?: 'online' | 'unreachable' | 'unknown'
 }) {
   const [active, setActive] = useState(working)
   const [open, setOpen] = useState(panel)
@@ -213,11 +215,19 @@ function Conversation({
                 onOpenProfile={() => setOpen(true)}
                 profileOpen={open}
                 panelId="story-profile"
+                connectionStatus={
+                  connection ? <ManagementConnectionBadge status={connection} /> : null
+                }
               />
             </span>
           </>
         }
       >
+        {connection ? (
+          <div className="px-3 md:hidden">
+            <ManagementConnectionBadge status={connection} />
+          </div>
+        ) : null}
         <ol className="chat-messages" aria-label="Messages">
           <ChatMessageRow mine>
             Have you connected with Salem?
@@ -290,6 +300,10 @@ export const PhoneChat: Story = {
   args: { panel: false },
   globals: { viewport: { value: 'phone', isRotated: false } },
 }
+
+export const AgentOnline: Story = { args: { connection: 'online' } }
+export const AgentNoRecentSignal: Story = { args: { connection: 'unreachable', panel: false } }
+export const AgentStatusUnavailable: Story = { args: { connection: 'unknown', panel: false } }
 
 /** Phone: the profile panel over the chat (?panel=profile); back or swipe right closes it. */
 export const PhoneProfile: Story = {

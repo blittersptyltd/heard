@@ -17,14 +17,48 @@ export function useManagementControls(heard: HeardClient, roomId: string | null)
     if (!roomId) return
     const refresh = () => setNow(Date.now())
     const stop = watchRoom(heard.matrix, roomId, refresh)
+    const stopChannel = channel ? watchRoom(heard.matrix, channel.roomId, refresh) : undefined
     const timer = setInterval(refresh, 1000)
     return () => {
       stop()
+      stopChannel?.()
       clearInterval(timer)
     }
-  }, [heard, roomId])
+  }, [heard, roomId, channel])
   const room = roomId ? heard.matrix.getRoom(roomId) : null
   return room ? managementControls(room, heard.userId, now, channel) : null
+}
+
+const connectionLabels = {
+  online: 'Online',
+  unreachable: 'No recent signal',
+  unknown: 'Status unavailable',
+}
+
+export function ManagementConnectionBadge({ status }: { status: keyof typeof connectionLabels }) {
+  return (
+    <span
+      role="status"
+      aria-label={`Agent connection: ${connectionLabels[status]}`}
+      data-testid="agent-connection"
+      className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground"
+    >
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${status === 'online' ? 'bg-emerald-500' : 'bg-current'}`}
+      />
+      {connectionLabels[status]}
+    </span>
+  )
+}
+
+export function ManagementConnection({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+  const controls = useManagementControls(heard, roomId)
+  const sync = heard.matrix.getSyncState()
+  const synced = sync === 'SYNCING' || sync === 'PREPARED'
+  return (
+    <ManagementConnectionBadge status={!synced ? 'unknown' : controls ? 'online' : 'unreachable'} />
+  )
 }
 
 export function CommandPicker({
