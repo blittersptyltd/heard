@@ -1,4 +1,5 @@
 'use client'
+import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
@@ -114,7 +115,11 @@ export function LivenProfileChoice({
       className={`mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`}
       aria-labelledby="liven-choice-heading"
     >
-      <h2 id="liven-choice-heading" className={active ? 'sr-only' : 'font-semibold'}>
+      <h2
+        id="liven-choice-heading"
+        className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}
+      >
+        {!active && <Image src="/liven-logo.svg" alt="" width={24} height={24} />}
         {targetUserId === heard.userId ? 'Your personal profile' : 'Liven profile'}
       </h2>
       {!active ? (
@@ -183,10 +188,10 @@ export function LivenProfileChoice({
           </details>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0 text-sm">
           {targetUserId === heard.userId ? (
             <a
-              className="inline-flex min-h-11 items-center rounded-full border px-4"
+              className="inline-flex min-h-11 items-center rounded-md underline underline-offset-4 hover:text-muted-foreground"
               href="#heard-basic-profile"
             >
               Keep basic Heard profile
@@ -195,18 +200,22 @@ export function LivenProfileChoice({
           <button
             type="button"
             disabled={busy || availability !== 'ready'}
-            className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label={
+              targetUserId === heard.userId ? 'Link existing Liven profile' : 'Link Liven profile'
+            }
+            className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void start('select')}
           >
-            {targetUserId === heard.userId ? 'Link existing Liven profile' : 'Link Liven profile'}
+            Link profile
           </button>
           <button
             type="button"
             disabled={busy || availability !== 'ready'}
-            className="min-h-11 rounded-full border px-4 disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Create a Liven profile"
+            className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void start('create')}
           >
-            Create a Liven profile
+            Create profile
           </button>
         </div>
       )}

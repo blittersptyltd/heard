@@ -68,7 +68,7 @@ export const PersonalProfileChoices: Story = {
 
 export const ManagedProfileChoice: Story = {
   render: () => (
-    <div className="max-w-sm p-4">
+    <div className="w-84 max-w-full p-4">
       <h1>Elon</h1>
       <LivenProfileChoice
         heard={{ userId: '@alex:heard.test' }}
@@ -76,6 +76,11 @@ export const ManagedProfileChoice: Story = {
       />
     </div>
   ),
+}
+
+export const ManagedProfileChoiceDark: Story = {
+  ...ManagedProfileChoice,
+  globals: { theme: 'dark' },
 }
 
 export const TargetSelection: Story = {
