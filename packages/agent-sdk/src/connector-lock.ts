@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 /** One Matrix/crypto writer per storage directory, shared by MCP and the listener. */
-export function acquireConnectorLock(directory: string): () => void {
-  const path = join(directory, 'connector.lock')
+export function acquireConnectorLock(directory: string, filename = 'connector.lock'): () => void {
+  const path = join(directory, filename)
   const owner = JSON.stringify({ pid: process.pid, id: randomUUID() })
   for (let attempt = 0; attempt < 2; attempt++) {
     try {

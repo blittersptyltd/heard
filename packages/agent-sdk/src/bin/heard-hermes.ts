@@ -14,13 +14,41 @@ import { HermesClient, type HermesTransport } from '../hermes-client.js'
 import { HermesNativeClient } from '../hermes-native-client.js'
 import { HermesControl, controlConfigSchema } from '../hermes-control.js'
 import { isPrivateControlRoom } from '../hermes-room.js'
+import {
+  connectionEnvironment,
+  discoverHermesProfiles,
+  pairHermes,
+  readHermesConnection,
+} from '../hermes-pairing.js'
+import { parseArgs } from 'node:util'
 
 async function main() {
   process.umask(0o077)
   const command = process.argv[2]
+  if (command === 'profiles') {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { root: { type: 'string' } },
+    })
+    console.log(JSON.stringify(await discoverHermesProfiles(values.root), null, 2))
+    return
+  }
+  if (command === 'pair') return pairHermes(process.argv.slice(3))
+  if (process.argv.length > 3) {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { connection: { type: 'string' } },
+    })
+    if (values.connection) {
+      const env = connectionEnvironment(await readHermesConnection(values.connection))
+      for (const key of Object.keys(process.env))
+        if (key.startsWith('HEARD_')) delete process.env[key]
+      Object.assign(process.env, env)
+    }
+  }
   if (!['configure', 'run', 'probe'].includes(command ?? '')) {
     console.log(
-      'heard-hermes configure | probe | run. See the agent SDK README for private local configuration.',
+      'heard-hermes profiles [--root <Hermes root>] | pair --profile <profile> --owner <Heard handle> --name <chat name> --computer <computer name> [--source <Hermes source>] [--python <Python executable>] [--home <profile home>] [--storage <private storage>] | run --connection <saved connection file> | configure | probe. See the agent SDK README.',
     )
     return
   }
@@ -126,19 +154,22 @@ async function main() {
         'Use a separate management account and storage, never the social persona or operator account.',
       )
     if (command === 'configure') {
+      const label = z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .parse(process.env['HEARD_HERMES_LABEL'] ?? process.env['HEARD_HERMES_PROFILE'])
       // Refuse overwrite: an ambiguous room creation requires explicit inspection, not a duplicate.
       await writeFile(configPath, JSON.stringify({ setupPending: true }), {
         flag: 'wx',
         mode: 0o600,
       })
       const sessionId = await hermes.botSession()
+      // Give the private identity the chosen name without creating a public profile.
+      await agent.client.setDisplayName(label)
       const roomId = await agent.client.createRoom({
-        name: `Manage ${z
-          .string()
-          .trim()
-          .min(1)
-          .max(80)
-          .parse(process.env['HEARD_HERMES_LABEL'] ?? process.env['HEARD_HERMES_PROFILE'])}`,
+        name: `Manage ${label}`,
         visibility: 'private',
         is_direct: true,
         preset: 'private_chat',
@@ -364,7 +395,12 @@ async function main() {
     release()
   }
 }
-main().catch(() => {
+main().catch((error) => {
+  if (['pair', 'profiles'].includes(process.argv[2] ?? '')) {
+    console.error(error instanceof Error ? error.message : 'Hermes pairing failed.')
+    process.exitCode = 1
+    return
+  }
   console.error(
     'Hermes connector could not start. Check the dedicated account, private configuration, gateway capabilities and Bot Chat. No credentials are logged.',
   )

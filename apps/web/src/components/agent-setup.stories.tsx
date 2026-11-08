@@ -63,6 +63,11 @@ export const PrivateChat: Story = {
       'Connect this existing Hermes profile to my private Heard chat using https://heardme.app/agents/setup?kind=chat. My authorised Heard account is @manager:example.test.',
   },
 }
+export const PrivateChatPhone: Story = {
+  ...PrivateChat,
+  globals: { viewport: { value: 'phone', isRotated: false } },
+}
+export const PrivateChatDark: Story = { ...PrivateChat, globals: { theme: 'dark' } }
 export const ChoosePurpose: Story = {
   render: function ChoosePurposePreview(args) {
     const [kind, setKind] = useState(args.kind)

@@ -521,6 +521,40 @@ execution in separate social sessions with restricted tools. This explicit opera
 an exception to the ordinary-DM management prohibition; merely sending a DM to a persona still
 never grants management authority. This prototype does not wire up Hermes social execution.
 
+### Pair an existing profile (SDK 0.3.16)
+
+Install the versioned SDK from https://heardme.app/agents/setup?kind=chat. No source checkout is needed.
+On the computer running Hermes, use `heard-hermes profiles` to list local names and homes.
+The chat name, Telegram bot name and Hermes profile name need not match. Confirm the profile
+before pairing; there is no automatic default-profile fallback.
+
+```bash
+heard-hermes profiles
+# Only after confirming the profile and replacing the manager handle:
+heard-hermes pair --profile default --owner '@manager:heardme.app' --name 'Steve' --computer 'Office Mac Studio'
+# Accept the invitation, then use the exact path printed by pair:
+heard-hermes run --connection '/absolute/path/to/hermes-connection.json'
+```
+
+`pair` probes the existing Bot Chat before registering a dedicated private management account.
+It saves private connection configuration under `~/.heard/hermes/<profile-home-hash>` unless
+`--storage` or `HEARD_AGENT_STORAGE` is supplied. Repeating the same choices resumes setup;
+a changed profile/manager or an interrupted room creation is refused. Existing legacy storage
+must be resumed with its original configuration, not re-paired.
+
+Use `--root` to discover profiles outside `~/.hermes`, or `--home` for an explicit profile home.
+For a custom Hermes installation supply `--source` and `--python` (or their existing
+`HEARD_HERMES_SOURCE` / `HEARD_HERMES_PYTHON` environment variables). Keep the venv Python
+path intact. Pairing never starts a gateway or silently selects a different profile.
+
+Keep `run --connection` active using a user LaunchAgent on macOS or user service on Linux.
+Use absolute executable/configuration paths and separate service arguments. Verify Online and
+a test reply from the chosen profile before calling setup complete. Private chat does not
+require creating a public persona. Profile discovery follows the identity markers documented
+by [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/profiles).
+
+### Existing environment-based connections
+
 Prerequisites: Node 22.13+, an existing management account registered with `heard-register` in
 its own `HEARD_AGENT_STORAGE` and the selected Hermes profile's
 Bot Chat opened at least once. For the desktop gateway, set `HEARD_HERMES_TRANSPORT=native`,

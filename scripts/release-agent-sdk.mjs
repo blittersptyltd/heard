@@ -31,6 +31,22 @@ const packedVersion = (file) =>
   JSON.parse(execFileSync('tar', ['-xzOf', file, 'package/package.json'], { encoding: 'utf8' }))
     .version
 
+function checkBinaries(file) {
+  const pkg = JSON.parse(
+    execFileSync('tar', ['-xzOf', file, 'package/package.json'], { encoding: 'utf8' }),
+  )
+  const files = new Set(
+    execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n'),
+  )
+  const problems = []
+  if (!pkg.bin?.['heard-hermes']) problems.push('missing heard-hermes executable declaration')
+  for (const [name, path] of Object.entries(pkg.bin ?? {})) {
+    if (!files.has(`package/${path.replace(/^\.\//, '')}`))
+      problems.push(`missing packed executable: ${name}`)
+  }
+  return problems
+}
+
 export function check() {
   const latest = JSON.parse(readFileSync(latestPath, 'utf8'))
   const problems = []
@@ -40,6 +56,7 @@ export function check() {
     if (sha256(file) !== latest.sha256) problems.push('latest.json sha256 does not match')
     if (sha256(alias) !== latest.sha256) problems.push('alias does not match the latest version')
     if (packedVersion(file) !== latest.version) problems.push('packed version mismatch')
+    problems.push(...checkBinaries(file))
   }
   if (latest.url !== `https://heardme.app/downloads/heard-agent-sdk-${latest.version}.tgz`)
     problems.push('latest.json url is not the versioned file')
@@ -59,6 +76,8 @@ function release(version) {
     readdirSync(out).find((name) => name.endsWith('.tgz')),
   )
   if (packedVersion(packed) !== version) throw new Error('packed tarball has the wrong version')
+  const problems = checkBinaries(packed)
+  if (problems.length) throw new Error(problems.join('\n'))
   copyFileSync(packed, versioned(version))
   copyFileSync(packed, alias)
   const latest = JSON.parse(readFileSync(latestPath, 'utf8'))

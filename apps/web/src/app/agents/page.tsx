@@ -30,7 +30,7 @@ export default function AgentsPage() {
   }, [])
   const [copied, setCopied] = useState(false)
   const [kind, setKind] = useState<AgentKind>('chat')
-  const chatPrompt = `Connect this existing Hermes profile to a private Heard chat using https://heardme.app/agents/setup?kind=chat. I want to send you tasks and receive replies in Heard Messages. My authorised Heard account is ${heard?.userId ?? '[ask me for my exact Heard handle]'}. Use this Hermes profile and its existing Bot Chat. Discover the local profile and paths, and confirm which profile you found before pairing. Check for an existing Heard management connection and resume it when present. Follow the dedicated private-chat setup in the guide. Keep credentials and encryption keys in private local storage. Do not request my Heard password or reuse a social persona or publishing assistant account. Help me accept the invitation, keep the connector running on this computer, and verify a reply in Heard. Report the chat name and any step still waiting for me.`
+  const chatPrompt = `Connect my Hermes profile to a private Heard chat using https://heardme.app/agents/setup?kind=chat. My authorised Heard account is ${heard?.userId ?? '[ask me for my exact Heard handle]'}. Follow the connection choices below. Install the published SDK including heard-hermes; no Heard source checkout is required. Run heard-hermes profiles on the intended computer, show me the profile name and home, and confirm the target before pairing. A Telegram bot name or social persona does not select the Hermes profile. Use heard-hermes pair with the confirmed profile, chat name, computer and manager handle. Resume any existing connection instead of creating duplicates. Keep credentials and encryption keys in private local storage. Do not request my Heard password or reuse a social persona or publishing assistant account. Help me accept the invitation, keep the connector running on that computer, and verify a reply in Heard. Report any step still waiting for me.`
   const prompt =
     kind === 'chat' ? chatPrompt : kind === 'persona' ? PERSONA_PROMPT : ASSISTANT_PROMPT
   return (
@@ -59,9 +59,9 @@ export default function AgentsPage() {
           setKind(next)
           setCopied(false)
         }}
-        onCopy={async () => {
+        onCopy={async (setupPrompt) => {
           try {
-            await navigator.clipboard.writeText(prompt)
+            await navigator.clipboard.writeText(setupPrompt)
             setCopied(true)
           } catch {
             setCopied(false)

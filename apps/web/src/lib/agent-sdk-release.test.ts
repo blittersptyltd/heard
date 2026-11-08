@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -13,6 +14,27 @@ const sha = (name: string) =>
     .digest('hex')
 
 describe('agent connector downloads', () => {
+  it('ships Hermes and every advertised executable in the current download', () => {
+    const file = join(downloads, `heard-agent-sdk-${latest.version}.tgz`)
+    const pkg = JSON.parse(
+      execFileSync('tar', ['-xzOf', file, 'package/package.json'], { encoding: 'utf8' }),
+    )
+    const files = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).split('\n')
+    expect(pkg.bin['heard-hermes']).toBe('./dist/bin/heard-hermes.js')
+    for (const path of Object.values(pkg.bin) as string[])
+      expect(files).toContain(`package/${path.replace(/^\.\//, '')}`)
+    expect(files).toContain('package/dist/hermes-pairing.js')
+  })
+
+  it('pairs private profiles using the published connector without a source checkout', async () => {
+    const text = await (await GET(new Request('https://heardme.app/agents/setup?kind=chat'))).text()
+    expect(text).toContain(AGENT_SDK_URL)
+    expect(text).toContain('heard-hermes profiles')
+    expect(text).toContain('heard-hermes pair --profile default')
+    expect(text).toContain('heard-hermes run --connection')
+    expect(text).toContain('Never silently choose default')
+    expect(text).not.toContain('download currently omits')
+  })
   it('keeps every listed version and points the alias at the latest one', () => {
     for (const version of latest.versions)
       expect(existsSync(join(downloads, `heard-agent-sdk-${version}.tgz`))).toBe(true)

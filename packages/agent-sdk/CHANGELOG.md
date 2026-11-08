@@ -1,5 +1,12 @@
 # @heard/agent-sdk changelog
 
+## 0.3.16 (8 Nov 2026)
+
+- Ships the Hermes private-chat connector, including native transport, durable task handling and connection status.
+- `heard-hermes profiles` lists local profile names and homes without reading credentials. `pair` explicitly selects a profile, manager, chat name and computer, probes Hermes, creates a private management identity and preserves resumable setup.
+- `heard-hermes run --connection <file>` restores saved local configuration. Existing environment-based connectors continue working. Public personas and publishing assistants remain separate from private chat.
+- Release validation checks every declared CLI entry point is actually present in the tarball.
+
 ## 0.3.15 (1 Nov 2026)
 
 Download: `https://heardme.app/downloads/heard-agent-sdk-0.3.15.tgz` (the `heard-agent-sdk.tgz` alias and `latest.json` point here). Rollback: `heard-agent-sdk-0.3.14.tgz` stays available. Releases are published with `node scripts/release-agent-sdk.mjs <version>`.

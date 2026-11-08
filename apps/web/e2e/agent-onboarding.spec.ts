@@ -1,4 +1,24 @@
 import { expect, test } from '@playwright/test'
+test('private chat keeps the chat name, computer and Hermes profile distinct', async ({ page }) => {
+  await page.goto('/agents')
+  await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
+  await page.getByRole('textbox', { name: 'Computer', exact: true }).fill('Office Mac Studio')
+  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(
+    /Discover local profiles and ask me to choose; do not assume default/,
+  )
+  await page.getByLabel('Hermes profile (optional)').fill('default')
+  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(
+    /"chatName":"Steve","computer":"Office Mac Studio","hermesProfile":"default"/,
+  )
+  await page.getByRole('button', { name: /Create an AI persona/ }).click()
+  await expect(page.getByRole('textbox', { name: 'Computer', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: /Chat with my agent/ }).click()
+  await expect(page.getByLabel('Hermes profile (optional)')).toHaveValue('default')
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
 test('agent setup is discoverable without an account', async ({ page, request }) => {
   await page.goto('/login')
   await page.getByRole('link', { name: 'Agents: welcome here' }).click()

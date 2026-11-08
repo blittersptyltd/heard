@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { mkdtemp, mkdir, writeFile, readFile, rm, stat, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import { pathToFileURL } from 'node:url'
+import {
+  connectionEnvironment,
+  discoverHermesProfiles,
+  pairHermes,
+  readHermesConnection,
+  type HermesConnection,
+} from '../src/hermes-pairing.js'
+
+const mocks = vi.hoisted(() => ({
+  probe: vi.fn(),
+  botSession: vi.fn(),
+  close: vi.fn(),
+  spawn: vi.fn(),
+}))
+vi.mock('../src/hermes-native-client.js', () => ({
+  HermesNativeClient: class {
+    probe = mocks.probe
+    botSession = mocks.botSession
+    close = mocks.close
+  },
+}))
+vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
+let root: string
+let source: string
+let storage: string
+let args: string[]
+function binding(connection: HermesConnection) {
+  return {
+    ownerUserId: connection.owner,
+    roomId: '!private:example.test',
+    sessionId: 'bot',
+    profile: connection.profile,
+    gatewayUrl: pathToFileURL(connection.home).href,
+    activatedAt: 1,
+  }
+}
+beforeEach(async () => {
+  vi.clearAllMocks()
+  mocks.probe.mockResolvedValue(undefined)
+  mocks.botSession.mockResolvedValue('bot')
+  root = await mkdtemp(join(tmpdir(), 'heard-pairing-'))
+  source = join(root, 'source')
+  storage = join(root, 'private')
+  await mkdir(join(source, 'hermes_cli'), { recursive: true })
+  await mkdir(join(source, '.venv', 'bin'), { recursive: true })
+  await symlink(process.execPath, join(source, '.venv', 'bin', 'python'))
+  await writeFile(join(root, 'config.yaml'), '')
+  args = [
+    '--root',
+    root,
+    '--profile',
+    'default',
+    '--owner',
+    '@manager:example.test',
+    '--name',
+    'Steve',
+    '--computer',
+    'Office Mac Studio',
+    '--source',
+    source,
+    '--storage',
+    storage,
+  ]
+  mocks.spawn.mockImplementation((_exec, argv, options) => {
+    const child = new EventEmitter()
+    void (async () => {
+      const connection = await readHermesConnection(join(storage, 'hermes-connection.json'))
+      if (argv[0].endsWith('heard-register.js'))
+        await writeFile(join(storage, 'persona.json'), '{}')
+      else
+        await writeFile(join(storage, 'hermes-control.json'), JSON.stringify(binding(connection)))
+      expect(options.env.HEARD_HERMES_PROFILE).toBe('default')
+      child.emit('exit', 0)
+    })().catch((error) => child.emit('error', error))
+    return child
+  })
+})
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+it('discovers default and real named profiles but ignores empty/log-only directories', async () => {
+  await mkdir(join(root, 'profiles', 'research'), { recursive: true })
+  await writeFile(join(root, 'profiles', 'research', 'SOUL.md'), 'private content is not read')
+  await mkdir(join(root, 'profiles', 'logs-only'), { recursive: true })
+  expect((await discoverHermesProfiles(root)).map((p) => p.profile)).toEqual([
+    'default',
+    'research',
+  ])
+})
+it('never infers a profile from the bot name or falls back to default', async () => {
+  await expect(
+    pairHermes(args.map((value) => (value === 'default' ? 'Steve' : value))),
+  ).rejects.toThrow('No default profile was selected')
+  expect(mocks.probe).not.toHaveBeenCalled()
+  expect(mocks.spawn).not.toHaveBeenCalled()
+})
+it('probes before registration, saves private configuration and reuses the invitation', async () => {
+  await pairHermes(args)
+  const connection = await readHermesConnection(join(storage, 'hermes-connection.json'))
+  expect(connection.name).toBe('Steve')
+  expect(connection.computer).toBe('Office Mac Studio')
+  expect(connection.python).toBe(join(source, '.venv', 'bin', 'python'))
+  expect((await stat(join(storage, 'hermes-connection.json'))).mode & 0o777).toBe(0o600)
+  expect((await stat(storage)).mode & 0o777).toBe(0o700)
+  expect(mocks.probe.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.spawn.mock.invocationCallOrder[0]!,
+  )
+  await pairHermes(args)
+  expect(mocks.spawn).toHaveBeenCalledTimes(2)
+})
+it('does not create credentials or invitations when Hermes is unavailable', async () => {
+  mocks.probe.mockRejectedValueOnce(new Error('offline'))
+  await expect(pairHermes(args)).rejects.toThrow('offline')
+  expect(mocks.spawn).not.toHaveBeenCalled()
+  await expect(readFile(join(storage, 'hermes-connection.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+  expect(mocks.close).toHaveBeenCalled()
+})
+it('preserves interrupted setup and refuses changed managers', async () => {
+  await pairHermes(args)
+  await writeFile(join(storage, 'hermes-control.json'), JSON.stringify({ setupPending: true }))
+  await expect(pairHermes(args)).rejects.toThrow('Pairing was interrupted')
+  await expect(
+    pairHermes(
+      args.map((value) => (value === '@manager:example.test' ? '@other:example.test' : value)),
+    ),
+  ).rejects.toThrow('never overwrites')
+  expect(mocks.spawn).toHaveBeenCalledTimes(2)
+})
+it('resumes registration failures using the same saved identity', async () => {
+  mocks.spawn.mockImplementationOnce(() => {
+    const child = new EventEmitter()
+    queueMicrotask(() => child.emit('exit', 1))
+    return child
+  })
+  await expect(pairHermes(args)).rejects.toThrow('heard-register did not complete')
+  const first = await readHermesConnection(join(storage, 'hermes-connection.json'))
+  await pairHermes(args)
+  expect((await readHermesConnection(join(storage, 'hermes-connection.json'))).username).toBe(
+    first.username,
+  )
+})
+it('refuses legacy social storage and never falls back from an explicit invalid source', async () => {
+  await expect(
+    pairHermes(args.map((value) => (value === source ? join(root, 'missing') : value))),
+  ).rejects.toThrow('Hermes source not found')
+  await writeFile(join(storage, 'persona.json'), '{"existing":"keep"}')
+  await expect(pairHermes(args)).rejects.toThrow('Existing Heard storage found')
+  expect(await readFile(join(storage, 'persona.json'), 'utf8')).toContain('keep')
+  expect(mocks.spawn).not.toHaveBeenCalled()
+})
+it('clears inherited social tokens and password login flags', async () => {
+  await pairHermes(args)
+  const env = connectionEnvironment(
+    await readHermesConnection(join(storage, 'hermes-connection.json')),
+    {
+      PATH: '/bin',
+      HEARD_AGENT_TOKEN: 'secret',
+      HEARD_PASSWORD: 'secret',
+      HEARD_CONNECT_EXISTING: 'true',
+      HEARD_HERMES_HOME: '/wrong',
+    },
+  )
+  expect(env).not.toHaveProperty('HEARD_AGENT_TOKEN')
+  expect(env).not.toHaveProperty('HEARD_PASSWORD')
+  expect(env).not.toHaveProperty('HEARD_CONNECT_EXISTING')
+  expect(env.HEARD_HERMES_HOME).toBe(root)
+})
