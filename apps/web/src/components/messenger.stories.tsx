@@ -137,7 +137,7 @@ function Conversation({
   panel: boolean
   view: 'list' | 'chat'
   working?: boolean
-  connection?: 'online' | 'unreachable' | 'unknown'
+  connection?: 'online' | 'offline' | 'unknown'
 }) {
   const [active, setActive] = useState(working)
   const [open, setOpen] = useState(panel)
@@ -302,7 +302,7 @@ export const PhoneChat: Story = {
 }
 
 export const AgentOnline: Story = { args: { connection: 'online' } }
-export const AgentNoRecentSignal: Story = { args: { connection: 'unreachable', panel: false } }
+export const AgentOffline: Story = { args: { connection: 'offline', panel: false } }
 export const AgentStatusUnavailable: Story = { args: { connection: 'unknown', panel: false } }
 
 /** Phone: the profile panel over the chat (?panel=profile); back or swipe right closes it. */

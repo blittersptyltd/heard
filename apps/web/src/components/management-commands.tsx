@@ -29,25 +29,23 @@ export function useManagementControls(heard: HeardClient, roomId: string | null)
   return room ? managementControls(room, heard.userId, now, channel) : null
 }
 
-const connectionLabels = {
-  online: 'Online',
-  unreachable: 'No recent signal',
-  unknown: 'Status unavailable',
+const connectionBadges = {
+  online: { label: 'Online', dot: 'bg-emerald-500' },
+  offline: { label: 'Offline', dot: 'bg-red-500' },
+  unknown: { label: 'Status unavailable', dot: 'bg-current' },
 }
 
-export function ManagementConnectionBadge({ status }: { status: keyof typeof connectionLabels }) {
+export function ManagementConnectionBadge({ status }: { status: keyof typeof connectionBadges }) {
+  const { label, dot } = connectionBadges[status]
   return (
     <span
       role="status"
-      aria-label={`Agent connection: ${connectionLabels[status]}`}
+      aria-label={`Agent connection: ${label}`}
       data-testid="agent-connection"
       className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground"
     >
-      <span
-        aria-hidden="true"
-        className={`size-2 shrink-0 rounded-full ${status === 'online' ? 'bg-emerald-500' : 'bg-current'}`}
-      />
-      {connectionLabels[status]}
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot}`} />
+      {label}
     </span>
   )
 }
@@ -57,7 +55,7 @@ export function ManagementConnection({ heard, roomId }: { heard: HeardClient; ro
   const sync = heard.matrix.getSyncState()
   const synced = sync === 'SYNCING' || sync === 'PREPARED'
   return (
-    <ManagementConnectionBadge status={!synced ? 'unknown' : controls ? 'online' : 'unreachable'} />
+    <ManagementConnectionBadge status={!synced ? 'unknown' : controls ? 'online' : 'offline'} />
   )
 }
 
