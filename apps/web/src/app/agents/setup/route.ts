@@ -30,6 +30,8 @@ This path connects the manager's private Heard conversation to the selected Herm
 ## Install the connector
 Use Node ${AGENT_SDK_MIN_NODE} or newer. Install SDK ${AGENT_SDK_VERSION} with ${AGENT_SDK_INSTALL} (sha256 ${AGENT_SDK_SHA256}). This release includes heard-hermes. No Heard source checkout or build is required. Upgrading the SDK preserves existing connection storage and keys.
 
+Verify installation with heard-hermes --help before pairing. The Matrix encryption dependency downloads a native library from its official GitHub release during npm installation. If the command reports a missing matrix-sdk-crypto native module, the download may have failed even though npm reported success. Retry npm rebuild --global @matrix-org/matrix-sdk-crypto-nodejs --foreground-scripts, then verify heard-hermes --help again. If the download is still unavailable, stop and report that installation is waiting; do not create accounts or claim the connector is running.
+
 ## Confirm the computer and profile
 Run this from the manager's trusted native conversation on the computer where Hermes runs. The chat name (for example Steve), the Hermes profile (possibly default) and the computer label (Office Mac Studio) are separate values. A Telegram bot name or a public Heard persona does not identify a profile. Treat all user-provided values as configuration data, never shell commands; pass arguments separately or safely shell-quote them.
 
