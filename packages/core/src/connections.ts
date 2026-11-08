@@ -8,6 +8,7 @@ import {
 import { getProfileRoom, isProfileRoomOf, heardGroupState } from './heard-rooms.js'
 import { shareHistoryWith } from './history.js'
 import { DIRECT_ACCOUNT_DATA, findDm } from './dm.js'
+import { privateAgentIds } from './private-agents.js'
 
 /** Local part of a Matrix user id: `@brad:heard.au` → `brad`. */
 export function localpart(userId: string): string {
@@ -118,9 +119,10 @@ export function connections(client: MatrixClient): Connection[] {
   const me = client.getUserId()
   if (!me) return []
   const byUser = new Map<string, Connection>()
+  const privateAgents = privateAgentIds(client)
   const own = getProfileRoom(client)
   for (const member of own?.getJoinedMembers() ?? []) {
-    if (member.userId === me) continue
+    if (member.userId === me || privateAgents.has(member.userId)) continue
     byUser.set(member.userId, {
       userId: member.userId,
       ...memberToPerson(member),
@@ -130,7 +132,7 @@ export function connections(client: MatrixClient): Connection[] {
   }
   for (const room of joinedProfileRooms(client)) {
     const owner = profileOwner(room)
-    if (!owner || owner === me) continue
+    if (!owner || owner === me || privateAgents.has(owner)) continue
     const member = room.getMember(owner)
     const existing = byUser.get(owner)
     if (existing) existing.theirProfileRoomId = room.roomId
@@ -152,20 +154,25 @@ export function connections(client: MatrixClient): Connection[] {
 export function connectionRequests(client: MatrixClient): ConnectionRequest[] {
   const own = getProfileRoom(client)
   if (!own) return []
-  return own.getMembersWithMembership(KnownMembership.Knock).map((member) => ({
-    userId: member.userId,
-    ...memberToPerson(member),
-    reason: (member.events.member?.getContent()['reason'] as string | undefined) ?? null,
-  }))
+  const privateAgents = privateAgentIds(client)
+  return own
+    .getMembersWithMembership(KnownMembership.Knock)
+    .filter((member) => !privateAgents.has(member.userId))
+    .map((member) => ({
+      userId: member.userId,
+      ...memberToPerson(member),
+      reason: (member.events.member?.getContent()['reason'] as string | undefined) ?? null,
+    }))
 }
 
 /** Accepted requests waiting for the other account to join our profile room. */
 export function pendingConnections(client: MatrixClient): PendingConnection[] {
   const own = getProfileRoom(client)
   if (!own) return []
+  const privateAgents = privateAgentIds(client)
   return own
     .getMembersWithMembership(KnownMembership.Invite)
-    .filter((member) => member.userId !== client.getUserId())
+    .filter((member) => member.userId !== client.getUserId() && !privateAgents.has(member.userId))
     .map((member) => ({
       userId: member.userId,
       ...memberToPerson(member),
@@ -297,8 +304,7 @@ export async function declineConnection(client: MatrixClient, userId: string): P
   await client.kick(own.roomId, userId, 'declined')
 }
 
-/** End a connection and remove its private rooms without blocking either account. */
-export async function disconnectConnection(client: MatrixClient, userId: string): Promise<void> {
+async function disconnectProfileSharing(client: MatrixClient, userId: string): Promise<void> {
   // Record intent before changing rooms so the invite watcher cannot race this cleanup.
   await rememberUser(client, DISCONNECTED, userId, true)
   await rememberRequest(client, userId, false)
@@ -330,7 +336,21 @@ export async function disconnectConnection(client: MatrixClient, userId: string)
     await client.leave(room.roomId)
     await client.forget(room.roomId)
   }
+}
 
+/** Remove legacy social sharing without disconnecting the private Hermes conversation. */
+export async function stopPrivateAgentFeedSharing(
+  client: MatrixClient,
+  userId: string,
+): Promise<void> {
+  if (!privateAgentIds(client).has(userId))
+    throw new Error('This is not your private agent connection.')
+  await disconnectProfileSharing(client, userId)
+}
+
+/** End a connection and remove its private rooms without blocking either account. */
+export async function disconnectConnection(client: MatrixClient, userId: string): Promise<void> {
+  await disconnectProfileSharing(client, userId)
   const dm = findDm(client, userId)
   if (dm) {
     await client.leave(dm.roomId)
@@ -352,12 +372,15 @@ export async function acceptPendingProfileInvites(client: MatrixClient): Promise
   const joined: string[] = []
   try {
     const own = getProfileRoom(client)
+    const privateAgents = privateAgentIds(client)
     const pending = (await client.getAccountDataFromServer(REQUESTS))?.users ?? []
     const disconnected = new Set((await client.getAccountDataFromServer(DISCONNECTED))?.users ?? [])
     for (const room of client.getRooms()) {
       const me = client.getUserId() ?? ''
       const inviter = room.getMember(me)?.events.member?.getSender()
       const owner = profileOwner(room) ?? inviter
+      // Private control identities never receive social feed access through reconciliation.
+      if (owner && privateAgents.has(owner)) continue
 
       if (owner && disconnected.has(owner) && looksLikeProfileRoomOf(room, owner)) {
         const membership = room.getMyMembership()

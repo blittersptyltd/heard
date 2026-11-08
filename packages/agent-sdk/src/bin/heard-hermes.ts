@@ -190,7 +190,16 @@ async function main() {
             state_key: '',
             content: { kind: 'dm', version: 1, allowAgents: true },
           },
-          { type: 'au.heard.management', state_key: '', content: { version: 1, owner } },
+          {
+            type: 'au.heard.management',
+            state_key: '',
+            content: {
+              version: 1,
+              owner,
+              profile,
+              computer: process.env['HEARD_AGENT_HOST_LABEL'] || platform(),
+            },
+          },
         ],
         power_level_content_override: {
           users: { [botId]: 100, [owner]: 0 },

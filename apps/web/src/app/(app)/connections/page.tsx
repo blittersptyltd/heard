@@ -2,8 +2,14 @@
 
 import { ProfileRelationships, RelationshipList } from '@/components/profile-relationships'
 import { InviteDialog } from '@/components/invite-dialog'
-import { useState } from 'react'
-import { localpart, followedPeople, followPublic, unfollowPublic } from '@heard/core'
+import { useEffect, useState } from 'react'
+import {
+  localpart,
+  followedPeople,
+  followPublic,
+  unfollowPublic,
+  looksLikeProfileRoomOf,
+} from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { PersonProfileCard } from '@/components/people-card'
 import { SettingsShell } from '@/components/settings-shell'
@@ -20,6 +26,21 @@ export default function ConnectionsPage() {
   const pending = heard?.pendingConnections() ?? []
   const pendingIds = new Set(pending.map((person) => person.userId))
   const people = (heard?.connections() ?? []).filter((person) => !pendingIds.has(person.userId))
+
+  const complete = people.filter((person) => person.theirProfileRoomId && person.inOurProfile)
+  const incomplete = people.filter((person) => !person.theirProfileRoomId || !person.inOurProfile)
+  useEffect(() => {
+    if (!heard) return
+    // This only reconciles requests already recorded as approved; it never creates new consent.
+    const reconcile = () => {
+      void heard
+        .acceptPendingProfileInvites()
+        .catch(() => setNotice('Could not sync connection invitations. Please try again shortly.'))
+    }
+    reconcile()
+    const timer = setInterval(reconcile, 30_000)
+    return () => clearInterval(timer)
+  }, [heard])
 
   return (
     <SettingsShell
@@ -105,16 +126,18 @@ export default function ConnectionsPage() {
           )}
 
           <section>
-            <h2 className="text-lg font-semibold">Connected ({people.length})</h2>
-            {people.length === 0 ? (
+            <h2 className="text-lg font-semibold">Connected ({complete.length})</h2>
+            {complete.length === 0 ? (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-                Share your link to connect with family and friends.
+                {incomplete.length || pending.length
+                  ? 'Your pending connections are listed below or under Connecting.'
+                  : 'Share your link to connect with family and friends.'}
               </p>
             ) : (
               <div data-testid="connections" className="max-w-2xl">
                 <RelationshipList
                   heard={heard}
-                  people={people.map((person) => ({
+                  people={complete.map((person) => ({
                     userId: person.userId,
                     name: person.displayName || localpart(person.userId),
                     avatarUrl: person.avatarUrl ?? null,
@@ -129,39 +152,94 @@ export default function ConnectionsPage() {
                     setNotice('Disconnected.')
                   }}
                 />
-                {people
-                  .filter((person) => !person.theirProfileRoomId || !person.inOurProfile)
-                  .map((person) => (
-                    <div
+              </div>
+            )}
+          </section>
+          {incomplete.length > 0 && (
+            <section>
+              <h2 className="text-lg font-semibold">
+                Completing connections ({incomplete.length})
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Approved invitations sync automatically. Private agents are managed in Agents.
+              </p>
+              <ul className="mt-3 divide-y divide-gray-500/20">
+                {incomplete.map((person) => {
+                  const waiting = heard.matrix
+                    .getRooms()
+                    .some(
+                      (room) =>
+                        looksLikeProfileRoomOf(room, person.userId) &&
+                        room.getMyMembership() === 'knock',
+                    )
+                  return (
+                    <li
                       key={person.userId}
-                      className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
-                      <span>
-                        Finish sharing feeds with {person.displayName || localpart(person.userId)}
-                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {person.displayName || localpart(person.userId)}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {waiting
+                            ? 'Waiting for them to accept your request.'
+                            : !person.inOurProfile
+                              ? 'Your permission is needed to share your private posts.'
+                              : 'Access to their private posts has not been confirmed.'}
+                        </p>
+                      </div>
+                      {!waiting && (
+                        <button
+                          className="min-h-11 rounded-full border px-4 text-sm"
+                          disabled={busy !== null}
+                          onClick={async () => {
+                            setBusy(person.userId)
+                            try {
+                              await heard.requestConnection(person.userId)
+                              await heard.acceptPendingProfileInvites()
+                              setNotice(
+                                'Connection requested. Approved invitations will sync automatically.',
+                              )
+                            } catch {
+                              setNotice('Could not complete this connection. Please try again.')
+                            } finally {
+                              setBusy(null)
+                            }
+                          }}
+                        >
+                          {person.inOurProfile ? 'Request feed access' : 'Share my private posts'}
+                        </button>
+                      )}
                       <button
-                        className="min-h-11 underline"
+                        className="min-h-11 rounded-full border px-4 text-sm"
                         disabled={busy !== null}
                         onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `Disconnect from ${person.displayName || localpart(person.userId)}? This ends private feed access and removes your direct chat from the chat list.`,
+                            )
+                          )
+                            return
                           setBusy(person.userId)
                           try {
-                            await heard.requestConnection(person.userId)
-                            await heard.acceptPendingProfileInvites()
-                            setNotice('Feed sharing requested.')
+                            await heard.disconnectConnection(person.userId)
+                            setNotice('Disconnected.')
                           } catch {
-                            setNotice('Could not finish connecting. Try again.')
+                            setNotice('Could not disconnect. Please try again.')
                           } finally {
                             setBusy(null)
                           }
                         }}
                       >
-                        Share feeds
+                        Disconnect
                       </button>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </section>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </SettingsShell>

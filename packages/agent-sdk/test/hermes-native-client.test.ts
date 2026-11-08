@@ -344,3 +344,47 @@ print('ok')
   )
   expect(result.trim()).toBe('ok')
 })
+
+it('survives Hermes bootstrap re-exec without consuming the pending probe or profile configuration', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const source = await mkdtemp(join(tmpdir(), 'heard-hermes-reexec-'))
+  const python = execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], {
+    encoding: 'utf8',
+  }).trim()
+  const client = new HermesNativeClient({ python, source, home: source })
+  try {
+    await mkdir(join(source, 'hermes_cli'))
+    await mkdir(join(source, 'websockets', 'asyncio'), { recursive: true })
+    for (const file of [
+      'hermes_cli/__init__.py',
+      'websockets/__init__.py',
+      'websockets/asyncio/__init__.py',
+    ])
+      await writeFile(join(source, file), '')
+    await writeFile(
+      join(source, 'hermes_bootstrap.py'),
+      `import os, sys\nif not os.environ.get('HEARD_TEST_REEXEC'):\n    os.environ['HEARD_TEST_REEXEC'] = '1'\n    os.execv(sys.executable, sys.orig_argv)\n`,
+    )
+    await writeFile(
+      join(source, 'hermes_cli/gateway_runtime.py'),
+      `from types import SimpleNamespace\ndef discover_gateway_endpoint(home, timeout):\n    assert str(home) == ${JSON.stringify(source)}\n    return SimpleNamespace(state='ready', endpoint='local')\n`,
+    )
+    await writeFile(
+      join(source, 'hermes_cli/gateway_client.py'),
+      `import asyncio\nGATEWAY_WS_PROTOCOL = 'test'\ndef _session_ticket(home, endpoint): return 'private-ticket'\ndef gateway_ws_target(endpoint, ticket): return 'ws://127.0.0.1:1', ['test']\nclass GatewayClient:\n    def __init__(self, ws): self.events = asyncio.Queue()\n    async def __aenter__(self): return self\n    async def __aexit__(self, *args): pass\n    async def rpc(self, method, **params):\n        if method == 'runtime.describe': return {'capabilities':['durable-admission-v1']}\n        if method == 'session.list': return {'sessions':[{'session_id':'bot', 'title':'Bot Chat'}]}\n        raise ValueError('unexpected method')\n`,
+    )
+    await writeFile(
+      join(source, 'websockets/asyncio/client.py'),
+      `class connect:\n    def __init__(self, *args, **kwargs): self.subprotocol = 'test'\n    async def __aenter__(self): return self\n    async def __aexit__(self, *args): pass\n`,
+    )
+    await client.probe()
+    expect(await client.botSession()).toBe('bot')
+    // The same process can serve multiple requests after its bootstrap restart.
+    await client.probe()
+  } finally {
+    client.close()
+    await rm(source, { recursive: true, force: true })
+  }
+})

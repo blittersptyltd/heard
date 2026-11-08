@@ -17,6 +17,8 @@ test('agent settings frame is stable before hydration', async ({ browser, baseUR
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.goto('/agents')
     await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
+    // Filling the form below the inventory scrolls it into view; compare the same scroll position.
+    await page.evaluate(() => window.scrollTo(0, 0))
     const navAfter = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
     const after = await page
       .getByRole('heading', { name: 'Connect your agent', exact: true })

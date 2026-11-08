@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.17 (8 Nov 2026)
+
+- Fixes the Hermes native bridge losing its startup configuration when Hermes bootstrap re-executes into its managed Python. Startup paths now survive re-exec and the command stream is read only after bootstrap.
+- Adds a real Python subprocess regression test and safe bootstrap/import/discovery/WebSocket error stages without logging credentials or transcripts.
+- New private chat bindings record the chosen profile and computer label for the Your agents list. Existing accounts, keys, rooms and storage are preserved.
+
 ## 0.3.16 (8 Nov 2026)
 
 - Ships the Hermes private-chat connector, including native transport, durable task handling and connection status.

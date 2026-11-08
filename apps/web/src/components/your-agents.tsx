@@ -1,0 +1,221 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  agentMarkOf,
+  isPersonaUserId,
+  localpart,
+  privateAgentChats,
+  getProfileRoom,
+  stopPrivateAgentFeedSharing,
+  type HeardClient,
+} from '@heard/core'
+import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
+import { useRoomsVersion } from '@/lib/client/use-heard'
+import { ManagementConnection } from './management-commands'
+import { SettingsSection } from './workspace-layout'
+
+export interface ConnectedAgentRow {
+  id: string
+  name: string
+  purpose: 'Private chat' | 'Publishing assistant' | 'AI persona'
+  computer: string
+  profile?: string
+  href: string
+  action: string
+  status?: ReactNode
+  sharing?: ReactNode
+}
+
+export function YourAgentsList({
+  rows,
+  loading,
+  error,
+}: {
+  rows: ConnectedAgentRow[]
+  loading?: boolean
+  error?: string
+}) {
+  return (
+    <SettingsSection
+      title="Your agents"
+      description="Your private chats, publishing assistants and managed AI personas."
+    >
+      {loading && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading your agents…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm">
+          {error}{' '}
+          <Link className="underline" href="/settings/agents">
+            Assistant permissions
+          </Link>
+        </p>
+      )}
+      {!loading && !error && !rows.length && (
+        <p className="text-sm text-muted-foreground">
+          No agents connected yet. Choose a purpose below to get started.
+        </p>
+      )}
+      <ul className="divide-y divide-gray-500/20">
+        {rows.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="min-w-0 flex-1 basis-52">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="break-words font-semibold">{row.name}</h3>
+                {row.status ?? (
+                  <span className="text-xs text-muted-foreground">Status not reported</span>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground">{row.purpose}</p>
+              <p className="break-words text-sm text-muted-foreground">
+                {row.computer}
+                {row.profile ? ` · Profile: ${row.profile}` : ''}
+              </p>
+              {row.sharing}
+            </div>
+            <Link
+              href={row.href}
+              className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
+            >
+              {row.action}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Link
+        href="#connect-agent"
+        className="mt-3 inline-flex min-h-11 items-center underline text-sm"
+      >
+        Connect an agent
+      </Link>
+    </SettingsSection>
+  )
+}
+
+export function YourAgents({ heard }: { heard: HeardClient | null }) {
+  useRoomsVersion(heard)
+  const [assistants, setAssistants] = useState<AgentInfo[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!heard) return
+    let active = true
+    agentsApi
+      .list(heard)
+      .then((result) => {
+        if (active) {
+          setAssistants(result.agents)
+          setError('')
+        }
+      })
+      .catch(() => {
+        if (active) setError('Publishing assistants could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [heard])
+  if (!heard)
+    return (
+      <SettingsSection title="Your agents">
+        <p className="text-sm text-muted-foreground">
+          Your agents appear here when your account connects.{' '}
+          <Link href="/login" className="underline">
+            Log in
+          </Link>
+        </p>
+      </SettingsSection>
+    )
+  const privateChats = privateAgentChats(heard.matrix)
+  const privateIds = new Set(privateChats.map((chat) => chat.userId))
+  const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
+    const mark = agentMarkOf(room, userId)
+    const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
+    return {
+      id: room.roomId,
+      name: room.getMember(userId)?.rawDisplayName || room.name || localpart(userId),
+      purpose: 'Private chat',
+      computer:
+        mark?.host ||
+        (typeof metadata?.computer === 'string' ? metadata.computer : 'Computer not reported'),
+      profile: typeof metadata?.profile === 'string' ? metadata.profile : undefined,
+      href: `/messages/${encodeURIComponent(room.roomId)}`,
+      action: 'Open chat',
+      status: <ManagementConnection heard={heard} roomId={room.roomId} />,
+      sharing: ['join', 'invite'].includes(
+        getProfileRoom(heard.matrix)?.getMember(userId)?.membership ?? '',
+      ) ? (
+        <PrivateAgentSharing heard={heard} userId={userId} />
+      ) : undefined,
+    }
+  })
+  for (const assistant of assistants.filter((a) => !a.revokedAt)) {
+    rows.push({
+      id: assistant.userId,
+      name: assistant.displayName,
+      purpose: 'Publishing assistant',
+      computer: assistant.runtimeLabel || 'Computer not reported',
+      href: '/settings/agents',
+      action: 'Permissions',
+    })
+  }
+  const seen = new Set([...privateIds, ...assistants.map((a) => a.userId)])
+  for (const room of heard.matrix.getRooms().filter((r) => r.getMyMembership() === 'join')) {
+    for (const member of room.getJoinedMembers()) {
+      if (seen.has(member.userId) || !isPersonaUserId(member.userId)) continue
+      const mark = agentMarkOf(room, member.userId)
+      if (mark?.owner !== heard.userId) continue
+      seen.add(member.userId)
+      rows.push({
+        id: member.userId,
+        name: member.rawDisplayName || localpart(member.userId),
+        purpose: 'AI persona',
+        computer: mark.host || mark.runtime || 'Computer not reported',
+        href: `/u/${encodeURIComponent(localpart(member.userId))}`,
+        action: 'View profile',
+      })
+    }
+  }
+  return <YourAgentsList rows={rows} loading={loading} error={error} />
+}
+
+function PrivateAgentSharing({ heard, userId }: { heard: HeardClient; userId: string }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <div className="mt-2 text-sm">
+      <p>Private posts are also shared with this agent.</p>
+      <button
+        disabled={busy}
+        className="min-h-11 underline"
+        onClick={async () => {
+          if (
+            !window.confirm(
+              'Stop sharing your private posts with this agent? Its private chat will stay connected.',
+            )
+          )
+            return
+          setBusy(true)
+          setError('')
+          try {
+            await stopPrivateAgentFeedSharing(heard.matrix, userId)
+          } catch {
+            setError('Could not remove feed access. Please try again.')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? 'Removing access…' : 'Remove feed access'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
+}

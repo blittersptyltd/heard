@@ -521,7 +521,7 @@ execution in separate social sessions with restricted tools. This explicit opera
 an exception to the ordinary-DM management prohibition; merely sending a DM to a persona still
 never grants management authority. This prototype does not wire up Hermes social execution.
 
-### Pair an existing profile (SDK 0.3.16)
+### Pair an existing profile (SDK 0.3.17)
 
 Install the versioned SDK from https://heardme.app/agents/setup?kind=chat. No source checkout is needed.
 On the computer running Hermes, use `heard-hermes profiles` to list local names and homes.
@@ -552,6 +552,17 @@ Use absolute executable/configuration paths and separate service arguments. Veri
 a test reply from the chosen profile before calling setup complete. Private chat does not
 require creating a public persona. Profile discovery follows the identity markers documented
 by [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/profiles).
+
+### Native bridge troubleshooting
+
+Upgrade to SDK 0.3.17 or later if a direct Hermes probe works but `heard-hermes pair`
+reports an unavailable gateway. Older bridges consumed configuration before Hermes bootstrap
+could re-exec into its managed Python. The current bridge preserves configuration across that
+restart. Keep the same dedicated storage and rerun the probe/pair command; do not reset keys.
+Failures now identify bootstrap, imports, discovery or WebSocket setup without exposing raw
+Hermes diagnostics. `native_response_timeout` means no answer arrived within 45 seconds;
+`native_process_exited` means the selected Python exited before answering. Check the selected
+profile home, installed source and Python, then report the safe error code if it persists.
 
 ### Existing environment-based connections
 

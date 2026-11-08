@@ -98,20 +98,27 @@ export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 // transcript history nor tool results cross stdout. No fallback gateway is started.
 const BRIDGE = String.raw`
 import sys, json, asyncio, contextlib
-request = json.loads(sys.stdin.readline())
+# Hermes bootstrap may exec into a managed Python. Arguments survive exec; consumed stdin does not.
+# Do not read the command stream until bootstrap has finished.
+request = {'source': sys.argv[1], 'home': sys.argv[2]}
 sys.path.insert(0, request['source'])
 wire = sys.stdout
+stage = 'bootstrap'
 async def run():
+    global stage
     import hermes_bootstrap
+    stage = 'imports'
     from pathlib import Path
     from hermes_cli.gateway_runtime import discover_gateway_endpoint
     from hermes_cli.gateway_client import GATEWAY_WS_PROTOCOL, GatewayClient, _session_ticket, gateway_ws_target
     from websockets.asyncio.client import connect
     home = Path(request['home']).resolve()
+    stage = 'discovery'
     discovery = await asyncio.to_thread(discover_gateway_endpoint, home, timeout=5)
     if discovery.state != 'ready' or discovery.endpoint is None:
         raise ValueError('unavailable')
     ticket = await asyncio.to_thread(_session_ticket, home, discovery.endpoint)
+    stage = 'websocket'
     url, protocols = gateway_ws_target(discovery.endpoint, ticket)
     from urllib.parse import urlsplit
     if urlsplit(url).hostname not in ('localhost', '127.0.0.1', '::1'):
@@ -296,8 +303,8 @@ async def run():
 try:
     with contextlib.redirect_stdout(sys.stderr):
         asyncio.run(run())
-except Exception:
-    print('{"error":"native_connection_failed"}', file=wire, flush=True)
+except (Exception, SystemExit):
+    print(json.dumps({'error': 'native_' + stage + '_failed'}), file=wire, flush=True)
     sys.exit(1)
 
 `
@@ -319,7 +326,11 @@ export class HermesNativeClient implements HermesTransport {
         try {
           if (!this.child || this.child.exitCode !== null) {
             this.close()
-            const child = spawn(parsed.python, ['-I', '-u', '-c', BRIDGE], { stdio: 'pipe' })
+            const child = spawn(
+              parsed.python,
+              ['-I', '-u', '-c', BRIDGE, parsed.source, parsed.home],
+              { stdio: 'pipe' },
+            )
             this.child = child
             child.stderr.resume() // Never forward Hermes diagnostics, history or credentials.
             this.lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
@@ -327,17 +338,21 @@ export class HermesNativeClient implements HermesTransport {
             ]()
             await once(child, 'spawn')
             child.stdin.on('error', () => this.close())
-            child.stdin.write(JSON.stringify({ source: parsed.source, home: parsed.home }) + '\n')
           }
           this.child.stdin.write(JSON.stringify(request) + '\n')
           const line = await Promise.race([
             this.lines!.next(),
             delay(45_000, undefined, { signal: timeout.signal }).then(() => {
-              throw new Error('Native request timed out.')
+              throw new NativeRefusal(
+                'native_response_timeout: Hermes did not answer within 45 seconds. No fallback gateway was started.',
+              )
             }),
           ])
-          if (line.done || line.value.length > 1_000_000)
-            throw new Error('Invalid native response.')
+          if (line.done)
+            throw new NativeRefusal(
+              'native_process_exited: Hermes Python exited before replying. Check the selected Python executable and installed Hermes source.',
+            )
+          if (line.value.length > 1_000_000) throw new Error('Invalid native response.')
           const result: unknown = JSON.parse(line.value)
           if (result && typeof result === 'object' && 'error' in result)
             throw new NativeRefusal(
@@ -357,6 +372,10 @@ export class HermesNativeClient implements HermesTransport {
                   'stale_prompt',
                   'native_request_failed',
                   'native_connection_failed',
+                  'native_bootstrap_failed',
+                  'native_imports_failed',
+                  'native_discovery_failed',
+                  'native_websocket_failed',
                 ])
                 .catch('native_request_failed')
                 .parse(result.error),
