@@ -8,12 +8,16 @@ test('agent settings frame is stable before hydration', async ({ browser, baseUR
     const initial = await context.newPage()
     await initial.goto(`${baseURL}/agents`)
     await expect(initial.getByRole('navigation', { name: 'Settings sections' })).toBeVisible()
+    const initialNav = initial.getByRole('navigation', { name: 'Main navigation' })
+    await expect(initialNav).toBeVisible()
+    const navBefore = await initialNav.boundingBox()
     const before = await initial
       .getByRole('heading', { name: 'Connect your agent', exact: true })
       .boundingBox()
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.goto('/agents')
     await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
+    const navAfter = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
     const after = await page
       .getByRole('heading', { name: 'Connect your agent', exact: true })
       .boundingBox()
@@ -21,6 +25,15 @@ test('agent settings frame is stable before hydration', async ({ browser, baseUR
     expect(after).not.toBeNull()
     expect(after!.x).toBeCloseTo(before!.x, 0)
     expect(after!.width).toBeCloseTo(before!.width, 0)
+    expect(navAfter!.x).toBeCloseTo(navBefore!.x, 0)
+    expect(navAfter!.y).toBeCloseTo(navBefore!.y, 0)
+    for (const width of [390, 1440]) {
+      await initial.setViewportSize({ width, height: 1000 })
+      for (const route of ['/settings', '/settings/data', '/security']) {
+        await initial.goto(`${baseURL}${route}`)
+        await expect(initial.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+      }
+    }
   } finally {
     await context.close()
   }

@@ -1,10 +1,8 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import Link from 'next/link'
 import type { HeardClient } from '@heard/core'
 import { AppHeader } from './app-header'
-import { HeardMark } from './heard-mark'
 import { WorkspaceLayout, type WorkspaceSection } from './workspace-layout'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 
@@ -52,21 +50,7 @@ export function SettingsShell({
       leading={leading}
       sections={sections}
       navLabel={navLabel}
-      header={
-        heard ? (
-          <AppHeader heard={heard} profile={profile} />
-        ) : (
-          <header className="app-header">
-            <Link href="/home" className="flex items-center gap-2 font-semibold">
-              <HeardMark size={24} />
-              heard
-            </Link>
-            <Link href="/login" className="ml-auto rounded-full px-4 py-3">
-              Log in
-            </Link>
-          </header>
-        )
-      }
+      header={<AppHeader heard={heard} profile={profile} />}
     >
       {children}
     </WorkspaceLayout>
