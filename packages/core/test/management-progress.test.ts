@@ -4,7 +4,7 @@ import {
   sendManagementAnswer,
 } from '../src/management-controls.js'
 import { describe, it, expect, vi } from 'vitest'
-import type { Room } from 'matrix-js-sdk'
+import { ReceiptType, type Room } from 'matrix-js-sdk'
 import { managementProgress, managementMessageStatus } from '../src/management-progress.js'
 const now = 100_000
 const event = (
@@ -57,6 +57,8 @@ function room(events = [source, progress()], owner = '@owner:test', extra = fals
         membership: 'join',
       })),
     getLiveTimeline: () => ({ getEvents: () => events }),
+    getReadReceiptForUserId: () => null,
+    compareEventOrdering: () => null,
   } as unknown as Room
 }
 describe('private management progress', () => {
@@ -150,6 +152,67 @@ it('keeps confirmed delivery during tool work and marks a completed reply read',
       '$source',
     ),
   ).toBe('Read')
+})
+
+describe('management delivery after a reply', () => {
+  const readReceipt = (eventId: string) => ({
+    eventId,
+    userId: '@bot:test',
+    type: ReceiptType.Read,
+    data: { ts: now },
+  })
+
+  it('uses the partner receipt when progress history is missing or incomplete', () => {
+    const answer = event(
+      'm.room.message',
+      '@bot:test',
+      { msgtype: 'm.text', body: 'Good to hear.' },
+      '$answer',
+    )
+    const conversation = room([source, answer])
+    const receipt = vi
+      .spyOn(conversation, 'getReadReceiptForUserId')
+      .mockReturnValue(readReceipt('$source'))
+    for (const updates of [[], [progress('received')], [progress('done')]]) {
+      expect(managementMessageStatus(conversation, '@owner:test', '$source', room(updates))).toBe(
+        'Read',
+      )
+    }
+    expect(receipt).toHaveBeenCalledWith('@bot:test', true, ReceiptType.Read)
+  })
+
+  it('updates as a delayed read receipt arrives without requiring another message', () => {
+    const conversation = room([source])
+    expect(managementMessageStatus(conversation, '@owner:test', '$source')).toBe('Sending…')
+    vi.spyOn(conversation, 'getReadReceiptForUserId').mockReturnValue(readReceipt('$source'))
+    expect(managementMessageStatus(conversation, '@owner:test', '$source')).toBe('Read')
+  })
+
+  it.each([-1, 0, 1, null] as const)(
+    'only uses a later receipt with proven timeline ordering (%s)',
+    (ordering) => {
+      const conversation = room([source])
+      vi.spyOn(conversation, 'getReadReceiptForUserId').mockReturnValue(readReceipt('$other'))
+      vi.spyOn(conversation, 'compareEventOrdering').mockReturnValue(ordering)
+      expect(managementMessageStatus(conversation, '@owner:test', '$source')).toBe(
+        ordering === -1 ? 'Read' : 'Sending…',
+      )
+    },
+  )
+
+  it('does not treat an unrelated reply or an owner receipt as confirmation', () => {
+    const answer = event(
+      'm.room.message',
+      '@bot:test',
+      { msgtype: 'm.text', body: 'Earlier task finished.' },
+      '$answer',
+    )
+    const conversation = room([source, answer])
+    vi.spyOn(conversation, 'getReadReceiptForUserId').mockImplementation((userId) =>
+      userId === '@owner:test' ? readReceipt('$source') : null,
+    )
+    expect(managementMessageStatus(conversation, '@owner:test', '$source')).toBe('Sending…')
+  })
 })
 
 it('accepts only fresh encrypted controls from the private partner', () => {

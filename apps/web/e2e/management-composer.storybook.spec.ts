@@ -4,6 +4,19 @@ const png = Buffer.from(
   'base64',
 )
 for (const width of [390, 1440]) {
+  test(`Hermes read receipt clears the message spinner at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-message-status--management-read-receipt&viewMode=story')
+    const status = page.getByTestId('dm-message-status')
+    await expect(status).toHaveText('Sending…')
+    await expect(status.locator('.animate-spin')).toBeVisible()
+    await page.getByRole('button', { name: 'Receive Hermes read receipt' }).click()
+    await expect(status).toHaveText('Read')
+    await expect(status.locator('.animate-spin')).toHaveCount(0)
+    await page.screenshot({ path: `/tmp/heard-confirmed-reply-${width}.png` })
+  })
+}
+for (const width of [390, 1440]) {
   test(`shows upload activity without moving the send button at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     if (width === 1440) await page.emulateMedia({ reducedMotion: 'reduce' })

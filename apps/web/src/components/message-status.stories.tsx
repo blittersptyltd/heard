@@ -155,6 +155,28 @@ export const DmReadDark: Story = {
 export const DmReadPhone: Story = { args: { status: dmStatus('read') }, globals: phone }
 export const DmNotSent: Story = { args: { status: dmStatus('sent', 'failed') }, globals: desktop }
 
+function ManagementReceiptFixture() {
+  const [read, setRead] = useState(false)
+  return (
+    <>
+      <button className="heard-glass-action m-4 px-4" onClick={() => setRead(true)}>
+        Receive Hermes read receipt
+      </button>
+      <Thread
+        kind="dm"
+        typing={[]}
+        status={messageStatusLabel(
+          { sendState: 'sending' },
+          { kind: 'management', status: read ? 'Read' : 'Sending…' },
+        )}
+      />
+    </>
+  )
+}
+
+/** A late read receipt clears Sending even before a stale local echo catches up. */
+export const ManagementReadReceipt: Story = { render: () => <ManagementReceiptFixture /> }
+
 /** Matrix typing notification from the other person (or an AI persona working on a reply). */
 const dmTyping = { args: { status: dmStatus('read'), typing: ['Tilly Hargreaves'] } }
 export const DmTyping: Story = { ...dmTyping, globals: desktop }

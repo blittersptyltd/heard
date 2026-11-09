@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Room } from 'matrix-js-sdk'
+import { ReceiptType, type Room } from 'matrix-js-sdk'
 
 export const MANAGEMENT_PROGRESS_EVENT = 'au.heard.management.progress'
 export const managementProgressSchema = z.object({
@@ -128,6 +128,18 @@ export function managementMessageStatus(
   let accepted = false
   let responseStarted = false
   let finished = false
+  // The connector acknowledges the source in the conversation when Hermes starts replying.
+  // This receipt survives even when the separate progress channel has not loaded its history.
+  // Match the exact event (or known ordering), never just a later message's timestamp: another
+  // request can reply while this one is still queued.
+  const receipt = room.getReadReceiptForUserId(partner, true, ReceiptType.Read)
+  if (
+    !sourceEventId.startsWith('~') &&
+    receipt &&
+    (receipt.eventId === sourceEventId ||
+      room.compareEventOrdering(sourceEventId, receipt.eventId) === -1)
+  )
+    return 'Read'
   for (const event of (channel ?? room).getLiveTimeline().getEvents()) {
     if (
       event.getType() !== MANAGEMENT_PROGRESS_EVENT ||

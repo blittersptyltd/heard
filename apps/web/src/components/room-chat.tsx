@@ -94,14 +94,18 @@ export interface MessageStatusLabel {
   title?: string
 }
 
-/** Local send state first; then the DM's delivery state or, in a group, who has read it. */
+/** Confirmed Hermes replies win over a stale local echo; otherwise show local send state first. */
 export function messageStatusLabel(
   message: Pick<HeardMessage, 'sendState'>,
   delivery:
-    { kind: 'dm'; status: DmMessageStatus } | { kind: 'group'; readers: string[]; others: number },
+    | { kind: 'dm'; status: DmMessageStatus }
+    | { kind: 'group'; readers: string[]; others: number }
+    | { kind: 'management'; status: ReturnType<typeof managementMessageStatus> },
 ): MessageStatusLabel {
+  if (delivery.kind === 'management' && delivery.status === 'Read') return { text: 'Read' }
   if (message.sendState === 'sending') return { text: 'Sending…' }
   if (message.sendState === 'failed') return { text: 'Not sent' }
+  if (delivery.kind === 'management') return { text: delivery.status ?? 'Sending…' }
   if (delivery.kind === 'dm')
     return {
       text:
@@ -641,18 +645,18 @@ export function RoomChat({
           const status =
             m.sender !== me || !room
               ? null
-              : m.sendState === 'failed' || (m.sendState === 'sending' && latestMine)
-                ? messageStatusLabel(m, { kind: 'group', readers: [], others: 0 })
-                : latestMine && management
-                  ? {
-                      text:
-                        managementMessageStatus(
-                          room,
-                          me,
-                          m.eventId,
-                          managementChannel(heard.matrix, room, me),
-                        ) ?? 'Sending…',
-                    }
+              : latestMine && management
+                ? messageStatusLabel(m, {
+                    kind: 'management',
+                    status: managementMessageStatus(
+                      room,
+                      me,
+                      m.eventId,
+                      managementChannel(heard.matrix, room, me),
+                    ),
+                  })
+                : m.sendState === 'failed' || (m.sendState === 'sending' && latestMine)
+                  ? messageStatusLabel(m, { kind: 'group', readers: [], others: 0 })
                   : latestMine && partnerId
                     ? messageStatusLabel(m, {
                         kind: 'dm',

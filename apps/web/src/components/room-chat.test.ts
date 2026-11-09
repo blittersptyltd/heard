@@ -79,6 +79,20 @@ describe('messageStatusLabel', () => {
     expect(messageStatusLabel({}, dm('read')).text).toBe('Read')
   })
 
+  it('clears a stale sending or failed echo once Hermes confirms reading the message', () => {
+    for (const sendState of ['sending', 'failed', undefined] as const)
+      expect(messageStatusLabel({ sendState }, { kind: 'management', status: 'Read' }).text).toBe(
+        'Read',
+      )
+    expect(
+      messageStatusLabel({ sendState: 'sending' }, { kind: 'management', status: null }).text,
+    ).toBe('Sending…')
+    expect(
+      messageStatusLabel({ sendState: 'failed' }, { kind: 'management', status: null }).text,
+    ).toBe('Not sent')
+    expect(messageStatusLabel({}, { kind: 'management', status: 'Sent' }).text).toBe('Sent')
+  })
+
   it('names who has read a group message, and says everyone only when all have', () => {
     expect(messageStatusLabel({}, group([], 3))).toEqual({ text: 'Sent' })
     expect(messageStatusLabel({}, group(['Tilly'], 3)).text).toBe('Read by Tilly')
