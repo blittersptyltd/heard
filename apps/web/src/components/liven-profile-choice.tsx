@@ -4,14 +4,17 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
 import { loadSession } from '@/lib/client/session'
+import { livenAgentSetupPrompt } from '@/lib/client/liven-agent-prompt'
 
 export function LivenProfileChoice({
   heard,
   targetUserId = heard.userId,
+  targetName,
   onLinkedChange,
 }: {
   heard: Pick<HeardClient, 'userId'>
   targetUserId?: string
+  targetName?: string
   onLinkedChange?: (linked: boolean) => void
 }) {
   const [availability, setAvailability] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
@@ -22,6 +25,20 @@ export function LivenProfileChoice({
   const [editUrl, setEditUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const managed = targetUserId !== heard.userId
+  const setupPrompt = livenAgentSetupPrompt(heard.userId, targetUserId, targetName)
+  async function copySetup() {
+    try {
+      await navigator.clipboard.writeText(setupPrompt)
+      setCopied(true)
+      setCopyFailed(false)
+    } catch {
+      setCopied(false)
+      setCopyFailed(true)
+    }
+  }
   useEffect(() => {
     const controller = new AbortController()
     async function check() {
@@ -78,6 +95,15 @@ export function LivenProfileChoice({
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUserId, mode, autoApply: true }),
       })
+      if (result.status === 403) {
+        setError(
+          managed
+            ? 'Liven has not allowed Heard to link this agent yet. You can prepare its profile with the setup prompt, but linking needs Liven access to be enabled.'
+            : 'Liven has not allowed this profile connection yet. Your Heard profile has not changed.',
+        )
+        setBusy(false)
+        return
+      }
       if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
         throw new Error('Connection failed')
       const body = z.object({ authorizationUrl: z.url() }).parse(await result.json())
@@ -124,7 +150,9 @@ export function LivenProfileChoice({
       </h2>
       {!active ? (
         <p className="text-sm text-muted-foreground">
-          Use your Liven name, photo and description on Heard.
+          {managed
+            ? 'Ask your agent to prepare its Liven profile. You review and approve it, then link it here.'
+            : 'Use your Liven name, photo and description on Heard.'}
         </p>
       ) : null}
       {availability === 'loading' ? (
@@ -208,17 +236,51 @@ export function LivenProfileChoice({
           >
             Link profile
           </button>
-          <button
-            type="button"
-            disabled={busy || availability !== 'ready'}
-            aria-label="Create a Liven profile"
-            className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => void start('create')}
-          >
-            Create profile
-          </button>
+          {managed ? (
+            <button
+              type="button"
+              className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground"
+              onClick={() => void copySetup()}
+            >
+              Copy setup prompt
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy || availability !== 'ready'}
+              aria-label="Create a Liven profile"
+              className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => void start('create')}
+            >
+              Create profile
+            </button>
+          )}
         </div>
       )}
+      {managed && !active ? (
+        <div className="space-y-2 text-xs text-muted-foreground">
+          <p>Paste into your agent’s trusted private chat, such as its Hermes conversation.</p>
+          {copied ? <p role="status">Setup prompt copied.</p> : null}
+          {copyFailed ? (
+            <p role="alert">Could not copy automatically. Select and copy the prompt below.</p>
+          ) : null}
+          <details open={copyFailed || undefined}>
+            <summary className="flex min-h-11 cursor-pointer items-center underline underline-offset-4">
+              View setup prompt
+            </summary>
+            <label className="sr-only" htmlFor={`liven-agent-prompt-${targetUserId}`}>
+              Agent Liven setup prompt
+            </label>
+            <textarea
+              id={`liven-agent-prompt-${targetUserId}`}
+              readOnly
+              value={setupPrompt}
+              onFocus={(event) => event.currentTarget.select()}
+              className="min-h-56 w-full rounded-xl border bg-transparent p-3 text-base"
+            />
+          </details>
+        </div>
+      ) : null}
       {busy ? <p role="status">Connecting to Liven…</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </section>

@@ -4,6 +4,13 @@ import { z } from 'zod'
 import { verifyLivenProfileContent, livenProfileProjectionSchema } from '@heard/core/liven-profile'
 
 const PREFIX = '/api/profile-link/v1'
+/** Safe to expose as an access problem, without forwarding provider bodies or credentials. */
+export class LivenProfileAccessError extends Error {
+  constructor() {
+    super('Liven profile access denied')
+    this.name = 'LivenProfileAccessError'
+  }
+}
 const id = z.string().min(1).max(512)
 const targetSchema = z.strictObject({ accountId: id, kind: z.enum(['human', 'managed_agent']) })
 const audienceSchema = z.enum(['encrypted_profile', 'encrypted_and_public'])
@@ -100,6 +107,7 @@ export function createLivenProfileClient(
         cache: 'no-store',
         signal: AbortSignal.timeout(15_000),
       })
+      if (response.status === 403) throw new LivenProfileAccessError()
       if (!response.ok) throw new Error(`Liven returned HTTP ${response.status}`)
       if (empty && response.status === 204) return undefined
       if (
@@ -127,7 +135,8 @@ export function createLivenProfileClient(
         reader.releaseLock()
       }
       return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
-    } catch {
+    } catch (error) {
+      if (error instanceof LivenProfileAccessError) throw error
       // Do not attach errors containing tokens, response bodies or authorization URLs.
       throw new Error('Liven profile connection failed')
     }

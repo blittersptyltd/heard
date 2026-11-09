@@ -73,6 +73,7 @@ export const ManagedProfileChoice: Story = {
       <LivenProfileChoice
         heard={{ userId: '@alex:heard.test' }}
         targetUserId="@ai.elon_management:heard.test"
+        targetName="Elon"
       />
     </div>
   ),

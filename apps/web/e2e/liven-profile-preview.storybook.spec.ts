@@ -39,6 +39,83 @@ test('preview-only and failed states do not permit applying', async ({ page }) =
 const choiceStory =
   '/iframe.html?id=heard-liven-profile-preview--personal-profile-choices&viewMode=story'
 
+test('managed agents copy a targeted setup prompt without starting a creation request', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          Object.assign(window, { copiedLivenPrompt: text })
+        },
+      },
+    })
+  })
+  let posts = 0
+  await page.route('**/api/liven/profile-link*', async (route) => {
+    if (route.request().method() === 'POST') posts += 1
+    await route.fulfill({ json: { enabled: true, active: null } })
+  })
+  for (const width of [390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto(
+      `/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
+    await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toHaveCount(0)
+    const copy = page.getByRole('button', { name: 'Copy setup prompt' })
+    await copy.click()
+    await expect(page.getByRole('status')).toHaveText('Setup prompt copied.')
+    const prompt = await page.evaluate(
+      () => (window as Window & { copiedLivenPrompt?: string }).copiedLivenPrompt,
+    )
+    expect(prompt).toContain('https://livenme.app/mcp')
+    expect(prompt).toContain('"name":"Elon"')
+    expect(prompt).toContain('@ai.elon_management:heard.test')
+    expect(prompt).toContain('@alex:heard.test')
+    expect(prompt).toContain('Leave approval and sharing to me')
+    expect(prompt).toContain('before creating a duplicate')
+    expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-agent-liven-setup-${width}.png` })
+  }
+  expect(posts).toBe(0)
+})
+
+test('agent setup offers manual copying and explains denied linking access', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'heard.session',
+      JSON.stringify({ userId: '@alex:heard.test', accessToken: 'fixture-only' }),
+    )
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async () => {
+          throw new Error('blocked')
+        },
+      },
+    })
+  })
+  await page.route('**/api/liven/profile-link*', async (route) => {
+    await route.fulfill(
+      route.request().method() === 'POST'
+        ? { status: 403, json: { error: 'liven_access_denied' } }
+        : { json: { enabled: true, active: null } },
+    )
+  })
+  await page.goto(
+    '/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story',
+  )
+  await page.getByRole('button', { name: 'Link Liven profile', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Liven has not allowed Heard to link this agent yet',
+  )
+  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  const field = page.getByRole('textbox', { name: 'Agent Liven setup prompt' })
+  await expect(field).toBeVisible()
+  await expect(field).toHaveValue(/@ai.elon_management:heard.test/)
+  await expect(page.getByText('Could not copy automatically.', { exact: false })).toBeVisible()
+})
+
 test('personal profile choices stay usable when Liven is unavailable', async ({ page }) => {
   await page.route('**/api/liven/profile-link', (route) =>
     route.fulfill({ json: { enabled: false } }),

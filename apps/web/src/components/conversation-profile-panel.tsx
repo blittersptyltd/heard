@@ -198,7 +198,12 @@ export function ConversationProfilePanel({
       />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
-      <LivenProfileChoice heard={heard} targetUserId={userId} />
+      <LivenProfileChoice
+        key={userId}
+        heard={heard}
+        targetUserId={userId}
+        targetName={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
+      />
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />

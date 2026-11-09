@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import {
   createLivenAuthorizationProof,
   createLivenProfileClient,
+  LivenProfileAccessError,
   validateLivenCallback,
 } from './liven-profile-client'
 const config = {
@@ -30,6 +31,18 @@ const tokens = {
 }
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+it('reports access denial without forwarding the provider response', async () => {
+  const client = createLivenProfileClient(
+    config,
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('sensitive upstream detail', { status: 403 })),
+  )
+  const result = client.exchangeCode('code', createLivenAuthorizationProof().verifier, binding)
+  await expect(result).rejects.toBeInstanceOf(LivenProfileAccessError)
+  await expect(result).rejects.toThrow('Liven profile access denied')
+  await expect(result).rejects.not.toThrow('sensitive upstream detail')
+})
 it('creates fresh PKCE/state and rejects tampered, duplicate or mixed callback parameters', () => {
   const proof = createLivenAuthorizationProof()
   expect(proof.verifier).toHaveLength(43)

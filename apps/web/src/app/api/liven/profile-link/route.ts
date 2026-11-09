@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { realLivenLinkDeps } from '@/lib/server/liven-link-deps'
 import { beginLivenLink, LIVEN_BROWSER_COOKIE } from '@/lib/server/liven-link-flow'
+import { LivenProfileAccessError } from '@/lib/server/liven-profile-client'
 
 export async function POST(req: NextRequest) {
   try {
@@ -27,7 +28,12 @@ export async function POST(req: NextRequest) {
       maxAge: 600,
     })
     return response
-  } catch {
+  } catch (error) {
+    if (error instanceof LivenProfileAccessError)
+      return NextResponse.json(
+        { error: 'liven_access_denied' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
+      )
     return NextResponse.json(
       { error: 'Could not start profile linking.' },
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
