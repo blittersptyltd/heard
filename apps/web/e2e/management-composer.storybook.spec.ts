@@ -20,7 +20,7 @@ for (const width of [390, 1440]) {
     await expect(sending).toHaveAttribute('aria-busy', 'true')
     await expect(sending).toHaveCSS('background-color', 'rgb(245, 234, 219)')
     await expect(sending).toHaveCSS('color', 'rgb(73, 49, 30)')
-    await expect(sending.locator('.chat-send-progress')).toHaveCSS('stroke', 'rgb(73, 49, 30)')
+    await expect(sending.locator('.chat-send-progress')).toHaveCSS('stroke', 'rgb(181, 164, 146)')
     await expect(page.getByRole('status').filter({ hasText: 'Sending images…' })).toHaveText(
       'Sending images…',
     )

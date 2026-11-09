@@ -2628,6 +2628,7 @@ body {
   opacity: 1;
 }
 .chat-send-progress {
+  color: #b5a492;
   position: absolute;
   inset: -1px;
   width: calc(100% + 2px);
