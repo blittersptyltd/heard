@@ -2434,6 +2434,9 @@ body {
   padding-top: 0.75rem;
   border-top: 1px solid #8884;
 }
+.post-composer-actions select {
+  max-width: 12rem;
+}
 @media (max-width: 767px) {
   .post-editor-dialog {
     width: calc(100vw - 1rem);
@@ -2616,7 +2619,7 @@ body {
 .chat-composer {
   grid-template-columns: minmax(0, 1fr);
 }
-.chat-send {
+.composer-submit {
   display: grid;
   place-items: center;
   width: 44px;
@@ -2624,32 +2627,29 @@ body {
   padding: 0;
   border-radius: 50%;
 }
-.chat-send.heard-glass-action,
-.dark .chat-send.heard-glass-action {
+.composer-submit.heard-glass-action,
+.dark .composer-submit.heard-glass-action {
   background: #735333;
   border-color: #735333;
   color: #fffaf0;
   box-shadow: none;
 }
-.chat-send.heard-glass-action:not(:disabled):hover {
+.composer-submit.heard-glass-action:not(:disabled):hover {
   background: #604526;
   border-color: #604526;
 }
-.chat-send-label {
-  display: none;
-}
-.chat-send-arrow {
+.composer-submit-arrow {
   display: block;
 }
-.chat-send.heard-glass-action[aria-busy='true'],
-.dark .chat-send.heard-glass-action[aria-busy='true'] {
+.composer-submit.heard-glass-action[aria-busy='true'],
+.dark .composer-submit.heard-glass-action[aria-busy='true'] {
   background: #f5eadb;
   border-color: #d9c5aa;
   color: #49311e;
   box-shadow: none;
   opacity: 1;
 }
-.chat-send-progress,
+.composer-submit-progress,
 .profile-avatar-progress {
   color: #b5a492;
   position: absolute;
@@ -2659,7 +2659,7 @@ body {
   overflow: visible;
   pointer-events: none;
 }
-.chat-send-progress rect {
+.composer-submit-progress rect {
   width: calc(100% - 2px);
   height: calc(100% - 2px);
 }
@@ -2668,7 +2668,7 @@ body {
   width: 100%;
   height: 100%;
 }
-.chat-send-progress rect,
+.composer-submit-progress rect,
 .profile-avatar-progress circle {
   stroke-dasharray: 46 54;
   animation: chat-send-border 1.2s linear infinite;
@@ -2679,7 +2679,7 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-send-progress rect,
+  .composer-submit-progress rect,
   .profile-avatar-progress circle {
     animation: none;
   }

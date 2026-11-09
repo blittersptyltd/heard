@@ -33,6 +33,7 @@ import { syncPublicPostMentions } from '@/lib/client/post-mentions'
 import { useMentionSearch } from '@/lib/client/mention-search'
 import { MentionSearchStatus } from '@/components/mention-text'
 import { EmojiPicker } from '@/components/emoji-picker'
+import { ComposerSubmitButton } from '@/components/composer-submit-button'
 import { DropHint } from '@/components/drop-hint'
 import {
   pastedImages,
@@ -66,6 +67,7 @@ export function PostComposer({
   onPosted?: () => void
 }) {
   const photoInputId = useId()
+  const progressId = useId()
   const editor = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(post?.body ?? '')
   const [mentions, setMentions] = useState<string[]>(post?.mentions ?? [])
@@ -369,7 +371,7 @@ export function PostComposer({
           </div>
         )}
         {previews.length ? (
-          <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="composer-previews">
+          <div className="mt-2 flex shrink-0 gap-2 overflow-x-auto" data-testid="composer-previews">
             {previews.map((src, i) =>
               files[i] && isVideoFile(files[i]) ? (
                 <div key={src} className="shrink-0">
@@ -425,6 +427,7 @@ export function PostComposer({
       <div className="post-composer-actions mt-2 flex flex-wrap items-center gap-2">
         {allows('photos') || allows('video') ? (
           <PhotoPicker
+            compact
             id={photoInputId}
             testId="post-photo-input"
             video={allows('video')}
@@ -464,7 +467,7 @@ export function PostComposer({
             disabled={busy !== null}
             value={audience}
             onChange={(e) => setAudience(Number(e.target.value))}
-            className="min-h-11 max-w-full rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+            className="min-h-11 min-w-0 max-w-48 flex-1 rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
           >
             {audiences.map((a, i) => (
               <option key={a.roomId} value={i}>
@@ -483,8 +486,11 @@ export function PostComposer({
             Cancel
           </button>
         )}
-        <button
-          type="submit"
+        <ComposerSubmitButton
+          label={post ? 'Save changes' : 'Post'}
+          busyLabel={busy ?? 'Posting…'}
+          busy={busy !== null}
+          describedBy={progressId}
           disabled={
             busy !== null ||
             loadingPreview ||
@@ -493,11 +499,18 @@ export function PostComposer({
               existingImages.length === 0 &&
               existingVideos.length === 0)
           }
-          className="heard-glass-action ml-auto h-10 px-5 text-sm font-medium disabled:opacity-60"
-        >
-          {busy ?? (post ? 'Save changes' : 'Post')}
-        </button>
+          className="ml-auto"
+        />
       </div>
+      <p
+        id={progressId}
+        role="status"
+        aria-label="Post progress"
+        aria-live="polite"
+        className="mt-2 min-h-5 shrink-0 text-right text-sm text-muted-foreground"
+      >
+        {busy}
+      </p>
     </form>
   )
 }

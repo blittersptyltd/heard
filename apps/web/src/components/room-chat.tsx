@@ -1,4 +1,5 @@
 'use client'
+import { ComposerSubmitButton } from './composer-submit-button'
 
 import { ChatSkeleton } from '@/components/feed-loading'
 
@@ -1071,41 +1072,13 @@ export function ChatComposer({
             field.current?.focus({ preventScroll: true })
           }}
         />
-        <button
-          type="submit"
-          aria-label={sending ? 'Sending…' : 'Send'}
-          aria-busy={sending}
+        <ComposerSubmitButton
+          label="Send"
+          busyLabel="Sending…"
+          busy={sending}
           disabled={sending || (!text.trim() && !hasAttachments)}
-          className="chat-send heard-glass-action relative h-12 px-5 text-base font-medium disabled:opacity-60"
-        >
-          <span className="chat-send-label">Send</span>
-          <svg
-            className="chat-send-arrow"
-            aria-hidden="true"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 19V5m-6 6 6-6 6 6" />
-          </svg>
-          {sending && (
-            <svg
-              className="chat-send-progress"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            >
-              <rect x="1" y="1" rx="999" pathLength="100" />
-            </svg>
-          )}
-        </button>
+          className="chat-send"
+        />
       </div>
       <span role="status" className="sr-only">
         {sending ? (hasAttachments ? 'Sending images…' : 'Sending…') : ''}

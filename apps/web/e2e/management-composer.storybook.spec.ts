@@ -33,17 +33,20 @@ for (const width of [390, 1440]) {
     await expect(sending).toHaveAttribute('aria-busy', 'true')
     await expect(sending).toHaveCSS('background-color', 'rgb(245, 234, 219)')
     await expect(sending).toHaveCSS('color', 'rgb(73, 49, 30)')
-    await expect(sending.locator('.chat-send-progress')).toHaveCSS('stroke', 'rgb(181, 164, 146)')
+    await expect(sending.locator('.composer-submit-progress')).toHaveCSS(
+      'stroke',
+      'rgb(181, 164, 146)',
+    )
     await expect(page.getByRole('status').filter({ hasText: 'Sending images…' })).toHaveText(
       'Sending images…',
     )
-    await expect(sending.locator('.chat-send-progress')).toBeVisible()
+    await expect(sending.locator('.composer-submit-progress')).toBeVisible()
     expect(await sending.boundingBox()).toEqual(before)
-    await expect(sending.locator('.chat-send-arrow')).toBeVisible()
-    const ring = await sending.locator('.chat-send-progress').boundingBox()
+    await expect(sending.locator('.composer-submit-arrow')).toBeVisible()
+    const ring = await sending.locator('.composer-submit-progress').boundingBox()
     expect(ring!.width).toBe(before!.width)
     expect(ring!.height).toBe(before!.height)
-    await expect(sending.locator('.chat-send-progress rect')).toHaveCSS(
+    await expect(sending.locator('.composer-submit-progress rect')).toHaveCSS(
       'animation-name',
       width === 1440 ? 'none' : 'chat-send-border',
     )
@@ -51,7 +54,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({
       timeout: 5000,
     })
-    await expect(page.locator('.chat-send-progress')).toHaveCount(0)
+    await expect(page.locator('.composer-submit-progress')).toHaveCount(0)
     await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
   })
 }
@@ -85,7 +88,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     expect(sendBox.width).toBe(44)
     expect(sendBox.height).toBe(44)
     await expect(send).toHaveCSS('border-radius', '50%')
-    await expect(send.locator('.chat-send-arrow')).toBeVisible()
+    await expect(send.locator('.composer-submit-arrow')).toBeVisible()
     await expect(send).toHaveCSS('background-color', 'rgb(115, 83, 51)')
     await expect(send).toHaveCSS('color', 'rgb(255, 250, 240)')
     if (width < 768) {
