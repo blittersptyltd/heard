@@ -7,7 +7,9 @@ for (const width of [390, 1440]) {
   test(`shows upload activity without moving the send button at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     if (width === 1440) await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.goto('/iframe.html?id=heard-management-composer--uploading&viewMode=story')
+    await page.goto(
+      `/iframe.html?id=heard-management-composer--uploading&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
+    )
     await page
       .getByTestId('chat-photo-input')
       .setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png })
@@ -16,6 +18,9 @@ for (const width of [390, 1440]) {
     const sending = page.getByRole('button', { name: 'Sending…', exact: true })
     await expect(sending).toBeDisabled()
     await expect(sending).toHaveAttribute('aria-busy', 'true')
+    await expect(sending).toHaveCSS('background-color', 'rgb(245, 234, 219)')
+    await expect(sending).toHaveCSS('color', 'rgb(73, 49, 30)')
+    await expect(sending.locator('.chat-send-progress')).toHaveCSS('stroke', 'rgb(73, 49, 30)')
     await expect(page.getByRole('status').filter({ hasText: 'Sending images…' })).toHaveText(
       'Sending images…',
     )

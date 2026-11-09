@@ -2619,7 +2619,12 @@ body {
 .chat-send-arrow {
   display: none;
 }
-.chat-send[aria-busy='true'] {
+.chat-send.heard-glass-action[aria-busy='true'],
+.dark .chat-send.heard-glass-action[aria-busy='true'] {
+  background: #f5eadb;
+  border-color: #d9c5aa;
+  color: #49311e;
+  box-shadow: none;
   opacity: 1;
 }
 .chat-send-progress {

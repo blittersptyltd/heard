@@ -1094,8 +1094,8 @@ export function ChatComposer({
               className="chat-send-progress"
               aria-hidden="true"
               fill="none"
-              stroke="#b68b51"
-              strokeWidth="2"
+              stroke="currentColor"
+              strokeWidth="2.5"
               strokeLinecap="round"
             >
               <rect x="1" y="1" rx="999" pathLength="100" />
