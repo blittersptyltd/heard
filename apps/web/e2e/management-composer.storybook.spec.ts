@@ -21,9 +21,15 @@ for (const width of [390, 1440]) {
     )
     await expect(sending.locator('.chat-send-progress')).toBeVisible()
     expect(await sending.boundingBox()).toEqual(before)
-    await expect(sending.locator('.chat-send-progress')).toHaveCSS(
+    await expect(
+      sending.locator(width < 768 ? '.chat-send-arrow' : '.chat-send-label'),
+    ).toBeVisible()
+    const ring = await sending.locator('.chat-send-progress').boundingBox()
+    expect(ring!.width).toBe(before!.width)
+    expect(ring!.height).toBe(before!.height)
+    await expect(sending.locator('.chat-send-progress rect')).toHaveCSS(
       'animation-name',
-      width === 1440 ? 'none' : 'spin',
+      width === 1440 ? 'none' : 'chat-send-border',
     )
     await page.screenshot({ path: `/tmp/heard-image-upload-${width}.png` })
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({

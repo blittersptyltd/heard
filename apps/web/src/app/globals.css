@@ -2619,9 +2619,32 @@ body {
 .chat-send-arrow {
   display: none;
 }
-.chat-send[aria-busy='true'] .chat-send-label,
-.chat-send[aria-busy='true'] .chat-send-arrow {
-  visibility: hidden;
+.chat-send[aria-busy='true'] {
+  opacity: 1;
+}
+.chat-send-progress {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  overflow: visible;
+  pointer-events: none;
+}
+.chat-send-progress rect {
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  stroke-dasharray: 46 54;
+  animation: chat-send-border 1.2s linear infinite;
+}
+@keyframes chat-send-border {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-send-progress rect {
+    animation: none;
+  }
 }
 .chat-composer-controls {
   display: grid;

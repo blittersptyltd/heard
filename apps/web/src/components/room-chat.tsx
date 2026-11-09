@@ -1091,18 +1091,14 @@ export function ChatComposer({
           </svg>
           {sending && (
             <svg
-              className="chat-send-progress absolute inset-0 m-auto animate-spin motion-reduce:animate-none"
+              className="chat-send-progress"
               aria-hidden="true"
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
               fill="none"
-              stroke="currentColor"
+              stroke="#b68b51"
               strokeWidth="2"
               strokeLinecap="round"
             >
-              <circle cx="12" cy="12" r="8" opacity="0.25" />
-              <path d="M12 4a8 8 0 0 1 8 8" />
+              <rect x="1" y="1" rx="999" pathLength="100" />
             </svg>
           )}
         </button>
