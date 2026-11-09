@@ -2619,6 +2619,10 @@ body {
 .chat-send-arrow {
   display: none;
 }
+.chat-send[aria-busy='true'] .chat-send-label,
+.chat-send[aria-busy='true'] .chat-send-arrow {
+  visibility: hidden;
+}
 .chat-composer-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

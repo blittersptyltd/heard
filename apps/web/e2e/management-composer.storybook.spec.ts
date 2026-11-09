@@ -3,6 +3,36 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAb0lEQVR4nO3QMQ0AIAwAsHlBCQ9KkD0HiBgyliU9aqCxblant0+rECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAuYHfLNQmjuCeRAQAAAAAElFTkSuQmCC',
   'base64',
 )
+for (const width of [390, 1440]) {
+  test(`shows upload activity without moving the send button at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    if (width === 1440) await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/iframe.html?id=heard-management-composer--uploading&viewMode=story')
+    await page
+      .getByTestId('chat-photo-input')
+      .setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png })
+    const before = await page.getByRole('button', { name: 'Send', exact: true }).boundingBox()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const sending = page.getByRole('button', { name: 'Sending…', exact: true })
+    await expect(sending).toBeDisabled()
+    await expect(sending).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByRole('status').filter({ hasText: 'Sending images…' })).toHaveText(
+      'Sending images…',
+    )
+    await expect(sending.locator('.chat-send-progress')).toBeVisible()
+    expect(await sending.boundingBox()).toEqual(before)
+    await expect(sending.locator('.chat-send-progress')).toHaveCSS(
+      'animation-name',
+      width === 1440 ? 'none' : 'spin',
+    )
+    await page.screenshot({ path: `/tmp/heard-image-upload-${width}.png` })
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({
+      timeout: 5000,
+    })
+    await expect(page.locator('.chat-send-progress')).toHaveCount(0)
+    await expect(page.getByLabel('Submitted message')).toHaveText('1 images:')
+  })
+}
 for (const width of [320, 390, 820, 1180, 1440]) {
   test(`stages, removes and sends images with text at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })

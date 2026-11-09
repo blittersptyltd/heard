@@ -1069,9 +1069,10 @@ export function ChatComposer({
         />
         <button
           type="submit"
-          aria-label="Send"
+          aria-label={sending ? 'Sending…' : 'Send'}
+          aria-busy={sending}
           disabled={sending || (!text.trim() && !hasAttachments)}
-          className="chat-send heard-glass-action h-12 px-5 text-base font-medium disabled:opacity-60"
+          className="chat-send heard-glass-action relative h-12 px-5 text-base font-medium disabled:opacity-60"
         >
           <span className="chat-send-label">Send</span>
           <svg
@@ -1088,8 +1089,27 @@ export function ChatComposer({
           >
             <path d="M12 19V5m-6 6 6-6 6 6" />
           </svg>
+          {sending && (
+            <svg
+              className="chat-send-progress absolute inset-0 m-auto animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <circle cx="12" cy="12" r="8" opacity="0.25" />
+              <path d="M12 4a8 8 0 0 1 8 8" />
+            </svg>
+          )}
         </button>
       </div>
+      <span role="status" className="sr-only">
+        {sending ? (hasAttachments ? 'Sending images…' : 'Sending…') : ''}
+      </span>
     </form>
   )
 }
