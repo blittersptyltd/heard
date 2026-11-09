@@ -1,7 +1,8 @@
 {
   "name": "heard",
   "short_name": "heard",
-  "start_url": "/home",
+  "id": "/home",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#F7F2EA",
   "theme_color": "#3B2F2A",

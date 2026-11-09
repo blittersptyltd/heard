@@ -2,13 +2,15 @@
 
 import { useEffect } from 'react'
 import { loadSession } from '@/lib/client/session'
+import { lastLocation } from '@/lib/client/last-location'
 import Link from 'next/link'
 import { HeardMark } from '@/components/heard-mark'
 import { APP_NAME, APP_TAGLINE } from '@/lib/app'
 
 export default function Landing() {
   useEffect(() => {
-    if (loadSession()?.accessToken) window.location.replace('/home')
+    const session = loadSession()
+    if (session?.accessToken) window.location.replace(lastLocation(session))
   }, [])
 
   return (

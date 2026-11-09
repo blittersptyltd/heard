@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from 'next'
+import { Suspense } from 'react'
+import { RememberLocation } from '@/components/remember-location'
 import { AppearanceSync } from '@/components/appearance'
 import { FreshBuild } from '@/components/fresh-build'
 import { appearanceScript } from '@/lib/appearance'
@@ -34,6 +36,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="antialiased">
         <AppearanceSync />
         <FreshBuild />
+        <Suspense fallback={null}>
+          <RememberLocation />
+        </Suspense>
         {children}
       </body>
     </html>
