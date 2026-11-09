@@ -65,6 +65,8 @@ export const OperatorPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
 /** Everyone else: no cog. */
 export const Member: Story = { args: { operator: false }, globals: desktop }
 export const MemberPhone: Story = { args: { operator: false }, globals: phone }
+/** The profile photo loads inside the same perimeter ring as the send button. */
+export const ProfileLoading: Story = { args: { operator: false, profile: null } }
 
 function CompactHomeHeader() {
   const [view, setView] = useState<HomeView>('main')

@@ -258,7 +258,37 @@ function HeaderAvatar({
         />
       )}
       {pending ? (
-        <span className="spinner" role="status" aria-label="Loading profile photo" />
+        <>
+          <span aria-hidden="true">
+            {initial || (
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              >
+                <circle cx="12" cy="8" r="3.5" />
+                <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+              </svg>
+            )}
+          </span>
+          <svg
+            className="profile-avatar-progress"
+            aria-hidden="true"
+            viewBox="0 0 44 44"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          >
+            <circle cx="22" cy="22" r="20.75" pathLength="100" />
+          </svg>
+          <span className="sr-only" role="status">
+            Loading profile photo
+          </span>
+        </>
       ) : !url || settled?.failed ? (
         initial
       ) : null}

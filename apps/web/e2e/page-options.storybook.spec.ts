@@ -1,5 +1,28 @@
 import { expect, test } from '@playwright/test'
 
+for (const width of [390, 1440]) {
+  test(`profile loading uses a border ring at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(
+      `/iframe.html?id=heard-app-header--profile-loading&viewMode=story&globals=theme:${width === 390 ? 'dark' : 'light'}`,
+    )
+    const avatar = page.locator('.profile-avatar-image')
+    const ring = avatar.locator('.profile-avatar-progress')
+    await expect(avatar).toHaveAttribute('aria-busy', 'true')
+    await expect(ring).toBeVisible()
+    await expect(ring).toHaveCSS('color', 'rgb(181, 164, 146)')
+    expect(await ring.boundingBox()).toEqual(await avatar.boundingBox())
+    await expect(avatar.locator('.spinner')).toHaveCount(0)
+    await expect(ring.locator('circle')).toHaveCSS('animation-name', 'chat-send-border')
+    await page.screenshot({ path: `/tmp/heard-profile-ring-${width}.png` })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(ring.locator('circle')).toHaveCSS('animation-name', 'none')
+    await page.goto('/iframe.html?id=heard-app-header--member&viewMode=story')
+    await expect(avatar).toHaveAttribute('aria-busy', 'false')
+    await expect(ring).toHaveCount(0)
+  })
+}
+
 for (const width of [320, 390, 768, 820]) {
   test(`Herd options fit ${width}px and retain filter state on desktop`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })

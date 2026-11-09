@@ -126,6 +126,8 @@ describe('Header loading state', () => {
   it('shows a loading spinner rather than a question mark before profile arrives', () => {
     const html = renderToStaticMarkup(<AppHeader heard={null} profile={null} operator={false} />)
     expect(html).toContain('Loading profile photo')
+    expect(html).toContain('profile-avatar-progress')
+    expect(html).not.toContain('class="spinner"')
     expect(html).not.toContain('>?</')
     expect(html).not.toContain('>Post</')
   })
