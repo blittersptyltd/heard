@@ -26,9 +26,7 @@ for (const width of [390, 1440]) {
     )
     await expect(sending.locator('.chat-send-progress')).toBeVisible()
     expect(await sending.boundingBox()).toEqual(before)
-    await expect(
-      sending.locator(width < 768 ? '.chat-send-arrow' : '.chat-send-label'),
-    ).toBeVisible()
+    await expect(sending.locator('.chat-send-arrow')).toBeVisible()
     const ring = await sending.locator('.chat-send-progress').boundingBox()
     expect(ring!.width).toBe(before!.width)
     expect(ring!.height).toBe(before!.height)
@@ -70,16 +68,17 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.screenshot({ path: `test-results/management-composer-${width}.png` })
     const send = page.getByRole('button', { name: 'Send', exact: true })
     await expect(send).toBeVisible()
+    const sendBox = (await send.boundingBox())!
+    expect(sendBox.width).toBe(44)
+    expect(sendBox.height).toBe(44)
+    await expect(send).toHaveCSS('border-radius', '50%')
+    await expect(send.locator('.chat-send-arrow')).toBeVisible()
+    await expect(send).toHaveCSS('background-color', 'rgb(115, 83, 51)')
+    await expect(send).toHaveCSS('color', 'rgb(255, 250, 240)')
     if (width < 768) {
       const emoji = page.locator('.chat-composer-emoji')
       const emojiBox = (await emoji.boundingBox())!
-      const sendBox = (await send.boundingBox())!
       expect(sendBox.x).toBeGreaterThanOrEqual(emojiBox.x + emojiBox.width)
-      expect(sendBox.width).toBe(44)
-      expect(sendBox.height).toBe(44)
-      await expect(send.locator('svg')).toBeVisible()
-      await expect(send).toHaveCSS('background-color', 'rgb(115, 83, 51)')
-      await expect(send).toHaveCSS('color', 'rgb(255, 250, 240)')
     }
     await send.click()
     await expect(page.getByLabel('Submitted message')).toHaveText(

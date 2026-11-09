@@ -2616,8 +2616,30 @@ body {
 .chat-composer {
   grid-template-columns: minmax(0, 1fr);
 }
-.chat-send-arrow {
+.chat-send {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.chat-send.heard-glass-action,
+.dark .chat-send.heard-glass-action {
+  background: #735333;
+  border-color: #735333;
+  color: #fffaf0;
+  box-shadow: none;
+}
+.chat-send.heard-glass-action:not(:disabled):hover {
+  background: #604526;
+  border-color: #604526;
+}
+.chat-send-label {
   display: none;
+}
+.chat-send-arrow {
+  display: block;
 }
 .chat-send.heard-glass-action[aria-busy='true'],
 .dark .chat-send.heard-glass-action[aria-busy='true'] {
@@ -2718,29 +2740,6 @@ body {
     position: absolute;
     top: 2px;
     right: 2px;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border-radius: 50%;
-  }
-  .chat-send.heard-glass-action,
-  .dark .chat-send.heard-glass-action {
-    background: #735333;
-    border-color: #735333;
-    color: #fffaf0;
-    box-shadow: none;
-  }
-  .chat-send.heard-glass-action:not(:disabled):hover {
-    background: #604526;
-    border-color: #604526;
-  }
-  .chat-send-label {
-    display: none;
-  }
-  .chat-send-arrow {
-    display: block;
   }
 }
 
