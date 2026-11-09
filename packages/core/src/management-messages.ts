@@ -65,8 +65,10 @@ export async function prepareManagementMessage(
   for (const input of inputs) images.push(await uploadAttachment(client, room, input))
   return {
     msgtype: 'm.text' as const,
-    body: text || 'Please describe the attached images.',
-    ...(images.length ? { images } : {}),
+    // Older connectors require a nonempty body. Use a neutral attachment label, never
+    // invent an instruction; Heard renders the explicit caption (including an empty one).
+    body: text || (images.length === 1 ? 'Image' : 'Images'),
+    ...(images.length ? { images, 'au.heard.caption': text } : {}),
   }
 }
 export async function sendManagementMessage(

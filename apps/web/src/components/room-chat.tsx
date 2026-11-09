@@ -710,9 +710,11 @@ export function RoomChat({
                       <AttachmentImage heard={heard} attachment={image} alt={`Image ${i + 1}`} />
                     </button>
                   ))}
-                  <div className="col-span-full">
-                    <LinkedText text={m.body} />
-                  </div>
+                  {m.body && (
+                    <div className="col-span-full">
+                      <LinkedText text={m.body} />
+                    </div>
+                  )}
                 </div>
               ) : m.video ? (
                 <div className="w-72 max-w-full">

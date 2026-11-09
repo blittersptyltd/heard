@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { decryptAttachment } from 'matrix-encrypt-attachment'
+import { MatrixEvent } from 'matrix-js-sdk'
+import { toHeardMessage } from '../src/timeline.js'
 import {
   prepareManagementMessage,
   sendManagementMessage,
@@ -24,6 +26,28 @@ function setup(encrypted = true, owner = '@owner:test') {
 }
 const input = { blob: new Blob(['synthetic pixels']), mimetype: 'image/png' }
 describe('atomic private management messages', () => {
+  it('sends image-only messages without inventing a caption or instruction', async () => {
+    for (const count of [1, 2]) {
+      const { matrix } = setup()
+      const content = await prepareManagementMessage(
+        matrix,
+        '!control:test',
+        '  ',
+        Array(count).fill(input),
+      )
+      expect(content.body).toBe(count === 1 ? 'Image' : 'Images')
+      expect(content['au.heard.caption']).toBe('')
+      const event = new MatrixEvent({ type: 'm.room.message', content })
+      vi.spyOn(event, 'isEncrypted').mockReturnValue(true)
+      expect(toHeardMessage(event)?.body).toBe('')
+      expect(toHeardMessage(event)?.images).toHaveLength(count)
+      // Explicit captions and older messages remain visible, even when they match the fallback.
+      event.event.content = { ...content, 'au.heard.caption': 'Image' }
+      expect(toHeardMessage(event)?.body).toBe('Image')
+      delete event.event.content['au.heard.caption']
+      expect(toHeardMessage(event)?.body).toBe(content.body)
+    }
+  })
   it('encrypts every upload and sends one event with caption and stable transaction identity', async () => {
     const { client, matrix } = setup()
     const content = await prepareManagementMessage(matrix, '!control:test', ' Compare these ', [

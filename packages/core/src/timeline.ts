@@ -51,7 +51,10 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
     roomId: event.getRoomId() ?? '',
     eventId: event.getId() ?? '',
     sender: event.getSender() ?? '',
-    body: content.body,
+    body:
+      images && typeof content['au.heard.caption'] === 'string'
+        ? content['au.heard.caption']
+        : content.body,
     wasEncrypted: event.isEncrypted(),
     ts: event.getTs(),
     ...(image ? { image } : {}),
