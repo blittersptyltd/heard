@@ -32,6 +32,7 @@ export interface ControlMessage {
   sessionAction?: unknown
   approval?: unknown
   unsupportedMedia?: boolean
+  separateRequest?: boolean
 }
 export type ControlPhase =
   | 'preparing'
@@ -60,6 +61,12 @@ export const freshSessionSchema = z.object({
 })
 
 type Job = {
+  receivedAt?: number
+  receivedOrder?: number
+  lastTs?: number
+  separateRequest?: boolean
+  sources?: { id: string; eventId: string }[]
+  replacement?: { ids: string[]; cancelAttempted: boolean }
   sessionAction?: unknown
   sessionCreated?: boolean
   sessionId?: string
@@ -93,6 +100,7 @@ export class HermesControl {
     private hermes: HermesTransport,
     private room: ControlRoom,
     private now: () => number = Date.now,
+    private burstDelayMs = 0,
   ) {
     this.config = controlConfigSchema.parse(config)
     // Binding changes must not reroute pending work into another bot/session.
@@ -118,9 +126,14 @@ export class HermesControl {
     const id = keyFor(`${message.roomId}\n${message.eventId}`)
     if (this.store.get(this.prefix + id)) return
     this.store.transaction(() => {
+      const receivedOrder = (this.store.get<number>(this.prefix + 'order') ?? 0) + 1
+      this.store.set(this.prefix + 'order', receivedOrder)
       this.store.set(this.prefix + id, {
         id,
         ts: message.ts,
+        receivedAt: this.now(),
+        receivedOrder,
+        separateRequest: message.separateRequest,
         body: firstLinkInText(message.body)
           ? `${message.body}
 
@@ -139,7 +152,11 @@ export class HermesControl {
         // Do not reorder an already executing instruction behind backfilled history.
         if (first.state !== 'queued') return -1
         if (second.state !== 'queued') return 1
-        return first.ts - second.ts || a.localeCompare(b)
+        return (
+          first.ts - second.ts ||
+          (first.receivedOrder ?? 0) - (second.receivedOrder ?? 0) ||
+          a.localeCompare(b)
+        )
       })
       this.store.set(this.prefix + 'queue', queue)
     })
@@ -152,11 +169,81 @@ export class HermesControl {
   private save(job: Job) {
     this.store.set(this.prefix + job.id, job)
   }
+  private sources(job: Job) {
+    return job.sources ?? (job.sourceEventId ? [{ id: job.id, eventId: job.sourceEventId }] : [])
+  }
+  private plain(job: Job) {
+    return (
+      !job.sessionAction &&
+      !job.sessionCreated &&
+      !job.separateRequest &&
+      !job.imageCount &&
+      !job.unsupportedMedia &&
+      !job.body.trimStart().startsWith('/')
+    )
+  }
+  /** Only adjacent text messages in a short burst are eligible; never cross an image or command. */
+  private followups(job: Job) {
+    if (!this.plain(job)) return []
+    const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
+    const result: Job[] = []
+    let lastTs = job.lastTs ?? job.ts
+    let size = job.body.length
+    for (const id of queue.slice(queue.indexOf(job.id) + 1)) {
+      const next = this.store.get<Job>(this.prefix + id)!
+      if (
+        next.state !== 'queued' ||
+        next.firstAttempt !== undefined ||
+        !this.plain(next) ||
+        (next.sessionId && next.sessionId !== (job.sessionId ?? this.sessionId)) ||
+        next.ts < lastTs ||
+        next.ts - job.ts > 10_000 ||
+        size + next.body.length + 300 > 16_000
+      )
+        break
+      result.push(next)
+      lastTs = next.lastTs ?? next.ts
+      size += next.body.length + 100
+    }
+    return result
+  }
+  private combine(job: Job, next: Job[], replacing = false) {
+    const all = [job, ...next]
+    const sources = all.flatMap((item) => this.sources(item))
+    const id = replacing
+      ? keyFor(`replacement:${job.runId}:${next.map((j) => j.id).join(':')}`)
+      : job.id
+    const combined: Job = {
+      id,
+      ts: job.ts,
+      lastTs: next.at(-1)!.lastTs ?? next.at(-1)!.ts,
+      receivedAt: Math.max(...all.map((item) => item.receivedAt ?? 0)),
+      receivedOrder: job.receivedOrder,
+      state: 'queued',
+      sessionId: job.sessionId,
+      sources,
+      sourceEventId: sources.at(-1)?.eventId,
+      body: `${replacing ? 'The previous request was stopped for this correction. Keep any actions already completed in this session; do not repeat them.\n\n' : ''}Messages sent together, in order. Later corrections update earlier messages.\n\n${all.map((item) => item.body).join('\n\n--- Follow-up ---\n\n')}`,
+    }
+    this.store.transaction(() => {
+      const consumed = new Set(all.map((item) => item.id))
+      const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
+      this.store.set(this.prefix + 'queue', [id, ...queue.filter((item) => !consumed.has(item))])
+      for (const item of all)
+        if (item.id !== id)
+          this.store.set(this.prefix + item.id, { id: item.id, state: 'finished', mergedInto: id })
+      this.save(combined)
+    })
+    return combined
+  }
   private async feedback(job: Job, phase: ControlPhase) {
     if (!this.room.feedback || !job.sourceEventId) return
     if (job.feedbackPhase === phase && this.now() - (job.feedbackAt ?? 0) < 15_000) return
     if (!(await this.room.authorised())) return
-    await this.room.feedback(phase, job.sourceEventId)
+    for (const source of this.sources(job)) {
+      if (!(await this.room.authorised())) return
+      await this.room.feedback(phase, source.eventId)
+    }
     job.feedbackPhase = phase
     job.feedbackAt = this.now()
     // An acknowledgement may finish after tick advanced the job. Never roll its state back.
@@ -172,10 +259,15 @@ export class HermesControl {
       const id = queue[0]
       if (!id) return
       if (!(await this.room.authorised())) return
-      const job = this.store.get<Job>(this.prefix + id)!
+      let job = this.store.get<Job>(this.prefix + id)!
       if (job.state === 'held') {
         await this.feedback(job, 'uncertain')
         return
+      }
+      if (job.state === 'queued' && job.firstAttempt === undefined && this.plain(job)) {
+        const next = this.followups(job)
+        if (next.length) job = this.combine(job, next)
+        if (this.now() < (job.receivedAt ?? 0) + this.burstDelayMs) return
       }
       if (job.sessionAction !== undefined && !job.sessionCreated && job.state === 'queued') {
         const action = freshSessionSchema.safeParse(job.sessionAction)
@@ -295,6 +387,42 @@ export class HermesControl {
       }
       if (job.state === 'running') {
         const run = await this.hermes.status(job.runId!)
+        if (this.hermes.cancel && run.progress !== 'uncertain') {
+          const next = this.followups(job)
+          if (
+            !job.replacement &&
+            next.length &&
+            ['queued', 'started', 'running'].includes(run.status)
+          ) {
+            // Freeze the replacement before cancelling: new arrivals cannot change an in-flight request.
+            job.replacement = { ids: next.map((item) => item.id), cancelAttempted: false }
+            this.save(job)
+          }
+          if (job.replacement) {
+            if (['cancelled', 'interrupted'].includes(run.status)) {
+              const replacements = job.replacement.ids.map((item) =>
+                this.store.get<Job>(this.prefix + item)!,
+              )
+              this.combine(job, replacements, true)
+              return
+            }
+            if (
+              !job.replacement.cancelAttempted &&
+              ['queued', 'started', 'running'].includes(run.status)
+            ) {
+              // No blind retry after a lost acknowledgement. Poll this exact admission until settled.
+              job.replacement.cancelAttempted = true
+              this.save(job)
+              if (!(await this.room.authorised())) return
+              try {
+                await this.hermes.cancel(job.runId!)
+              } catch {
+                // Unsupported/uncertain cancellation falls back to the original durable queue.
+              }
+              return
+            }
+          }
+        }
         if (['queued', 'started', 'running'].includes(run.status)) {
           const phase = run.status === 'queued' ? 'queued' : (run.progress ?? 'working')
           await this.feedback(job, phase)

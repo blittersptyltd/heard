@@ -104,10 +104,13 @@ describe('private management progress', () => {
 })
 
 it('uses correlated Hermes admission and work acknowledgements for message delivery', () => {
-  for (const phase of ['received', 'preparing', 'reconnecting'])
+  for (const phase of ['received', 'preparing'])
     expect(managementMessageStatus(room([source, progress(phase)]), '@owner:test', '$source')).toBe(
-      'Sending…',
+      'Queued',
     )
+  expect(
+    managementMessageStatus(room([source, progress('reconnecting')]), '@owner:test', '$source'),
+  ).toBe('Sending…')
   expect(
     managementMessageStatus(room([source, progress('queued')]), '@owner:test', '$source'),
   ).toBe('Sent')
@@ -275,7 +278,7 @@ it('confirms admission and execution without mistaking local receipt or uncertai
       ),
     ).toBe('Sent')
   }
-  for (const phase of ['received', 'preparing', 'uncertain', 'reconnecting'])
+  for (const phase of ['uncertain', 'reconnecting'])
     expect(managementMessageStatus(room([source, progress(phase)]), '@owner:test', '$source')).toBe(
       'Sending…',
     )

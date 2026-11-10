@@ -26,7 +26,7 @@ export type ManagementPhase = z.infer<typeof managementProgressSchema>['phase']
 export const MANAGEMENT_PHASE_LABELS: Record<ManagementPhase | 'stale' | 'waiting', string> = {
   preparing: 'Preparing images for Hermes…',
   waiting: 'Waiting for the local connector…',
-  received: 'Sending to Hermes…',
+  received: 'Queued for Hermes…',
   queued: 'Queued in Hermes…',
   working: 'Hermes is working…',
   searching: 'Hermes is searching…',
@@ -126,6 +126,7 @@ export function managementMessageStatus(
     return null
   const partner = members.find((m) => m.userId !== owner)!.userId
   let accepted = false
+  let received = false
   let responseStarted = false
   let finished = false
   // The connector acknowledges the source in the conversation when Hermes starts replying.
@@ -152,6 +153,7 @@ export function managementMessageStatus(
     const parsed = managementProgressSchema.safeParse(event.getContent())
     if (!parsed.success || parsed.data.sourceEventId !== sourceEventId) continue
     const phase = parsed.data.phase
+    if (phase === 'received' || phase === 'preparing') received = true
     if (phase === 'replying') responseStarted = true
     if (
       [
@@ -186,5 +188,7 @@ export function managementMessageStatus(
         : 'Not confirmed'
     : accepted
       ? 'Sent'
-      : 'Sending…'
+      : received
+        ? 'Queued'
+        : 'Sending…'
 }

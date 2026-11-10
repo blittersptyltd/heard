@@ -388,3 +388,50 @@ it('survives Hermes bootstrap re-exec without consuming the pending probe or pro
     await rm(source, { recursive: true, force: true })
   }
 })
+
+it('cancels the exact persisted admission and rejects unrelated cancellation receipts', async () => {
+  const rpc = vi.fn().mockResolvedValue({ ...receipt, status: 'terminal', outcome: 'interrupted' })
+  const client = new HermesNativeClient(config, rpc)
+  const id = JSON.stringify(['bot', 'admission'])
+  expect((await client.cancel(id)).status).toBe('interrupted')
+  expect(rpc).toHaveBeenCalledWith({ operation: 'cancel', session: 'bot', admission: 'admission' })
+  rpc.mockResolvedValue({ ...receipt, admission_id: 'other' })
+  await expect(client.cancel(id)).rejects.toThrow('different admission')
+  rpc.mockResolvedValue({ ...receipt, session: 'other' })
+  await expect(client.cancel(id)).rejects.toThrow()
+})
+
+it('native cancellation never interrupts a successor or clears unknown execution', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+class Client:
+    async def rpc(self, method, **args):
+        assert args['session_id'] == 'bot'
+        assert args['admission_id'] == 'original'
+        self.calls.append(method)
+        if method == 'prompt.cancel': return {}
+        assert method == 'prompt.receipt'
+        return {'admission_id': 'original', 'ref': {'session_id': 'bot'}, 'status': self.status, 'outcome': None}
+client = Client()
+async def attach(session): assert session == 'bot'
+scope = {'client': client, 'attach': attach, 'pending_phase': {}, 'progress': {}}
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
+for status in ('queued', 'started', 'unknown', 'terminal'):
+    client.calls = []; client.status = status
+    asyncio.run(scope['dispatch']({'operation':'cancel', 'session':'bot', 'admission':'original'}))
+    assert ('prompt.cancel' in client.calls) == (status in ('queued', 'started'))
+    assert client.calls[-1] == 'prompt.receipt'
+print('ok')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('ok')
+})

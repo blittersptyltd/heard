@@ -253,7 +253,7 @@ it('rejects HTML, empty and mismatched run responses without exposing upstream s
 it('orders backfilled queued instructions chronologically', async () => {
   const x = setup()
   const c = x.make()
-  c.accept({ ...message, eventId: '$later', ts: 1003, body: 'Later' })
+  c.accept({ ...message, eventId: '$later', ts: 20_003, body: 'Later' })
   c.accept({ ...message, eventId: '$earlier', ts: 1002, body: 'Earlier' })
   await c.tick()
   await c.tick()

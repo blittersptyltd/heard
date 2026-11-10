@@ -95,7 +95,7 @@ export interface MessageStatusLabel {
   title?: string
 }
 
-/** Confirmed Hermes replies win over a stale local echo; otherwise show local send state first. */
+/** Authenticated connector acknowledgement wins over a stale local echo. */
 export function messageStatusLabel(
   message: Pick<HeardMessage, 'sendState'>,
   delivery:
@@ -103,7 +103,12 @@ export function messageStatusLabel(
     | { kind: 'group'; readers: string[]; others: number }
     | { kind: 'management'; status: ReturnType<typeof managementMessageStatus> },
 ): MessageStatusLabel {
-  if (delivery.kind === 'management' && delivery.status === 'Read') return { text: 'Read' }
+  if (
+    delivery.kind === 'management' &&
+    delivery.status &&
+    ['Queued', 'Sent', 'Read'].includes(delivery.status)
+  )
+    return { text: delivery.status }
   if (message.sendState === 'sending') return { text: 'Sending…' }
   if (message.sendState === 'failed') return { text: 'Not sent' }
   if (delivery.kind === 'management') return { text: delivery.status ?? 'Sending…' }

@@ -190,7 +190,13 @@ export class HermesCommands {
       this.store.set(key, job)
     }
     if (!(await this.room.authorised())) return
-    if (job.prompt) this.enqueue({ ...job.message, eventId: job.message.eventId, body: job.prompt })
+    if (job.prompt)
+      this.enqueue({
+        ...job.message,
+        eventId: job.message.eventId,
+        body: job.prompt,
+        separateRequest: true,
+      })
     for (const [index, chunk] of (job.output ?? 'Command finished.')
       .match(/[\s\S]{1,8000}/g)!
       .entries()) {

@@ -157,8 +157,12 @@ export const DmNotSent: Story = { args: { status: dmStatus('sent', 'failed') }, 
 
 function ManagementReceiptFixture() {
   const [read, setRead] = useState(false)
+  const [queued, setQueued] = useState(false)
   return (
     <>
+      <button className="heard-glass-action m-4 px-4" onClick={() => setQueued(true)}>
+        Receive connector acknowledgement
+      </button>
       <button className="heard-glass-action m-4 px-4" onClick={() => setRead(true)}>
         Receive Hermes read receipt
       </button>
@@ -167,7 +171,7 @@ function ManagementReceiptFixture() {
         typing={[]}
         status={messageStatusLabel(
           { sendState: 'sending' },
-          { kind: 'management', status: read ? 'Read' : 'Sending…' },
+          { kind: 'management', status: read ? 'Read' : queued ? 'Queued' : 'Sending…' },
         )}
       />
     </>

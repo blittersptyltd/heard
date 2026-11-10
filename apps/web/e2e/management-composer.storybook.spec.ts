@@ -3,13 +3,17 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAb0lEQVR4nO3QMQ0AIAwAsHlBCQ9KkD0HiBgyliU9aqCxblant0+rECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAuYHfLNQmjuCeRAQAAAAAElFTkSuQmCC',
   'base64',
 )
-for (const width of [390, 1440]) {
+for (const width of [390, 820, 1180, 1440]) {
   test(`Hermes read receipt clears the message spinner at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-message-status--management-read-receipt&viewMode=story')
     const status = page.getByTestId('dm-message-status')
     await expect(status).toHaveText('Sending…')
     await expect(status.locator('.animate-spin')).toBeVisible()
+    await page.getByRole('button', { name: 'Receive connector acknowledgement' }).click()
+    await expect(status).toHaveText('Queued')
+    await expect(status.locator('.animate-spin')).toHaveCount(0)
+    await page.screenshot({ path: `/tmp/heard-queued-followup-${width}.png` })
     await page.getByRole('button', { name: 'Receive Hermes read receipt' }).click()
     await expect(status).toHaveText('Read')
     await expect(status.locator('.animate-spin')).toHaveCount(0)

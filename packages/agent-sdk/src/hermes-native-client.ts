@@ -74,6 +74,7 @@ type NativeRequest = {
     | 'session'
     | 'submit'
     | 'status'
+    | 'cancel'
     | 'image'
     | 'controls'
     | 'command'
@@ -276,6 +277,13 @@ async def run():
                 if op == 'submit':
                     extra = {'attachments': request['images']} if request.get('images') else {}
                     result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'], **extra)
+                elif op == 'cancel':
+                    # The admission-targeted API fences a running turn by its own generation.
+                    # Unknown execution is never cleared or treated as safely stopped.
+                    receipt = await client.rpc('prompt.receipt', session_id=request['session'], admission_id=request['admission'])
+                    if receipt.get('status') in ('queued', 'started'):
+                        await client.rpc('prompt.cancel', session_id=request['session'], admission_id=request['admission'])
+                    result = await client.rpc('prompt.receipt', session_id=request['session'], admission_id=request['admission'], include_result=True)
                 elif op == 'status':
                     result = await client.rpc('prompt.receipt', session_id=request['session'], admission_id=request['admission'], include_result=True)
                 else:
@@ -516,13 +524,16 @@ export class HermesNativeClient implements HermesTransport {
     )
   }
   async status(runId: string) {
+    return this.readRun(runId, 'status')
+  }
+  async cancel(runId: string) {
+    return this.readRun(runId, 'cancel')
+  }
+  private async readRun(runId: string, operation: 'status' | 'cancel') {
     const [session, admission] = z
       .tuple([z.string().min(1), z.string().min(1)])
       .parse(JSON.parse(runId))
-    const result = this.receipt(
-      await this.rpc({ operation: 'status', session, admission }),
-      session,
-    )
+    const result = this.receipt(await this.rpc({ operation, session, admission }), session)
     if (result.run_id !== runId) throw new Error('Hermes returned a different admission.')
     return result
   }

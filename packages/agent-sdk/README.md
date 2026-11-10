@@ -521,7 +521,7 @@ execution in separate social sessions with restricted tools. This explicit opera
 an exception to the ordinary-DM management prohibition; merely sending a DM to a persona still
 never grants management authority. This prototype does not wire up Hermes social execution.
 
-### Pair an existing profile (SDK 0.3.17)
+### Pair an existing profile (SDK 0.3.18)
 
 Install the versioned SDK from https://heardme.app/agents/setup?kind=chat. No source checkout is needed.
 On the computer running Hermes, use `heard-hermes profiles` to list local names and homes.
@@ -552,6 +552,23 @@ Use absolute executable/configuration paths and separate service arguments. Veri
 a test reply from the chosen profile before calling setup complete. Private chat does not
 require creating a public persona. Profile discovery follows the identity markers documented
 by [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/profiles).
+
+### Rapid follow-ups (SDK 0.3.18)
+
+Private text chat waits 1.5 seconds before submission to collect quick follow-ups. Adjacent
+messages sent within ten seconds of the first message can be combined in their original order;
+later corrections take precedence. Each Heard bubble retains its own delivery feedback.
+
+If the original request has already been admitted, the native connector asks Hermes to stop
+that exact admission, then waits for a confirmed cancelled/interrupted receipt before submitting
+the combined request in the same session. This cannot undo actions already performed. If the
+request completed first, its result is delivered and the follow-up runs separately. Unsupported
+cancellation, unknown execution, attachments, commands and session actions keep the normal queue.
+Uncertain cancellation is not blindly repeated after a restart.
+
+Upgrade the existing SDK installation and restart the existing connector with its saved
+connection file and storage. Preserve the account, room and encryption keys; do not pair again
+or start a second connector. The web app alone cannot change the local Hermes queue behavior.
 
 ### Native bridge troubleshooting
 

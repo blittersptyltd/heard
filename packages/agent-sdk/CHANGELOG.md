@@ -1,5 +1,12 @@
 # @heard/agent-sdk changelog
 
+## 0.3.18 (10 Nov 2026)
+
+- Private Hermes chat waits 1.5 seconds before submitting text so rapid follow-ups can be combined. Adjacent text messages sent within a ten-second burst retain their original order and delivery feedback.
+- If a rapid follow-up arrives after submission, the native connector requests cancellation of that exact admission and only replaces it after a confirmed cancelled/interrupted receipt. A completed request keeps its result; unsupported or uncertain cancellation keeps the existing queue. Already performed actions cannot be undone.
+- Preserves original message deduplication, replacement identities and pending work across restarts. Images, slash-command work and session changes remain separate.
+- Upgrade the existing connector in place and restart it with the same connection file/storage. No re-pairing is needed.
+
 ## 0.3.17 (8 Nov 2026)
 
 - Fixes the Hermes native bridge losing its startup configuration when Hermes bootstrap re-executes into its managed Python. Startup paths now survive re-exec and the command stream is read only after bootstrap.

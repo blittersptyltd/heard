@@ -295,7 +295,14 @@ async function main() {
         return connectedAgent.sendText(config.roomId, body, actionId)
       },
     }
-    control.current = new HermesControl(agent.activity.store, config, hermes, controlRoom)
+    control.current = new HermesControl(
+      agent.activity.store,
+      config,
+      hermes,
+      controlRoom,
+      Date.now,
+      1500,
+    )
     commands.current = new HermesCommands(
       agent.activity.store,
       config,

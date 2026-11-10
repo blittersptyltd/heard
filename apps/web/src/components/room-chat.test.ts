@@ -81,9 +81,8 @@ describe('messageStatusLabel', () => {
 
   it('clears a stale sending or failed echo once Hermes confirms reading the message', () => {
     for (const sendState of ['sending', 'failed', undefined] as const)
-      expect(messageStatusLabel({ sendState }, { kind: 'management', status: 'Read' }).text).toBe(
-        'Read',
-      )
+      for (const status of ['Queued', 'Sent', 'Read'] as const)
+        expect(messageStatusLabel({ sendState }, { kind: 'management', status }).text).toBe(status)
     expect(
       messageStatusLabel({ sendState: 'sending' }, { kind: 'management', status: null }).text,
     ).toBe('Sending…')
