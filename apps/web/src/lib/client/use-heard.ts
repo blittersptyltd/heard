@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { isGroupChat, looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
 import { ensureStarted } from './heard'
+import { watchLivenProfileSync } from './liven-profile-sync'
 import { watchNotificationRooms } from './push'
 
 /** Resumes the session and hands back the client, or sends the person to /login. */
@@ -29,6 +30,7 @@ export function useHeard(): { heard: HeardClient | null; error: string | null } 
       cancelled = true
     }
   }, [router])
+  useEffect(() => (heard ? watchLivenProfileSync(heard) : undefined), [heard])
   return { heard, error }
 }
 

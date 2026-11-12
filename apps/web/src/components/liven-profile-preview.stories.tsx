@@ -52,7 +52,7 @@ export const NoImage: Story = {
   args: { profile: { ...meta.args.profile, featuredImage: null }, imageUrl: null },
 }
 
-/** Uses the real availability and create/link controller with synthetic browser API fixtures. */
+/** Uses the single-consent create/connect controller with synthetic browser API fixtures. Managed Copy setup prompt prepares one account-bound OAuth resource. */
 export const PersonalProfileChoices: Story = {
   render: () => (
     <div className="mx-auto max-w-2xl">

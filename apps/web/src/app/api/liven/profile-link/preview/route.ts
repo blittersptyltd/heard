@@ -66,6 +66,7 @@ export async function GET(req: NextRequest) {
       {
         initialCrop,
         autoApply: preview.autoApply,
+        ongoingUpdates: preview.tokens.link.ongoingUpdates === true,
         returnPath:
           preview.targetUserId === actor
             ? '/settings/profile'

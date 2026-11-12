@@ -27,6 +27,7 @@ export const tokenSchema = z.strictObject({
     target: targetSchema,
     descriptionAudience: audienceSchema,
     grantExpiresAt: z.iso.datetime(),
+    ongoingUpdates: z.boolean().optional(),
   }),
 })
 const configSchema = z.strictObject({
@@ -146,6 +147,7 @@ export function createLivenProfileClient(
       target: LivenLinkBinding['target'] & { label: string }
       expectedTargetVersion: string
       mode: 'select' | 'create'
+      agentSetup?: boolean
       sourceProfileId?: string
       descriptionAudience: LivenLinkBinding['descriptionAudience']
       state: string
@@ -157,6 +159,7 @@ export function createLivenProfileClient(
           target: targetSchema.extend({ label: z.string().trim().min(1).max(240) }),
           expectedTargetVersion: z.uuid(),
           mode: z.enum(['select', 'create']),
+          agentSetup: z.boolean().optional(),
           sourceProfileId: z.uuid().optional(),
           descriptionAudience: audienceSchema,
           state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -169,6 +172,7 @@ export function createLivenProfileClient(
           intentId: id,
           journeyExpiresAt: z.iso.datetime(),
           authorizationUrl: z.url(),
+          setupResource: z.url().optional(),
         })
         .parse(
           await request(`${PREFIX}/intents`, {
@@ -182,6 +186,7 @@ export function createLivenProfileClient(
               target: intent.target,
               expectedTargetVersion: intent.expectedTargetVersion,
               mode: intent.mode,
+              ...(intent.agentSetup ? { agentSetup: true } : {}),
               ...(intent.sourceProfileId ? { sourceProfileId: intent.sourceProfileId } : {}),
               descriptionAudience: intent.descriptionAudience,
               redirectUri: config.callback,
@@ -217,7 +222,29 @@ export function createLivenProfileClient(
           throw new Error('Invalid Liven authorization response')
       for (const key of url.searchParams.keys())
         if (!(key in expected)) throw new Error('Invalid Liven authorization response')
+      if (
+        result.setupResource &&
+        result.setupResource !== `${config.issuer}/mcp/setup/${result.intentId}`
+      )
+        throw new Error('Invalid setup resource')
       return result
+    },
+    async finishAgentSetup(intentId: string) {
+      const result = await request(
+        `${PREFIX}/intents/${encodeURIComponent(z.uuid().parse(intentId))}/finish-agent-setup`,
+        { method: 'POST', headers: { Authorization: basic } },
+      )
+      return z
+        .discriminatedUnion('status', [
+          z.strictObject({ status: z.literal('pending') }),
+          z.strictObject({
+            status: z.literal('ready'),
+            code: z.string(),
+            state: z.string(),
+            iss: z.literal(config.issuer),
+          }),
+        ])
+        .parse(result)
     },
     async exchangeCode(
       code: string,

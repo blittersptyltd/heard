@@ -17,7 +17,10 @@ export async function POST(req: NextRequest) {
     if (text.length > 4096) return NextResponse.json({ error: 'invalid_input' }, { status: 413 })
     const result = await beginLivenLink(deps, actor, JSON.parse(text))
     const response = NextResponse.json(
-      { authorizationUrl: result.authorizationUrl },
+      {
+        authorizationUrl: result.authorizationUrl,
+        ...(result.setupResource ? { setupResource: result.setupResource } : {}),
+      },
       { headers: { 'Cache-Control': 'no-store' } },
     )
     response.cookies.set(LIVEN_BROWSER_COOKIE, result.browser, {

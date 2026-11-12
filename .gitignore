@@ -31,3 +31,4 @@ supabase/.branches
 
 # component library build
 apps/web/storybook-static
+.env*

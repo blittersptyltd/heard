@@ -1,6 +1,6 @@
 'use client'
 import Image from 'next/image'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
 import { loadSession } from '@/lib/client/session'
@@ -28,15 +28,60 @@ export function LivenProfileChoice({
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const managed = targetUserId !== heard.userId
-  const setupPrompt = livenAgentSetupPrompt(heard.userId, targetUserId, targetName)
+  const [setupResource, setSetupResource] = useState<string | undefined>()
+  useEffect(() => {
+    setSetupResource(undefined)
+    setCopied(false)
+    setCopyFailed(false)
+  }, [targetUserId])
+  const currentTarget = useRef(targetUserId)
+  currentTarget.current = targetUserId
+  const setupPrompt = livenAgentSetupPrompt(heard.userId, targetUserId, targetName, setupResource)
   async function copySetup() {
+    setBusy(true)
+    setError(null)
     try {
-      await navigator.clipboard.writeText(setupPrompt)
+      let resource = setupResource
+      if (!resource) {
+        const response = await fetch('/api/liven/profile-link', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${loadSession()?.accessToken ?? ''}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            targetUserId,
+            targetName,
+            mode: 'create',
+            agentSetup: true,
+            autoApply: true,
+          }),
+        })
+        if (!response.ok) throw new Error('Could not prepare the connection')
+        const result = z
+          .object({
+            setupResource: z
+              .url()
+              .refine((value) => /^https:\/\/livenme\.app\/mcp\/setup\/[a-f0-9-]{36}$/.test(value)),
+          })
+          .parse(await response.json())
+        if (currentTarget.current !== targetUserId) return
+        resource = result.setupResource
+        setSetupResource(resource)
+      }
+      await navigator.clipboard.writeText(
+        livenAgentSetupPrompt(heard.userId, targetUserId, targetName, resource),
+      )
       setCopied(true)
       setCopyFailed(false)
     } catch {
       setCopied(false)
       setCopyFailed(true)
+      setError(
+        'Could not copy the setup prompt. Retry, or copy the prepared prompt below if it is available.',
+      )
+    } finally {
+      setBusy(false)
     }
   }
   useEffect(() => {
@@ -93,7 +138,7 @@ export function LivenProfileChoice({
       const result = await fetch('/api/liven/profile-link', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetUserId, mode, autoApply: true }),
+        body: JSON.stringify({ targetUserId, targetName, mode, autoApply: true }),
       })
       if (result.status === 403) {
         setError(
@@ -151,7 +196,7 @@ export function LivenProfileChoice({
       {!active ? (
         <p className="text-sm text-muted-foreground">
           {managed
-            ? 'Ask your agent to prepare its Liven profile. You review and approve it, then link it here.'
+            ? 'Create and connect a Liven character, or copy the setup prompt for your agent.'
             : 'Use your Liven name, photo and description on Heard.'}
         </p>
       ) : null}
@@ -240,6 +285,7 @@ export function LivenProfileChoice({
             <button
               type="button"
               className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground"
+              disabled={busy}
               onClick={() => void copySetup()}
             >
               Copy setup prompt
@@ -248,11 +294,11 @@ export function LivenProfileChoice({
             <button
               type="button"
               disabled={busy || availability !== 'ready'}
-              aria-label="Create a Liven profile"
+              aria-label="Create Liven character"
               className="min-h-11 rounded-md underline underline-offset-4 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void start('create')}
             >
-              Create profile
+              Create Liven character
             </button>
           )}
         </div>
@@ -261,24 +307,26 @@ export function LivenProfileChoice({
         <div className="space-y-2 text-xs text-muted-foreground">
           <p>Paste into your agent’s trusted private chat, such as its Hermes conversation.</p>
           {copied ? <p role="status">Setup prompt copied.</p> : null}
-          {copyFailed ? (
+          {copyFailed && setupResource ? (
             <p role="alert">Could not copy automatically. Select and copy the prompt below.</p>
           ) : null}
-          <details open={copyFailed || undefined}>
-            <summary className="flex min-h-11 cursor-pointer items-center underline underline-offset-4">
-              View setup prompt
-            </summary>
-            <label className="sr-only" htmlFor={`liven-agent-prompt-${targetUserId}`}>
-              Agent Liven setup prompt
-            </label>
-            <textarea
-              id={`liven-agent-prompt-${targetUserId}`}
-              readOnly
-              value={setupPrompt}
-              onFocus={(event) => event.currentTarget.select()}
-              className="min-h-56 w-full rounded-xl border bg-transparent p-3 text-base"
-            />
-          </details>
+          {setupResource ? (
+            <details open={copyFailed || undefined}>
+              <summary className="flex min-h-11 cursor-pointer items-center underline underline-offset-4">
+                View setup prompt
+              </summary>
+              <label className="sr-only" htmlFor={`liven-agent-prompt-${targetUserId}`}>
+                Agent Liven setup prompt
+              </label>
+              <textarea
+                id={`liven-agent-prompt-${targetUserId}`}
+                readOnly
+                value={setupPrompt}
+                onFocus={(event) => event.currentTarget.select()}
+                className="min-h-56 w-full rounded-xl border bg-transparent p-3 text-base"
+              />
+            </details>
+          ) : null}
         </div>
       ) : null}
       {busy ? <p role="status">Connecting to Liven…</p> : null}

@@ -7,7 +7,8 @@ vi.mock('./link-preview', async (original) => ({
   ...(await original<typeof import('./link-preview')>()),
   readLink: mocks.read,
 }))
-import { POST, READ_LINK_LIMITS } from '@/app/api/agents/read-link/route'
+import { POST } from '@/app/api/agents/read-link/route'
+import { READ_LINK_LIMITS } from './read-link-limits'
 import { clearPreviewMemo } from './link-preview'
 
 const req = (body: unknown) =>

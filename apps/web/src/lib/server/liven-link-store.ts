@@ -34,6 +34,24 @@ export function livenLinkStore() {
       if (intentError) throw new Error('Unable to read linked profile')
       return intent ? linkIntentSchema.parse(intent) : null
     },
+    async setupForTarget(actor: string, userId: string, status: 'pending' | 'candidate') {
+      const target = await this.target(userId)
+      let query = db
+        .from('liven_profile_intents')
+        .select('*')
+        .eq('actor_user_id', actor)
+        .eq('target_id', target.id)
+        .eq('status', status)
+        .gt('expires_at', new Date().toISOString())
+      if (status === 'candidate' && target.active_intent_id)
+        query = query.neq('id', target.active_intent_id)
+      const { data, error } = await query
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (error) throw new Error('Unable to read setup')
+      return data ? linkIntentSchema.parse(data) : null
+    },
     async operation(actor: string, operationId: string) {
       const { data, error } = await db
         .from('liven_profile_operations')
