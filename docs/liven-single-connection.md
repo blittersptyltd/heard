@@ -16,3 +16,5 @@ Two existing Next build blockers were corrected: the setup route now takes a req
 Connection and automatic profile application now use a profile-shaped skeleton with a polite accessible loading status. The connected row includes the existing Liven brand mark and keeps Manage keyboard-accessible. Failed managed-profile availability checks show a retry instead of silently removing the connection area. The profile identity no longer remounts when its private profile room first appears.
 
 Validation: 651 unit tests; production webpack build; Storybook build; 22 focused browser checks including connected status after reload, retry, mobile/desktop skeletons and one stable identity while details arrive. The transient production duplicate could not be independently reproduced; the browser regression confirms a single retained identity through the room transition. Physical-device testing remains outstanding. No credentials, grants or real profiles are changed by this UI follow-up.
+
+Runtime `a0d62ad` deployed to Vercel `dpl_Eja5yuviiRzaDdmaesyZ9CRjjxBR` (READY). Mobile dark-mode inspection additionally verified the decoded logo and keyboard access to Manage.
