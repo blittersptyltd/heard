@@ -9,3 +9,10 @@ Tests: 651 web unit tests and production build pass. The connection Storybook su
 Brad explicitly authorised and completed production activation on 12 November: the expired Liven confidential credential was replaced with a new 90-day secret (expires 10 February 2027), its old test-account restriction was removed, and Vercel production configuration was updated. Heard runtime `ce8b3eb` is deployed as `dpl_7Xuc8w6u25TNPdd63gykTLhaPA4p` (READY), verified at `heardme.app`. Liven runtime `d5d76db` is deployed as Railway `1ff9627c-92e7-4b16-86b1-5f76301fcafa` (SUCCESS). The complete one-consent SDK/browser synthetic suite passes against production HTTPS. User consent, target ownership and revocation checks remain enforced.
 
 Two existing Next build blockers were corrected: the setup route now takes a required Request and read-link rate-limit constants live outside the route module. Existing tab-count tests were updated to the current six-tab interface.
+
+
+## Connection feedback follow-up
+
+Connection and automatic profile application now use a profile-shaped skeleton with a polite accessible loading status. The connected row includes the existing Liven brand mark and keeps Manage keyboard-accessible. Failed managed-profile availability checks show a retry instead of silently removing the connection area. The profile identity no longer remounts when its private profile room first appears.
+
+Validation: 651 unit tests; production webpack build; Storybook build; 22 focused browser checks including connected status after reload, retry, mobile/desktop skeletons and one stable identity while details arrive. The transient production duplicate could not be independently reproduced; the browser regression confirms a single retained identity through the room transition. Physical-device testing remains outstanding. No credentials, grants or real profiles are changed by this UI follow-up.

@@ -1,5 +1,6 @@
 'use client'
 import Image from 'next/image'
+import { LivenProfileLoading } from './liven-profile-loading'
 import { useEffect, useState, useRef } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
@@ -180,7 +181,13 @@ export function LivenProfileChoice({
       setBusy(false)
     }
   }
-  if (targetUserId !== heard.userId && availability !== 'ready') return null
+  if (managed && availability === 'unavailable') return null
+  if (availability === 'loading')
+    return (
+      <div className="mt-4 py-3">
+        <LivenProfileLoading compact label="Checking Liven connection…" />
+      </div>
+    )
   return (
     <section
       className={`mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`}
@@ -198,11 +205,6 @@ export function LivenProfileChoice({
           {managed
             ? 'Create and connect a Liven character, or copy the setup prompt for your agent.'
             : 'Use your Liven name, photo and description on Heard.'}
-        </p>
-      ) : null}
-      {availability === 'loading' ? (
-        <p role="status" className="text-sm">
-          Checking Liven availability…
         </p>
       ) : null}
       {availability === 'unavailable' ? (
@@ -231,7 +233,10 @@ export function LivenProfileChoice({
         <div className="space-y-3">
           <details>
             <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
-              <span className="text-muted-foreground">Connected to Liven</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <Image src="/liven-logo.svg" alt="" width={24} height={24} />
+                <span>Connected to Liven</span>
+              </span>
               <span className="underline underline-offset-4">Manage</span>
             </summary>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-0 text-xs">

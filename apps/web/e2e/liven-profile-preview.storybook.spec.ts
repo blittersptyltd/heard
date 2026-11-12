@@ -281,6 +281,9 @@ for (const width of [320, 390, 820, 1440]) {
     const status = page.getByText('Connected to Liven', { exact: true })
     const manage = page.getByText('Manage', { exact: true })
     await expect(status).toBeVisible()
+    await expect(page.locator('summary img[src^="/liven-logo.svg"]')).toBeVisible()
+    await page.reload()
+    await expect(status).toBeVisible()
     const statusBox = await status.boundingBox()
     const manageBox = await manage.boundingBox()
     expect(Math.abs(statusBox!.y - manageBox!.y)).toBeLessThan(2)
@@ -302,4 +305,60 @@ test('linked preview saves changes instead of offering to link again', async ({ 
   await expect(page.getByRole('heading', { name: 'Update your linked profile' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Use this profile' })).toHaveCount(0)
+})
+
+for (const width of [320, 1440]) {
+  test(`connection skeleton and stable identity at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/iframe.html?id=heard-liven-profile-preview--connecting&viewMode=story')
+    await expect(page.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByRole('status')).toContainText('Updating your Heard profile')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-connection-skeleton-${width}.png` })
+    await page.goto('/iframe.html?id=heard-liven-profile-preview--profile-arrives&viewMode=story')
+    const identity = page.getByTestId('profile-name')
+    await expect(identity).toHaveCount(1)
+    await identity.evaluate((node) => Object.assign(node, { originalIdentity: true }))
+    const update = page.getByRole('button', { name: 'Update profile' })
+    await update.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('profile-bio')).toHaveText('A warm, practical assistant.')
+    await expect(identity).toHaveCount(1)
+    expect(
+      await identity.evaluate((node) =>
+        Boolean((node as HTMLElement & { originalIdentity?: boolean }).originalIdentity),
+      ),
+    ).toBe(true)
+    await page.reload()
+    await expect(identity).toHaveCount(1)
+  })
+}
+
+test('connection check has a skeleton and a recoverable error instead of disappearing', async ({
+  page,
+}) => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let fail = true
+  await page.route('**/api/liven/profile-link*', async (route) => {
+    await pending
+    await route.fulfill(
+      fail
+        ? { status: 503, json: { error: 'unavailable' } }
+        : { json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } } },
+    )
+  })
+  await page.goto(
+    '/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story',
+  )
+  await expect(page.getByTestId('liven-profile-loading')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link Liven profile' })).toHaveCount(0)
+  release()
+  await expect(page.getByRole('alert')).toContainText('Could not check')
+  fail = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()
 })

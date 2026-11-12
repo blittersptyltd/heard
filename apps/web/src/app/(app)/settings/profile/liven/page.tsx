@@ -10,6 +10,7 @@ import {
   type LivenProfileProjection,
 } from '@heard/core'
 import { SettingsShell } from '@/components/settings-shell'
+import { LivenProfileLoading } from '@/components/liven-profile-loading'
 import { LivenProfilePreview } from '@/components/liven-profile-preview'
 import { ensureStarted } from '@/lib/client/heard'
 import {
@@ -183,15 +184,17 @@ export default function LivenProfilePage() {
       active="/settings/profile"
       title="Liven profile"
       intro={
-        target && target !== heard?.userId
-          ? `Review the profile for ${target}.`
-          : 'Review the profile you want to use on Heard.'
+        autoApply
+          ? 'Connecting your Liven profile to Heard.'
+          : target && target !== heard?.userId
+            ? `Review the profile for ${target}.`
+            : 'Review the profile you want to use on Heard.'
       }
     >
       <div className="workspace-form mt-8">
         {automaticFailure ? <p role="alert">{automaticFailure}</p> : null}
         {autoApply ? (
-          <p role="status">Updating your Heard profile…</p>
+          <LivenProfileLoading label="Updating your Heard profile…" />
         ) : saved ? (
           <>
             <p role="status">Your Liven profile is now on Heard.</p>
@@ -251,6 +254,8 @@ export default function LivenProfilePage() {
               void cancel()
             }}
           />
+        ) : !error && !cancelled ? (
+          <LivenProfileLoading label="Loading your Liven profile…" />
         ) : (
           <>
             <p role={error ? 'alert' : 'status'}>

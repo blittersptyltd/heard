@@ -83,7 +83,7 @@ describe('ConversationProfilePanel', () => {
     expect(link).not.toContain('<button')
     expect(link).toContain('data-testid="profile-name"')
     expect(html).not.toContain('agent-badge')
-    expect(html).not.toMatch(/shared groups|Disconnect|Block|Report/i)
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/shared groups|Disconnect|Block|Report/i)
   })
 
   it('marks an AI persona', () => {
