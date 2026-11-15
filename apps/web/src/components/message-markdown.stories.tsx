@@ -32,8 +32,11 @@ function ReplyFixture({ text = reply }: { text?: string }) {
   return (
     <div className="mx-auto max-w-3xl p-3">
       <ol className="flex flex-col gap-4">
-        <ChatMessageRow mine>What should I do next?</ChatMessageRow>
-        <ChatMessageRow mine={false}>
+        <ChatMessageRow mine messageText="What should I do next?">
+          What should I do next?
+          <MessageMeta ts={1794711500000} status={{ text: 'Read' }} />
+        </ChatMessageRow>
+        <ChatMessageRow mine={false} messageText={text} markdown>
           <MessageMarkdown text={text} />
           <MessageMeta ts={1794711600000} status={null} />
         </ChatMessageRow>
@@ -51,4 +54,21 @@ export const UntrustedContent: Story = {
   args: {
     text: '<script>alert(1)</script>\n\n[Unsafe](javascript:alert%281%29)\n\n![Remote image](https://images.example.test/pixel)\n\n**Safe text**',
   },
+}
+
+export const PlainMessages: Story = {
+  render: () => (
+    <div className="mx-auto max-w-xl p-3">
+      <ol className="flex flex-col gap-4">
+        <ChatMessageRow mine={false} messageText="See you at 6!">
+          See you at 6!
+          <MessageMeta ts={1794711600000} status={null} />
+        </ChatMessageRow>
+        <ChatMessageRow mine messageText="OK">
+          OK
+          <MessageMeta ts={1794711700000} status={{ text: 'Read' }} />
+        </ChatMessageRow>
+      </ol>
+    </div>
+  ),
 }

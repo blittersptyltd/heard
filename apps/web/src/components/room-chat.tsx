@@ -45,7 +45,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
-import { MessageMarkdown } from '@/components/message-markdown'
+import { MessageActions, MessageMarkdown, MessagePresentation } from '@/components/message-markdown'
 import { chatDraft } from '@/lib/client/chat-drafts'
 import { useConversationScroll } from '@/components/messenger-layout'
 import {
@@ -694,6 +694,8 @@ export function RoomChat({
             <ChatMessageRow
               key={m.eventId}
               id={`message-${m.eventId}`}
+              messageText={m.body}
+              markdown={incoming && isAgentUserId(m.sender)}
               mine={m.sender === me}
               portrait={portrait}
               continues={!run.first}
@@ -851,7 +853,8 @@ export function RoomChat({
 /** Time and, on your latest message, its status. Shared with Storybook. */
 export function MessageMeta({ ts, status }: { ts: number; status: MessageStatusLabel | null }) {
   return (
-    <span className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">
+    <span className="message-meta mt-1 flex flex-wrap items-center justify-end gap-2 text-xs">
+      <MessageActions />
       <time
         data-testid="message-time"
         dateTime={new Date(ts).toISOString()}
@@ -1109,6 +1112,8 @@ export function ChatMessageRow({
   id,
   portrait,
   continues = false,
+  messageText,
+  markdown = false,
 }: {
   children: ReactNode
   feedback?: ReactNode
@@ -1118,6 +1123,8 @@ export function ChatMessageRow({
   portrait?: ReactNode | 'spacer'
   /** Follows a message from the same sender, so it sits closer. */
   continues?: boolean
+  messageText?: string
+  markdown?: boolean
 }) {
   return (
     <li
@@ -1141,7 +1148,9 @@ export function ChatMessageRow({
             : 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
         }`}
       >
-        {children}
+        <MessagePresentation text={messageText} markdown={markdown}>
+          {children}
+        </MessagePresentation>
       </div>
       {feedback && <div className="chat-message-feedback">{feedback}</div>}
     </li>

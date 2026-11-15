@@ -1396,25 +1396,34 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.message-markdown-actions {
-  display: flex;
-  flex-wrap: wrap;
+.message-meta {
+  white-space: normal;
+}
+.message-action {
+  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 0 0.85rem;
-  margin-top: 0.25rem;
-  font-size: 0.75rem;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  opacity: 0.65;
 }
-.message-markdown-actions button {
-  min-height: 44px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  opacity: 0.75;
-}
-.message-markdown-actions button:hover {
+.message-action:hover,
+.message-action:focus-visible,
+.message-action[aria-pressed='true'] {
   opacity: 1;
+  background: #88888822;
 }
-.message-markdown-actions [role='status']:empty {
-  display: none;
+.message-copy-error {
+  flex-basis: 100%;
+  order: 1;
+}
+@media (any-pointer: coarse) {
+  .message-action {
+    width: 44px;
+    height: 44px;
+  }
 }
 .chat-message img {
   max-width: 100%;
