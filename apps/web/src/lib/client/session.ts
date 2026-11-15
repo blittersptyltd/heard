@@ -1,3 +1,4 @@
+import { clearChatDrafts } from './chat-drafts'
 import { clearAvatarCache } from './media-cache'
 
 /**
@@ -53,6 +54,7 @@ export function saveSession(session: StoredSession): void {
  * stays, so the next password login on this browser is the same device.
  */
 export function clearSession(): void {
+  clearChatDrafts()
   void clearAvatarCache()
   try {
     window.localStorage.removeItem(KEY)

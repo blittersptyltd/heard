@@ -10,6 +10,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -43,6 +44,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
+import { chatDraft } from '@/lib/client/chat-drafts'
 import { useConversationScroll } from '@/components/messenger-layout'
 import {
   CommandQuestions,
@@ -280,19 +282,16 @@ export function RoomChat({
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [, setStatusVersion] = useState(0)
   const [typingIds, setTypingIds] = useState<string[]>([])
-  const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
-  const [staged, setStaged] = useState<File[]>([])
-  const prepared = useRef<{
-    content: Awaited<ReturnType<typeof prepareManagementMessage>>
-    transactionId: string
-  } | null>(null)
-  const sendLock = useRef(false)
+  const draft = chatDraft(heard, heard.userId, heard.deviceId, roomId)
+  const { text, staged, sending, error, prepared } = useSyncExternalStore(
+    draft.subscribe,
+    draft.getSnapshot,
+    draft.getSnapshot,
+  )
+  const { setText, setStaged, setSending, setError, setPrepared, sendLock: sendLockRef } = draft
   const [liking, setLiking] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const bottom = useRef<HTMLLIElement>(null)
-  const { timeline, following } = useConversationScroll(roomId)
   const historyLoader = useRef<(() => Promise<void>) | null>(null)
   const [history, setHistory] = useState({
     loading: true,
@@ -300,6 +299,12 @@ export function RoomChat({
     error: false,
     undecryptable: 0,
   })
+
+  const { timeline, following: followingRef } = useConversationScroll(
+    roomId,
+    draft.scroll,
+    !history.loading,
+  )
 
   useHistoryLoading(roomId, history.loading)
 
@@ -357,7 +362,7 @@ export function RoomChat({
       const element = timeline.current
       const height = element?.scrollHeight ?? 0
       const top = element?.scrollTop ?? 0
-      const preserve = !following.current
+      const preserve = !initial && !followingRef.current
       try {
         let cached = 0
         if (initial) {
@@ -403,7 +408,7 @@ export function RoomChat({
       void saveHistoryCache(matrix, target)
       stop()
     }
-  }, [heard, roomId, timeline, following])
+  }, [heard, roomId, timeline, followingRef])
 
   useEffect(() => {
     if (!latestOutgoingId || latestOutgoingId.startsWith('~')) return
@@ -457,8 +462,8 @@ export function RoomChat({
     if (target) {
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
-    } else if (following.current) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, hasActivity, following])
+    } else if (followingRef.current) bottom.current?.scrollIntoView({ block: 'end' })
+  }, [messages.length, hasActivity, followingRef])
 
   async function like(eventId: string): Promise<void> {
     if (liking) return
@@ -478,26 +483,23 @@ export function RoomChat({
     event.preventDefault()
     const body = text.trim()
     if (management) {
-      if (sendLock.current || (!body && !staged.length)) return
-      sendLock.current = true
+      if (sendLockRef.current || (!body && !staged.length)) return
+      sendLockRef.current = true
       setSending(true)
       setError(null)
       try {
-        if (!prepared.current) {
+        let request = draft.getSnapshot().prepared
+        if (!request) {
           const inputs = []
           for (const file of staged) inputs.push(await prepareManagementImage(file))
-          prepared.current = {
+          request = {
             content: await prepareManagementMessage(heard.matrix, roomId, body, inputs),
             transactionId: heard.matrix.makeTxnId(),
           }
+          setPrepared(request)
         }
-        await sendManagementMessage(
-          heard.matrix,
-          roomId,
-          prepared.current.content,
-          prepared.current.transactionId,
-        )
-        prepared.current = null
+        await sendManagementMessage(heard.matrix, roomId, request.content, request.transactionId)
+        setPrepared(null)
         setStaged([])
         setText('')
         clearOwnTyping()
@@ -510,12 +512,13 @@ export function RoomChat({
               : 'Could not send. Your draft is still here; press Send to retry.',
         )
       } finally {
-        sendLock.current = false
+        sendLockRef.current = false
         setSending(false)
       }
       return
     }
-    if (!body) return
+    if (!body || sendLockRef.current) return
+    sendLockRef.current = true
     setError(null)
     const target = heard.matrix.getRoom(roomId)
     let preview: Awaited<ReturnType<typeof attachLinkPreview>> | undefined
@@ -528,11 +531,13 @@ export function RoomChat({
     } catch {
       setSending(false)
       setError('Could not send. Try again.')
+      sendLockRef.current = false
       return
     }
     setSending(false)
     // The message appears straight away as "Sending…" (Matrix local echo); the field is free.
-    setText('')
+    setText((current) => (current === text ? '' : current))
+    sendLockRef.current = false
     clearOwnTyping()
     try {
       await heard.sendText(roomId, body, preview)
@@ -541,7 +546,7 @@ export function RoomChat({
       for (const pending of target?.getPendingEvents() ?? [])
         if (pending.status === 'not_sent' && pending.getContent().body === body)
           heard.matrix.cancelPendingEvent(pending)
-      setText((current) => current || body)
+      setText((current) => (current ? `${body}\n\n${current}` : body))
       setError('Could not send. Try again.')
     }
   }
@@ -562,7 +567,7 @@ export function RoomChat({
 
   async function sendPhotos(files: File[]): Promise<void> {
     if (management) {
-      if (sending || prepared.current) return
+      if (sending || prepared) return
       const issue = managementImageSelectionError(files, staged.length)
       if (issue) {
         setError(issue)
@@ -608,7 +613,7 @@ export function RoomChat({
           <ChatHistoryStatus
             {...history}
             onLoad={() => {
-              following.current = false
+              followingRef.current = false
               void historyLoader.current?.()
             }}
           />
@@ -811,18 +816,18 @@ export function RoomChat({
         text={text}
         sending={sending}
         onChange={(value) => {
-          if (!prepared.current) setText(value)
+          if (!prepared) setText(value)
         }}
         onSubmit={send}
         imagesOnly={management}
         hasAttachments={staged.length > 0}
         attachmentCount={staged.length}
-        draftLocked={Boolean(prepared.current)}
+        draftLocked={Boolean(prepared)}
         attachments={
           staged.length ? (
             <StagedChatImages
               files={staged}
-              disabled={sending || Boolean(prepared.current)}
+              disabled={sending || Boolean(prepared)}
               onRemove={(index) => setStaged((current) => current.filter((_, i) => i !== index))}
             />
           ) : undefined
