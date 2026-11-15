@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom'
 import {
   contactDisplayName,
+  isAgentUserId,
   sendManagementApproval,
   sendManagementAnswer,
   managementMessageStatus,
@@ -44,6 +45,7 @@ import {
   type HeardMessage,
   type Attachment,
 } from '@heard/core'
+import { MessageMarkdown } from '@/components/message-markdown'
 import { chatDraft } from '@/lib/client/chat-drafts'
 import { useConversationScroll } from '@/components/messenger-layout'
 import {
@@ -635,6 +637,12 @@ export function RoomChat({
         {messages.map((m, index) => {
           const run = runs[index]!
           const incoming = m.sender !== me
+          const messageBody =
+            incoming && isAgentUserId(m.sender) ? (
+              <MessageMarkdown text={m.body} />
+            ) : (
+              <LinkedText text={m.body} />
+            )
           const senderName = room?.getMember(m.sender)?.name ?? m.sender
           // Group chats: a portrait at the end of each incoming run, a spacer above it.
           const portrait =
@@ -725,11 +733,7 @@ export function RoomChat({
                       <AttachmentImage heard={heard} attachment={image} alt={`Image ${i + 1}`} />
                     </button>
                   ))}
-                  {m.body && (
-                    <div className="col-span-full">
-                      <LinkedText text={m.body} />
-                    </div>
-                  )}
+                  {m.body && <div className="col-span-full">{messageBody}</div>}
                 </div>
               ) : m.video ? (
                 <div className="w-72 max-w-full">
@@ -745,7 +749,7 @@ export function RoomChat({
                   <AttachmentImage heard={heard} attachment={m.image} alt={m.body} />
                 </button>
               ) : (
-                <LinkedText text={m.body} />
+                messageBody
               )}
               {previewsOn && m.preview && !m.image && !m.video ? (
                 <MessageLinkPreview heard={heard} preview={m.preview} />

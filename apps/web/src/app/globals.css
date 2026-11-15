@@ -1290,6 +1290,132 @@ body {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* Agent replies use local Markdown rendering; long tables/code scroll inside the bubble. */
+.message-rich-text {
+  min-width: 0;
+  white-space: normal;
+}
+.message-markdown {
+  --message-code-background: #0000000a;
+  --message-code-block-background: #00000008;
+  --message-table-border: #00000030;
+  min-width: 0;
+  line-height: 1.55;
+}
+.dark .message-markdown {
+  --message-code-background: #ffffff12;
+  --message-code-block-background: #00000033;
+  --message-table-border: #ffffff30;
+}
+.message-markdown > :first-child {
+  margin-top: 0;
+}
+.message-markdown > :last-child {
+  margin-bottom: 0;
+}
+.message-markdown p {
+  margin-block: 0.65em;
+  white-space: pre-line;
+}
+.message-markdown h3 {
+  margin-block: 1em 0.45em;
+  font-size: 1.05em;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.message-markdown :is(ul, ol) {
+  margin-block: 0.65em;
+  padding-inline-start: 1.4em;
+}
+.message-markdown ul {
+  list-style: disc;
+}
+.message-markdown ol {
+  list-style: decimal;
+}
+.message-markdown li {
+  margin-block: 0.25em;
+}
+.message-markdown li > :is(ul, ol) {
+  margin-block: 0.25em;
+}
+.message-markdown .task-list-item {
+  list-style: none;
+}
+.message-markdown input[type='checkbox'] {
+  margin-inline-end: 0.45em;
+}
+.message-markdown blockquote {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 0.85em;
+  margin-block: 0.8em;
+  opacity: 0.9;
+}
+.message-markdown hr {
+  margin-block: 1em;
+  opacity: 0.25;
+}
+.message-markdown a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.message-markdown code {
+  font-size: 0.9em;
+  background: var(--message-code-background);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.25em;
+}
+.message-markdown pre {
+  padding: 0.75rem;
+  background: var(--message-code-block-background);
+  border-radius: 0.5rem;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.message-markdown pre code {
+  padding: 0;
+  background: none;
+}
+.message-markdown-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 0.75em;
+}
+.message-markdown table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.message-markdown :is(th, td) {
+  border: 1px solid var(--message-table-border);
+  padding: 0.4em 0.65em;
+  min-width: 7rem;
+  text-align: start;
+}
+.message-markdown-source {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.message-markdown-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.85rem;
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+}
+.message-markdown-actions button {
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.75;
+}
+.message-markdown-actions button:hover {
+  opacity: 1;
+}
+.message-markdown-actions [role='status']:empty {
+  display: none;
+}
 .chat-message img {
   max-width: 100%;
 }
