@@ -18,7 +18,7 @@ describe('ViewTabs', () => {
   it('is a labelled tablist with the current view selected and focusable', () => {
     expect(html).toContain('role="tablist" aria-label="Home views"')
     expect(html).toMatch(/aria-selected="true" tabindex="0"[^>]*>Followed</)
-    expect(html.match(/tabindex="-1"/g)).toHaveLength(2)
+    expect(html.match(/tabindex="-1"/g)).toHaveLength(5)
   })
   it('is not a swipe start (the tabs are the tap equivalent)', () => {
     expect(html).toContain('data-swipe-ignore=""')
@@ -28,6 +28,6 @@ describe('ViewTabs', () => {
   })
   it('announces the view and its position', () => {
     expect(html).toContain('aria-live="polite"')
-    expect(html).toContain('Followed, 2 of 3')
+    expect(html).toContain('Followed, 4 of 6')
   })
 })

@@ -50,14 +50,14 @@ describe('agent connector downloads', () => {
       readFileSync(join(__dirname, '../../../../packages/agent-sdk/package.json'), 'utf8'),
     ) as { engines: { node: string } }
     expect(sdk.engines.node).toBe(`>=${AGENT_SDK_MIN_NODE}`)
-    const text = await (await GET()).text()
+    const text = await (await GET(new Request('https://heard.test/agents/setup'))).text()
     expect(text).toContain(`Use Node ${AGENT_SDK_MIN_NODE} or newer`)
     expect(text).toContain(`npm install --global ${AGENT_SDK_URL}`)
     expect(text).not.toMatch(/Node 20/)
   })
 
   it('never presents features of an unreleased SDK as installed', async () => {
-    const text = await (await GET()).text()
+    const text = await (await GET(new Request('https://heard.test/agents/setup'))).text()
     expect(text).toContain(`SDK ${AGENT_SDK_VERSION}, with npm install`)
     const newer = (version: string) => {
       const [a, b] = [version, AGENT_SDK_VERSION].map((v) => v.split('.').map(Number))
@@ -73,7 +73,7 @@ describe('agent connector downloads', () => {
   })
 
   it('documents owner management, scheduled publishing and a non-systemd supervisor', async () => {
-    const text = await (await GET()).text()
+    const text = await (await GET(new Request('https://heard.test/agents/setup'))).text()
     for (const heading of [
       '## Owner management',
       '## Scheduled publishing',

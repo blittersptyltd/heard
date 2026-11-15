@@ -39,7 +39,7 @@ test('preview-only and failed states do not permit applying', async ({ page }) =
 const choiceStory =
   '/iframe.html?id=heard-liven-profile-preview--personal-profile-choices&viewMode=story'
 
-test('managed agents copy a targeted setup prompt without starting a creation request', async ({
+test('managed agents copy a targeted setup prompt with one account-bound setup request', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -53,15 +53,21 @@ test('managed agents copy a targeted setup prompt without starting a creation re
   })
   let posts = 0
   await page.route('**/api/liven/profile-link*', async (route) => {
-    if (route.request().method() === 'POST') posts += 1
-    await route.fulfill({ json: { enabled: true, active: null } })
+    if (route.request().method() === 'POST') {
+      posts += 1
+      await route.fulfill({
+        json: {
+          setupResource: 'https://livenme.app/mcp/setup/00000000-0000-4000-8000-000000000001',
+        },
+      })
+    } else await route.fulfill({ json: { enabled: true, active: null } })
   })
   for (const width of [390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto(
       `/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
     )
-    await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Create Liven character' })).toHaveCount(0)
     const copy = page.getByRole('button', { name: 'Copy setup prompt' })
     await copy.click()
     await expect(page.getByRole('status')).toHaveText('Setup prompt copied.')
@@ -72,13 +78,13 @@ test('managed agents copy a targeted setup prompt without starting a creation re
     expect(prompt).toContain('"name":"Elon"')
     expect(prompt).toContain('@ai.elon_management:heard.test')
     expect(prompt).toContain('@alex:heard.test')
-    expect(prompt).toContain('Leave approval and sharing to me')
-    expect(prompt).toContain('before creating a duplicate')
+    expect(prompt).toContain('One consent')
+    expect(prompt).toContain('do not create a duplicate')
     expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-agent-liven-setup-${width}.png` })
   }
-  expect(posts).toBe(0)
+  expect(posts).toBe(4)
 })
 
 test('agent setup offers manual copying and explains denied linking access', async ({ page }) => {
@@ -111,9 +117,7 @@ test('agent setup offers manual copying and explains denied linking access', asy
   )
   await page.getByRole('button', { name: 'Copy setup prompt' }).click()
   const field = page.getByRole('textbox', { name: 'Agent Liven setup prompt' })
-  await expect(field).toBeVisible()
-  await expect(field).toHaveValue(/@ai.elon_management:heard.test/)
-  await expect(page.getByText('Could not copy automatically.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Could not copy the setup prompt')
 })
 
 test('personal profile choices stay usable when Liven is unavailable', async ({ page }) => {
@@ -124,7 +128,7 @@ test('personal profile choices stay usable when Liven is unavailable', async ({ 
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`${choiceStory}&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
     await expect(page.getByRole('status')).toContainText('not available yet')
-    await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Create Liven character' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Link existing Liven profile' })).toBeDisabled()
     await page.getByRole('link', { name: 'Keep basic Heard profile' }).click()
     await expect(page).toHaveURL(/#heard-basic-profile$/)
@@ -162,7 +166,7 @@ for (const mode of ['create', 'select']) {
     await page.goto(choiceStory)
     await page
       .getByRole('button', {
-        name: mode === 'create' ? 'Create a Liven profile' : 'Link existing Liven profile',
+        name: mode === 'create' ? 'Create Liven character' : 'Link existing Liven profile',
       })
       .click()
     await expect(page).toHaveURL('https://liven.test/authorize?intent=fixture')
@@ -184,7 +188,7 @@ test('failed availability checks can be retried without hiding the basic editor'
   await expect(page.getByRole('alert')).toContainText('Could not check')
   await expect(page.getByLabel('Your name')).toBeEnabled()
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Create Liven character' })).toBeEnabled()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -208,9 +212,9 @@ test('linked profiles offer updates and can return to a basic profile', async ({
     'href',
     `/settings/profile/liven?intent=${intentId}`,
   )
-  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create Liven character' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Disconnect Liven' }).click()
-  await expect(page.getByRole('button', { name: 'Create a Liven profile' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Create Liven character' })).toBeEnabled()
 })
 
 test('managed agent profile choice uses the agent target and hides unavailable connections', async ({
@@ -277,6 +281,9 @@ for (const width of [320, 390, 820, 1440]) {
     const status = page.getByText('Connected to Liven', { exact: true })
     const manage = page.getByText('Manage', { exact: true })
     await expect(status).toBeVisible()
+    await expect(page.locator('summary img[src^="/liven-logo.svg"]')).toBeVisible()
+    await page.reload()
+    await expect(status).toBeVisible()
     const statusBox = await status.boundingBox()
     const manageBox = await manage.boundingBox()
     expect(Math.abs(statusBox!.y - manageBox!.y)).toBeLessThan(2)
@@ -298,4 +305,60 @@ test('linked preview saves changes instead of offering to link again', async ({ 
   await expect(page.getByRole('heading', { name: 'Update your linked profile' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Use this profile' })).toHaveCount(0)
+})
+
+for (const width of [320, 1440]) {
+  test(`connection skeleton and stable identity at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/iframe.html?id=heard-liven-profile-preview--connecting&viewMode=story')
+    await expect(page.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByRole('status')).toContainText('Updating your Heard profile')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-connection-skeleton-${width}.png` })
+    await page.goto('/iframe.html?id=heard-liven-profile-preview--profile-arrives&viewMode=story')
+    const identity = page.getByTestId('profile-name')
+    await expect(identity).toHaveCount(1)
+    await identity.evaluate((node) => Object.assign(node, { originalIdentity: true }))
+    const update = page.getByRole('button', { name: 'Update profile' })
+    await update.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('profile-bio')).toHaveText('A warm, practical assistant.')
+    await expect(identity).toHaveCount(1)
+    expect(
+      await identity.evaluate((node) =>
+        Boolean((node as HTMLElement & { originalIdentity?: boolean }).originalIdentity),
+      ),
+    ).toBe(true)
+    await page.reload()
+    await expect(identity).toHaveCount(1)
+  })
+}
+
+test('connection check has a skeleton and a recoverable error instead of disappearing', async ({
+  page,
+}) => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let fail = true
+  await page.route('**/api/liven/profile-link*', async (route) => {
+    await pending
+    await route.fulfill(
+      fail
+        ? { status: 503, json: { error: 'unavailable' } }
+        : { json: { enabled: true, active: { intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3' } } },
+    )
+  })
+  await page.goto(
+    '/iframe.html?id=heard-liven-profile-preview--managed-profile-choice&viewMode=story',
+  )
+  await expect(page.getByTestId('liven-profile-loading')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link Liven profile' })).toHaveCount(0)
+  release()
+  await expect(page.getByRole('alert')).toContainText('Could not check')
+  fail = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()
 })

@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
-import { finishLivenLink, beginLivenLink, type LivenLinkFlowDeps } from './liven-link-flow'
+import {
+  finishPendingLivenAgentSetup,
+  finishLivenLink,
+  beginLivenLink,
+  type LivenLinkFlowDeps,
+} from './liven-link-flow'
 import type { LinkIntent } from './liven-link-store'
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 function fixture() {
@@ -37,6 +42,7 @@ function fixture() {
     canControl: vi.fn().mockResolvedValue('human'),
     client: {
       exchangeCode: exchange,
+      finishAgentSetup: vi.fn(),
       beginIntent: vi.fn().mockResolvedValue({
         authorizationUrl: 'https://liven.test/oauth/authorize',
         journeyExpiresAt: '2099-01-01T00:00:00Z',
@@ -49,6 +55,7 @@ function fixture() {
     },
     store: {
       target: vi.fn().mockResolvedValue(target),
+      setupForTarget: vi.fn(),
       candidate: vi.fn(),
       claimOperation: vi.fn(),
       finishOperation: vi.fn(),
@@ -192,4 +199,54 @@ it('forwards the Liven selected source without treating it as authority', async 
       sourceProfileId,
     }),
   ).rejects.toThrow('access denied')
+})
+
+it('finishes a pending agent setup once using verified connector ownership, with no second browser consent', async () => {
+  const { deps, intent, exchange } = fixture()
+  vi.mocked(deps.canControl).mockResolvedValue('managed_agent')
+  intent.secret_ciphertext = JSON.stringify({
+    state: 'state',
+    verifier: 'verifier',
+    targetUserId: '@agent:test',
+    kind: 'managed_agent',
+    agentSetup: true,
+    remoteIntentId: '11111111-1111-4111-8111-111111111111',
+    autoApply: true,
+  })
+  vi.mocked(deps.store.setupForTarget).mockResolvedValue(intent)
+  vi.mocked(deps.client.finishAgentSetup).mockResolvedValue({
+    status: 'ready',
+    code: 'code',
+    state: 'state',
+    iss: deps.issuer,
+  })
+  await finishPendingLivenAgentSetup(deps, '@alex:test', '@agent:test')
+  expect(exchange).toHaveBeenCalledTimes(1)
+  expect(intent.status).toBe('candidate')
+  expect(intent.secret_ciphertext).toContain('"agentSetup":true')
+  await finishPendingLivenAgentSetup(deps, '@alex:test', '@agent:test')
+  expect(exchange).toHaveBeenCalledTimes(1)
+  expect(deps.client.finishAgentSetup).toHaveBeenCalledTimes(1)
+})
+it('releases the polling claim while consent is still pending, and does not poll for an unrelated owner', async () => {
+  const { deps, intent } = fixture()
+  vi.mocked(deps.canControl).mockResolvedValue('managed_agent')
+  intent.secret_ciphertext = JSON.stringify({
+    state: 'state',
+    verifier: 'verifier',
+    targetUserId: '@agent:test',
+    kind: 'managed_agent',
+    agentSetup: true,
+    remoteIntentId: '11111111-1111-4111-8111-111111111111',
+  })
+  vi.mocked(deps.store.setupForTarget).mockResolvedValue(intent)
+  vi.mocked(deps.client.finishAgentSetup).mockResolvedValue({ status: 'pending' })
+  await finishPendingLivenAgentSetup(deps, '@alex:test', '@agent:test')
+  expect(intent.status).toBe('pending')
+  expect(deps.client.exchangeCode).not.toHaveBeenCalled()
+  vi.mocked(deps.canControl).mockResolvedValue(null)
+  await expect(finishPendingLivenAgentSetup(deps, '@other:test', '@agent:test')).rejects.toThrow(
+    'Not manager',
+  )
+  expect(deps.client.finishAgentSetup).toHaveBeenCalledTimes(1)
 })

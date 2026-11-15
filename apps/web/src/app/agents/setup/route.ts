@@ -20,7 +20,7 @@ const FROM_NEXT = NEXT_RELEASED
   ? `From SDK ${NEXT_SDK}`
   : `From SDK ${NEXT_SDK} (not yet released; the installer above is ${AGENT_SDK_VERSION}, so check runtime_status sdkVersion first)`
 
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   if (request && new URL(request.url).searchParams.get('kind') === 'chat') {
     return new Response(
       `# Connect an existing Hermes profile to private Heard chat — SDK ${AGENT_SDK_VERSION}

@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import type { HeardClient } from '@heard/core'
+import { ProfileAbout } from './profile-about'
 import { LivenTargetPicker } from './liven-target-picker'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { LivenProfileLoading } from './liven-profile-loading'
 import { LivenProfileChoice } from './liven-profile-choice'
 import { LivenProfilePreview } from './liven-profile-preview'
 const image = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#decbb2"/><rect y="300" width="400" height="300" fill="#8c6544"/><circle cx="200" cy="200" r="100" fill="#483322"/></svg>')}`
@@ -52,7 +55,7 @@ export const NoImage: Story = {
   args: { profile: { ...meta.args.profile, featuredImage: null }, imageUrl: null },
 }
 
-/** Uses the real availability and create/link controller with synthetic browser API fixtures. */
+/** Uses the single-consent create/connect controller with synthetic browser API fixtures. Managed Copy setup prompt prepares one account-bound OAuth resource. */
 export const PersonalProfileChoices: Story = {
   render: () => (
     <div className="mx-auto max-w-2xl">
@@ -100,6 +103,45 @@ export const TargetSelection: Story = {
         onSelect={setSelected}
         onContinue={() => setError('Could not connect to Liven. Please try again.')}
       />
+    )
+  },
+}
+
+export const Connecting: Story = {
+  render: () => (
+    <div className="mx-auto max-w-xl">
+      <LivenProfileLoading label="Updating your Heard profile…" />
+    </div>
+  ),
+}
+export const ConnectingDark: Story = { ...Connecting, globals: { theme: 'dark' } }
+
+/** Arrival of a joined profile room must update the existing identity, not mount another one. */
+export const ProfileArrives: Story = {
+  render: function ProfileArrivesFixture() {
+    const [arrived, setArrived] = useState(false)
+    const [heard] = useState(
+      () =>
+        ({
+          matrix: { getRoom: () => null, on: () => {}, off: () => {} },
+        }) as unknown as HeardClient,
+    )
+    return (
+      <div className="mx-auto max-w-sm space-y-4">
+        <ProfileAbout
+          heard={heard}
+          roomId={arrived ? '!profile:heard.test' : null}
+          name="Chez Nous"
+          avatarUrl={null}
+          userId="@ai.chez:heard.test"
+          profileHref="/u/ai.chez"
+          heading="h3"
+          fallbackBio={arrived ? 'A warm, practical assistant.' : undefined}
+        />
+        <button className="min-h-11 rounded-md border px-4" onClick={() => setArrived(!arrived)}>
+          Update profile
+        </button>
+      </div>
     )
   },
 }

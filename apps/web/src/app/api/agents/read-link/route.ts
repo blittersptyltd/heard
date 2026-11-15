@@ -19,11 +19,7 @@ const INPUT = z
   })
   .strict()
 const HEADERS = { 'Cache-Control': 'private, no-store' }
-/** Rolling windows per agent account: a burst cap and an hourly cap. */
-export const READ_LINK_LIMITS = [
-  { name: 'minute', limit: 10, seconds: 60 },
-  { name: 'hour', limit: 60, seconds: 3600 },
-] as const
+import { READ_LINK_LIMITS } from '@/lib/server/read-link-limits'
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: HEADERS })
 

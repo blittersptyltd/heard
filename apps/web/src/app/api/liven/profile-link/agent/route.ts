@@ -7,6 +7,9 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 import { encryptSecret, decryptSecret } from '@/lib/server/secrets'
 import { realLivenLinkDeps } from '@/lib/server/liven-link-deps'
 import { applyInputSchema, prepareLivenApply } from '@/lib/server/liven-apply'
+import { queueLivenOngoingUpdate, livenManagerJoinTargets } from '@/lib/server/liven-ongoing-sync'
+import { finishPendingLivenAgentSetup } from '@/lib/server/liven-link-flow'
+import { serverEnv } from '@/lib/server/env'
 import { loadLivenPreview } from '@/lib/server/liven-preview'
 
 const headers = { 'Cache-Control': 'no-store' }
@@ -79,6 +82,12 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const { actor, deps, db } = await context(req)
+    if (req.nextUrl.searchParams.has('joining')) {
+      return NextResponse.json(
+        { targets: await livenManagerJoinTargets(deps, db, actor) },
+        { headers },
+      )
+    }
     if (req.nextUrl.searchParams.has('operation')) {
       const id = z.uuid().parse(req.nextUrl.searchParams.get('operation'))
       const { data, error } = await db
@@ -95,6 +104,23 @@ export async function GET(req: NextRequest) {
       throw new Error('Not connector')
     const owner = binding.owner_user_id
     const target = actor
+    await finishPendingLivenAgentSetup(deps, owner, target)
+    // Reuses the authenticated connector; only standing consent can enqueue here.
+    await queueLivenOngoingUpdate(deps, db, owner, target, async () => {
+      const response = await fetch(
+        `${serverEnv().HOMESERVER_URL}/_matrix/client/v3/profile/${encodeURIComponent(target)}`,
+        {
+          headers: { Authorization: req.headers.get('authorization') ?? '' },
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+        },
+      )
+      if (!response.ok) throw new Error('Profile unavailable')
+      return z
+        .object({ displayname: z.string().default(''), avatar_url: z.string().default('') })
+        .parse(await response.json())
+    })
     const now = new Date().toISOString()
     const { data: jobs, error } = await db
       .from('liven_agent_profile_jobs')

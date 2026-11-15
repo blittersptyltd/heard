@@ -112,6 +112,7 @@ export async function applyLivenProfile(
       throw new Error('Could not authorize profile update')
     const result = responseSchema.parse(await response.json())
     if (result.status === 'complete') {
+      localStorage.setItem(`heard.liven.synced:${heard.userId}:${intentId}`, profile.contentHash)
       localStorage.removeItem(journalKey)
       return
     }
@@ -200,6 +201,7 @@ export async function applyLivenProfile(
     if (!receipt.ok)
       throw new Error('Profile saved, but completion could not be recorded; retry to reconcile')
     complete = true
+    localStorage.setItem(`heard.liven.synced:${heard.userId}:${intentId}`, profile.contentHash)
     localStorage.removeItem(journalKey)
     rememberOwnProfile({
       userId: heard.userId,

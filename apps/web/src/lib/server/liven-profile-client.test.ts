@@ -31,6 +31,25 @@ const tokens = {
 }
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+it('accepts the ongoing-update grant returned by production Liven and preserves it on refresh', async () => {
+  const ongoing = { ...tokens, link: { ...tokens.link, ongoingUpdates: true } }
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json(ongoing))
+    .mockResolvedValueOnce(
+      json({ ...ongoing, access_token: 'next-access', refresh_token: 'next-refresh' }),
+    )
+  const client = createLivenProfileClient(config, fetcher)
+  const received = await client.exchangeCode(
+    'synthetic-code',
+    createLivenAuthorizationProof().verifier,
+    binding,
+  )
+  expect(received.link.ongoingUpdates).toBe(true)
+  const refreshed = await client.refreshTokens(received)
+  expect(refreshed.link.ongoingUpdates).toBe(true)
+  expect(refreshed.access_token).toBe('next-access')
+})
 it('reports access denial without forwarding the provider response', async () => {
   const client = createLivenProfileClient(
     config,

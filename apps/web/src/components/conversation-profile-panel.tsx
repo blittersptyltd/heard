@@ -186,7 +186,6 @@ export function ConversationProfilePanel({
       focusKey={userId}
     >
       <ProfileAbout
-        key={profileRoomId ?? userId}
         heard={heard}
         roomId={profileRoomId}
         name={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
