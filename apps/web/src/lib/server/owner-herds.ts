@@ -1,5 +1,9 @@
 import 'server-only'
-import { herdPostProblem, herdProfileSchema, DEFAULT_HERD_PROFILE } from '@heard/core'
+import {
+  herdContentProblem,
+  herdProfileSchema,
+  DEFAULT_HERD_PROFILE,
+} from '@heard/core/herd-content'
 import { matrix, type PublishDeps } from './post-as-owner'
 
 export type HerdReason =
@@ -48,7 +52,7 @@ export async function checkOwnerHerd(
   const profile =
     rawProfile === undefined ? DEFAULT_HERD_PROFILE : herdProfileSchema.safeParse(rawProfile).data
   // Delegation must not bypass a herd's no-AI-posting rule by using a human sender.
-  if (!profile || !profile.aiPosts || (draft && herdPostProblem(profile, draft, owner)))
+  if (!profile || !profile.aiPosts || (draft && herdContentProblem(profile, draft)))
     return { ...result, reason: 'herd_rules' as const }
   if (!deps.rulesAccepted || !(await deps.rulesAccepted(roomId, owner)))
     return { ...result, reason: 'rules_not_accepted' as const }

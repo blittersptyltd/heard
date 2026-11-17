@@ -18,6 +18,14 @@
     "./avatar-crop": {
       "types": "./dist/avatar-crop.d.ts",
       "import": "./dist/avatar-crop.js"
+    },
+    "./herd-content": {
+      "types": "./dist/herd-content.d.ts",
+      "import": "./dist/herd-content.js"
+    },
+    "./profile-content": {
+      "types": "./dist/profile-content.d.ts",
+      "import": "./dist/profile-content.js"
     }
   },
   "files": [

@@ -1,4 +1,5 @@
-import { z } from 'zod'
+import { videoInfoSchema } from './profile-content.js'
+export { MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_MS, videoInfoSchema } from './profile-content.js'
 import { EventType, MsgType, type MatrixClient, type Room } from 'matrix-js-sdk'
 import {
   decryptAttachment,
@@ -185,14 +186,6 @@ export function imageAttachmentOf(content: Record<string, unknown>): Attachment 
   if (content['msgtype'] !== MsgType.Image) return null
   return mediaAttachmentOf(content)
 }
-
-export const MAX_VIDEO_BYTES = 24 * 1024 * 1024
-export const MAX_VIDEO_DURATION_MS = 180_000
-export const videoInfoSchema = z.object({
-  mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
-  size: z.number().positive().max(MAX_VIDEO_BYTES),
-  duration: z.number().positive().max(MAX_VIDEO_DURATION_MS),
-})
 
 export function videoAttachmentOf(content: Record<string, unknown>): Attachment | null {
   if (content['msgtype'] !== MsgType.Video || !videoInfoSchema.safeParse(content['info']).success)

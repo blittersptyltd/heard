@@ -10,7 +10,8 @@ import { agentMarkOf } from './agents.js'
 import { profileOwner } from './connections.js'
 import { heardGroupState } from './heard-rooms.js'
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
-import { profileVideoSchema } from './posts.js'
+import { profileDetailsSchema, type ProfileDetails } from './profile-content.js'
+export { profileDetailsSchema, type ProfileDetails } from './profile-content.js'
 
 export const PROFILE_DETAILS_EVENT = 'au.heard.profile_details'
 export const PROFILE_DETAILS_POINTER = 'au.heard.profile_details_pointer'
@@ -60,17 +61,6 @@ async function introductionEvent(client: MatrixClient, roomId: string, id: strin
   }
 }
 
-export const profileDetailsSchema = z
-  .object({
-    version: z.literal(1),
-    bio: z.string().trim().max(500),
-    intro: profileVideoSchema.nullable().default(null),
-  })
-  .superRefine((value, ctx) => {
-    if (value.intro && value.intro.info.duration > 60_000)
-      ctx.addIssue({ code: 'custom', message: 'Introduction must be under one minute.' })
-  })
-export type ProfileDetails = z.infer<typeof profileDetailsSchema>
 export const EMPTY_PROFILE_DETAILS: ProfileDetails = {
   version: 1,
   bio: '',

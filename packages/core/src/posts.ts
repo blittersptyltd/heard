@@ -22,20 +22,10 @@ import { isGroupChat } from './group-chats.js'
 import { getPublicProfileRoom } from './public-profile.js'
 import { loadOlder, timelineWithPending } from './timeline.js'
 import { herdProfileSince, herdRoomPostProblem } from './herds.js'
-import {
-  videoInfoSchema,
-  imageAttachmentOf,
-  videoAttachmentOf,
-  type Attachment,
-} from './attachments.js'
+import { imageAttachmentOf, videoAttachmentOf, type Attachment } from './attachments.js'
 
-export const profileVideoSchema = z
-  .object({
-    ...PREVIEW_IMAGE.shape,
-    info: PREVIEW_IMAGE.shape.info.extend(videoInfoSchema.shape),
-    thumbnail: PREVIEW_IMAGE.optional(),
-  })
-  .refine((value) => !!(value.file || value.url))
+import { profileVideoSchema } from './profile-content.js'
+export { profileVideoSchema } from './profile-content.js'
 export { linkPreviewSchema, type LinkPreview } from './links.js'
 
 /** Only explicit web links; trailing prose punctuation is not part of the address. */

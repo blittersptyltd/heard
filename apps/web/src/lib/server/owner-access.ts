@@ -1,7 +1,7 @@
 import 'server-only'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { profileDetailsSchema } from '@heard/core'
+import { profileDetailsSchema } from '@heard/core/profile-content'
 import {
   matrix,
   whoami,
