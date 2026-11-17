@@ -1,0 +1,33 @@
+import { expect, test } from '@playwright/test'
+import { assistantPermissionsHref } from '../src/lib/assistant-links'
+
+test('assistant links and reloads deliver the literal account ID to the permissions page', async ({
+  browser,
+}) => {
+  // Exercise the real Next route without signing in or changing any account. The initial
+  // server payload must hand the client the same ID that /api/agents returns.
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  try {
+    const userId = '@agent.brad.personalbrandingexpert:heard.test'
+    const href = assistantPermissionsHref(userId)
+    await page.goto('/settings/agents')
+    await page.setContent(`<a href="${href}">Permissions</a>`)
+    await page.getByRole('link', { name: 'Permissions' }).click()
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await expect(page.getByRole('heading', { name: 'Assistant permissions' })).toBeVisible()
+      const scripts = await page.locator('script').allTextContents()
+      const payload = scripts
+        .flatMap((script) => {
+          const match = script.match(/^self\.__next_f\.push\((\[[\s\S]*\])\)$/)
+          return match ? [JSON.parse(match[1])[1]] : []
+        })
+        .join('')
+      expect(payload).toContain(`"agentId":"${userId}"`)
+      expect(payload).not.toContain(`"agentId":"${encodeURIComponent(userId)}"`)
+    }
+  } finally {
+    await context.close()
+  }
+})
