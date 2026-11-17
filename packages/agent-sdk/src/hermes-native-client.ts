@@ -1,3 +1,4 @@
+import { HermesStartupError, nativeStartupFailure } from './hermes-startup.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -118,14 +119,20 @@ async def run():
     discovery = await asyncio.to_thread(discover_gateway_endpoint, home, timeout=5)
     if discovery.state != 'ready' or discovery.endpoint is None:
         raise ValueError('unavailable')
-    ticket = await asyncio.to_thread(_session_ticket, home, discovery.endpoint)
+    try:
+        ticket = await asyncio.to_thread(_session_ticket, home, discovery.endpoint)
+    except PermissionError:
+        stage = 'authentication'
+        raise
     stage = 'websocket'
     url, protocols = gateway_ws_target(discovery.endpoint, ticket)
     from urllib.parse import urlsplit
     if urlsplit(url).hostname not in ('localhost', '127.0.0.1', '::1'):
+        stage = 'nonlocal_gateway'
         raise ValueError('nonlocal')
     async with connect(url, subprotocols=protocols, open_timeout=10, max_size=8 * 1024 * 1024, proxy=None) as ws:
         if ws.subprotocol != GATEWAY_WS_PROTOCOL:
+            stage = 'protocol_unsupported'
             raise ValueError('protocol')
         async with GatewayClient(ws) as client:
             progress = {}
@@ -311,7 +318,9 @@ async def run():
 try:
     with contextlib.redirect_stdout(sys.stderr):
         asyncio.run(run())
-except (Exception, SystemExit):
+except (Exception, SystemExit) as exc:
+    if stage == 'websocket' and getattr(getattr(exc, 'response', None), 'status_code', None) in (401, 403):
+        stage = 'authentication'
     print(json.dumps({'error': 'native_' + stage + '_failed'}), file=wire, flush=True)
     sys.exit(1)
 
@@ -384,6 +393,9 @@ export class HermesNativeClient implements HermesTransport {
                   'native_imports_failed',
                   'native_discovery_failed',
                   'native_websocket_failed',
+                  'native_authentication_failed',
+                  'native_protocol_unsupported_failed',
+                  'native_nonlocal_gateway_failed',
                 ])
                 .catch('native_request_failed')
                 .parse(result.error),
@@ -391,8 +403,19 @@ export class HermesNativeClient implements HermesTransport {
           return result
         } catch (error) {
           this.close()
-          if (error instanceof NativeRefusal) throw error
-          throw new Error('Hermes native gateway unavailable or returned an invalid response.')
+          if (error instanceof NativeRefusal) {
+            const code = error.message.split(':', 1)[0]!
+            const mapped =
+              code === 'native_protocol_unsupported_failed'
+                ? 'native_protocol_unsupported'
+                : code === 'native_nonlocal_gateway_failed'
+                  ? 'native_nonlocal_gateway'
+                  : code
+            throw nativeStartupFailure(mapped) ?? error
+          }
+          if (['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? ''))
+            throw new HermesStartupError('native_python_unavailable')
+          throw new HermesStartupError('gateway_response_invalid')
         } finally {
           timeout.abort()
           this.busy = false
@@ -410,7 +433,7 @@ export class HermesNativeClient implements HermesTransport {
       .object({ capabilities: z.array(z.string()) })
       .parse(await this.rpc({ operation: 'probe' }))
     if (!result.capabilities.includes('durable-admission-v1'))
-      throw new Error('Durable Hermes submissions unavailable.')
+      throw new HermesStartupError('gateway_capabilities_unsupported')
   }
   async botSession() {
     const result = z
@@ -418,8 +441,8 @@ export class HermesNativeClient implements HermesTransport {
         sessions: z.array(z.object({ id: z.string().min(1), title: z.literal('Bot Chat') })),
       })
       .parse(await this.rpc({ operation: 'session' }))
-    if (result.sessions.length !== 1)
-      throw new Error('Open the selected profile’s Bot Chat in Hermes first.')
+    if (!result.sessions.length) throw new HermesStartupError('bot_chat_unavailable')
+    if (result.sessions.length > 1) throw new HermesStartupError('bot_chat_ambiguous')
     return result.sessions[0]!.id
   }
   private receipt(value: unknown, session: string): HermesRun {

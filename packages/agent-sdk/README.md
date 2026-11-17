@@ -521,7 +521,7 @@ execution in separate social sessions with restricted tools. This explicit opera
 an exception to the ordinary-DM management prohibition; merely sending a DM to a persona still
 never grants management authority. This prototype does not wire up Hermes social execution.
 
-### Pair an existing profile (SDK 0.3.18)
+### Pair an existing profile (SDK 0.3.19)
 
 Install the versioned SDK from https://heardme.app/agents/setup?kind=chat. No source checkout is needed.
 On the computer running Hermes, use `heard-hermes profiles` to list local names and homes.
@@ -552,6 +552,29 @@ Use absolute executable/configuration paths and separate service arguments. Veri
 a test reply from the chosen profile before calling setup complete. Private chat does not
 require creating a public persona. Profile discovery follows the identity markers documented
 by [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/profiles).
+
+### Startup recovery (SDK 0.3.19)
+
+`heard-hermes run` waits for an unavailable gateway or Bot Chat instead of exiting at boot.
+It retries after 1, 2, 4, 8, 16 and then 30 seconds indefinitely, preserving the existing
+binding and queued work. It never launches a fallback gateway or publishes Online while waiting.
+SIGTERM/SIGINT interrupts the wait. Configuration/authentication errors and unsupported gateway
+capabilities fail with safe diagnostics; `probe` and `pair` remain one-shot operations.
+
+On Linux, keep one Hermes-supported user gateway owner and make Desktop attach to it.
+Inspect the installed `hermes gateway install --help` and existing owner before using
+`hermes gateway install --start-on-login` (not `--system`). Preserve the existing Heard units,
+connection files and storage. Set `Wants=` and `After=` to the exact installed gateway unit,
+`StartLimitIntervalSec=0` in `[Unit]`, and `Restart=always`, `RestartSec=10` in `[Service]`.
+Ordering alone does not prove socket readiness; the connector waits internally.
+After editing existing units, run `systemctl --user daemon-reload`, then `reset-failed` and
+`restart` for each affected unit. Do not re-pair or create a second connector.
+
+For operation at boot and after logout, enable linger for the service user and verify
+`loginctl show-user <user> -p Linger`; this is separate from enabling the gateway service.
+Use absolute Node/script/configuration paths in `ExecStart`. Upgrade the SDK installation
+actually referenced by that unit, then restart only its existing connector. Full Linux
+recovery instructions are in the Heard repository's `docs/hermes-linux-startup.md`.
 
 ### Rapid follow-ups (SDK 0.3.18)
 

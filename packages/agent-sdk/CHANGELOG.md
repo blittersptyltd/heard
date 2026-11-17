@@ -1,3 +1,9 @@
+## 0.3.19 (17 Nov 2026)
+
+- `heard-hermes run` now waits indefinitely with capped backoff when Hermes starts after the connector or the profile's Bot Chat is not yet available. Existing accounts, bindings, encryption keys and queued work are preserved; no re-pairing or gateway launch occurs.
+- Validates local bindings before waiting, distinguishes transient gateway failures from authentication/setup errors, and handles shutdown during startup without leaving the connector lock behind.
+- Documents Linux user-service ordering, unlimited restart recovery, clearing an existing systemd start limit and optional linger. Presence continues to use real Hermes control updates; a waiting process does not advertise Online.
+
 # @heard/agent-sdk changelog
 
 ## 0.3.18 (10 Nov 2026)

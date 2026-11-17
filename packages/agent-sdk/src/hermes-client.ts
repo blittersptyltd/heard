@@ -1,3 +1,4 @@
+import { HermesStartupError } from './hermes-startup.js'
 import { z } from 'zod'
 
 export const hermesConfigSchema = z.object({
@@ -143,10 +144,18 @@ export class HermesClient implements HermesTransport {
       })
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
         await response.body?.cancel()
-        throw new Error('Hermes gateway rejected the request.')
+        throw new HermesStartupError(
+          [401, 403].includes(response.status)
+            ? 'gateway_authentication_failed'
+            : [408, 425, 429].includes(response.status) || response.status >= 500
+              ? 'gateway_unavailable'
+              : response.ok
+                ? 'gateway_response_invalid'
+                : 'gateway_request_rejected',
+        )
       }
       const reader = response.body?.getReader()
-      if (!reader) throw new Error('Empty Hermes response.')
+      if (!reader) throw new HermesStartupError('gateway_response_invalid')
       const chunks: Uint8Array[] = []
       let bytes = 0
       while (true) {
@@ -155,33 +164,41 @@ export class HermesClient implements HermesTransport {
         bytes += value.length
         if (bytes > 1_000_000) {
           await reader.cancel()
-          throw new Error('Hermes response too large.')
+          throw new HermesStartupError('gateway_response_invalid')
         }
         chunks.push(value)
       }
-      return JSON.parse(Buffer.concat(chunks).toString()) as unknown
-    } catch {
+      try {
+        return JSON.parse(Buffer.concat(chunks).toString()) as unknown
+      } catch {
+        throw new HermesStartupError('gateway_response_invalid')
+      }
+    } catch (error) {
       // Neither upstream error bodies nor credentials belong in logs or Heard messages.
-      throw new Error('Hermes gateway unavailable or returned an invalid response.')
+      if (error instanceof HermesStartupError) throw error
+      throw new HermesStartupError('gateway_unavailable')
     }
   }
   async probe() {
-    z.object({
-      features: z.object({
-        runs_idempotency: z.object({
-          supported: z.literal(true),
-          durable: z.literal(true),
+    const result = z
+      .object({
+        features: z.object({
+          runs_idempotency: z.object({
+            supported: z.literal(true),
+            durable: z.literal(true),
+          }),
         }),
-      }),
-    }).parse(await this.request('/v1/capabilities'))
+      })
+      .safeParse(await this.request('/v1/capabilities'))
+    if (!result.success) throw new HermesStartupError('gateway_capabilities_unsupported')
   }
   async botSession() {
     const result = z
       .object({ data: z.array(sessionSchema) })
       .parse(await this.request('/api/sessions?limit=200&title=Bot%20Chat&include_hidden=1'))
     const sessions = result.data.filter((item) => item.title === 'Bot Chat')
-    if (sessions.length !== 1)
-      throw new Error('Open the selected profile’s Bot Chat in Hermes first.')
+    if (!sessions.length) throw new HermesStartupError('bot_chat_unavailable')
+    if (sessions.length > 1) throw new HermesStartupError('bot_chat_ambiguous')
     return sessions[0]!.id
   }
   async submit(sessionId: string, text: string, key: string, images?: HermesImage[]) {

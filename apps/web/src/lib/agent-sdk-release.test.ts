@@ -24,6 +24,7 @@ describe('agent connector downloads', () => {
     for (const path of Object.values(pkg.bin) as string[])
       expect(files).toContain(`package/${path.replace(/^\.\//, '')}`)
     expect(files).toContain('package/dist/hermes-pairing.js')
+    expect(files).toContain('package/dist/hermes-startup.js')
   })
 
   it('pairs private profiles using the published connector without a source checkout', async () => {

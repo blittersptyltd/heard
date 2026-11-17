@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { LivenProfileWorker } from '../liven-profile-worker.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
+import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
 import { HermesCommands } from '../hermes-commands.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
@@ -21,6 +22,8 @@ import {
   readHermesConnection,
 } from '../hermes-pairing.js'
 import { parseArgs } from 'node:util'
+
+let startupStage = 'local configuration'
 
 async function main() {
   process.umask(0o077)
@@ -58,6 +61,14 @@ async function main() {
   let agent: HeardAgent | undefined
   let hermes: HermesTransport | undefined
   let stopping = false
+  const shutdown = new AbortController()
+  const stop = () => {
+    stopping = true
+    shutdown.abort()
+    hermes?.close?.()
+  }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
   try {
     const configPath = join(storageDir, 'hermes-control.json')
     const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
@@ -76,8 +87,9 @@ async function main() {
           profile,
           token: z.string().min(16).parse(process.env['HEARD_HERMES_TOKEN']),
         })
-    await hermes.probe()
     if (command === 'probe') {
+      startupStage = 'Hermes readiness probe'
+      await hermes.probe()
       await hermes.botSession()
       console.log(
         'Hermes transport ready; canonical Bot Chat found; durable run replay supported. No task submitted.',
@@ -104,6 +116,17 @@ async function main() {
         .regex(/^@[^:]+:.+$/)
         .optional()
         .parse(process.env['HEARD_SOCIAL_USER_ID'])
+    // Reject bad or changed local bindings before waiting for an unavailable gateway.
+    if (existing && (existing.profile !== profile || existing.gatewayUrl !== gatewayUrl))
+      throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
+    startupStage = 'Hermes readiness'
+    if (command === 'run') {
+      if (!(await waitForHermes(hermes, { signal: shutdown.signal, report: console.warn }))) return
+    } else {
+      await hermes.probe()
+    }
+    if (stopping) return
+    startupStage = 'Heard account initialization'
     const commands: { current?: HermesCommands } = {}
     const control: { current?: HermesControl } = {}
     agent = new HeardAgent({
@@ -229,8 +252,6 @@ async function main() {
       return
     }
     const config = existing!
-    if (config.profile !== profile || config.gatewayUrl !== gatewayUrl)
-      throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
     const connectedAgent = agent
     let controlChannel: string | null = null
     let typingActive = false
@@ -336,7 +357,9 @@ async function main() {
       Date.now,
       () => control.current!.sessionId,
     )
+    startupStage = 'Heard sync startup'
     await agent.start()
+    if (stopping) return
     try {
       controlChannel = await ensureHermesChannel(connectedAgent.client, config.roomId, owner, botId)
     } catch {
@@ -363,11 +386,6 @@ async function main() {
         await new Promise((resolve) => setTimeout(resolve, 1000))
       }
     })()
-    const stop = () => {
-      stopping = true
-    }
-    process.once('SIGTERM', stop)
-    process.once('SIGINT', stop)
     console.log(
       'Heard Hermes management connector running. Social persona execution remains separate.',
     )
@@ -402,13 +420,18 @@ async function main() {
       }
     } finally {
       await profileWork
-      process.removeListener('SIGTERM', stop)
-      process.removeListener('SIGINT', stop)
     }
   } finally {
-    hermes?.close?.()
-    await agent?.close()
-    release()
+    stopping = true
+    shutdown.abort()
+    process.removeListener('SIGTERM', stop)
+    process.removeListener('SIGINT', stop)
+    try {
+      hermes?.close?.()
+      await agent?.close()
+    } finally {
+      release()
+    }
   }
 }
 main().catch((error) => {
@@ -418,7 +441,9 @@ main().catch((error) => {
     return
   }
   console.error(
-    'Hermes connector could not start. Check the dedicated account, private configuration, gateway capabilities and Bot Chat. No credentials are logged.',
+    error instanceof HermesStartupError
+      ? error.message
+      : `Hermes connector could not start during ${startupStage}. Check the existing configuration and account permissions. No credentials are logged; do not re-pair.`,
   )
   process.exitCode = 1
 })
