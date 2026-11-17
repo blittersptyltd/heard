@@ -11,6 +11,7 @@ import {
   stopPrivateAgentFeedSharing,
   type HeardClient,
 } from '@heard/core'
+import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { ManagementConnection } from './management-commands'
@@ -162,7 +163,7 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       name: assistant.displayName,
       purpose: 'Publishing assistant',
       computer: assistant.runtimeLabel || 'Computer not reported',
-      href: '/settings/agents',
+      href: assistantPermissionsHref(assistant.userId),
       action: 'Permissions',
     })
   }

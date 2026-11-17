@@ -25,6 +25,7 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   await page.goto('/settings')
   await page.getByTestId('connect-agent-link').click()
   await page.getByTestId('agents-link').click()
+  await page.getByText('Add a publishing assistant', { exact: true }).click()
   await page.getByLabel('Agent id').fill('jarvis')
   await page.getByLabel('Name').fill('Jarvis')
   await page.getByLabel('Where it runs').fill('Ned’s laptop')
@@ -38,6 +39,15 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   await expect(page.getByTestId('agent-token')).toContainText(agentId)
   await expect(page.getByTestId('agents')).toContainText('Jarvis')
 
+  await page.getByRole('button', { name: 'I have saved it' }).click()
+  await page.getByRole('link', { name: 'Permissions for Jarvis' }).click()
+  await expect(page).toHaveURL(new RegExp('/settings/agents/' + encodeURIComponent(agentId)))
+  await expect(page.getByTestId('agent-row')).toHaveCount(1)
+  await expect(page.getByLabel('Agent id')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByTestId('agent-row')).toHaveCount(1)
+  await page.getByText('Connection and access', { exact: true }).click()
+
   // Setup is available for existing agents without copying their secret token.
   await page.getByText('Setup prompt', { exact: true }).click()
   const prompt = page.getByRole('textbox', { name: 'Setup prompt for Jarvis' })
@@ -47,10 +57,12 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   expect(setup).toContain(`@ned_${stamp}:localhost`)
   expect(setup).toContain('Ned’s laptop')
   expect(setup).toContain('currently disabled')
-  expect(setup).toContain('For your profile, omit herdId; no herd invitation is needed')
+  expect(setup).toContain('For my profile, omit herdId; no herd invitation is needed')
   expect(setup).toContain('assistant_access')
   expect(setup).toContain('An empty list_rooms result does not block profile posting')
-  expect(setup).toContain('Only if I ask to use the agent in a herd or group chat')
+  expect(setup).toContain(
+    'Only if I ask you to participate under your own agent identity in a herd or group chat',
+  )
   expect(setup).not.toContain(token)
   await page.evaluate(() => {
     let copied = ''
@@ -98,7 +110,6 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   expect(found.runtimeLabel).toBe('Ned’s laptop')
 
   // Rotating kills the old token and shows a new one once.
-  await page.getByRole('button', { name: 'I have saved it' }).click()
   await page.getByRole('button', { name: 'New token' }).click()
   await expect(page.getByTestId('agent-token')).toBeVisible({ timeout: 30_000 })
   const token2 =

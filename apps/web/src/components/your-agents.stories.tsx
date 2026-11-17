@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { YourAgentsList } from './your-agents'
 import { ManagementConnectionBadge } from './management-commands'
 import { WorkspaceLayout } from './workspace-layout'
@@ -34,7 +35,7 @@ const meta = {
         name: 'Content Developer',
         purpose: 'Publishing assistant',
         computer: 'Grok Bot',
-        href: '/settings/agents',
+        href: assistantPermissionsHref('@agent.brad.writer:heard.test'),
         action: 'Permissions',
       },
       {
