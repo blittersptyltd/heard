@@ -59,3 +59,16 @@ it('rejects an unavailable new herd and allows removing an unavailable old grant
   mocks.get.mockResolvedValue({ owner_user_id: '@brad:test', owner_herd_ids: ['!herd:test'] })
   expect((await POST(request({ ...body, ownerHerdIds: [] }), ctx)).status).toBe(200)
 })
+
+it('requires an owner and a boolean value for the any-herd permission', async () => {
+  expect((await POST(request({ ...body, canPostInAnyHerd: 'true' }), ctx)).status).toBe(400)
+  expect(
+    (await POST(request({ ...body, ownerHerdIds: [], canPostInAnyHerd: true }), ctx)).status,
+  ).toBe(200)
+  expect(mocks.set).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ canPostInAnyHerd: true, ownerHerdIds: [], enabled: false }),
+  )
+  mocks.whoIs.mockResolvedValue('@other:test')
+  expect((await POST(request({ ...body, canPostInAnyHerd: true }), ctx)).status).toBe(403)
+})

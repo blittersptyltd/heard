@@ -6,6 +6,7 @@ import {
   matrix,
   whoami,
   resolveProfileRoom,
+  joinedRooms,
   prepareImages,
   uploadMedia,
   type PublishDeps,
@@ -40,14 +41,23 @@ export async function assistantAccess(deps: PublishDeps, token: string) {
   if (identity.status !== 200) return identity
   const row = identity.row
   const ownerToken = await ownerCredential(deps, row)
-  const herds = await Promise.all(
-    (row.owner_herd_ids ?? []).map(async (roomId) => {
-      const herd = ownerToken
-        ? await checkOwnerHerd(deps, ownerToken, row.owner_user_id, roomId)
-        : { roomId, name: roomId, reason: 'owner_sign_in_required' }
-      return { ...herd, canPost: herd.reason === null }
-    }),
-  )
+  const anyHerd = row.can_post_in_any_herd === true
+  const roomIds =
+    anyHerd && ownerToken ? await joinedRooms(deps, ownerToken) : (row.owner_herd_ids ?? [])
+  const herds: { roomId: string; name: string; reason: string | null; canPost: boolean }[] = []
+  // Bound concurrent room reads: an owner may have many chats and profile rooms as well as herds.
+  for (let offset = 0; offset < roomIds.length; offset += 8) {
+    const batch = await Promise.all(
+      roomIds.slice(offset, offset + 8).map(async (roomId) => {
+        const herd = ownerToken
+          ? await checkOwnerHerd(deps, ownerToken, row.owner_user_id, roomId)
+          : { roomId, name: roomId, reason: 'owner_sign_in_required' }
+        return { ...herd, canPost: herd.reason === null }
+      }),
+    )
+    // Discovery must never include DMs, profile rooms, archived herds or rooms the owner left.
+    herds.push(...batch.filter((herd) => !anyHerd || herd.reason !== 'herd_unavailable'))
+  }
   let profileUpdateReason: string | null = !row.can_update_owner_profile
     ? 'grant_off'
     : !ownerToken
@@ -72,6 +82,12 @@ export async function assistantAccess(deps: PublishDeps, token: string) {
       agentUserId: row.matrix_user_id,
       ownerUserId: row.owner_user_id,
       credentialReady: Boolean(ownerToken),
+      herdPosts: {
+        scope: anyHerd ? 'any' : 'selected',
+        includesFutureHerds: anyHerd,
+        requiresOwnerMembership: true,
+        supportsEncryptedHerds: false,
+      },
       profilePosts: {
         granted: row.can_post_as_owner,
         available: row.can_post_as_owner && Boolean(ownerToken),

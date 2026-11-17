@@ -8,6 +8,7 @@ import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
 const BODY = z
   .object({
     canPostAsOwner: z.boolean(),
+    canPostInAnyHerd: z.boolean().optional(),
     ownerHerdIds: z
       .array(
         z

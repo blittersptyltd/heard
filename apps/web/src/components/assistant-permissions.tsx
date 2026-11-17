@@ -2,6 +2,7 @@
 import { useState } from 'react'
 export interface AssistantPermissionsValue {
   canPostAsOwner: boolean
+  canPostInAnyHerd: boolean
   ownerHerdIds: string[]
   canUpdateOwnerProfile: boolean
 }
@@ -68,37 +69,65 @@ export function AssistantPermissions({
           Post on my profile as me
         </label>
         <fieldset className="rounded-xl border border-gray-500/25 p-3">
-          <legend className="px-1 text-sm font-medium">Post in selected herds as me</legend>
+          <legend className="px-1 text-sm font-medium">Post in herds as me</legend>
           <p className="text-sm text-muted-foreground mb-2">
             Posts use your name with a via-assistant label. Each herd’s rules still apply.
           </p>
-          {!choices.length && (
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="radio"
+              name="herdScope"
+              checked={!draft.canPostInAnyHerd}
+              onChange={() => {
+                setDraft({ ...draft, canPostInAnyHerd: false })
+                setStatus('')
+              }}
+            />
+            Selected herds
+          </label>
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="radio"
+              name="herdScope"
+              checked={draft.canPostInAnyHerd}
+              onChange={() => {
+                setDraft({ ...draft, canPostInAnyHerd: true })
+                setStatus('')
+              }}
+            />
+            Any herd I can post in
+          </label>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Any herd includes herds you join later. You must be a member and allowed to post.
+          </p>
+          {!draft.canPostInAnyHerd && !choices.length && (
             <p className="text-sm text-muted-foreground">Join a herd to choose it here.</p>
           )}
-          {choices.map((herd) => (
-            <label key={herd.id} className="flex min-h-11 items-center gap-3 py-2 text-sm">
-              <input
-                type="checkbox"
-                checked={draft.ownerHerdIds.includes(herd.id)}
-                disabled={!!herd.unavailable && !draft.ownerHerdIds.includes(herd.id)}
-                onChange={(e) => {
-                  setDraft({
-                    ...draft,
-                    ownerHerdIds: e.target.checked
-                      ? [...draft.ownerHerdIds, herd.id]
-                      : draft.ownerHerdIds.filter((id) => id !== herd.id),
-                  })
-                  setStatus('')
-                }}
-              />
-              <span className="min-w-0 break-words">
-                {herd.name}
-                {herd.unavailable && (
-                  <span className="block text-xs text-muted-foreground">{herd.unavailable}</span>
-                )}
-              </span>
-            </label>
-          ))}
+          {!draft.canPostInAnyHerd &&
+            choices.map((herd) => (
+              <label key={herd.id} className="flex min-h-11 items-center gap-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={draft.ownerHerdIds.includes(herd.id)}
+                  disabled={!!herd.unavailable && !draft.ownerHerdIds.includes(herd.id)}
+                  onChange={(e) => {
+                    setDraft({
+                      ...draft,
+                      ownerHerdIds: e.target.checked
+                        ? [...draft.ownerHerdIds, herd.id]
+                        : draft.ownerHerdIds.filter((id) => id !== herd.id),
+                    })
+                    setStatus('')
+                  }}
+                />
+                <span className="min-w-0 break-words">
+                  {herd.name}
+                  {herd.unavailable && (
+                    <span className="block text-xs text-muted-foreground">{herd.unavailable}</span>
+                  )}
+                </span>
+              </label>
+            ))}
           <p className="mt-2 text-xs text-muted-foreground">
             Encrypted herds aren’t supported for assistant posting as you yet.
           </p>

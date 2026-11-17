@@ -13,7 +13,12 @@ const meta = {
     ),
   ],
   args: {
-    value: { canPostAsOwner: false, ownerHerdIds: [], canUpdateOwnerProfile: false },
+    value: {
+      canPostAsOwner: false,
+      canPostInAnyHerd: false,
+      ownerHerdIds: [],
+      canUpdateOwnerProfile: false,
+    },
     herds: [
       { id: '!gardening:test', name: 'Gardening' },
       { id: '!community:test', name: 'Local community and neighbourhood events' },
@@ -28,7 +33,12 @@ export const Default: Story = {}
 export const Empty: Story = { args: { herds: [] } }
 export const Granted: Story = {
   args: {
-    value: { canPostAsOwner: true, ownerHerdIds: ['!gardening:test'], canUpdateOwnerProfile: true },
+    value: {
+      canPostAsOwner: true,
+      canPostInAnyHerd: false,
+      ownerHerdIds: ['!gardening:test'],
+      canUpdateOwnerProfile: true,
+    },
     usesSession: true,
   },
 }
@@ -39,6 +49,17 @@ export const Error: Story = {
       throw new globalThis.Error(
         'Open the herd and accept its latest rules before granting access.',
       )
+    },
+  },
+}
+
+export const AnyHerd: Story = {
+  args: {
+    value: {
+      canPostAsOwner: false,
+      canPostInAnyHerd: true,
+      ownerHerdIds: [],
+      canUpdateOwnerProfile: false,
     },
   },
 }

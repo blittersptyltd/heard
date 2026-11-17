@@ -327,3 +327,47 @@ it('does not invalidate existing delegated credentials if saving new permissions
   )
   expect(deps.deviceLogouts).toEqual([])
 })
+
+it('keeps an any-herd-only grant, preserves it for older clients and revokes it independently', async () => {
+  const deps = fakeDeps()
+  const created = await createAgent(deps, {
+    ownerUserId: '@brad:localhost',
+    slug: 'helper',
+    displayName: 'Helper',
+    runtimeLabel: '',
+  })
+  if (created.status !== 201) throw new Error('fixture')
+  expect(created.agent.canPostInAnyHerd).toBe(false)
+  const input = {
+    actorUserId: '@brad:localhost',
+    agentUserId: created.agent.userId,
+    enabled: false,
+  }
+  expect(
+    (
+      await setPostAsOwner(deps, {
+        ...input,
+        canPostInAnyHerd: true,
+        accessToken: 'owner-token',
+        dedicated: true,
+      })
+    ).status,
+  ).toBe(200)
+  await setPostAsOwner(deps, input)
+  expect(deps.rows[0]).toMatchObject({
+    can_post_in_any_herd: true,
+    can_post_as_owner: false,
+    can_update_owner_profile: false,
+    owner_herd_ids: [],
+    owner_publish_token_ciphertext: 'enc(owner-token)',
+  })
+  expect(deps.deviceLogouts).toEqual([])
+  await setPostAsOwner(deps, { ...input, canPostInAnyHerd: false })
+  expect(deps.rows[0]).toMatchObject({
+    can_post_in_any_herd: false,
+    owner_publish_token_ciphertext: null,
+  })
+  await setPostAsOwner(deps, { ...input, canPostInAnyHerd: true, accessToken: 'owner-token' })
+  await agentAction(deps, { ...input, action: 'revoke' })
+  expect(deps.rows[0]?.can_post_in_any_herd).toBe(false)
+})

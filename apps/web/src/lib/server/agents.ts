@@ -12,6 +12,7 @@ export interface AgentRow {
   created_at: string
   revoked_at: string | null
   /** Owner has allowed this agent to publish on the owner's profile as the owner. */
+  can_post_in_any_herd?: boolean
   owner_herd_ids?: string[]
   can_update_owner_profile?: boolean
   can_post_as_owner: boolean
@@ -47,6 +48,7 @@ export interface AgentDeps {
         | 'password_ciphertext'
         | 'can_post_as_owner'
         | 'owner_herd_ids'
+        | 'can_post_in_any_herd'
         | 'can_update_owner_profile'
         | 'owner_publish_token_ciphertext'
         | 'owner_publish_device_id'
@@ -86,6 +88,7 @@ export interface PublicAgent {
   runtimeLabel: string
   createdAt: string
   revokedAt: string | null
+  canPostInAnyHerd: boolean
   ownerHerdIds: string[]
   canUpdateOwnerProfile: boolean
   canPostAsOwner: boolean
@@ -102,6 +105,7 @@ export function toPublic(row: AgentRow): PublicAgent {
     createdAt: row.created_at,
     revokedAt: row.revoked_at,
     ownerHerdIds: row.owner_herd_ids ?? [],
+    canPostInAnyHerd: row.can_post_in_any_herd ?? false,
     canUpdateOwnerProfile: row.can_update_owner_profile ?? false,
     canPostAsOwner: row.can_post_as_owner,
     postAsOwnerUsesSession:
@@ -132,6 +136,7 @@ export async function createAgent(
     created_at: deps.now().toISOString(),
     revoked_at: null,
     owner_herd_ids: [],
+    can_post_in_any_herd: false,
     can_update_owner_profile: false,
     can_post_as_owner: false,
     owner_publish_token_ciphertext: null,
@@ -221,6 +226,7 @@ function clearedPublish(): Pick<
   AgentRow,
   | 'can_post_as_owner'
   | 'owner_herd_ids'
+  | 'can_post_in_any_herd'
   | 'can_update_owner_profile'
   | 'owner_publish_token_ciphertext'
   | 'owner_publish_device_id'
@@ -228,6 +234,7 @@ function clearedPublish(): Pick<
 > {
   return {
     owner_herd_ids: [],
+    can_post_in_any_herd: false,
     can_update_owner_profile: false,
     can_post_as_owner: false,
     owner_publish_token_ciphertext: null,
@@ -264,6 +271,7 @@ export async function setPostAsOwner(
     agentUserId: string
     enabled: boolean
     ownerHerdIds?: string[]
+    canPostInAnyHerd?: boolean
     canUpdateOwnerProfile?: boolean
     accessToken?: string
     deviceId?: string | null
@@ -276,15 +284,17 @@ export async function setPostAsOwner(
   if (row.revoked_at) return { status: 409, error: 'revoked' }
 
   const herdIds = input.ownerHerdIds ?? row.owner_herd_ids ?? []
+  const anyHerd = input.canPostInAnyHerd ?? row.can_post_in_any_herd ?? false
   const updateProfile = input.canUpdateOwnerProfile ?? row.can_update_owner_profile ?? false
   if (herdIds.length > 50 || herdIds.some((id) => !/^![^\s:]+:[^\s]+$/.test(id)))
     return { status: 400, error: 'invalid_input' }
   const permissions = {
     can_post_as_owner: input.enabled,
     owner_herd_ids: [...new Set(herdIds)],
+    can_post_in_any_herd: anyHerd,
     can_update_owner_profile: updateProfile,
   }
-  if (!input.enabled && !herdIds.length && !updateProfile) {
+  if (!input.enabled && !herdIds.length && !updateProfile && !anyHerd) {
     const previousRow = { ...row }
     const cleared = clearedPublish()
     await deps.update(row.matrix_user_id, cleared)

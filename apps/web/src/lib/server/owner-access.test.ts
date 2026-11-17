@@ -60,6 +60,8 @@ function fixture(patch: Partial<AgentRow> = {}, statePatch: Record<string, unkno
                 ? owner
                 : '@stranger:test',
         })
+      if (path.endsWith('/joined_rooms'))
+        return Response.json({ joined_rooms: [herd, profile, '!dm:test'] })
       if (path === `/_matrix/client/v3/rooms/${herd}/state`)
         return Response.json([
           ...Object.entries(state).map(([type, content]) => ({ type, state_key: '', content })),
@@ -149,6 +151,58 @@ describe('assistant owner access', () => {
       (await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }))
         .status,
     ).toBe(403)
+    expect(writes(f)).toEqual([])
+  })
+  it('allows any current or future joined herd without granting profile access', async () => {
+    const f = fixture({ can_post_in_any_herd: true, owner_herd_ids: [] })
+    expect(
+      (await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }))
+        .status,
+    ).toBe(200)
+    expect(await assistantAccess(f.deps, 'assistant-token')).toMatchObject({
+      status: 200,
+      result: {
+        herdPosts: { scope: 'any', includesFutureHerds: true },
+        herds: [{ roomId: herd, canPost: true }],
+        profilePosts: { granted: false },
+        profileUpdates: { granted: false },
+      },
+    })
+    expect(
+      (await publishAsOwner(f.deps, { agentToken: 'assistant-token', text: 'Profile' })).status,
+    ).toBe(403)
+    expect((await updateOwnerProfile(f.deps, 'assistant-token', { name: 'Changed' })).status).toBe(
+      403,
+    )
+    f.row.can_post_in_any_herd = false
+    expect(
+      (
+        await publishAsOwner(f.deps, {
+          agentToken: 'assistant-token',
+          herdId: herd,
+          text: 'Revoked',
+        })
+      ).status,
+    ).toBe(403)
+    expect(writes(f)).toHaveLength(1)
+  })
+  it.each([
+    [{ membership: 'leave' }, 'herd_unavailable'],
+    [{ 'm.room.create': { 'au.heard.chat': true } }, 'herd_unavailable'],
+    [{ 'm.room.encryption': { algorithm: 'm.megolm.v1.aes-sha2' } }, 'encrypted_herd'],
+    [{ 'm.room.power_levels': { events: { 'au.heard.post': 50 } } }, 'cannot_post'],
+    [
+      { 'au.heard.group.profile': { topic: '', contentTypes: ['text'], aiPosts: false } },
+      'herd_rules',
+    ],
+  ])('any-herd permission still enforces restrictions (%j)', async (state, reason) => {
+    const f = fixture(
+      { can_post_in_any_herd: true, owner_herd_ids: [] },
+      state as Record<string, unknown>,
+    )
+    expect(
+      await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }),
+    ).toEqual({ status: 403, error: reason })
     expect(writes(f)).toEqual([])
   })
   it('reports exact grants and live herd status without writes or owner credentials', async () => {

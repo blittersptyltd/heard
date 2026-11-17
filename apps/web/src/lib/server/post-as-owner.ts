@@ -101,7 +101,9 @@ export async function publishAsOwner(
   if (!row) return { status: 403, error: 'not_agent' }
   if (row.revoked_at) return { status: 403, error: 'revoked' }
   if (
-    !(input.herdId ? (row.owner_herd_ids ?? []).includes(input.herdId) : row.can_post_as_owner) ||
+    !(input.herdId
+      ? row.can_post_in_any_herd || (row.owner_herd_ids ?? []).includes(input.herdId)
+      : row.can_post_as_owner) ||
     !row.owner_publish_token_ciphertext
   )
     return { status: 403, error: 'grant_off' }
