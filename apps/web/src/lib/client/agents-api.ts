@@ -7,6 +7,8 @@ export interface AgentInfo {
   runtimeLabel: string
   createdAt: string
   revokedAt: string | null
+  ownerHerdIds?: string[]
+  canUpdateOwnerProfile?: boolean
   canPostAsOwner: boolean
   /** True when posting as the owner reuses this browser session. */
   postAsOwnerUsesSession: boolean
@@ -49,6 +51,22 @@ export const agentsApi = {
       `/api/agents/${encodeURIComponent(agentId)}`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  setPermissions: (
+    heard: HeardClient,
+    agentId: string,
+    body: {
+      canPostAsOwner: boolean
+      ownerHerdIds: string[]
+      canUpdateOwnerProfile: boolean
+      accessToken?: string
+      deviceId?: string | null
+      dedicated?: boolean
+    },
+  ) =>
+    call<{ agent: AgentInfo }>(heard, `/api/agents/${encodeURIComponent(agentId)}/permissions`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   setPostAsOwner: (
     heard: HeardClient,
     agentId: string,

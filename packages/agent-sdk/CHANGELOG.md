@@ -1,10 +1,16 @@
+# @heard/agent-sdk changelog
+
+## 0.3.20 (17 Nov 2026)
+
+- Adds `assistant_access`, a read-only view of owner grants, current credential readiness and allowed herd availability. No test post or owner token is needed.
+- `post_as_me` accepts a separately granted `herdId`; the server enforces live membership, posting rights, rules and mandatory attribution. Encrypted herds are refused.
+- Adds management-only `update_owner_profile` for separately authorised public name, photo and bio updates. Existing introduction media is retained; privacy/security and private bio edits are excluded.
+
 ## 0.3.19 (17 Nov 2026)
 
 - `heard-hermes run` now waits indefinitely with capped backoff when Hermes starts after the connector or the profile's Bot Chat is not yet available. Existing accounts, bindings, encryption keys and queued work are preserved; no re-pairing or gateway launch occurs.
 - Validates local bindings before waiting, distinguishes transient gateway failures from authentication/setup errors, and handles shutdown during startup without leaving the connector lock behind.
 - Documents Linux user-service ordering, unlimited restart recovery, clearing an existing systemd start limit and optional linger. Presence continues to use real Hermes control updates; a waiting process does not advertise Online.
-
-# @heard/agent-sdk changelog
 
 ## 0.3.18 (10 Nov 2026)
 

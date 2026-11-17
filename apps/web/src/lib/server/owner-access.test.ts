@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest'
+import { assistantAccess, updateOwnerProfile } from './owner-access'
+import { publishAsOwner, type PublishDeps } from './post-as-owner'
+import type { AgentRow } from './agents'
+const owner = '@brad:test',
+  agent = '@agent.brad.assistant:test',
+  herd = '!herd:test',
+  profile = '!public:test'
+function fixture(patch: Partial<AgentRow> = {}, statePatch: Record<string, unknown> = {}) {
+  const row: AgentRow = {
+    matrix_user_id: agent,
+    owner_user_id: owner,
+    display_name: 'Assistant',
+    runtime_label: 'Test',
+    password_ciphertext: 'secret',
+    created_at: '',
+    revoked_at: null,
+    can_post_as_owner: false,
+    owner_herd_ids: [herd],
+    can_update_owner_profile: false,
+    owner_publish_token_ciphertext: 'encrypted-owner-secret',
+    owner_publish_device_id: 'P',
+    owner_publish_dedicated: true,
+    ...patch,
+  }
+  const calls: { path: string; method: string; body: unknown; auth: string }[] = []
+  const state: Record<string, unknown> = {
+    'au.heard.group': { kind: 'shared' },
+    'm.room.create': {},
+    'm.room.name': { name: 'Gardening' },
+    'm.room.power_levels': { users_default: 0, events: { 'au.heard.post': 0 } },
+    'au.heard.group.profile': {
+      topic: '',
+      contentTypes: ['text', 'photos', 'links'],
+      aiPosts: true,
+    },
+    ...statePatch,
+  }
+  const deps: PublishDeps = {
+    homeserverUrl: 'http://hs.test',
+    get: async (id) => (id === agent ? row : null),
+    decrypt: () => 'owner-secret',
+    rulesAccepted: async () => true,
+    fetch: async (url, init) => {
+      const path = decodeURIComponent(new URL(String(url)).pathname),
+        method = init?.method ?? 'GET',
+        auth = new Headers(init?.headers).get('authorization') ?? ''
+      calls.push({
+        path,
+        method,
+        auth,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+      })
+      if (path.endsWith('/account/whoami'))
+        return Response.json({
+          user_id:
+            auth === 'Bearer assistant-token'
+              ? agent
+              : auth === 'Bearer owner-secret'
+                ? owner
+                : '@stranger:test',
+        })
+      if (path === `/_matrix/client/v3/rooms/${herd}/state`)
+        return Response.json([
+          ...Object.entries(state).map(([type, content]) => ({ type, state_key: '', content })),
+          {
+            type: 'm.room.member',
+            state_key: owner,
+            content: { membership: statePatch.membership ?? 'join' },
+          },
+        ])
+      if (path.endsWith('/account_data/au.heard.public_profile_room'))
+        return Response.json({ room_id: profile })
+      if (path.includes(`/rooms/${profile}/state/au.heard.group/`))
+        return Response.json({ kind: 'profile', audience: 'everyone' })
+      if (path.includes(`/rooms/${profile}/state/m.room.power_levels/`))
+        return Response.json({ users: { [owner]: 100 } })
+      if (path.endsWith('/m.room.encryption/')) return Response.json({}, { status: 404 })
+      if (path.includes('/send/')) return Response.json({ event_id: '$sent' })
+      if (method === 'PUT') return Response.json({})
+      return Response.json({}, { status: 404 })
+    },
+  }
+  return { deps, row, calls }
+}
+const writes = (f: ReturnType<typeof fixture>) => f.calls.filter((c) => c.method !== 'GET')
+describe('assistant owner access', () => {
+  it('publishes only into selected herds as the owner with mandatory attribution', async () => {
+    const f = fixture()
+    const out = await publishAsOwner(f.deps, {
+      agentToken: 'assistant-token',
+      herdId: herd,
+      text: 'Hello',
+      viaAgent: false,
+    })
+    expect(out.status).toBe(200)
+    expect(writes(f)[0]).toMatchObject({
+      auth: 'Bearer owner-secret',
+      body: { body: 'Hello', via: { agentUserId: agent } },
+    })
+    const before = writes(f).length
+    expect(
+      (
+        await publishAsOwner(f.deps, {
+          agentToken: 'assistant-token',
+          herdId: '!other:test',
+          text: 'Hello',
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (await publishAsOwner(f.deps, { agentToken: 'assistant-token', text: 'Profile not granted' }))
+        .status,
+    ).toBe(403)
+    expect(writes(f)).toHaveLength(before)
+  })
+  it.each([
+    [{ 'm.room.encryption': { algorithm: 'm.megolm.v1.aes-sha2' } }, 'encrypted_herd'],
+    [{ 'm.room.create': { 'au.heard.chat': true } }, 'herd_unavailable'],
+    [{ membership: 'leave' }, 'herd_unavailable'],
+    [{ 'au.heard.group': { kind: 'shared', archived: true } }, 'herd_unavailable'],
+    [{ 'au.heard.group': { kind: 'profile' } }, 'herd_unavailable'],
+    [{ 'm.room.power_levels': { events: { 'au.heard.post': 50 } } }, 'cannot_post'],
+    [
+      { 'au.heard.group.profile': { topic: '', contentTypes: ['text'], aiPosts: false } },
+      'herd_rules',
+    ],
+    [
+      { 'au.heard.group.profile': { topic: '', contentTypes: ['photos'], aiPosts: true } },
+      'herd_rules',
+    ],
+    [{ 'au.heard.group.profile': { broken: true } }, 'herd_rules'],
+  ])('refuses a disallowed herd before uploading or sending (%j)', async (state, reason) => {
+    const f = fixture({}, state as Record<string, unknown>)
+    expect(
+      await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }),
+    ).toEqual({ status: 403, error: reason })
+    expect(writes(f)).toEqual([])
+  })
+  it('rechecks rule acceptance and revocation on each request', async () => {
+    const f = fixture()
+    f.deps.rulesAccepted = async () => false
+    expect(
+      await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }),
+    ).toEqual({ status: 403, error: 'rules_not_accepted' })
+    f.row.revoked_at = 'now'
+    expect((await assistantAccess(f.deps, 'assistant-token')).status).toBe(403)
+    expect(
+      (await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }))
+        .status,
+    ).toBe(403)
+    expect(writes(f)).toEqual([])
+  })
+  it('reports exact grants and live herd status without writes or owner credentials', async () => {
+    const f = fixture({ can_update_owner_profile: true })
+    const out = await assistantAccess(f.deps, 'assistant-token')
+    expect(out).toMatchObject({
+      status: 200,
+      result: {
+        profilePosts: { granted: false },
+        profileUpdates: { granted: true },
+        herds: [{ roomId: herd, name: 'Gardening', canPost: true }],
+      },
+    })
+    expect(JSON.stringify(out)).not.toMatch(
+      /owner-secret|encrypted-owner|password_ciphertext|accessToken/,
+    )
+    expect(writes(f)).toEqual([])
+    expect((await assistantAccess(f.deps, 'other-account')).status).toBe(403)
+  })
+  it('does not let posting permissions edit the owner profile', async () => {
+    const f = fixture({ can_post_as_owner: true })
+    expect(await updateOwnerProfile(f.deps, 'assistant-token', { name: 'New' })).toEqual({
+      status: 403,
+      error: 'grant_off',
+    })
+    expect(writes(f)).toEqual([])
+  })
+  it('updates only requested owner details under the separate grant', async () => {
+    const f = fixture({ can_update_owner_profile: true })
+    const out = await updateOwnerProfile(f.deps, 'assistant-token', {
+      name: 'New name',
+      publicBio: 'Public bio',
+    })
+    expect(out).toMatchObject({ status: 200, result: { applied: ['name', 'publicBio'] } })
+    expect(writes(f).every((c) => c.auth === 'Bearer owner-secret')).toBe(true)
+    expect(writes(f).some((c) => c.path.includes(`/profile/${owner}/displayname`))).toBe(true)
+    expect(writes(f).some((c) => c.path.includes('/send/au.heard.post/'))).toBe(false)
+  })
+  it('rejects privacy/security fields and empty updates without mutation', async () => {
+    const f = fixture({ can_update_owner_profile: true })
+    expect((await updateOwnerProfile(f.deps, 'assistant-token', {})).status).toBe(400)
+    expect(
+      (await updateOwnerProfile(f.deps, 'assistant-token', { name: 'New', public: true } as never))
+        .status,
+    ).toBe(400)
+    expect(writes(f)).toEqual([])
+  })
+  it('reports partial profile failure and never claims complete success', async () => {
+    const f = fixture({ can_update_owner_profile: true }),
+      original = f.deps.fetch
+    f.deps.fetch = async (url, init) =>
+      String(url).includes('/state/m.room.name/')
+        ? Response.json({}, { status: 500 })
+        : original(url, init)
+    expect(
+      await updateOwnerProfile(f.deps, 'assistant-token', { name: 'New', publicBio: 'Later' }),
+    ).toMatchObject({ status: 502, error: 'profile_update_incomplete', applied: ['name'] })
+    expect(writes(f).some((c) => c.path.includes('profile_details'))).toBe(false)
+  })
+})
+
+it('preserves the existing introduction when changing the public bio', async () => {
+  const f = fixture({ can_update_owner_profile: true }),
+    original = f.deps.fetch
+  const intro = {
+    url: 'mxc://test/intro',
+    info: { mimetype: 'video/mp4', size: 100, duration: 5000, w: 200, h: 200 },
+  }
+  f.deps.fetch = async (url, init) => {
+    const path = decodeURIComponent(new URL(String(url)).pathname)
+    if (path.endsWith('/state/au.heard.profile_details_pointer/') && !init?.method)
+      return Response.json({ event_id: '$previous' })
+    if (path.endsWith('/event/$previous'))
+      return Response.json({
+        type: 'au.heard.profile_details',
+        sender: owner,
+        content: { version: 1, bio: 'Old', intro },
+      })
+    return original(url, init)
+  }
+  expect((await updateOwnerProfile(f.deps, 'assistant-token', { publicBio: 'New' })).status).toBe(
+    200,
+  )
+  expect(
+    writes(f).find((c) => c.path.includes('/send/au.heard.profile_details/'))?.body,
+  ).toMatchObject({ bio: 'New', intro })
+})
+
+it('updates the owner photo under its separate grant and rejects invalid image data', async () => {
+  const f = fixture({ can_update_owner_profile: true }),
+    original = f.deps.fetch
+  f.deps.fetch = async (url, init) =>
+    String(url).includes('/upload')
+      ? Response.json({ content_uri: 'mxc://test/avatar' })
+      : original(url, init)
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII='
+  expect(
+    (
+      await updateOwnerProfile(f.deps, 'assistant-token', {
+        avatar: { base64: png, mimetype: 'image/png' },
+      })
+    ).status,
+  ).toBe(200)
+  expect(writes(f).find((c) => c.path.endsWith('/avatar_url'))).toMatchObject({
+    auth: 'Bearer owner-secret',
+    body: { avatar_url: 'mxc://test/avatar' },
+  })
+  const before = writes(f).length
+  expect(
+    (
+      await updateOwnerProfile(f.deps, 'assistant-token', {
+        avatar: { base64: 'bm90IGFuIGltYWdl', mimetype: 'image/png' },
+      })
+    ).status,
+  ).toBe(400)
+  expect(writes(f)).toHaveLength(before)
+})
+it('never sends profile details into an encrypted room or uses expired owner credentials', async () => {
+  const f = fixture({ can_update_owner_profile: true }),
+    original = f.deps.fetch
+  f.deps.fetch = async (url, init) =>
+    String(url).endsWith('/m.room.encryption/')
+      ? Response.json({ algorithm: 'm.megolm.v1.aes-sha2' })
+      : original(url, init)
+  expect(
+    (await updateOwnerProfile(f.deps, 'assistant-token', { publicBio: 'Secret' })).status,
+  ).toBe(403)
+  f.deps.fetch = async (url, init) =>
+    String(url).endsWith('/whoami') &&
+    new Headers(init?.headers).get('authorization') === 'Bearer owner-secret'
+      ? Response.json({}, { status: 401 })
+      : original(url, init)
+  expect(await updateOwnerProfile(f.deps, 'assistant-token', { name: 'No' })).toMatchObject({
+    status: 403,
+    error: 'publish_unavailable',
+  })
+  expect(writes(f)).toEqual([])
+})

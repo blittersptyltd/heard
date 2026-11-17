@@ -858,9 +858,10 @@ export class HeardAgent {
 
   /**
    * Publishes on the owner's profile as the owner. Requires the owner grant
-   * "Post on my profile as me". Groups still use `post`, which sends as this agent.
+   * "Post on my profile as me", or a selected herd grant when herdId is supplied.
    */
   async postAsOwner(input: {
+    herdId?: string
     text: string
     images?: PostAsMeImage[]
     audience?: 'connections' | 'everyone'
@@ -874,6 +875,7 @@ export class HeardAgent {
       appUrl: input.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
       agentToken: this.options.accessToken,
       text: input.text,
+      ...(input.herdId ? { herdId: input.herdId } : {}),
       ...(input.images ? { images: input.images } : {}),
       ...(input.audience ? { audience: input.audience } : {}),
       viaAgent: input.viaAgent !== false,

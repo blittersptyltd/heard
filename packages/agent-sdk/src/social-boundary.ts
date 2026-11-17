@@ -11,6 +11,7 @@ export type McpAccess = 'social' | 'management' | 'publisher'
 
 // Deliberate allowlist: newly added tools cannot silently acquire mutation rights in routines.
 const SOCIAL_TOOLS = new Set([
+  'assistant_access',
   'runtime_status',
   'claim_grokbot_task',
   'complete_grokbot_task',
@@ -70,6 +71,7 @@ const READ_ONLY_SETTINGS: Record<string, string> = {
 const PUBLISHER_TOOLS = new Set([
   'post_to_profile',
   'publishing_policy',
+  'assistant_access',
   'runtime_status',
   'whoami',
   'list_rooms',

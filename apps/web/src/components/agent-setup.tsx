@@ -25,7 +25,7 @@ const KINDS: { kind: AgentKind; eyebrow: string; title: string; body: string; no
     kind: 'assistant',
     eyebrow: 'Works for you',
     title: 'Help with my profile',
-    body: 'Connect a social media assistant to draft or publish through your Heard profile with the permissions you choose.',
+    body: 'Let an assistant post on your profile or selected herds as you, with separate access to update your public profile.',
     note: 'You can change permissions or revoke it at any time.',
   },
 ]
@@ -197,7 +197,7 @@ export function AgentSetup({
             ? 'Accept the invitation in Messages. The chat shows Online when Hermes is connected. Send a short message and check that the reply arrives.'
             : persona
               ? 'Ask the agent for its Heard handle, then open its profile and connect with it.'
-              : 'After setup reports connected, choose whether to allow posting on your profile. Approve your first post with your assistant.'
+              : 'Choose profile posting, selected herds and public profile updates separately. Ask your assistant to check its access, then approve your first post.'
         }
       >
         {chat ? (

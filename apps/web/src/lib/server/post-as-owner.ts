@@ -1,6 +1,7 @@
 import 'server-only'
 import { randomBytes } from 'node:crypto'
 import type { AgentRow } from './agents'
+import { checkOwnerHerd } from './owner-herds'
 
 /** Same bar as POST_POWER_LEVEL in @heard/core. The owner is 100. */
 const POST_POWER = 50
@@ -16,6 +17,7 @@ export interface PublishDeps {
   homeserverUrl: string
   fetch: typeof fetch
   get(matrixUserId: string): Promise<AgentRow | null>
+  rulesAccepted?(roomId: string, ownerId: string): Promise<boolean>
   decrypt(stored: string): string
 }
 
@@ -31,6 +33,7 @@ export interface PublishImageInput {
 
 export interface PublishInput {
   agentToken: string
+  herdId?: string
   text: string
   images?: PublishImageInput[]
   audience?: 'connections' | 'everyone'
@@ -57,7 +60,16 @@ export type PublishOutcome =
   | { status: 400; error: 'invalid_input' }
   | {
       status: 403
-      error: 'not_agent' | 'revoked' | 'grant_off' | 'publish_unavailable' | 'cannot_post'
+      error:
+        | 'not_agent'
+        | 'revoked'
+        | 'grant_off'
+        | 'publish_unavailable'
+        | 'cannot_post'
+        | 'herd_unavailable'
+        | 'encrypted_herd'
+        | 'herd_rules'
+        | 'rules_not_accepted'
     }
   | { status: 404; error: 'no_profile_room' }
   | { status: 502; error: 'homeserver_error' }
@@ -88,7 +100,10 @@ export async function publishAsOwner(
   const row = await deps.get(agentUserId)
   if (!row) return { status: 403, error: 'not_agent' }
   if (row.revoked_at) return { status: 403, error: 'revoked' }
-  if (!row.can_post_as_owner || !row.owner_publish_token_ciphertext)
+  if (
+    !(input.herdId ? (row.owner_herd_ids ?? []).includes(input.herdId) : row.can_post_as_owner) ||
+    !row.owner_publish_token_ciphertext
+  )
     return { status: 403, error: 'grant_off' }
 
   let ownerToken: string
@@ -100,7 +115,14 @@ export async function publishAsOwner(
   const ownerUserId = await whoami(deps, ownerToken)
   if (ownerUserId !== row.owner_user_id) return { status: 403, error: 'publish_unavailable' }
 
-  const roomId = await resolveProfileRoom(deps, ownerToken, ownerUserId, audience)
+  if (input.herdId) {
+    const herd = await checkOwnerHerd(deps, ownerToken, ownerUserId, input.herdId, {
+      body: text,
+      images,
+    })
+    if (herd.reason) return { status: 403, error: herd.reason }
+  }
+  const roomId = input.herdId ?? (await resolveProfileRoom(deps, ownerToken, ownerUserId, audience))
   if (!roomId) return { status: 404, error: 'no_profile_room' }
 
   const prepared = prepareImages(images, ownerUserId)
@@ -125,7 +147,7 @@ export async function publishAsOwner(
   }
 
   const via =
-    input.viaAgent === false
+    !input.herdId && input.viaAgent === false
       ? undefined
       : {
           agentUserId: row.matrix_user_id,
@@ -159,14 +181,14 @@ function cleanName(name: string): string {
   return out.trim().slice(0, 64)
 }
 
-async function whoami(deps: PublishDeps, token: string): Promise<string | null> {
+export async function whoami(deps: PublishDeps, token: string): Promise<string | null> {
   const res = await matrix(deps, token, '/_matrix/client/v3/account/whoami')
   if (!res?.ok) return null
   const json = (await res.json().catch(() => null)) as { user_id?: string } | null
   return typeof json?.user_id === 'string' ? json.user_id : null
 }
 
-async function resolveProfileRoom(
+export async function resolveProfileRoom(
   deps: PublishDeps,
   token: string,
   ownerUserId: string,
@@ -223,7 +245,7 @@ async function aliasRoom(deps: PublishDeps, token: string, alias: string): Promi
   return typeof json?.room_id === 'string' ? json.room_id : null
 }
 
-async function joinedRooms(deps: PublishDeps, token: string): Promise<string[]> {
+export async function joinedRooms(deps: PublishDeps, token: string): Promise<string[]> {
   const res = await matrix(deps, token, '/_matrix/client/v3/joined_rooms')
   if (!res?.ok) return []
   const json = (await res.json().catch(() => null)) as { joined_rooms?: unknown } | null
@@ -271,7 +293,7 @@ type Prepared =
   | { kind: 'mxc'; attachment: Attachment }
   | { kind: 'bytes'; bytes: Buffer; mimetype: string; width?: number; height?: number }
 
-function prepareImages(
+export function prepareImages(
   images: PublishImageInput[],
   ownerUserId: string,
 ): { ok: true; images: Prepared[] } | { ok: false } {
@@ -395,7 +417,7 @@ function pngSize(bytes: Uint8Array): { w: number; h: number } | null {
   return w > 0 && h > 0 ? { w, h } : null
 }
 
-async function uploadMedia(
+export async function uploadMedia(
   deps: PublishDeps,
   token: string,
   bytes: Buffer,
@@ -439,7 +461,7 @@ async function sendPost(
   return typeof json?.event_id === 'string' ? json.event_id : null
 }
 
-function matrix(
+export function matrix(
   deps: PublishDeps,
   token: string,
   path: string,
@@ -448,5 +470,7 @@ function matrix(
   const headers = new Headers(init.headers)
   headers.set('authorization', `Bearer ${token}`)
   const base = deps.homeserverUrl.replace(/\/+$/, '')
-  return deps.fetch(`${base}${path}`, { ...init, headers }).catch(() => null)
+  return deps
+    .fetch(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(15_000) })
+    .catch(() => null)
 }

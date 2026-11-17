@@ -114,3 +114,4 @@ export {
   type PublishingPolicy,
 } from './publishing.js'
 export { secureStorage } from './storage-permissions.js'
+export { assistantAccess, updateOwnerProfile } from './owner-access.js'

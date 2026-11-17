@@ -11,6 +11,7 @@ export interface PostAsMeInput {
   appUrl: string
   /** Agent access token from Settings → Agents. */
   agentToken: string
+  herdId?: string
   text: string
   images?: PostAsMeImage[]
   audience?: 'connections' | 'everyone'
@@ -59,6 +60,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
     },
     body: JSON.stringify({
       text,
+      ...(input.herdId ? { herdId: input.herdId } : {}),
       images: wire,
       audience,
       viaAgent: input.viaAgent !== false,
@@ -77,7 +79,10 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   }
 }
 
-async function toWireImage(image: PostAsMeImage, fetchImpl: typeof fetch): Promise<WireImage> {
+export async function toWireImage(
+  image: PostAsMeImage,
+  fetchImpl: typeof fetch,
+): Promise<WireImage> {
   const mxc = image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
   const locals = [image.data, image.path, image.base64].filter((v) => v != null && v !== '')
   const http = httpImageUrl(image.url)
@@ -107,6 +112,15 @@ async function toWireImage(image: PostAsMeImage, fetchImpl: typeof fetch): Promi
 
 function failureMessage(error: string | undefined, status: number): string {
   switch (error) {
+    case 'encrypted_herd':
+      return 'heard: encrypted herds are not supported for posting as the owner'
+    case 'herd_rules':
+      return 'heard: this herd does not allow this AI-assisted post'
+    case 'rules_not_accepted':
+      return 'heard: the owner must accept the current herd rules first'
+    case 'herd_unavailable':
+      return 'heard: the owner is not a member of an available herd'
+
     case 'grant_off':
       return 'heard: this agent cannot post as the owner. Turn it on in Settings → Agents.'
     case 'revoked':

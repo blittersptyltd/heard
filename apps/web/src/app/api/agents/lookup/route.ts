@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { realAgentDeps } from '@/lib/server/agent-deps'
-import { toPublic } from '@/lib/server/agents'
 
 /**
  * Public by design: anyone can ask whether a Matrix user is a heard agent and who manages it.
@@ -19,7 +18,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       (r): r is NonNullable<typeof r> => r !== null,
     )
     return NextResponse.json(
-      { agents: rows.map((r) => ({ ...toPublic(r), revokedAt: r.revoked_at })) },
+      {
+        agents: rows.map((r) => ({
+          userId: r.matrix_user_id,
+          ownerUserId: r.owner_user_id,
+          displayName: r.display_name,
+          runtimeLabel: r.runtime_label,
+          revokedAt: r.revoked_at,
+        })),
+      },
       { headers: { 'cache-control': 'public, max-age=60' } },
     )
   } catch (error) {

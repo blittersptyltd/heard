@@ -259,3 +259,71 @@ describe('agents', () => {
     expect(row.revoked_at).not.toBeNull()
   })
 })
+
+it('keeps herd and profile grants independent and clears them when the agent is revoked', async () => {
+  const deps = fakeDeps()
+  const created = await createAgent(deps, {
+    ownerUserId: '@brad:localhost',
+    slug: 'helper',
+    displayName: 'Helper',
+    runtimeLabel: '',
+  })
+  if (created.status !== 201) throw new Error('fixture')
+  const input = { actorUserId: '@brad:localhost', agentUserId: created.agent.userId }
+  expect(
+    (
+      await setPostAsOwner(deps, {
+        ...input,
+        enabled: false,
+        ownerHerdIds: ['!herd:localhost'],
+        canUpdateOwnerProfile: true,
+        accessToken: 'owner-token',
+        dedicated: true,
+      })
+    ).status,
+  ).toBe(200)
+  expect(deps.rows[0]).toMatchObject({
+    can_post_as_owner: false,
+    owner_herd_ids: ['!herd:localhost'],
+    can_update_owner_profile: true,
+  })
+  await setPostAsOwner(deps, { ...input, enabled: true })
+  await setPostAsOwner(deps, { ...input, enabled: false })
+  expect(deps.deviceLogouts).toEqual([])
+  expect(deps.rows[0]?.owner_publish_token_ciphertext).toBe('enc(owner-token)')
+  expect(
+    (await setPostAsOwner(deps, { ...input, actorUserId: '@mallory:localhost', enabled: true }))
+      .status,
+  ).toBe(403)
+  await agentAction(deps, { ...input, action: 'revoke' })
+  expect(deps.rows[0]).toMatchObject({
+    owner_herd_ids: [],
+    can_update_owner_profile: false,
+    owner_publish_token_ciphertext: null,
+  })
+})
+
+it('does not invalidate existing delegated credentials if saving new permissions fails', async () => {
+  const deps = fakeDeps()
+  const created = await createAgent(deps, {
+    ownerUserId: '@brad:localhost',
+    slug: 'helper',
+    displayName: 'Helper',
+    runtimeLabel: '',
+  })
+  if (created.status !== 201) throw new Error('fixture')
+  const input = { actorUserId: '@brad:localhost', agentUserId: created.agent.userId }
+  await setPostAsOwner(deps, {
+    ...input,
+    enabled: true,
+    accessToken: 'owner-token',
+    dedicated: true,
+  })
+  deps.update = async () => {
+    throw new Error('database unavailable')
+  }
+  await expect(setPostAsOwner(deps, { ...input, enabled: false })).rejects.toThrow(
+    'database unavailable',
+  )
+  expect(deps.deviceLogouts).toEqual([])
+})

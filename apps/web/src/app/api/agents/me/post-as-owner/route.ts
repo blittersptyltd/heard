@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
-import { serverEnv } from '@/lib/server/env'
-import { realAgentDeps } from '@/lib/server/agent-deps'
-import { publishAsOwner, type PublishDeps } from '@/lib/server/post-as-owner'
+import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
+import { publishAsOwner } from '@/lib/server/post-as-owner'
 
 const IMAGE = z.object({
   base64: z.string().min(1).max(34_000_000).optional(),
@@ -20,6 +19,11 @@ const IMAGE = z.object({
 })
 
 const BODY = z.object({
+  herdId: z
+    .string()
+    .max(255)
+    .regex(/^![^\s:]+:[^\s]+$/)
+    .optional(),
   text: z.string().trim().max(25_000).default(''),
   images: z.array(IMAGE).max(6).default([]),
   audience: z.enum(['connections', 'everyone']).default('connections'),
@@ -29,17 +33,6 @@ const BODY = z.object({
 function bearer(req: NextRequest): string {
   const auth = req.headers.get('authorization') ?? ''
   return auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-}
-
-function publishDeps(): PublishDeps {
-  const env = serverEnv()
-  const agents = realAgentDeps()
-  return {
-    homeserverUrl: env.HOMESERVER_URL,
-    fetch,
-    get: (id) => agents.get(id),
-    decrypt: (stored) => agents.decrypt(stored),
-  }
 }
 
 /**
@@ -52,7 +45,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const parsed = BODY.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
-    const out = await publishAsOwner(publishDeps(), { agentToken: token, ...parsed.data })
+    const out = await publishAsOwner(ownerAccessDeps(), { agentToken: token, ...parsed.data })
     if (out.status === 200) return NextResponse.json(out.result)
     return NextResponse.json({ error: out.error }, { status: out.status })
   } catch (error) {

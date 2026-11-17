@@ -1,0 +1,44 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { AssistantPermissions } from './assistant-permissions'
+const meta = {
+  title: 'Heard/Assistant permissions',
+  component: AssistantPermissions,
+  decorators: [
+    (Story) => (
+      <div className="mx-auto max-w-5xl p-4">
+        <h1 className="mb-5 text-2xl font-semibold">Assistant permissions</h1>
+        <h2 className="font-medium">Personal Branding Expert</h2>
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    value: { canPostAsOwner: false, ownerHerdIds: [], canUpdateOwnerProfile: false },
+    herds: [
+      { id: '!gardening:test', name: 'Gardening' },
+      { id: '!community:test', name: 'Local community and neighbourhood events' },
+      { id: '!private:test', name: 'Private family herd', unavailable: 'Encrypted herd' },
+    ],
+    onSave: async (): Promise<void> => undefined,
+  },
+} satisfies Meta<typeof AssistantPermissions>
+export default meta
+type Story = StoryObj<typeof meta>
+export const Default: Story = {}
+export const Empty: Story = { args: { herds: [] } }
+export const Granted: Story = {
+  args: {
+    value: { canPostAsOwner: true, ownerHerdIds: ['!gardening:test'], canUpdateOwnerProfile: true },
+    usesSession: true,
+  },
+}
+export const Saving: Story = { args: { onSave: () => new Promise(() => {}) } }
+export const Error: Story = {
+  args: {
+    onSave: async () => {
+      throw new globalThis.Error(
+        'Open the herd and accept its latest rules before granting access.',
+      )
+    },
+  },
+}

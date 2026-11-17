@@ -12,6 +12,8 @@ export interface AgentRow {
   created_at: string
   revoked_at: string | null
   /** Owner has allowed this agent to publish on the owner's profile as the owner. */
+  owner_herd_ids?: string[]
+  can_update_owner_profile?: boolean
   can_post_as_owner: boolean
   /** Owner Matrix access token, AES-GCM, same shape as password_ciphertext. */
   owner_publish_token_ciphertext: string | null
@@ -44,6 +46,8 @@ export interface AgentDeps {
         | 'revoked_at'
         | 'password_ciphertext'
         | 'can_post_as_owner'
+        | 'owner_herd_ids'
+        | 'can_update_owner_profile'
         | 'owner_publish_token_ciphertext'
         | 'owner_publish_device_id'
         | 'owner_publish_dedicated'
@@ -82,6 +86,8 @@ export interface PublicAgent {
   runtimeLabel: string
   createdAt: string
   revokedAt: string | null
+  ownerHerdIds: string[]
+  canUpdateOwnerProfile: boolean
   canPostAsOwner: boolean
   /** True when the grant is on and the stored token is the owner's current session. */
   postAsOwnerUsesSession: boolean
@@ -95,8 +101,11 @@ export function toPublic(row: AgentRow): PublicAgent {
     runtimeLabel: row.runtime_label,
     createdAt: row.created_at,
     revokedAt: row.revoked_at,
+    ownerHerdIds: row.owner_herd_ids ?? [],
+    canUpdateOwnerProfile: row.can_update_owner_profile ?? false,
     canPostAsOwner: row.can_post_as_owner,
-    postAsOwnerUsesSession: row.can_post_as_owner && !row.owner_publish_dedicated,
+    postAsOwnerUsesSession:
+      Boolean(row.owner_publish_token_ciphertext) && !row.owner_publish_dedicated,
   }
 }
 
@@ -122,6 +131,8 @@ export async function createAgent(
     password_ciphertext: deps.encrypt(password),
     created_at: deps.now().toISOString(),
     revoked_at: null,
+    owner_herd_ids: [],
+    can_update_owner_profile: false,
     can_post_as_owner: false,
     owner_publish_token_ciphertext: null,
     owner_publish_device_id: null,
@@ -209,11 +220,15 @@ export async function agentAction(
 function clearedPublish(): Pick<
   AgentRow,
   | 'can_post_as_owner'
+  | 'owner_herd_ids'
+  | 'can_update_owner_profile'
   | 'owner_publish_token_ciphertext'
   | 'owner_publish_device_id'
   | 'owner_publish_dedicated'
 > {
   return {
+    owner_herd_ids: [],
+    can_update_owner_profile: false,
     can_post_as_owner: false,
     owner_publish_token_ciphertext: null,
     owner_publish_device_id: null,
@@ -248,6 +263,8 @@ export async function setPostAsOwner(
     actorUserId: string
     agentUserId: string
     enabled: boolean
+    ownerHerdIds?: string[]
+    canUpdateOwnerProfile?: boolean
     accessToken?: string
     deviceId?: string | null
     dedicated?: boolean
@@ -258,16 +275,31 @@ export async function setPostAsOwner(
   if (row.owner_user_id !== input.actorUserId) return { status: 403, error: 'not_owner' }
   if (row.revoked_at) return { status: 409, error: 'revoked' }
 
-  if (!input.enabled) {
-    await logoutPublishToken(deps, row)
+  const herdIds = input.ownerHerdIds ?? row.owner_herd_ids ?? []
+  const updateProfile = input.canUpdateOwnerProfile ?? row.can_update_owner_profile ?? false
+  if (herdIds.length > 50 || herdIds.some((id) => !/^![^\s:]+:[^\s]+$/.test(id)))
+    return { status: 400, error: 'invalid_input' }
+  const permissions = {
+    can_post_as_owner: input.enabled,
+    owner_herd_ids: [...new Set(herdIds)],
+    can_update_owner_profile: updateProfile,
+  }
+  if (!input.enabled && !herdIds.length && !updateProfile) {
+    const previousRow = { ...row }
     const cleared = clearedPublish()
     await deps.update(row.matrix_user_id, cleared)
+    await logoutPublishToken(deps, previousRow)
     return { status: 200, agent: toPublic({ ...row, ...cleared }) }
   }
 
-  const accessToken = input.accessToken?.trim() ?? ''
+  const accessToken =
+    input.accessToken?.trim() ||
+    (row.owner_publish_token_ciphertext
+      ? safeDecrypt(deps, row.owner_publish_token_ciphertext)
+      : '') ||
+    ''
   if (!accessToken || accessToken.length > 4096) return { status: 400, error: 'invalid_input' }
-  const deviceId = input.deviceId?.trim() || null
+  const deviceId = input.accessToken ? input.deviceId?.trim() || null : row.owner_publish_device_id
   if (deviceId && deviceId.length > 256) return { status: 400, error: 'invalid_input' }
   const who = await deps.whoami(accessToken)
   if (who !== input.actorUserId) return { status: 400, error: 'invalid_token' }
@@ -275,17 +307,19 @@ export async function setPostAsOwner(
   const previous = row.owner_publish_token_ciphertext
     ? safeDecrypt(deps, row.owner_publish_token_ciphertext)
     : null
-  if (row.owner_publish_dedicated && previous && previous !== accessToken) {
-    await deps.logout(previous).catch(() => undefined)
-  }
+  const previousDedicated = row.owner_publish_dedicated
 
   const patch = {
-    can_post_as_owner: true,
+    ...permissions,
     owner_publish_token_ciphertext: deps.encrypt(accessToken),
     owner_publish_device_id: deviceId,
-    owner_publish_dedicated: input.dedicated === true,
+    owner_publish_dedicated: input.accessToken
+      ? input.dedicated === true
+      : row.owner_publish_dedicated,
   }
   await deps.update(row.matrix_user_id, patch)
+  if (previousDedicated && previous && previous !== accessToken)
+    await deps.logout(previous).catch(() => undefined)
   return { status: 200, agent: toPublic({ ...row, ...patch }) }
 }
 

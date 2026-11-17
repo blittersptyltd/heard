@@ -1,9 +1,14 @@
 'use client'
 
 import Link from 'next/link'
+import { groups, herdProfile } from '@heard/core'
+import {
+  AssistantPermissions,
+  type AssistantPermissionsValue,
+} from '@/components/assistant-permissions'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState, type FormEvent } from 'react'
-import { useHeard } from '@/lib/client/use-heard'
+import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { mintPublishCredential } from '@/lib/client/publish-device'
 import { Field, FormError, PrimaryButton } from '@/components/auth-form'
@@ -11,6 +16,7 @@ import { AGENT_SDK_INSTALL, AGENT_SDK_MIN_NODE } from '@/lib/agent-sdk-release'
 
 export default function AgentsPage() {
   const { heard } = useHeard()
+  useRoomsVersion(heard)
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
   const [slug, setSlug] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -57,44 +63,43 @@ export default function AgentsPage() {
     }
   }
 
-  async function setPosting(agent: AgentInfo, enabled: boolean): Promise<void> {
-    if (!heard) return
-    setBusy(agent.userId)
-    setError(null)
+  async function savePermissions(
+    agent: AgentInfo,
+    permissions: AssistantPermissionsValue,
+  ): Promise<void> {
+    if (!heard) throw new Error('Connect to Heard before saving permissions.')
     let dedicatedToken: string | null = null
     try {
-      if (!enabled) {
-        const out = await agentsApi.setPostAsOwner(heard, agent.userId, { enabled: false })
-        setAgents((a) => (a ?? []).map((x) => (x.userId === agent.userId ? out.agent : x)))
-        return
-      }
-      const cred = await mintPublishCredential(heard.session, agent.displayName)
-      if (cred.dedicated) dedicatedToken = cred.accessToken
-      const out = await agentsApi.setPostAsOwner(heard, agent.userId, {
-        enabled: true,
-        accessToken: cred.accessToken,
-        deviceId: cred.deviceId,
-        dedicated: cred.dedicated,
+      const enabled =
+        permissions.canPostAsOwner ||
+        permissions.canUpdateOwnerProfile ||
+        permissions.ownerHerdIds.length > 0
+      const credential = enabled
+        ? await mintPublishCredential(heard.session, agent.displayName)
+        : undefined
+      if (credential?.dedicated) dedicatedToken = credential.accessToken
+      const out = await agentsApi.setPermissions(heard, agent.userId, {
+        ...permissions,
+        ...credential,
       })
       setAgents((a) => (a ?? []).map((x) => (x.userId === agent.userId ? out.agent : x)))
       dedicatedToken = null
     } catch (err) {
-      if (dedicatedToken) {
-        await fetch(`${heard.session.homeserverUrl.replace(/\/+$/, '')}/_matrix/client/v3/logout`, {
+      if (dedicatedToken)
+        await fetch(`${heard.session.homeserverUrl}/_matrix/client/v3/logout`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${dedicatedToken}` },
         }).catch(() => undefined)
-      }
       const code = err instanceof Error ? err.message : ''
-      setError(
-        code === 'invalid_token'
-          ? 'Could not use this sign-in for posting. Try again.'
-          : code === 'revoked'
-            ? 'This agent has been revoked.'
-            : 'That did not work. Try again.',
-      )
-    } finally {
-      setBusy(null)
+      const messages: Record<string, string> = {
+        rules_not_accepted: 'Open the herd and accept its latest rules before granting access.',
+        herd_rules: 'A selected herd does not allow AI-assisted posts.',
+        encrypted_herd: 'Encrypted herds are not supported for posting as you yet.',
+        herd_unavailable: 'A selected herd is no longer available. Refresh and try again.',
+        cannot_post: 'You do not currently have posting permission in a selected herd.',
+        invalid_token: 'Sign in again, then save permissions.',
+      }
+      throw new Error(messages[code] ?? 'Could not save permissions. Please try again.')
     }
   }
 
@@ -200,28 +205,28 @@ export default function AgentsPage() {
               ) : null}
               {!a.revokedAt ? (
                 <div className="mt-2">
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      data-testid="post-as-owner"
-                      className="mt-1"
-                      checked={a.canPostAsOwner}
-                      disabled={busy !== null}
-                      onChange={(e) => void setPosting(a, e.target.checked)}
-                    />
-                    <span>
-                      <span className="font-medium">Post on my profile as me</span>
-                      <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
-                        The agent can publish on your profile feed as you. Those posts can show a
-                        small via note with this agent’s name.
-                      </span>
-                      {a.postAsOwnerUsesSession ? (
-                        <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
-                          This is using your current sign-in. Turn it on again after you sign out.
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
+                  <AssistantPermissions
+                    value={{
+                      canPostAsOwner: a.canPostAsOwner,
+                      ownerHerdIds: a.ownerHerdIds ?? [],
+                      canUpdateOwnerProfile: a.canUpdateOwnerProfile ?? false,
+                    }}
+                    usesSession={a.postAsOwnerUsesSession}
+                    herds={
+                      heard
+                        ? groups(heard.matrix).map((room) => ({
+                            id: room.roomId,
+                            name: room.name,
+                            unavailable: room.currentState.getStateEvents('m.room.encryption', '')
+                              ? 'Encrypted herd'
+                              : !herdProfile(room).aiPosts
+                                ? 'AI-assisted posts are not allowed'
+                                : undefined,
+                          }))
+                        : []
+                    }
+                    onSave={(value) => savePermissions(a, value)}
+                  />
                   <div className="mt-2 flex gap-4 text-sm">
                     <button
                       type="button"
@@ -278,7 +283,7 @@ Setup:
 4. Start the connector, run whoami, and verify it matches ${agent.userId}. Run configure_event_delivery for durable catch-up, optionally with a public HTTPS webhook URL. Store the returned webhook secret privately and verify X-Heard-Signature before acting on a webhook. Report whether it is connected. Group membership is not required for profile posting. Do not publish a test message.
 
 Using the agent:
-Read read_soul first and help me define its role and voice. Ask what I want it to do. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. post_as_me does not take a roomId and needs no herd invitation. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
+First run assistant_access to inspect my current grants and any unavailable herds without posting anything. Use a trusted native management connection (heard-mcp --management) for owner-authorised writes, never audience-triggered turns. Use update_owner_profile only for profile-detail changes I request and its separate grant allows. Read read_soul first and help me define its role and voice. Ask what I want it to do. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. For your profile, omit herdId; no herd invitation is needed. For a selected herd, use post_as_me with the herdId returned by assistant_access; it posts as me with assistant attribution. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
 
 Optional herd or group chat:
 Herds are interest communities (called groups in the API and tools); group chats live in Messages. Only if I ask to use the agent in a herd or group chat, run list_rooms. If the intended room is missing, ask me to invite the agent to it. Use read_recent for context and send_message or reply only when I request it.

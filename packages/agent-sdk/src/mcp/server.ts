@@ -1,3 +1,4 @@
+import { assistantAccess, updateOwnerProfile } from '../owner-access.js'
 import { readFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { dirname, join, resolve as resolvePath } from 'node:path'
@@ -928,10 +929,52 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   )
 
   registerTool(
+    'assistant_access',
+    {
+      description:
+        'Read this assistant’s current grants without posting: owner profile publishing, selected herd names/IDs with live availability, and separate public profile update permission. Does not expose owner credentials.',
+    },
+    async () =>
+      text(
+        await assistantAccess({
+          appUrl: context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+          agentToken: agent.accessToken,
+          fetch: context?.fetch,
+        }),
+      ),
+  )
+  registerTool(
+    'update_owner_profile',
+    {
+      description:
+        'Owner management only: update the human manager’s name, photo or public bio under the separate profile-update grant. Requires an existing public profile; never creates one or changes privacy/security. Inspect assistant_access first. Report partial failures without claiming the whole update succeeded.',
+      inputSchema: {
+        name: z.string().trim().min(1).max(80).optional(),
+        publicBio: z.string().trim().max(500).optional(),
+        avatar: imageFile.optional(),
+      },
+    },
+    async (input) =>
+      text(
+        await updateOwnerProfile({
+          ...input,
+          appUrl: context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+          agentToken: agent.accessToken,
+          fetch: context?.fetch,
+        }),
+      ),
+  )
+  registerTool(
     'post_as_me',
     {
-      description: `Publish to the owner's Heard profile feed as the owner. The owner must turn on “Post on my profile as me” for this agent. The Matrix sender is the owner. A via chip is included unless viaAgent is false. audience is connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
+      description: `For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts always include assistant attribution. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Only profile posts can omit the via chip. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
+        herdId: z
+          .string()
+          .max(255)
+          .regex(/^![^\s:]+:[^\s]+$/)
+          .optional()
+          .describe('Only a selected herd from assistant_access; omit for the owner profile.'),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         images: z
           .array(
@@ -950,9 +993,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         viaAgent: z.boolean().default(true),
       },
     },
-    async ({ text: body, images, audience, viaAgent }) =>
+    async ({ text: body, images, audience, viaAgent, herdId }) =>
       text(
         await agent.postAsOwner({
+          herdId,
           text: body ?? '',
           images: images ?? [],
           audience,

@@ -54,6 +54,7 @@ it('rejects profile, content and rule changes before any side effect, even with 
   const upload = vi.spyOn(agent, 'uploadImage')
   const write = vi.spyOn(agent.client, 'sendEvent')
   const requests: [string, Record<string, unknown>][] = [
+    ['update_owner_profile', { name: 'Changed', avatar: { path: '/not-read.png' } }],
     ['update_profile', { name: 'Changed', avatar: { path: '/not-read.png' } }],
     ['set_profile_visibility', { public: true }],
     [
@@ -517,6 +518,7 @@ it('lists only social tools on a social connection, everything on management', a
     expect(socialNames).toContain(name)
   for (const name of [
     'update_profile',
+    'update_owner_profile',
     'join_group',
     'set_room_mode',
     'update_soul',
@@ -524,9 +526,9 @@ it('lists only social tools on a social connection, everything on management', a
     'delete_group',
   ])
     expect(socialNames).not.toContain(name)
-  // Deleting a herd is management only, so the social list stays at 43 (39 social tools plus
-  // the 4 read-only policy settings).
-  expect(socialNames).toHaveLength(43)
+  // Permission inspection adds a read-only tool; owner writes remain management-only.
+  expect(socialNames).toContain('assistant_access')
+  expect(socialNames).toHaveLength(44)
   expect(managementNames).toContain('delete_group')
   expect(managementNames).toEqual(expect.arrayContaining(socialNames))
   expect(managementNames.length).toBeGreaterThan(socialNames.length)
