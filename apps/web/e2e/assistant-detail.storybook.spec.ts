@@ -75,3 +75,34 @@ test('keyboard and zoom keep permission controls usable', async ({ page }) => {
   await page.screenshot({ path: '/tmp/heard-assistant-detail-zoom.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
+test('private chat setup uses the same assistant and connected assistants have one row', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-assistant-detail--focused&viewMode=story')
+  await page.getByRole('button', { name: 'Enable private chat' }).click()
+  const prompt = await page.getByLabel('Give this to your assistant in GrokBot').inputValue()
+  expect(prompt).toContain('@agent.brad.personalbrandingexpert:heard.test')
+  expect(prompt).toContain('configure_assistant_chat')
+  expect(prompt).toContain('Do not create a new agent, public profile or personality')
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy chat setup prompt' }).click()
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible()
+  await page.goto('/iframe.html?id=heard-assistant-detail--chat-connected&viewMode=story')
+  await expect(page.getByRole('button', { name: 'Enable private chat' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Open chat' })).toHaveAttribute(
+    'href',
+    '/messages/!private%3Aheard.test',
+  )
+  await page.goto('/iframe.html?id=heard-your-agents--assistant-with-chat&viewMode=story')
+  await expect(
+    page.getByRole('heading', { name: 'Personal Branding Expert', exact: true }),
+  ).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Open chat' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Permissions', exact: true })).toBeVisible()
+})

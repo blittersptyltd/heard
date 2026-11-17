@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.21
+
+- Add opt-in encrypted private chat for an existing GrokBot publishing assistant, reusing its account, credentials and harness identity.
+- Add capability-scoped private task claim, completion and action tools. Owner posting/profile grants remain enforced; social messages and tools cannot acquire private manager authority.
+- Persist pending messages and write receipts, retry webhook delivery, and hold uncertain executions for native-manager review instead of replaying them.
+
 ## 0.3.20 (17 Nov 2026)
 
 - Adds `assistant_access`, a read-only view of owner grants, current credential readiness and allowed herd availability. No test post or owner token is needed.

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { AgentInfo } from '@/lib/client/agents-api'
+import { AssistantPrivateChat } from './assistant-private-chat'
 import { AssistantDetail, AssistantDirectory } from './assistant-detail'
 import { WorkspaceLayout } from './workspace-layout'
 import { AppHeader } from './app-header'
@@ -39,6 +40,7 @@ const meta = {
   ],
   args: {
     agent: assistant,
+    chat: <AssistantPrivateChat agent={assistant} />,
     herds: [{ id: '!garden:test', name: 'Gardening' }],
     onSave: async (): Promise<void> => undefined,
     onRotate: async (): Promise<void> => undefined,
@@ -82,4 +84,8 @@ export const Directory: Story = {
       ]}
     />
   ),
+}
+
+export const ChatConnected: Story = {
+  args: { chat: <AssistantPrivateChat agent={assistant} roomId="!private:heard.test" /> },
 }

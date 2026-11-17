@@ -183,6 +183,8 @@ describe('deleted herds in the SDK', () => {
     const leaveRoom = vi.fn(async () => undefined)
     const observeActivity = vi.fn(async () => undefined)
     const self = {
+      options: {},
+      isPrivateChatRoom: () => false,
       me: ME,
       client: { leaveRoom },
       observeActivity,

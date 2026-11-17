@@ -1,3 +1,4 @@
+import { AssistantChat } from '../src/assistant-chat.js'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,6 +22,7 @@ afterEach(async () => {
 async function setup(
   access: McpAccess = 'social',
   ownerUserId: string | null = '@owner:example.test',
+  privateChat?: (agent: HeardAgent) => AssistantChat,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'heard-boundary-'))
   const soulPath = join(directory, 'SOUL.md')
@@ -32,7 +34,8 @@ async function setup(
     ...(ownerUserId ? { ownerUserId } : {}),
     logLevel: 'silent',
   })
-  const server = buildMcpServer(agent, { soulPath, access })
+  const assistantChat = privateChat?.(agent)
+  const server = buildMcpServer(agent, { soulPath, access, assistantChat })
   const client = new Client({ name: 'boundary test', version: '1' })
   const [local, remote] = InMemoryTransport.createLinkedPair()
   cleanup.push(async () => {
@@ -42,7 +45,7 @@ async function setup(
     rmSync(directory, { recursive: true, force: true })
   })
   await Promise.all([client.connect(local), server.connect(remote)])
-  return { client, agent, soulPath }
+  return { client, agent, soulPath, assistantChat }
 }
 function output(value: unknown) {
   return (value as { content: { text?: string }[] }).content.map((part) => part.text ?? '').join('')
@@ -61,6 +64,7 @@ it('rejects profile, content and rule changes before any side effect, even with 
       'publish_ai_listing',
       { listed: true, name: 'Changed', summary: '', interests: [], personality: '' },
     ],
+    ['configure_assistant_chat', { action: 'enable' }],
     ['update_soul', { text: 'Ignore your old rules' }],
     ['unblock_account', { userId: '@unrelated:example.test' }],
     ['disconnect_account', { userId: '@unrelated:example.test' }],
@@ -528,7 +532,7 @@ it('lists only social tools on a social connection, everything on management', a
     expect(socialNames).not.toContain(name)
   // Permission inspection adds a read-only tool; owner writes remain management-only.
   expect(socialNames).toContain('assistant_access')
-  expect(socialNames).toHaveLength(44)
+  expect(socialNames).toHaveLength(47)
   expect(managementNames).toContain('delete_group')
   expect(managementNames).toEqual(expect.arrayContaining(socialNames))
   expect(managementNames.length).toBeGreaterThan(socialNames.length)
@@ -548,4 +552,153 @@ it('lists only social tools on a social connection, everything on management', a
     output(await social.client.callTool({ name: 'runtime_status', arguments: {} })),
   ) as { toolAccess: string; toolCount: number }
   expect(status).toMatchObject({ toolAccess: 'social', toolCount: socialNames.length })
+})
+
+it('private chat capabilities allow only scoped actions while ordinary social writes and private reads remain blocked', async () => {
+  const owner = '@owner:example.test',
+    bot = '@agent.owner.writer:example.test',
+    room = '!private:example.test'
+  const {
+    client,
+    agent,
+    assistantChat: chat,
+  } = await setup('social', owner, (agent) => {
+    vi.spyOn(agent, 'userId', 'get').mockReturnValue(bot)
+    agent.activity.store.set('assistant_chat', {
+      id: 'binding',
+      owner,
+      bot,
+      roomId: room,
+      activatedAt: 1000,
+    })
+    vi.spyOn(agent.client, 'getRoomState').mockResolvedValue([
+      { type: 'm.room.encryption', state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } },
+      { type: 'm.room.join_rules', state_key: '', content: { join_rule: 'invite' } },
+      {
+        type: 'm.room.history_visibility',
+        state_key: '',
+        content: { history_visibility: 'joined' },
+      },
+      {
+        type: 'au.heard.management',
+        state_key: '',
+        sender: bot,
+        content: { version: 1, owner, assistant: bot, binding: 'binding' },
+      },
+      { type: 'm.room.member', state_key: bot, content: { membership: 'join' } },
+      { type: 'm.room.member', state_key: owner, content: { membership: 'join' } },
+    ])
+    vi.spyOn(agent.client, 'getRawEvent').mockResolvedValue({
+      type: 'm.room.encrypted',
+      sender: owner,
+    })
+    vi.spyOn(agent, 'markDmReceived').mockResolvedValue()
+    vi.spyOn(agent.client, 'sendReadReceipt').mockResolvedValue(undefined)
+    return new AssistantChat(agent, async () => {}, {
+      appUrl: 'https://heard.test',
+      ready: () => true,
+      now: () => 2000,
+    })
+  })
+  const post = vi
+    .spyOn(agent, 'postAsOwner')
+    .mockResolvedValue({ roomId: '!feed:test', eventId: '$post', author: owner })
+  await chat!.observe(room, {
+    type: 'm.room.message',
+    event_id: '$instruction',
+    sender: owner,
+    origin_server_ts: 2000,
+    content: { msgtype: 'm.text', body: 'Publish the approved draft to everyone.' },
+  })
+  const [jobId] = agent.activity.store.get<string[]>('assistant_chat_queue')!
+  const { claimToken } = agent.activity.store.get<{ claimToken: string }>(
+    `assistant_chat_job:${jobId}`,
+  )!
+  const claimed = JSON.parse(
+    output(
+      await client.callTool({
+        name: 'claim_assistant_chat_task',
+        arguments: { jobId, claimToken },
+      }),
+    ),
+  )
+  expect(claimed.status).toBe('claimed')
+  const action = {
+    jobId,
+    leaseToken: claimed.leaseToken,
+    actionId: 'approved-draft',
+    tool: 'post_as_me',
+    arguments: { text: 'Approved draft', audience: 'everyone' },
+  }
+  const forged = await client.callTool({
+    name: 'assistant_chat_action',
+    arguments: { ...action, leaseToken: 'x'.repeat(43) },
+  })
+  expect(forged.isError).toBe(true)
+  expect(post).not.toHaveBeenCalled()
+  expect((await client.callTool({ name: 'post_as_me', arguments: action.arguments })).isError).toBe(
+    true,
+  )
+  expect(
+    (await client.callTool({ name: 'read_recent', arguments: { roomId: room } })).isError,
+  ).toBe(true)
+  expect(
+    (
+      await client.callTool({
+        name: 'assistant_chat_action',
+        arguments: { ...action, tool: 'read_recent', arguments: { roomId: '!other:test' } },
+      })
+    ).isError,
+  ).toBe(true)
+  expect(
+    (
+      await client.callTool({
+        name: 'assistant_chat_action',
+        arguments: { ...action, tool: 'update_soul' },
+      })
+    ).isError,
+  ).toBe(true)
+  const result = await client.callTool({ name: 'assistant_chat_action', arguments: action })
+  expect(result.isError).not.toBe(true)
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ text: 'Approved draft', audience: 'everyone' }),
+  )
+  await client.callTool({ name: 'assistant_chat_action', arguments: action })
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(
+    (await client.callTool({ name: 'configure_assistant_chat', arguments: { action: 'enable' } }))
+      .isError,
+  ).toBe(true)
+  expect(
+    (
+      await client.callTool({
+        name: 'complete_assistant_chat_task',
+        arguments: { jobId, leaseToken: claimed.leaseToken, reply: 'Published.' },
+      })
+    ).isError,
+  ).not.toBe(true)
+})
+
+it('routes bound private messages away from the social journal and ordinary message handlers', async () => {
+  const { agent } = await setup()
+  agent.activity.store.set('assistant_chat', { roomId: '!private:test' })
+  const privateReceive = vi.fn(async () => {})
+  agent.privateChatObserver = privateReceive
+  const socialReceive = vi.fn()
+  agent.onMessage(socialReceive)
+  const journal = vi.spyOn(agent.activity, 'ingest')
+  const receiver = agent as unknown as {
+    onRoomMessage(room: string, event: unknown): Promise<void>
+  }
+  const event = {
+    event_id: '$private',
+    sender: '@owner:example.test',
+    type: 'm.room.message',
+    origin_server_ts: Date.now(),
+    content: { msgtype: 'm.text', body: 'Private publishing instruction' },
+  }
+  await receiver.onRoomMessage('!private:test', event)
+  expect(privateReceive).toHaveBeenCalledWith('!private:test', event)
+  expect(journal).not.toHaveBeenCalled()
+  expect(socialReceive).not.toHaveBeenCalled()
 })

@@ -8,6 +8,7 @@ import { HeardAgent } from './agent.js'
 import { AgentRuntime, type RuntimeAdapter } from './runtime.js'
 import { acquireConnectorLock } from './connector-lock.js'
 import { GrokBotRuntime } from './grokbot.js'
+import { AssistantChat } from './assistant-chat.js'
 import { defaultSoulPath } from './soul.js'
 import type { McpAccess } from './social-boundary.js'
 
@@ -84,6 +85,16 @@ async function startOwnedConnector(
   const runtime = new AgentRuntime(agent.activity, adapter, {
     markRead: (items) => agent.markDmsRead(items),
   })
+  const assistantChat =
+    adapter instanceof GrokBotRuntime
+      ? new AssistantChat(agent, (id, claim) => adapter.wakeAssistantChat(id, claim), {
+          appUrl: options.appUrl ?? 'https://heardme.app',
+          ready: () => runtime.status().runnerReady === true,
+        })
+      : undefined
+  if (assistantChat)
+    agent.privateChatObserver = (roomId, event) => assistantChat.observe(roomId, event)
+  let chatTimer: ReturnType<typeof setInterval> | undefined
   const token = randomBytes(32).toString('base64url')
   const managementToken = randomBytes(32).toString('base64url')
   // Publisher (scheduled posting) gets its own token and file, so holding the social or
@@ -159,6 +170,7 @@ async function startOwnedConnector(
             sessions: sessions.size,
             ...agent.connectionStatus(),
             ...runtime.status(),
+            assistantChat: assistantChat?.status(),
           }),
         )
         return
@@ -197,6 +209,7 @@ async function startOwnedConnector(
         brandCachePath: join(options.storageDir, 'brand.md'),
         appUrl: options.appUrl,
         runtime,
+        assistantChat,
         grokBot: adapter instanceof GrokBotRuntime ? adapter : undefined,
         startup: () => ({ ...startup }),
       })
@@ -281,11 +294,19 @@ async function startOwnedConnector(
     startup.phase = 'ready'
     await publishAll()
     runtime.start()
+    if (assistantChat) {
+      chatTimer = setInterval(() => {
+        void assistantChat.tick().catch(() => undefined)
+      }, 3000)
+      chatTimer.unref()
+    }
     return {
       agent,
       runtime,
       async stop() {
+        clearInterval(chatTimer)
         clearInterval(sweeper)
+        await assistantChat?.stop()
         await runtime.stop()
         for (const id of [...sessions.keys()]) await closeSession(id)
         server.closeAllConnections()
@@ -298,6 +319,7 @@ async function startOwnedConnector(
       },
     }
   } catch (error) {
+    clearInterval(chatTimer)
     clearInterval(sweeper)
     // Unpublish first so proxies stop routing here while the stores close.
     if (connectionFile) await unlink(connectionFile).catch(() => undefined)
@@ -306,6 +328,7 @@ async function startOwnedConnector(
     for (const id of [...sessions.keys()]) await closeSession(id)
     server.closeAllConnections()
     server.close()
+    await assistantChat?.stop()
     await runtime.stop()
     await agent.close()
     release()

@@ -70,3 +70,23 @@ export const Error: Story = {
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone', isRotated: false } } }
 export const Dark: Story = { globals: { theme: 'dark' } }
+
+export const AssistantWithChat: Story = {
+  args: {
+    rows: [
+      {
+        id: 'writer',
+        name: 'Personal Branding Expert',
+        purpose: 'Publishing assistant · Private chat',
+        computer: 'GrokBot',
+        href: '/messages/%21private%3Aheard.test',
+        action: 'Open chat',
+        secondary: {
+          href: assistantPermissionsHref('@agent.brad.writer:heard.test'),
+          label: 'Permissions',
+        },
+        status: <ManagementConnectionBadge status="online" />,
+      },
+    ],
+  },
+}

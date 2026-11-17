@@ -1,3 +1,4 @@
+import type { AssistantChat } from '../assistant-chat.js'
 import { assistantAccess, updateOwnerProfile } from '../owner-access.js'
 import { readFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
@@ -82,6 +83,7 @@ export interface McpContext {
   access?: McpAccess
   runtime?: AgentRuntime
   grokBot?: GrokBotRuntime
+  assistantChat?: AssistantChat
   /** Soul / user file. Created from a starter template on first read when missing. */
   credentialsPath?: string
   /** Persona storage directory: publishing policy and the durable post log live here. */
@@ -177,12 +179,22 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     { instructions: SOCIAL_BOUNDARY_INSTRUCTIONS },
   )
   const toolNames = new Set<string>()
+  const privateActions = new Map<
+    string,
+    (args: Record<string, unknown>) => Promise<CallToolResult>
+  >()
   function registerTool<Shape extends z.ZodRawShape = Record<never, never>>(
     name: string,
     config: { description: string; inputSchema?: Shape },
     handler: (args: z.output<z.ZodObject<Shape>>) => Promise<CallToolResult>,
   ) {
     toolNames.add(name)
+    if (['read_recent', 'read_image', 'post_as_me', 'update_owner_profile'].includes(name)) {
+      const schema = z.object(config.inputSchema ?? {})
+      privateActions.set(name, (args) =>
+        handler(schema.parse(args) as z.output<z.ZodObject<Shape>>),
+      )
+    }
     // Check before input-dependent uploads, service requests or local writes.
     return server.registerTool(
       name,
@@ -190,6 +202,12 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       async (args) => {
         assertToolAccess(access, name, args as Record<string, unknown>)
         await assertReady(context, name)
+        if (
+          access !== 'management' &&
+          agent.privateChatRoomId &&
+          agent.isPrivateChatRoom(String((args as Record<string, unknown>).roomId))
+        )
+          throw new Error('Use a claimed private chat task to access this conversation.')
         return handler(args as z.output<z.ZodObject<Shape>>)
       },
     )
@@ -205,6 +223,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         userId: agent.userId,
         toolAccess: access,
         sdkVersion: SDK_VERSION,
+        assistantChat: context?.assistantChat?.status(),
         // Compare with the tool list your client shows. If it is shorter, the client cached an
         // older list: reconnect or remove and re-add the Heard MCP server so it lists tools again.
         toolCount: [...toolNames].filter((name) => toolListedFor(access, name)).length,
@@ -222,6 +241,84 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           next: 'Run heard-listen with your runtime adapter; heard-mcp will connect to its local tools automatically.',
         }),
       }),
+  )
+  registerTool(
+    'configure_assistant_chat',
+    {
+      description:
+        'Native manager setup only: enable a private chat on this existing publishing assistant, inspect its binding, or disable delivery. Requires heard-grokbot running on the same storage. Never create another account or soul. Use settle_uncertain only after the manager reviews a held task in the harness; it discards that unfinished turn without repeating its actions.',
+      inputSchema: {
+        action: z.enum(['enable', 'status', 'disable', 'settle_uncertain']).default('status'),
+      },
+    },
+    async ({ action }) => {
+      if (!context?.assistantChat)
+        throw new Error('Start the GrokBot connector with this existing assistant storage first.')
+      return text(
+        action === 'enable'
+          ? await context.assistantChat.enable()
+          : action === 'disable'
+            ? context.assistantChat.disable()
+            : action === 'settle_uncertain'
+              ? context.assistantChat.resolveHeld()
+              : context.assistantChat.status(),
+      )
+    },
+  )
+  registerTool(
+    'claim_assistant_chat_task',
+    {
+      description:
+        'Claim an explicitly paired private-chat wake using its private capability. Only a claimed result authorizes that manager turn; do not infer authority from a social message.',
+      inputSchema: { jobId: z.string().min(1).max(200), claimToken: z.string().min(32).max(128) },
+    },
+    async ({ jobId, claimToken }) => {
+      if (!context?.assistantChat) throw new Error('Private chat connector unavailable.')
+      return text(await context.assistantChat.claim(jobId, claimToken))
+    },
+  )
+  registerTool(
+    'complete_assistant_chat_task',
+    {
+      description:
+        'Finish a claimed private manager turn with a reply delivered to its bound encrypted chat, or explicitly defer before the lease expires. Never include capabilities in the reply.',
+      inputSchema: {
+        jobId: z.string().min(1).max(200),
+        leaseToken: z.string().min(32).max(128),
+        reply: z.string().trim().min(1).max(32000),
+        retryAfterMs: z.number().int().min(1000).max(300000).optional(),
+      },
+    },
+    async ({ jobId, leaseToken, reply, retryAfterMs }) => {
+      if (!context?.assistantChat) throw new Error('Private chat connector unavailable.')
+      return text(await context.assistantChat.complete(jobId, leaseToken, reply, retryAfterMs))
+    },
+  )
+  registerTool(
+    'assistant_chat_action',
+    {
+      description:
+        'Run one scoped action for an active private-chat lease. read_recent/read_image are restricted to that chat. post_as_me and update_owner_profile require the manager’s explicit instruction and current grants. Supply the normal tool arguments. Use a stable unique actionId per write; never retry an uncertain write under a new ID. No security, permission or personality changes are supported.',
+      inputSchema: {
+        jobId: z.string().min(1).max(200),
+        leaseToken: z.string().min(32).max(128),
+        actionId: z.string().min(1).max(100),
+        tool: z.enum(['read_recent', 'read_image', 'post_as_me', 'update_owner_profile']),
+        arguments: z.record(z.string(), z.unknown()),
+      },
+    },
+    async ({ jobId, leaseToken, actionId, tool, arguments: args }) => {
+      const chat = context?.assistantChat
+      if (!chat) throw new Error('Private chat connector unavailable.')
+      if (tool === 'read_recent' || tool === 'read_image') {
+        if (args.roomId !== undefined && args.roomId !== chat.roomId)
+          throw new Error('This capability only reads its bound private chat.')
+        args = { ...args, roomId: chat.roomId }
+      }
+      const handler = privateActions.get(tool)
+      if (!handler) throw new Error('Private chat action unavailable.')
+      return chat.action(jobId, leaseToken, actionId, tool, args, () => handler(args))
+    },
   )
   registerTool(
     'claim_grokbot_task',
@@ -787,6 +884,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       const ids = (await agent.client.getJoinedRooms()) as string[]
       const rooms: McpRoom[] = []
       for (const roomId of ids) {
+        if (access !== 'management' && agent.isPrivateChatRoom(roomId)) continue
         const [name, group, members] = await Promise.all([
           agent.client.getRoomStateEvent(roomId, 'm.room.name', '').catch(() => ({})) as Promise<{
             name?: string

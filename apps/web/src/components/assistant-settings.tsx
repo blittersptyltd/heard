@@ -1,8 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { groups, herdProfile } from '@heard/core'
+import { groups, herdProfile, privateAgentChats } from '@heard/core'
 import type { AssistantPermissionsValue } from '@/components/assistant-permissions'
+import { AssistantPrivateChat } from './assistant-private-chat'
+import { ManagementConnection } from './management-commands'
 import { AssistantDetail, AssistantDirectory } from '@/components/assistant-detail'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -133,6 +135,10 @@ export function AssistantSettings({ agentId }: { agentId?: string }) {
   }
 
   const selected = agentId ? agents?.find((agent) => agent.userId === agentId) : undefined
+  const chat =
+    heard && selected
+      ? privateAgentChats(heard.matrix).find((chat) => chat.userId === selected.userId)
+      : undefined
   const herds = heard
     ? groups(heard.matrix).map((room) => ({
         id: room.roomId,
@@ -185,6 +191,17 @@ export function AssistantSettings({ agentId }: { agentId?: string }) {
           <AssistantDetail
             key={selected.userId}
             agent={selected}
+            chat={
+              <AssistantPrivateChat
+                agent={selected}
+                roomId={chat?.room.roomId}
+                status={
+                  heard && chat ? (
+                    <ManagementConnection heard={heard} roomId={chat.room.roomId} />
+                  ) : undefined
+                }
+              />
+            }
             herds={herds}
             busy={busy === selected.userId}
             onSave={(value) => savePermissions(selected, value)}

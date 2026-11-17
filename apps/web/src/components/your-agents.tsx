@@ -20,13 +20,15 @@ import { SettingsSection } from './workspace-layout'
 export interface ConnectedAgentRow {
   id: string
   name: string
-  purpose: 'Private chat' | 'Publishing assistant' | 'AI persona'
+  purpose:
+    'Private chat' | 'Publishing assistant' | 'Publishing assistant · Private chat' | 'AI persona'
   computer: string
   profile?: string
   href: string
   action: string
   status?: ReactNode
   sharing?: ReactNode
+  secondary?: { href: string; label: string }
 }
 
 export function YourAgentsList({
@@ -78,12 +80,22 @@ export function YourAgentsList({
               </p>
               {row.sharing}
             </div>
-            <Link
-              href={row.href}
-              className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
-            >
-              {row.action}
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              {row.secondary && (
+                <Link
+                  href={row.secondary.href}
+                  className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
+                >
+                  {row.secondary.label}
+                </Link>
+              )}
+              <Link
+                href={row.href}
+                className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
+              >
+                {row.action}
+              </Link>
+            </div>
           </li>
         ))}
       </ul>
@@ -137,13 +149,18 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
   const privateChats = privateAgentChats(heard.matrix)
   const privateIds = new Set(privateChats.map((chat) => chat.userId))
   const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
+    const assistant = assistants.find((a) => a.userId === userId && !a.revokedAt)
     const mark = agentMarkOf(room, userId)
     const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
     return {
       id: room.roomId,
       name: room.getMember(userId)?.rawDisplayName || room.name || localpart(userId),
-      purpose: 'Private chat',
+      purpose: assistant ? 'Publishing assistant · Private chat' : 'Private chat',
+      secondary: assistant
+        ? { href: assistantPermissionsHref(userId), label: 'Permissions' }
+        : undefined,
       computer:
+        assistant?.runtimeLabel ||
         mark?.host ||
         (typeof metadata?.computer === 'string' ? metadata.computer : 'Computer not reported'),
       profile: typeof metadata?.profile === 'string' ? metadata.profile : undefined,
@@ -157,7 +174,7 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       ) : undefined,
     }
   })
-  for (const assistant of assistants.filter((a) => !a.revokedAt)) {
+  for (const assistant of assistants.filter((a) => !a.revokedAt && !privateIds.has(a.userId))) {
     rows.push({
       id: assistant.userId,
       name: assistant.displayName,

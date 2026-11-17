@@ -163,6 +163,16 @@ interface RawEvent {
  * handled for you; keys persist in `storageDir` so restarts keep decrypting.
  */
 export class HeardAgent {
+  privateChatObserver?: (roomId: string, event: RawEvent) => Promise<void>
+  get privateChatRoomId(): string | undefined {
+    return this.activity.store.get<{ roomId?: string }>('assistant_chat')?.roomId
+  }
+  isPrivateChatRoom(roomId: string) {
+    return (
+      roomId === this.privateChatRoomId ||
+      roomId === this.activity.store.get<string>('assistant_chat_channel')
+    )
+  }
   readonly activity: AgentActivity
   readonly limits: ActionLimits
   readonly social: SocialPolicy
@@ -711,6 +721,8 @@ export class HeardAgent {
   }
 
   async sendText(roomId: string, body: string, actionId?: string): Promise<string> {
+    if (this.isPrivateChatRoom(roomId) && !(await this.client.crypto?.isRoomEncrypted(roomId)))
+      throw new Error('Private chat encryption is unavailable.')
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.sendAction('dm', roomId, 'm.room.message', { msgtype: 'm.text', body }, actionId)
@@ -967,6 +979,10 @@ export class HeardAgent {
     roomId: string,
     event: RawEvent,
   ): Promise<'dm' | 'other' | undefined> {
+    if (this.isPrivateChatRoom(roomId)) {
+      await this.privateChatObserver?.(roomId, event)
+      return
+    }
     if (this.options.management) {
       if (
         roomId !== this.options.management.roomId ||
@@ -1123,7 +1139,7 @@ export class HeardAgent {
 
   private async onRoomMessage(roomId: string, event: RawEvent): Promise<void> {
     await this.observeActivity(roomId, event)
-    if (this.options.management) return
+    if (this.options.management || this.isPrivateChatRoom(roomId)) return
     if (event.sender === this.me || this.activity.isBlocked(event.sender)) return
     const item = this.toItem(roomId, event)
     if (!item || !('sender' in item)) return
@@ -1150,6 +1166,7 @@ export class HeardAgent {
       return
     }
     await this.observeActivity(roomId, event)
+    if (this.isPrivateChatRoom(roomId)) return
     if (
       event.sender === this.me ||
       event.type !== HEARD_POST_EVENT_TYPE ||

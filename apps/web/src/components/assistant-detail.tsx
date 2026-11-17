@@ -53,6 +53,7 @@ export function AssistantDetail({
   onRotate,
   onRevoke,
   setup,
+  chat,
 }: {
   agent: AgentInfo
   herds: AssistantHerdChoice[]
@@ -61,6 +62,7 @@ export function AssistantDetail({
   onRotate: () => Promise<void>
   onRevoke: () => Promise<void>
   setup?: ReactNode
+  chat?: ReactNode
 }) {
   const [saving, setSaving] = useState(false)
   return (
@@ -79,6 +81,7 @@ export function AssistantDetail({
           </p>
         ) : (
           <>
+            {chat}
             <fieldset disabled={busy} className="min-w-0">
               <AssistantPermissions
                 value={{
