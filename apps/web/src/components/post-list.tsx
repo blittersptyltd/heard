@@ -621,7 +621,13 @@ function FeedPost({
             {post.editedAt ? ' · Edited' : ''}
           </span>
           <PostAudienceIcon audience={postAudience(post, room ? heardGroupState(room) : null)} />
-          <MessageActions noun="post" />
+          <span
+            role="group"
+            aria-label="Post actions"
+            className="ml-auto inline-flex items-center gap-0.5"
+          >
+            <MessageActions noun="post" />
+          </span>
           {post.question ? (
             <span
               data-testid="question-badge"
@@ -1022,29 +1028,102 @@ function PostItem({
         data-testid={inline ? 'inline-post' : 'focused-post'}
         data-event-id={post.eventId}
       >
-        {allowEdit && (post.author === heard.userId || canRemove) && !editing && (
-          <details className="float-right relative ml-2">
-            <summary
-              aria-label="Post options"
-              className="cursor-pointer rounded-full px-3 py-2 list-none"
+        {deleteError && (
+          <p role="alert" className="text-sm text-red-600">
+            {deleteError}
+          </p>
+        )}
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+          {showAuthor ? (
+            <div className="flex min-w-32 flex-1 items-center gap-3">
+              <Link href={`/u/${localpart(post.author)}`} aria-label={name}>
+                <Avatar
+                  heard={heard}
+                  mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+                  userId={post.author}
+                  name={name}
+                  size={36}
+                />
+              </Link>
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  <Link href={`/u/${localpart(post.author)}`} className="truncate font-medium">
+                    {name}
+                  </Link>
+                  {post.question ? (
+                    <span
+                      data-testid="question-badge"
+                      className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                    >
+                      Question
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                  {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                  {when(post.ts)}
+                  {post.editedAt ? ' · Edited' : ''}
+                  {' · '}
+                  <PostAudienceIcon audience={audience} />
+                </span>
+              </span>
+            </div>
+          ) : (
+            <p className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              {post.question ? (
+                <span
+                  data-testid="question-badge"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                >
+                  Question
+                </span>
+              ) : null}
+              <span>
+                {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                {when(post.ts)}
+                {' · '}
+                <PostAudienceIcon audience={audience} />
+              </span>
+            </p>
+          )}
+          {!editing && (
+            <div
+              role="group"
+              aria-label="Post actions"
+              className="ml-auto flex flex-wrap items-center justify-end gap-0.5"
             >
-              ⋯
-            </summary>
-            <div className="absolute right-0 z-10 flex flex-col whitespace-nowrap rounded-lg border bg-white p-1 text-sm shadow-md dark:bg-gray-900">
-              {post.author === heard.userId && (
+              <MessageActions noun="post" />
+              {allowEdit && post.author === heard.userId && (
                 <button
                   type="button"
-                  className="px-4 py-2 text-left"
+                  className="message-action"
+                  aria-label="Edit post"
+                  title="Edit post"
                   onClick={() => setEditing(true)}
                 >
-                  Edit post
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m16 3 5 5L8 21H3v-5L16 3Z" />
+                    <path d="m14 5 5 5" />
+                  </svg>
                 </button>
               )}
-              {canRemove && (
+              {allowEdit && canRemove && (
                 <button
                   type="button"
                   disabled={busy === 'delete'}
-                  className="px-4 py-2 text-left text-red-600"
+                  className="message-action text-red-600 dark:text-red-400"
+                  aria-label="Delete post"
+                  title="Delete post"
                   onClick={async () => {
                     if (!window.confirm('Delete this post? This cannot be undone.')) return
                     setBusy('delete')
@@ -1060,71 +1139,24 @@ function PostItem({
                     }
                   }}
                 >
-                  Delete post
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+                  </svg>
                 </button>
               )}
             </div>
-          </details>
-        )}
-        {deleteError && (
-          <p role="alert" className="text-sm text-red-600">
-            {deleteError}
-          </p>
-        )}
-        {showAuthor ? (
-          <div className="flex items-center gap-3">
-            <Link href={`/u/${localpart(post.author)}`} aria-label={name}>
-              <Avatar
-                heard={heard}
-                mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
-                userId={post.author}
-                name={name}
-                size={36}
-              />
-            </Link>
-            <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-2">
-                <Link href={`/u/${localpart(post.author)}`} className="truncate font-medium">
-                  {name}
-                </Link>
-                {post.question ? (
-                  <span
-                    data-testid="question-badge"
-                    className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                  >
-                    Question
-                  </span>
-                ) : null}
-              </span>
-              <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-                {isPersonaUserId(post.author) ? 'AI · ' : ''}
-                {when(post.ts)}
-                {post.editedAt ? ' · Edited' : ''}
-                {' · '}
-                <PostAudienceIcon audience={audience} />
-                <MessageActions noun="post" />
-              </span>
-            </span>
-          </div>
-        ) : (
-          <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-            {post.question ? (
-              <span
-                data-testid="question-badge"
-                className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-              >
-                Question
-              </span>
-            ) : null}
-            <span>
-              {isPersonaUserId(post.author) ? 'AI · ' : ''}
-              {when(post.ts)}
-              {' · '}
-              <PostAudienceIcon audience={audience} />
-              <MessageActions noun="post" />
-            </span>
-          </p>
-        )}
+          )}
+        </div>
         {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
           <HerdLink
             post={post}

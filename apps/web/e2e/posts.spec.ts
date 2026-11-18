@@ -546,13 +546,11 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
     'aria-pressed',
     'true',
   )
-  await focus.getByLabel('Post options').click()
   await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
   await focus.getByLabel('Edit post text').fill('Discard this draft')
   await focus.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(focus).toContainText('Original post')
   await expect(focus).not.toContainText('Discard this draft')
-  await focus.getByLabel('Post options').click()
   await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
   await page.route('**/api/link-preview', async (route) =>
     route.fulfill({
@@ -592,7 +590,6 @@ test('edit own posts: cancel, save text/photos/preview, keep replies and reload 
     'aria-pressed',
     'true',
   )
-  await mobilePost.getByLabel('Post options').click()
   await mobilePost.getByRole('button', { name: 'Edit post', exact: true }).click()
   await expect(mobilePost.getByLabel('Edit post text')).toHaveValue(
     'Updated post https://example.com/',
@@ -777,7 +774,6 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
       await expect(tile).toHaveCSS('outline-color', 'rgb(183, 121, 31)')
       await expect(tile).toHaveCSS('outline-width', '2px')
       // Your own posts can be edited from the post panel on your profile (BLI-1706).
-      await focus.getByLabel('Post options').click()
       await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
       await focus.getByLabel('Edit post text').fill('A post for my page, edited')
       await focus.getByRole('button', { name: 'Save changes', exact: true }).click()
@@ -797,9 +793,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
     } else {
       const inline = page.getByTestId('inline-post')
       await expect(inline).toContainText('A post for my page, edited')
-      await inline.getByLabel('Post options').click()
       await expect(inline.getByRole('button', { name: 'Edit post', exact: true })).toBeVisible()
-      await inline.getByLabel('Post options').click()
       await expect(page.getByRole('dialog', { name: 'Post details' })).toHaveCount(0)
     }
     await page.screenshot({ path: `/tmp/heard-profile-${size.width}.png` })
@@ -846,7 +840,6 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
   await expect(page.getByTestId('public-toggle')).toBeVisible()
   await expect(page.getByTestId('profile-link')).toBeVisible()
   await page.getByRole('link', { name: 'Home', exact: true }).press('Enter')
-  await page.getByTestId('inline-post').first().getByLabel('Post options').click()
   await expect(page.getByRole('button', { name: 'Edit post', exact: true })).toBeVisible()
 })
 
@@ -951,7 +944,6 @@ test('clipboard images attach to new and edited posts with photo limits', async 
     .press('Enter')
   const focus = page.getByTestId('focused-post')
   await expect(focus.getByTestId('attachment-image')).toBeVisible()
-  await focus.getByLabel('Post options').click()
   await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
   await paste('Edit post text', 1)
   await expect(focus.getByTestId('composer-previews').locator('img')).toHaveCount(1)
@@ -1033,7 +1025,6 @@ test('emoji: picker inserts at the cursor, posts, edits and long previews keep e
   // Edit: add a heart at the end with the picker; the edit keeps every emoji.
   await card.locator('.mobile-post-copy').click()
   const focus = page.getByTestId('focused-post')
-  await focus.getByLabel('Post options').click()
   await focus.getByRole('button', { name: 'Edit post', exact: true }).click()
   const edit = focus.getByLabel('Edit post text')
   await edit.press('End')

@@ -253,3 +253,70 @@ export const Markdown: Story = {
     </main>
   ),
 }
+
+function EditablePost({ herd = false }: { herd?: boolean }) {
+  const ownPost = post(
+    'owned',
+    'My herd',
+    'Brad Down',
+    '# My update\n\nA **formatted** post.',
+    1,
+    0,
+    0,
+  )
+  const event = {
+    getType: () => 'au.heard.post',
+    getSender: () => ownPost.author,
+    isRedacted: () => false,
+    getOriginalContent: () => ({ body: ownPost.body }),
+  }
+  const room = {
+    roomId: ownPost.roomId,
+    name: 'My herd',
+    getMember: () => null,
+    getMyMembership: () => 'join',
+    findEventById: () => event,
+    hasEncryptionStateEvent: () => false,
+    getLiveTimeline: () => ({ getEvents: () => [] }),
+    getPendingEvents: () => [],
+    getThread: () => null,
+    relations: { getChildEventsForEvent: () => null },
+    currentState: {
+      maySendRedactionForEvent: () => true,
+      getStateEvents: (type: string) => ({
+        getContent: () =>
+          type === 'au.heard.group'
+            ? { kind: herd ? 'shared' : 'profile', audience: 'everyone' }
+            : type === 'm.room.power_levels'
+              ? { users: { [ownPost.author]: 100 } }
+              : {},
+        getSender: () => ownPost.author,
+      }),
+    },
+  }
+  const ownerClient = {
+    ...heard,
+    matrix: {
+      ...heard.matrix,
+      getRoom: () => room,
+      redactEvent: async () => {
+        throw Error('Example deletion failed. Try again.')
+      },
+    },
+  } as unknown as HeardClient
+  return (
+    <main className="home-shell">
+      <div className="home-feed">
+        <PostList
+          heard={ownerClient}
+          posts={[ownPost]}
+          roomIds={[]}
+          allowEngagement={false}
+          presentation="home"
+        />
+      </div>
+    </main>
+  )
+}
+export const OwnProfilePost: Story = { render: () => <EditablePost /> }
+export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
