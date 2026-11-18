@@ -2,6 +2,7 @@
 
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { PostMarkdown } from './post-markdown'
+import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 
 import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
@@ -621,13 +622,6 @@ function FeedPost({
             {post.editedAt ? ' · Edited' : ''}
           </span>
           <PostAudienceIcon audience={postAudience(post, room ? heardGroupState(room) : null)} />
-          <span
-            role="group"
-            aria-label="Post actions"
-            className="ml-auto inline-flex items-center gap-0.5"
-          >
-            <MessageActions noun="post" />
-          </span>
           {post.question ? (
             <span
               data-testid="question-badge"
@@ -896,6 +890,7 @@ function PostItem({
   inline?: boolean
   commentsInitiallyOpen?: boolean
 }) {
+  const hasMarkdown = useMemo(() => hasMarkdownFormatting(post.body), [post.body])
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.authorName ?? localpart(post.author)
@@ -1021,7 +1016,7 @@ function PostItem({
   }
 
   return (
-    <MessagePresentation text={post.body} markdown>
+    <MessagePresentation text={post.body} markdown={hasMarkdown}>
       <article
         ref={article}
         className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"

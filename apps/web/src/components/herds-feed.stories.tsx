@@ -254,12 +254,14 @@ export const Markdown: Story = {
   ),
 }
 
-function EditablePost({ herd = false }: { herd?: boolean }) {
+function EditablePost({ herd = false, plain = false }: { herd?: boolean; plain?: boolean }) {
   const ownPost = post(
     'owned',
     'My herd',
     'Brad Down',
-    '# My update\n\nA **formatted** post.',
+    plain
+      ? 'An ordinary post with https://example.com/notes'
+      : '# My update\n\nA **formatted** post.',
     1,
     0,
     0,
@@ -320,3 +322,5 @@ function EditablePost({ herd = false }: { herd?: boolean }) {
 }
 export const OwnProfilePost: Story = { render: () => <EditablePost /> }
 export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
+
+export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }

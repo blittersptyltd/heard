@@ -11,7 +11,15 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       await page.goto(
         `/iframe.html?id=heard-herds-feed--own-${kind}-post&viewMode=story&globals=theme:${width === 1440 ? 'dark' : 'light'}`,
       )
-      if (width >= 1024) await page.locator('.feed-open').press('Enter')
+      if (width >= 1024) {
+        await expect(
+          page.locator('.feed-post').getByRole('group', { name: 'Post actions' }),
+        ).toHaveCount(0)
+        await page.locator('.feed-open').press('Enter')
+        await expect(
+          page.locator('.feed-post').getByRole('group', { name: 'Post actions' }),
+        ).toHaveCount(0)
+      }
       const card = page.getByTestId(width < 1024 ? 'inline-post' : 'focused-post')
       const actions = card.getByRole('group', { name: 'Post actions' })
       await expect(actions.getByRole('button')).toHaveCount(4)
@@ -62,3 +70,16 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await context.close()
   })
 }
+
+test('plain posts keep copy and owner controls without a Markdown toggle', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/iframe.html?id=heard-herds-feed--own-plain-post&viewMode=story')
+  await expect(page.locator('.feed-post').getByRole('group', { name: 'Post actions' })).toHaveCount(
+    0,
+  )
+  await page.locator('.feed-open').press('Enter')
+  const actions = page.getByTestId('focused-post').getByRole('group', { name: 'Post actions' })
+  await expect(actions.getByRole('button')).toHaveCount(3)
+  await expect(actions.getByRole('button', { name: 'Show Markdown' })).toHaveCount(0)
+  await expect(actions.getByRole('button', { name: 'Copy post' })).toBeVisible()
+})

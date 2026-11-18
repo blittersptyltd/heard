@@ -169,7 +169,7 @@ export function MessageMarkdown({ text, overrides }: { text: string; overrides?:
   if (!text) return null
   return (
     <div id={presentation?.id} className="message-rich-text">
-      {presentation?.source ? (
+      {presentation?.source && presentation.markdown ? (
         <pre className="message-markdown-source">{presentation.text}</pre>
       ) : (
         <FormattedMessage text={text} overrides={overrides} />
