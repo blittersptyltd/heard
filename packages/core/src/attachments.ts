@@ -126,6 +126,33 @@ export async function downloadAttachment(
   return new Blob([plain], { type: attachment.info.mimetype })
 }
 
+/** Encrypt retained legacy media before editing a post in an encrypted room. */
+export async function encryptAttachmentForRoom(
+  client: MatrixClient,
+  room: Room,
+  attachment: Attachment,
+): Promise<Attachment> {
+  if (!room.hasEncryptionStateEvent()) return attachment
+  let result = attachment
+  if (!attachment.file) {
+    const blob = await downloadAttachment(client, attachment)
+    const limit = await mediaUploadLimit(client)
+    if (blob.size > limit) throw new UploadTooLargeError(blob.size, limit)
+    const encrypted = await uploadOne(client, true, blob, attachment.info.mimetype)
+    result = {
+      ...attachment,
+      url: undefined,
+      ...encrypted,
+      info: { ...attachment.info, size: blob.size },
+    }
+  }
+  if (attachment.thumbnail) {
+    const thumbnail = await encryptAttachmentForRoom(client, room, attachment.thumbnail)
+    if (thumbnail !== attachment.thumbnail) result = { ...result, thumbnail }
+  }
+  return result
+}
+
 /** Sends an image message (m.image) to a room, encrypted on device in private rooms. */
 export async function sendImage(
   client: MatrixClient,

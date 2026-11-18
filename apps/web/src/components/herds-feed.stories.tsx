@@ -232,3 +232,24 @@ export const OrderedPhotos: Story = {
     )
   },
 }
+
+/** Existing post body kept verbatim; source/copy controls share the message implementation. */
+export const Markdown: Story = {
+  render: () => (
+    <main className="home-shell">
+      <div className="home-feed">
+        <PostList
+          heard={heard}
+          roomIds={[]}
+          presentation="home"
+          posts={[
+            {
+              ...posts[3]!,
+              body: '# GPU upgrade\n\n**More performance**, with *the same post*.\n\n- Keep the photos\n- Keep the discussion\n\n> A long-form update.\n\n| Card | VRAM |\n| --- | --- |\n| RTX 3090 | 24 GB |\n\n```sh\necho "ready"\n```\n\n[Read the notes](https://example.com/notes)',
+            },
+          ]}
+        />
+      </div>
+    </main>
+  ),
+}

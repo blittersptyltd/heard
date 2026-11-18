@@ -84,12 +84,18 @@ const allowedElements = [
 const plugins = [remarkGfm]
 
 /** Parsing is memoized: activity ticks and delivery receipts need not reparse long replies. */
-export const FormattedMessage = memo(function FormattedMessage({ text }: { text: string }) {
+export const FormattedMessage = memo(function FormattedMessage({
+  text,
+  overrides,
+}: {
+  text: string
+  overrides?: Components
+}) {
   return (
     <div className="message-markdown">
       <Markdown
         remarkPlugins={plugins}
-        components={components}
+        components={overrides ? { ...components, ...overrides } : components}
         allowedElements={allowedElements}
         skipHtml
         urlTransform={messageMarkdownUrl}
@@ -158,22 +164,22 @@ export function MessagePresentation({
   )
 }
 
-export function MessageMarkdown({ text }: { text: string }) {
+export function MessageMarkdown({ text, overrides }: { text: string; overrides?: Components }) {
   const presentation = useContext(MessagePresentationContext)
   if (!text) return null
   return (
     <div id={presentation?.id} className="message-rich-text">
       {presentation?.source ? (
-        <pre className="message-markdown-source">{text}</pre>
+        <pre className="message-markdown-source">{presentation.text}</pre>
       ) : (
-        <FormattedMessage text={text} />
+        <FormattedMessage text={text} overrides={overrides} />
       )}
     </div>
   )
 }
 
 /** Compact actions sit in the same row as the timestamp for all text messages. */
-export function MessageActions() {
+export function MessageActions({ noun = 'message' }: { noun?: 'message' | 'post' }) {
   const presentation = useContext(MessagePresentationContext)
   if (!presentation) return null
   const label = presentation.source ? 'Show formatted' : 'Show Markdown'
@@ -207,8 +213,8 @@ export function MessageActions() {
       <button
         type="button"
         className="message-action"
-        aria-label="Copy message"
-        title={presentation.copyStatus === 'copied' ? 'Copied' : 'Copy message'}
+        aria-label={`Copy ${noun}`}
+        title={presentation.copyStatus === 'copied' ? 'Copied' : `Copy ${noun}`}
         onClick={() => void presentation.copy()}
       >
         <svg
@@ -239,7 +245,7 @@ export function MessageActions() {
         {presentation.copyStatus === 'copied'
           ? 'Copied'
           : presentation.copyStatus === 'failed'
-            ? 'Could not copy. Select the message text to copy it.'
+            ? `Could not copy. Select the ${noun} text to copy it.`
             : ''}
       </span>
     </>

@@ -16,6 +16,7 @@ import {
   UploadTooLargeError,
   createPost,
   editPost,
+  encryptAttachmentForRoom,
   localpart,
   type HeardPost,
   uploadAttachment,
@@ -180,6 +181,18 @@ export function PostComposer({
       if (activePreview) {
         if (typeof activePreview.image === 'string') setBusy('Preparing link preview…')
         preview = await attachLinkPreview(heard, room, activePreview)
+      }
+      if (post && room.hasEncryptionStateEvent()) {
+        setBusy('Securing attachments…')
+        for (let i = 0; i < images.length; i++)
+          images[i] = await encryptAttachmentForRoom(heard.matrix, room, images[i]!)
+        for (let i = 0; i < videos.length; i++)
+          videos[i] = await encryptAttachmentForRoom(heard.matrix, room, videos[i]!)
+        if (preview?.image)
+          preview = {
+            ...preview,
+            image: await encryptAttachmentForRoom(heard.matrix, room, preview.image),
+          }
       }
       setBusy(post ? 'Saving…' : 'Posting…')
       if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)

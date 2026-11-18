@@ -65,3 +65,78 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Images: Story = {}
+
+function EditAssistantPostFixture() {
+  const [saved, setSaved] = useState(false)
+  const post = {
+    roomId: '!connections:fixture.test',
+    eventId: '$existing',
+    author: '@alex:fixture.test',
+    body: 'Original assistant post',
+    ts: 1,
+    wasEncrypted: false,
+    mentions: [],
+    images: [
+      { url: 'mxc://fixture.test/photo', info: { mimetype: 'image/png', size: 4, w: 1, h: 1 } },
+    ],
+  }
+  const heard = useMemo(() => {
+    const original = {
+      getType: () => 'au.heard.post',
+      getSender: () => post.author,
+      isRedacted: () => false,
+      getOriginalContent: () => ({ body: post.body }),
+    }
+    const room = {
+      findEventById: () => original,
+      hasEncryptionStateEvent: () => true,
+      currentState: {
+        getStateEvents: (type: string) => ({
+          getContent: () =>
+            type === 'au.heard.group'
+              ? { kind: 'profile' }
+              : type === 'm.room.power_levels'
+                ? { users: { [post.author]: 100 } }
+                : {},
+        }),
+      },
+    }
+    return {
+      userId: post.author,
+      matrix: {
+        getUserId: () => post.author,
+        getRoom: () => room,
+        getRooms: () => [],
+        getAccessToken: () => null,
+        mxcUrlToHttp: () => '/storybook/existing-photo',
+        getMediaConfig: async () => ({ 'm.upload.size': 24 * 1024 * 1024 }),
+        uploadContent: async (body: Blob) => {
+          const r = await fetch('/storybook/post-upload', { method: 'POST', body })
+          if (!r.ok) throw Error('Upload failed')
+          return r.json()
+        },
+        sendEvent: async (roomId: string, type: string, content: unknown) => {
+          const r = await fetch('/storybook/post-submit', {
+            method: 'POST',
+            body: JSON.stringify({ roomId, type, content }),
+          })
+          if (!r.ok) throw Error('Save failed')
+          return r.json()
+        },
+      },
+    } as unknown as HeardClient
+    // The fixture transport always represents this same stored post.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return saved ? (
+    <p role="status">Post changes saved.</p>
+  ) : (
+    <PostComposer
+      heard={heard}
+      post={post}
+      audiences={[{ roomId: post.roomId, label: 'Connections' }]}
+      onPosted={() => setSaved(true)}
+    />
+  )
+}
+export const EditAssistantPost: Story = { render: () => <EditAssistantPostFixture /> }
