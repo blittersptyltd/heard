@@ -99,6 +99,7 @@ export const Chat: Story = {
               href: '/messages/private',
               isAgent: true,
               agentRole: 'private',
+              directChat: true,
             },
             {
               id: 'assistant',
@@ -107,6 +108,7 @@ export const Chat: Story = {
               href: '/messages/assistant',
               isAgent: true,
               agentRole: 'assistant',
+              directChat: true,
             },
             {
               id: 'social',

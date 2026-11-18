@@ -19,9 +19,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.screenshot({ path: `/tmp/heard-agent-roles-${width}.png`, fullPage: true })
     await page.goto(story('chat'))
     await expect(page.getByTestId('conversation-agent-role')).toHaveText([
-      'AI Agent',
-      'Assistant',
-      'AI Persona',
+      'AI Agent · Direct Chat',
+      'Assistant · Direct Chat',
+      'AI Persona · Social Chat',
     ])
     await page.getByRole('button', { name: "Show Nova's profile" }).click()
     await expect(page.getByRole('region', { name: 'Role and access' })).toContainText(

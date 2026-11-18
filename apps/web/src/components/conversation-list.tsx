@@ -20,6 +20,7 @@ export interface ConversationItem {
   /** The other person is an AI persona or agent. */
   isAgent?: boolean
   agentRole?: AgentRole
+  directChat?: boolean
   /** Latest activity (ms), for ordering and the time label. */
   ts?: number
   /** A group chat: avatarMxc is the group picture; these members make the fallback tile. */
@@ -137,7 +138,12 @@ export function ConversationList({
                   data-testid="conversation-agent-role"
                   className="block text-xs text-muted-foreground"
                 >
-                  {AGENT_ROLE_LABELS[item.agentRole]}
+                  {AGENT_ROLE_LABELS[item.agentRole]} ·{' '}
+                  {item.directChat
+                    ? 'Direct Chat'
+                    : item.agentRole === 'private'
+                      ? 'Connection unverified'
+                      : 'Social Chat'}
                 </span>
               )}
               <span className="mt-1 flex items-center gap-2">

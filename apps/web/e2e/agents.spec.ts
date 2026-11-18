@@ -24,6 +24,10 @@ test('a person registers an agent, gets its token once, rotates and revokes it',
   await join(page, `ned_${stamp}`, 'Ned')
   await page.goto('/settings')
   await page.getByTestId('connect-agent-link').click()
+  await page
+    .getByRole('navigation', { name: 'Agent settings' })
+    .getByRole('link', { name: 'Connect an agent' })
+    .click()
   await page.getByTestId('agents-link').click()
   await page.getByText('Add a publishing assistant', { exact: true }).click()
   await page.getByLabel('Agent id').fill('jarvis')

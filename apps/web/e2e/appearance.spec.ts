@@ -35,6 +35,10 @@ test('manual appearance overrides the device and persists across navigation and 
   await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked()
   await expectTheme(page, 'dark')
   await page.getByTestId('connect-agent-link').click()
+  await page
+    .getByRole('navigation', { name: 'Agent settings' })
+    .getByRole('link', { name: 'Connect an agent' })
+    .click()
   await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible()
   await expectTheme(page, 'dark')
   // Sign-in pages follow the saved theme but never offer the control.

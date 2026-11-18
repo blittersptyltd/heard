@@ -31,6 +31,10 @@ test('export everything, then delete the account', async ({ page, request }) => 
   // An agent, so deletion has something to revoke.
   await page.goto('/settings')
   await page.getByTestId('connect-agent-link').click()
+  await page
+    .getByRole('navigation', { name: 'Agent settings' })
+    .getByRole('link', { name: 'Connect an agent' })
+    .click()
   await page.getByTestId('agents-link').click()
   await page.getByLabel('Agent id').fill('bot')
   await page.getByLabel('Name').fill('Bot')

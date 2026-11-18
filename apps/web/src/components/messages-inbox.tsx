@@ -68,6 +68,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       const member = room.getMember(partner)
       const last = roomMessages(room).at(-1)
       const active = room.getLastActiveTimestamp()
+      const agent = partner ? conversationAgentRole(heard, room.roomId, partner) : undefined
       const item: ConversationItem = {
         id: room.roomId,
         unreadCount: unreadDmRoomCount(heard.matrix, room),
@@ -78,7 +79,8 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
         avatarMxc: member?.getMxcAvatarUrl() ?? null,
         preview: last?.body ?? 'Say hello',
         href: messagesHref(room.roomId),
-        agentRole: partner ? conversationAgentRole(heard, room.roomId, partner)?.role : undefined,
+        agentRole: agent?.role,
+        directChat: agent?.privateChat,
         isAgent: !!partner && (isPersonaUserId(partner) || isAgentUserId(partner)),
         ts: last?.ts ?? (active > 0 ? active : undefined),
       }

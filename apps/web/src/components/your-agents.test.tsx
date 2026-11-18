@@ -61,10 +61,12 @@ function fixture(linked: boolean) {
   } as unknown as HeardClient
 }
 describe('linked agent presentation', () => {
-  it('shows one owner entry with two destinations, rather than duplicate Nova entries', () => {
+  it('keeps direct and public entries separate even with a legacy identity link', () => {
     const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
     expect(linked).toContain('Nova Cane')
-    expect(linked).not.toContain('Nova Public')
+    expect(linked).toContain('Nova Public')
+    expect(linked).not.toContain('Choose a persona')
+    expect(linked).not.toContain('Link persona')
     expect(linked).toContain('Direct Chat')
     expect(linked).toContain('Social Chat')
     expect(linked).toContain('/messages/!direct%3Atest')

@@ -1,14 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   agentMarkOf,
-  agentIdentityLinks,
-  managedSocialIdentities,
-  setAgentIdentityLink,
   isPersonaUserId,
   localpart,
   privateAgentChats,
@@ -49,7 +45,7 @@ export function YourAgentsList({
   return (
     <SettingsSection
       title="Your agents"
-      description="Your agents, with separate Direct Chat and public Social Chat identities."
+      description="Direct Chats are for instructions and work. Social Chats are separate conversations with public personas."
     >
       {loading && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -107,7 +103,7 @@ export function YourAgentsList({
         ))}
       </ul>
       <Link
-        href="#connect-agent"
+        href="/agents/connect"
         className="mt-3 inline-flex min-h-11 items-center underline text-sm"
       >
         Connect an agent
@@ -117,8 +113,6 @@ export function YourAgentsList({
 }
 
 export function YourAgents({ heard }: { heard: HeardClient | null }) {
-  const router = useRouter()
-  const [, refresh] = useState(0)
   useRoomsVersion(heard)
   const [assistants, setAssistants] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -156,14 +150,11 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       </SettingsSection>
     )
   const privateChats = privateAgentChats(heard.matrix)
-  const links = agentIdentityLinks(heard.matrix)
-  const socialIdentities = managedSocialIdentities(heard.matrix)
   const privateIds = new Set(privateChats.map((chat) => chat.userId))
   const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
     const assistant = assistants.find((a) => a.userId === userId && !a.revokedAt)
     const mark = agentMarkOf(room, userId)
     const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
-    const identityLink = links.find((link) => link.directUserId === userId)
     const name = room.getMember(userId)?.rawDisplayName || room.name || localpart(userId)
     return {
       id: room.roomId,
@@ -185,21 +176,6 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
           name={name}
           owner={heard.userId}
           directUserId={userId}
-          socialUserId={identityLink?.socialUserId}
-          choices={socialIdentities.filter(
-            (identity) =>
-              !links.some(
-                (link) => link.socialUserId === identity.userId && link.directUserId !== userId,
-              ),
-          )}
-          onLink={async (socialId) => {
-            await setAgentIdentityLink(heard.matrix, userId, socialId)
-            refresh((value) => value + 1)
-          }}
-          onSocialChat={async (socialId) => {
-            const id = heard.findDm(socialId)?.roomId ?? (await heard.ensureDm(socialId))
-            router.push(`/messages/${encodeURIComponent(id)}`)
-          }}
         />
       ),
       status: <ManagementConnection heard={heard} roomId={room.roomId} />,
@@ -220,11 +196,7 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       action: 'Permissions',
     })
   }
-  const seen = new Set([
-    ...privateIds,
-    ...assistants.map((a) => a.userId),
-    ...links.filter((link) => privateIds.has(link.directUserId)).map((link) => link.socialUserId),
-  ])
+  const seen = new Set([...privateIds, ...assistants.map((a) => a.userId)])
   for (const room of heard.matrix.getRooms().filter((r) => r.getMyMembership() === 'join')) {
     for (const member of room.getJoinedMembers()) {
       if (seen.has(member.userId) || !isPersonaUserId(member.userId)) continue
