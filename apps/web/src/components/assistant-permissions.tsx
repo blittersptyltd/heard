@@ -71,7 +71,7 @@ export function AssistantPermissions({
         <fieldset className="rounded-xl border border-gray-500/25 p-3">
           <legend className="px-1 text-sm font-medium">Post in herds as me</legend>
           <p className="text-sm text-muted-foreground mb-2">
-            Posts use your name with a via-assistant label. Each herd’s rules still apply.
+            Posts appear under your name. Each herd’s rules still apply.
           </p>
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input

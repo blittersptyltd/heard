@@ -36,7 +36,6 @@ import {
   type HeardClient,
   type HeardComment,
   type HeardPost,
-  type PostVia,
 } from '@heard/core'
 import { requireGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
@@ -502,7 +501,6 @@ function PostTile({
                 <PostAudienceIcon
                   audience={postAudience(post, room ? heardGroupState(room) : null)}
                 />
-                {post.via ? <ViaChip via={post.via} /> : null}
                 {post.question ? (
                   <span
                     data-testid="question-badge"
@@ -617,7 +615,6 @@ function FeedPost({
           {post.editedAt ? ' · Edited' : ''}
         </span>
         <PostAudienceIcon audience={postAudience(post, room ? heardGroupState(room) : null)} />
-        {post.via && <ViaChip via={post.via} />}
         {post.question ? (
           <span
             data-testid="question-badge"
@@ -867,23 +864,6 @@ function PostHistory({
   )
 }
 
-function viaName(via: PostVia): string {
-  const name = via.displayName?.replace(/\s*\(agent\)\s*$/i, '').trim()
-  return name || localpart(via.agentUserId)
-}
-
-function ViaChip({ via }: { via: PostVia }) {
-  return (
-    <span
-      data-testid="via-agent"
-      title={via.agentUserId}
-      className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-    >
-      via {viaName(via)}
-    </span>
-  )
-}
-
 function PostItem({
   heard,
   post,
@@ -1097,7 +1077,6 @@ function PostItem({
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium">{name}</span>
-              {post.via ? <ViaChip via={post.via} /> : null}
               {post.question ? (
                 <span
                   data-testid="question-badge"
@@ -1118,7 +1097,6 @@ function PostItem({
         </Link>
       ) : (
         <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-          {post.via ? <ViaChip via={post.via} /> : null}
           {post.question ? (
             <span
               data-testid="question-badge"

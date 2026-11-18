@@ -15,7 +15,7 @@ export interface PostAsMeInput {
   text: string
   images?: PostAsMeImage[]
   audience?: 'connections' | 'everyone'
-  /** Defaults to true. False omits the via chip. */
+  /** Defaults to true. Retains internal assistant metadata, not a visible label. */
   viaAgent?: boolean
   fetch?: typeof fetch
 }

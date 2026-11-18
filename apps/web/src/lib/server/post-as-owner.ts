@@ -37,7 +37,7 @@ export interface PublishInput {
   text: string
   images?: PublishImageInput[]
   audience?: 'connections' | 'everyone'
-  /** Defaults to true. False omits the via chip. */
+  /** Defaults to true. Retains internal assistant metadata, not a visible label. */
   viaAgent?: boolean
 }
 
@@ -76,7 +76,7 @@ export type PublishOutcome =
 
 /**
  * Publishes au.heard.post as the owner, using the encrypted publish token.
- * The Matrix sender is the owner. via names the agent when requested.
+ * The Matrix sender is the owner. via records the assistant internally when requested.
  *
  * Connections rooms are encrypted for ordinary posts. This path sends a plain
  * au.heard.post with the owner's token, because the publish device is not an

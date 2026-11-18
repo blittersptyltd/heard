@@ -33,11 +33,11 @@ export function firstPostLink(body: string): string | undefined {
   return firstLink(body)
 }
 
-/** Optional chip: the owner wrote the post, and this agent sent it for them. */
+/** Internal provenance: the owner wrote the post, and this agent sent it for them. */
 export interface PostVia {
   /** Matrix user id of the agent that published the post. */
   agentUserId: string
-  /** Name for the chip. The Matrix profile may also say "(agent)". */
+  /** Assistant name retained in metadata. Not displayed beside the post author. */
   displayName?: string
 }
 

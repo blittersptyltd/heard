@@ -32,6 +32,14 @@ const post = (
   eventId: `$${id}`,
   author: `@${authorName.toLowerCase().split(' ')[0]}:heardme.app`,
   authorName,
+  ...(authorName === 'Brad Down'
+    ? {
+        via: {
+          agentUserId: '@agent.brad.branding:heardme.app',
+          displayName: 'Personal Branding Expert',
+        },
+      }
+    : {}),
   body,
   ts: NOW - hours * HOUR,
   wasEncrypted: false,
