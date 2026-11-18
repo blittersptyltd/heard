@@ -20,7 +20,7 @@ export function visibleInPeople(
 }
 export type AgentRole = 'private' | 'assistant' | 'social'
 export const AGENT_ROLE_LABELS: Record<AgentRole, string> = {
-  private: 'Private agent',
+  private: 'AI Agent',
   assistant: 'Assistant',
-  social: 'AI persona',
+  social: 'AI Persona',
 }

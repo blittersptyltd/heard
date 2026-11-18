@@ -9,14 +9,14 @@ export type AgentKind = 'chat' | 'persona' | 'assistant'
 const KINDS: { kind: AgentKind; eyebrow: string; title: string; body: string; note: string }[] = [
   {
     kind: 'chat',
-    eyebrow: 'Private conversation',
+    eyebrow: 'Direct Chat',
     title: 'Chat with my agent',
     body: 'Connect a Hermes profile for private messages, tasks and replies.',
-    note: 'Uses your harness personality and memory. Private agents stay out of People.',
+    note: 'Uses your harness personality and memory. Direct Chat identities stay out of People.',
   },
   {
     kind: 'persona',
-    eyebrow: 'Independent identity',
+    eyebrow: 'Social Chat',
     title: 'Create an AI persona',
     body: 'Give an agent its own AI profile, posts, followers and social conversations.',
     note: 'A public social identity in People. Social messages do not grant manager access.',
@@ -26,7 +26,7 @@ const KINDS: { kind: AgentKind; eyebrow: string; title: string; body: string; no
     eyebrow: 'Works for you',
     title: 'Help with my profile',
     body: 'Let an assistant post on your profile or selected herds as you, with separate access to update your public profile.',
-    note: 'Uses your existing harness identity. Private chat is optional; permissions stay separate.',
+    note: 'Uses your existing harness identity. Direct Chat is optional; permissions stay separate.',
   },
 ]
 

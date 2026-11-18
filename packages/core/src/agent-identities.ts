@@ -1,0 +1,102 @@
+import type { MatrixClient } from 'matrix-js-sdk'
+import { z } from 'zod'
+import { agentMarkOf, isPersonaUserId } from './agents.js'
+import { privateAgentChats } from './private-agents.js'
+
+export const AGENT_IDENTITY_LINKS = 'au.heard.agent_identity_links'
+const userId = z
+  .string()
+  .regex(/^@[^:]+:[^\s]+$/)
+  .max(255)
+const linkSchema = z.object({ directUserId: userId, socialUserId: userId })
+const linksSchema = z.object({ version: z.literal(1), links: z.array(linkSchema).max(200) })
+export type AgentIdentityLink = z.infer<typeof linkSchema>
+
+/** Owner-only organisation metadata. Never consulted by task admission or permission checks. */
+export function agentIdentityLinks(client: MatrixClient): AgentIdentityLink[] {
+  const parsed = linksSchema.safeParse(client.getAccountData(AGENT_IDENTITY_LINKS)?.getContent())
+  if (!parsed.success) return []
+  const seen = new Set<string>()
+  return parsed.data.links.filter((link) => {
+    if (
+      link.directUserId === link.socialUserId ||
+      seen.has(link.directUserId) ||
+      seen.has(link.socialUserId)
+    )
+      return false
+    seen.add(link.directUserId)
+    seen.add(link.socialUserId)
+    return true
+  })
+}
+
+/** Discovery hints from joined rooms, not proof of management authority. Linking grants no access. */
+export function managedSocialIdentities(
+  client: MatrixClient,
+): { userId: string; name: string; runtime: string }[] {
+  const owner = client.getUserId()
+  if (!owner) return []
+  const privateIds = new Set(privateAgentChats(client).map((chat) => chat.userId))
+  const found = new Map<string, { userId: string; name: string; runtime: string }>()
+  for (const room of client.getRooms()) {
+    if (room.getMyMembership() !== 'join') continue
+    for (const member of room.getJoinedMembers()) {
+      if (
+        !isPersonaUserId(member.userId) ||
+        /^@ai\.hm_[a-f0-9]{20}:/.test(member.userId) ||
+        privateIds.has(member.userId)
+      )
+        continue
+      const mark = agentMarkOf(room, member.userId)
+      if (mark?.owner !== owner) continue
+      found.set(member.userId, {
+        userId: member.userId,
+        name: member.rawDisplayName || member.userId,
+        runtime: mark.host || mark.runtime || '',
+      })
+    }
+  }
+  return [...found.values()]
+}
+
+export async function setAgentIdentityLink(
+  client: MatrixClient,
+  directUserId: string,
+  socialUserId: string | null,
+): Promise<void> {
+  userId.parse(directUserId)
+  if (
+    !client.getUserId() ||
+    !privateAgentChats(client).some((chat) => chat.userId === directUserId)
+  )
+    throw new Error('Open a verified Direct Chat with this agent before linking identities.')
+  if (socialUserId !== null) {
+    userId.parse(socialUserId)
+    if (
+      directUserId === socialUserId ||
+      !managedSocialIdentities(client).some((identity) => identity.userId === socialUserId)
+    )
+      throw new Error('Choose a separate AI persona from your managed identities.')
+  }
+  // Read the current account data so saving does not overwrite another device's unrelated links.
+  const stored = await client.getAccountDataFromServer(AGENT_IDENTITY_LINKS)
+  const saved = linksSchema.safeParse(stored)
+  if (stored != null && !saved.success)
+    throw new Error('Could not read the saved identity links. No changes were made.')
+  const links = saved.success ? saved.data.links : []
+  if (
+    socialUserId &&
+    links.some(
+      (link) =>
+        link.directUserId !== directUserId &&
+        (link.socialUserId === socialUserId ||
+          link.directUserId === socialUserId ||
+          link.socialUserId === directUserId),
+    )
+  )
+    throw new Error('This persona is already linked to another agent. Unlink it there first.')
+  const next = links.filter((link) => link.directUserId !== directUserId)
+  if (socialUserId) next.push({ directUserId, socialUserId })
+  const content = linksSchema.parse({ version: 1, links: next })
+  await client.setAccountData(AGENT_IDENTITY_LINKS, content)
+}

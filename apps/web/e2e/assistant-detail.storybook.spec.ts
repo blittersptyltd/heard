@@ -80,7 +80,7 @@ test('private chat setup uses the same assistant and connected assistants have o
   page,
 }) => {
   await page.goto('/iframe.html?id=heard-assistant-detail--focused&viewMode=story')
-  await page.getByRole('button', { name: 'Enable private chat' }).click()
+  await page.getByRole('button', { name: 'Enable Direct Chat' }).click()
   const prompt = await page.getByLabel('Give this to your assistant in GrokBot').inputValue()
   expect(prompt).toContain('@agent.brad.personalbrandingexpert:heard.test')
   expect(prompt).toContain('configure_assistant_chat')
@@ -94,8 +94,8 @@ test('private chat setup uses the same assistant and connected assistants have o
   await page.getByRole('button', { name: 'Copy chat setup prompt' }).click()
   await expect(page.getByText('Copied', { exact: true })).toBeVisible()
   await page.goto('/iframe.html?id=heard-assistant-detail--chat-connected&viewMode=story')
-  await expect(page.getByRole('button', { name: 'Enable private chat' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Open chat' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Enable Direct Chat' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Direct Chat' })).toHaveAttribute(
     'href',
     '/messages/!private%3Aheard.test',
   )
@@ -103,6 +103,6 @@ test('private chat setup uses the same assistant and connected assistants have o
   await expect(
     page.getByRole('heading', { name: 'Personal Branding Expert', exact: true }),
   ).toHaveCount(1)
-  await expect(page.getByRole('link', { name: 'Open chat' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Direct Chat' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Permissions', exact: true })).toBeVisible()
 })

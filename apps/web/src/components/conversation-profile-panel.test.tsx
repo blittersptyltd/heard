@@ -9,6 +9,7 @@ import {
 } from './conversation-profile-panel'
 import { ProvenanceText } from './agent-badge'
 import { cachedAiListing } from '@/lib/client/ai-directory'
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 const heard = {
   userId: '@me:localhost',
@@ -91,7 +92,7 @@ describe('ConversationProfilePanel', () => {
     const html = render('@ai.kirra_walsh:localhost', 'Kirra Walsh')
     expect(html).toContain('Kirra Walsh · AI')
     // Only the AI label: no persona chip, and nothing about who manages it without a known mark.
-    expect(html).toContain('AI persona · Social chat')
+    expect(html).toContain('AI Persona · Social Chat')
     expect(html).not.toMatch(/owned/i)
   })
 

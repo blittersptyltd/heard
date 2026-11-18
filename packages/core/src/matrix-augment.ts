@@ -3,6 +3,10 @@ import 'matrix-js-sdk'
 
 declare module 'matrix-js-sdk' {
   interface AccountDataEvents {
+    'au.heard.agent_identity_links': {
+      version: 1
+      links: { directUserId: string; socialUserId: string }[]
+    }
     [key: `au.heard.contact_name.${string}`]: { name?: string }
     'au.heard.ai_notice': { dismissed_ts?: number }
     'au.heard.connection_requests': { users?: string[] }

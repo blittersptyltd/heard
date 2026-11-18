@@ -1,0 +1,99 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, it, expect, vi } from 'vitest'
+import type { HeardClient } from '@heard/core'
+import { YourAgents } from './your-agents'
+import { conversationAgentRole } from '@/lib/client/agent-role'
+import { publicPersonaSetupPrompt } from './agent-identity-settings'
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('./management-commands', () => ({ ManagementConnection: () => null }))
+const owner = '@owner:test',
+  direct = '@ai.hm_cddafebcbabb0f8c0614:test',
+  social = '@ai.nova:test'
+function fixture(linked: boolean) {
+  const member = (id: string, name: string) => ({
+    userId: id,
+    rawDisplayName: name,
+    membership: 'join',
+    events: { member: { getContent: () => ({ 'au.heard.agent': { owner, runtime: 'Hermes' } }) } },
+  })
+  const dmMember = member(direct, 'Nova Cane'),
+    socialMember = member(social, 'Nova Public')
+  const directRoom = {
+    roomId: '!direct:test',
+    name: 'Nova Cane',
+    getMyMembership: () => 'join',
+    hasEncryptionStateEvent: () => true,
+    currentState: {
+      getStateEvents: (type: string) =>
+        type === 'au.heard.management'
+          ? { getContent: () => ({ version: 1, owner }), getSender: () => direct }
+          : type === 'm.room.join_rules'
+            ? { getContent: () => ({ join_rule: 'invite' }) }
+            : null,
+    },
+    getMembers: () => [{ userId: owner, membership: 'join' }, dmMember],
+    getJoinedMembers: () => [dmMember],
+    getMember: () => dmMember,
+  }
+  const socialRoom = {
+    roomId: '!social:test',
+    getMyMembership: () => 'join',
+    currentState: { getStateEvents: () => null },
+    getJoinedMembers: () => [socialMember],
+    getMember: () => socialMember,
+  }
+  return {
+    userId: owner,
+    matrix: {
+      getUserId: () => owner,
+      getRooms: () => [directRoom, socialRoom],
+      getAccountData: (type: string) =>
+        type === 'au.heard.agent_identity_links' && linked
+          ? {
+              getContent: () => ({
+                version: 1,
+                links: [{ directUserId: direct, socialUserId: social }],
+              }),
+            }
+          : undefined,
+    },
+  } as unknown as HeardClient
+}
+describe('linked agent presentation', () => {
+  it('shows one owner entry with two destinations, rather than duplicate Nova entries', () => {
+    const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
+    expect(linked).toContain('Nova Cane')
+    expect(linked).not.toContain('Nova Public')
+    expect(linked).toContain('Direct Chat')
+    expect(linked).toContain('Social Chat')
+    expect(linked).toContain('/messages/!direct%3Atest')
+    expect(linked).toContain('/u/ai.nova')
+    const separate = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(false) }))
+    expect(separate).toContain('Nova Public')
+  })
+  it('never upgrades the owner’s social conversation to Direct Chat because of the link', () => {
+    const heard = fixture(true)
+    expect(conversationAgentRole(heard, '!direct:test', direct)).toEqual({
+      role: 'private',
+      privateChat: true,
+    })
+    expect(conversationAgentRole(heard, '!social:test', social)).toEqual({
+      role: 'social',
+      privateChat: false,
+    })
+    expect(conversationAgentRole(heard, '!other:test', social)).toEqual({
+      role: 'social',
+      privateChat: false,
+    })
+  })
+  it('setup keeps identity, credentials, histories and tool access separate', () => {
+    const prompt = publicPersonaSetupPrompt(owner, direct, 'Nova')
+    expect(prompt).toContain(direct)
+    expect(prompt).toContain('Do not re-pair')
+    expect(prompt).toContain('own Heard account, token, encryption keys and persistent storage')
+    expect(prompt).toContain('must not reach the privileged Bot Chat')
+    expect(prompt).toContain('stop before enabling public replies')
+    expect(prompt).toContain('remains a Social Chat message')
+  })
+})

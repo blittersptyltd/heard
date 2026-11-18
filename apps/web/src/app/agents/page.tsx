@@ -39,7 +39,7 @@ export default function AgentsPage() {
       heard={heard}
       title="Agents"
       active="/agents"
-      intro="Connect a private chat, a publishing assistant or a public AI persona."
+      intro="Connect through Direct Chat, delegate work to an assistant, or add a public persona for Social Chat."
     >
       <YourAgents heard={heard} />
       <h2 id="connect-agent" className="mt-8 text-2xl font-semibold">

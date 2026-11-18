@@ -12,7 +12,7 @@ export function AgentRoleLabel({ role, privateChat }: { role: AgentRole; private
   return (
     <span data-testid="agent-role" className="block text-xs font-normal text-muted-foreground">
       {AGENT_ROLE_LABELS[role]} ·{' '}
-      {privateChat ? 'Private chat' : role === 'private' ? 'Connection unverified' : 'Social chat'}
+      {privateChat ? 'Direct Chat' : role === 'private' ? 'Connection unverified' : 'Social Chat'}
     </span>
   )
 }
@@ -101,7 +101,7 @@ export function AgentAccessCard({
           <p>
             {privateChat
               ? 'Your direct requests here can authorise work within these grants. This chat cannot change permissions, security or lasting instructions.'
-              : 'This social chat cannot authorise work as you. Use the paired private assistant chat or your harness.'}
+              : 'This Social Chat cannot authorise work as you. Use the paired Direct Chat or your harness.'}
           </p>
           {permissionsHref && (
             <Link className="inline-flex min-h-11 items-center underline" href={permissionsHref}>

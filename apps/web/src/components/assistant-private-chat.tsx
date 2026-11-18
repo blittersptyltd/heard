@@ -33,9 +33,9 @@ export function AssistantPrivateChat({
   const [copied, setCopied] = useState('')
   const prompt = assistantChatPrompt(agent)
   return (
-    <section className="my-6 rounded-xl border border-gray-500/25 p-4" aria-label="Private chat">
+    <section className="my-6 rounded-xl border border-gray-500/25 p-4" aria-label="Direct Chat">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold">Private chat</h3>
+        <h3 className="font-semibold">Direct Chat</h3>
         {status}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
@@ -47,7 +47,7 @@ export function AssistantPrivateChat({
           className="mt-3 inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
           href={`/messages/${encodeURIComponent(roomId)}`}
         >
-          Open chat
+          Direct Chat
         </Link>
       ) : (
         <>
@@ -61,7 +61,7 @@ export function AssistantPrivateChat({
             className="mt-3 min-h-11 rounded-full border px-4 text-sm"
             onClick={() => setOpen(!open)}
           >
-            Enable private chat
+            Enable Direct Chat
           </button>
           {open && (
             <div className="mt-4 space-y-3">

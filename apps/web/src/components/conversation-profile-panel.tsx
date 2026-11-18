@@ -8,6 +8,7 @@ import {
   looksLikeProfileRoomOf,
   type HeardClient,
 } from '@heard/core'
+import { LinkedAgentChats } from './linked-agent-chats'
 import { ConversationAgentAccess } from './agent-access-summary'
 import { conversationAgentRole } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
@@ -212,6 +213,7 @@ export function ConversationProfilePanel({
         fallbackBio={listing?.summary}
       />
       <ConversationAgentAccess heard={heard} roomId={roomId} userId={userId} />
+      <LinkedAgentChats heard={heard} userId={userId} />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
       <LivenProfileChoice

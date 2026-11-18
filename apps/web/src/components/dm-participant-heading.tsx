@@ -37,7 +37,10 @@ export function DmParticipantHeading({
     <>
       <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
       <span className="min-w-0">
-        <span className="block truncate">{name}</span>
+        <span className="flex min-w-0 items-center gap-2" data-testid="dm-name-line">
+          <span className="truncate">{name}</span>
+          {connectionStatus}
+        </span>
         {role && <AgentRoleLabel {...role} />}
       </span>
     </>
@@ -92,7 +95,6 @@ export function DmParticipantHeading({
           </svg>
         </button>
       )}
-      {connectionStatus}
     </span>
   )
 }

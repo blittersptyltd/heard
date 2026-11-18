@@ -5,7 +5,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto(story('assistant') + `&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
     await expect(page.getByRole('region', { name: 'Role and access' })).toContainText(
-      'Assistant · Private chat',
+      'Assistant · Direct Chat',
     )
     await expect(page.getByText('1 selected herd', { exact: true })).toBeVisible()
     await expect(page.getByText('Not allowed', { exact: true })).toBeVisible()
@@ -19,9 +19,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.screenshot({ path: `/tmp/heard-agent-roles-${width}.png`, fullPage: true })
     await page.goto(story('chat'))
     await expect(page.getByTestId('conversation-agent-role')).toHaveText([
-      'Private agent',
+      'AI Agent',
       'Assistant',
-      'AI persona',
+      'AI Persona',
     ])
     await page.getByRole('button', { name: "Show Nova's profile" }).click()
     await expect(page.getByRole('region', { name: 'Role and access' })).toContainText(
