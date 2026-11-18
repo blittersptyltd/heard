@@ -4,6 +4,7 @@ import Link from 'next/link'
 import type { KeyboardEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { Avatar } from './person'
+import { AGENT_ROLE_LABELS, type AgentRole } from '@/lib/agent-role'
 import { AiTag } from './ai-tag'
 import { GroupAvatar, type GroupAvatarMember } from './group-avatar'
 
@@ -18,6 +19,7 @@ export interface ConversationItem {
   avatarMxc?: string | null
   /** The other person is an AI persona or agent. */
   isAgent?: boolean
+  agentRole?: AgentRole
   /** Latest activity (ms), for ordering and the time label. */
   ts?: number
   /** A group chat: avatarMxc is the group picture; these members make the fallback tile. */
@@ -120,7 +122,7 @@ export function ConversationList({
                 >
                   {item.name}
                 </span>
-                {item.isAgent && <AiTag />}
+                {item.isAgent && !item.agentRole && <AiTag />}
                 {item.ts !== undefined && (
                   <time
                     dateTime={new Date(item.ts).toISOString()}
@@ -130,6 +132,14 @@ export function ConversationList({
                   </time>
                 )}
               </span>
+              {item.agentRole && (
+                <span
+                  data-testid="conversation-agent-role"
+                  className="block text-xs text-muted-foreground"
+                >
+                  {AGENT_ROLE_LABELS[item.agentRole]}
+                </span>
+              )}
               <span className="mt-1 flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm text-gray-600 dark:text-gray-400">
                   {item.preview}

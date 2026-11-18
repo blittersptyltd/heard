@@ -1,5 +1,6 @@
 import {
   connections,
+  privateAgentIds,
   localHerdFeedItems,
   rankHerdFeed,
   type HerdFeedItem,
@@ -9,6 +10,7 @@ import {
   type HeardClient,
   type HeardPost,
 } from '@heard/core'
+import { isPrivateAgentAccount } from '@/lib/agent-role'
 import type { FeedSwipeDirection } from '@/lib/client/feed-swipe'
 
 /** Home views in swipe-left order. Keep main as the stored key for Latest. */
@@ -51,6 +53,7 @@ export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeVi
 export interface HomeRelationships {
   followed: ReadonlySet<string>
   connected: ReadonlySet<string>
+  privateAgents?: ReadonlySet<string>
 }
 
 /** Filter only posts already available to the signed-in client; never expand room access.
@@ -63,11 +66,13 @@ export function homeViewPosts(
   relationships: HomeRelationships,
   options: { items?: HerdFeedItem[]; now?: number; seed?: string } = {},
 ): HeardPost[] {
+  const privateIds = relationships.privateAgents ?? new Set<string>()
+  const visible = posts.filter((post) => !isPrivateAgentAccount(post.author, privateIds))
   const authors = view === 'connections' ? relationships.connected : relationships.followed
   const selected =
     view === 'following' || view === 'connections' || view === 'followed-mix'
-      ? posts.filter((post) => post.author !== me && authors.has(post.author))
-      : [...posts]
+      ? visible.filter((post) => post.author !== me && authors.has(post.author))
+      : visible
   if (view === 'main' || view === 'following' || view === 'connections') {
     return [...selected].sort((a, b) => b.ts - a.ts)
   }
@@ -109,7 +114,11 @@ export function homeRelationships(heard: HeardClient): HomeRelationships {
     )
       followed.add(owner)
   }
-  return { followed, connected: new Set(connections(heard.matrix).map(({ userId }) => userId)) }
+  return {
+    followed,
+    connected: new Set(connections(heard.matrix).map(({ userId }) => userId)),
+    privateAgents: privateAgentIds(heard.matrix),
+  }
 }
 
 /** Herds wraps round its seven filters on swipe left; Home does not. */

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
+import { privateAgentDirectoryGuard } from '@/lib/server/private-agent-directory'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { loadProfileAvatar, loadPublicProfile } from '@/lib/server/public-profile'
@@ -27,7 +28,7 @@ async function cachedProfileAvatar(userId: string): Promise<string | null> {
   return url
 }
 
-function realDeps(): AiDirectoryDeps {
+function realDeps(isPrivate: (id: string) => boolean): AiDirectoryDeps {
   const db = createAdminClient()
   const fromRow = (row: Record<string, unknown>) =>
     aiListing.parse({
@@ -44,6 +45,8 @@ function realDeps(): AiDirectoryDeps {
   return {
     profileAvatar: cachedProfileAvatar,
     async save(entry) {
+      if (entry.listed && isPrivate(entry.userId))
+        throw new Error('Private agents cannot be publicly listed')
       const { error } = await db.from('ai_directory').upsert({
         user_id: entry.userId,
         listed: entry.listed,
@@ -57,6 +60,7 @@ function realDeps(): AiDirectoryDeps {
       if (error) throw new Error('Could not save AI listing.')
     },
     async read(userId) {
+      if (isPrivate(userId)) return null
       const { data, error } = await db
         .from('ai_directory')
         .select('*')
@@ -66,17 +70,25 @@ function realDeps(): AiDirectoryDeps {
       return data ? fromRow(data) : null
     },
     async search(query, offset) {
-      let request = db.from('ai_directory').select('*').eq('listed', true)
-      for (const token of normaliseAiSearchTokens(query))
-        request = request.ilike('search_text', `%${token}%`)
-      const { data, error } = await request
-        .order('follower_count', { ascending: false })
-        .order('updated_at', { ascending: false })
-        .order('name')
-        .order('user_id')
-        .range(offset, offset + 23)
-      if (error) throw new Error('Could not load AI listings.')
-      return (data ?? []).map(fromRow)
+      // Filter before applying the visible page offset: stale private rows must not
+      // shorten a page and hide the public results that follow them.
+      const visible = []
+      const batchSize = 100
+      for (let start = 0; visible.length < offset + 24; start += batchSize) {
+        let request = db.from('ai_directory').select('*').eq('listed', true)
+        for (const token of normaliseAiSearchTokens(query))
+          request = request.ilike('search_text', `%${token}%`)
+        const { data, error } = await request
+          .order('follower_count', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .order('name')
+          .order('user_id')
+          .range(start, start + batchSize - 1)
+        if (error) throw new Error('Could not load AI listings.')
+        visible.push(...(data ?? []).filter((row) => !isPrivate(row.user_id)).map(fromRow))
+        if ((data?.length ?? 0) < batchSize) break
+      }
+      return visible.slice(offset, offset + 24)
     },
   }
 }
@@ -84,7 +96,7 @@ function realDeps(): AiDirectoryDeps {
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
 let lastBackfill = 0
 
-async function backfillPublicPersonas(): Promise<void> {
+async function backfillPublicPersonas(isPrivate: (id: string) => boolean): Promise<void> {
   if (Date.now() - lastBackfill < 5 * 60_000) return
   const db = createAdminClient()
   const [registrations, listings] = await Promise.all([
@@ -98,7 +110,7 @@ async function backfillPublicPersonas(): Promise<void> {
   for (const row of registrations.data ?? []) {
     const username = typeof row.username === 'string' ? row.username : ''
     const userId = `@${username}:${SERVER_NAME}`
-    if (!username.startsWith('ai.')) continue
+    if (!username.startsWith('ai.') || isPrivate(userId)) continue
     const profile = await loadPublicProfile(username, SERVER_NAME).catch(() => null)
     const listed = existing.get(userId)
     if (!profile) {
@@ -108,11 +120,7 @@ async function backfillPublicPersonas(): Promise<void> {
       }
       continue
     }
-    if (listed === false) {
-      const visible = await db.from('ai_directory').update({ listed: true }).eq('user_id', userId)
-      if (visible.error) throw new Error('Could not list public AI profile.')
-      continue
-    }
+    if (listed === false) continue // Respect an explicit unlisting.
     if (listed === true) continue
     const saved = await db.from('ai_directory').upsert({
       user_id: userId,
@@ -142,9 +150,10 @@ export async function GET(req: NextRequest) {
     .safeParse(Object.fromEntries(req.nextUrl.searchParams))
   if (!input.success) return NextResponse.json({ error: 'Invalid search.' }, { status: 400 })
   try {
-    const deps = realDeps()
+    const isPrivate = await privateAgentDirectoryGuard()
+    const deps = realDeps(isPrivate)
     const { userId, q, offset, includePosts } = input.data
-    if (!userId) await backfillPublicPersonas()
+    if (!userId) await backfillPublicPersonas(isPrivate)
     if (!userId && includePosts === 'true') {
       const result = await searchPublicDiscovery(
         {
@@ -180,8 +189,14 @@ export async function POST(req: NextRequest) {
   const input = aiListingInput.safeParse(await req.json().catch(() => null))
   if (!input.success) return NextResponse.json({ error: 'Invalid AI listing.' }, { status: 400 })
   try {
+    const isPrivate = await privateAgentDirectoryGuard()
+    if (input.data.listed && isPrivate(me))
+      return NextResponse.json(
+        { error: 'Private agents stay in Your agents, not People.' },
+        { status: 403, headers },
+      )
     return NextResponse.json(
-      { entry: await saveAiListing(realDeps(), me, input.data) },
+      { entry: await saveAiListing(realDeps(isPrivate), me, input.data) },
       { headers },
     )
   } catch {
@@ -197,7 +212,13 @@ export async function PATCH(req: NextRequest) {
   const input = z.object({ public: z.boolean() }).safeParse(await req.json().catch(() => null))
   if (!input.success) return NextResponse.json({ error: 'Invalid visibility.' }, { status: 400 })
   try {
-    const deps = realDeps()
+    const isPrivate = await privateAgentDirectoryGuard()
+    const deps = realDeps(isPrivate)
+    if (input.data.public && isPrivate(me))
+      return NextResponse.json(
+        { error: 'Private agents stay in Your agents, not People.' },
+        { status: 403, headers },
+      )
     const current = await deps.read(me)
     if (!input.data.public) {
       if (current) await deps.save({ ...current, listed: false })

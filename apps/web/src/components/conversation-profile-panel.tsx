@@ -8,6 +8,8 @@ import {
   looksLikeProfileRoomOf,
   type HeardClient,
 } from '@heard/core'
+import { ConversationAgentAccess } from './agent-access-summary'
+import { conversationAgentRole } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { AgentSessionSettings } from './management-commands'
 import { LivenProfileChoice } from './liven-profile-choice'
@@ -158,25 +160,37 @@ export function ConversationProfilePanel({
   /** Return to the group panel this member was opened from. */
   onBack?: () => void
 }) {
-  const [profile, setProfile] = useState<{ displayname?: string; avatar_url?: string } | null>(null)
-  const [listing, setListing] = useState<{ summary: string; interests: string[] } | null>(null)
+  const role = conversationAgentRole(heard, roomId, userId)
+  const [profileResult, setProfile] = useState<{
+    userId: string
+    displayname?: string
+    avatar_url?: string
+  } | null>(null)
+  const [listingResult, setListing] = useState<{
+    userId: string
+    summary: string
+    interests: string[]
+  } | null>(null)
+  const profile = profileResult?.userId === userId ? profileResult : null
+  const listing = listingResult?.userId === userId && role?.role === 'social' ? listingResult : null
   useEffect(() => {
     let active = true
     cachedProfileInfo(heard, userId)
       .then((info) => {
-        if (active) setProfile(info)
+        if (active) setProfile({ ...info, userId })
       })
       .catch(() => undefined)
-    if (isPersonaUserId(userId))
+    if (isPersonaUserId(userId) && role?.role === 'social')
       cachedAiListing(heard, userId)
         .then((entry) => {
-          if (active && entry) setListing({ summary: entry.summary, interests: entry.interests })
+          if (active && entry)
+            setListing({ userId, summary: entry.summary, interests: entry.interests })
         })
         .catch(() => undefined)
     return () => {
       active = false
     }
-  }, [heard, userId])
+  }, [heard, userId, role?.role])
   const profileRoomId = privateProfileRoomId(heard, userId)
   return (
     <ProfilePanelFrame
@@ -191,10 +205,13 @@ export function ConversationProfilePanel({
         name={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
         userId={userId}
-        profileHref={`/u/${encodeURIComponent(localpart(userId))}`}
+        profileHref={
+          role && role.role !== 'social' ? undefined : `/u/${encodeURIComponent(localpart(userId))}`
+        }
         heading="h3"
         fallbackBio={listing?.summary}
       />
+      <ConversationAgentAccess heard={heard} roomId={roomId} userId={userId} />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
       <LivenProfileChoice
@@ -203,6 +220,12 @@ export function ConversationProfilePanel({
         targetUserId={userId}
         targetName={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
       />
+      {role && role.role !== 'social' && (
+        <p className="text-xs text-muted-foreground">
+          A linked Liven profile supplies a name, photo and bio. It does not change this agent’s
+          harness personality or make it public.
+        </p>
+      )}
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />

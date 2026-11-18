@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { AgentRoleLabel } from './agent-access-summary'
+import { conversationAgentRole } from '@/lib/client/agent-role'
 import type { ReactNode } from 'react'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { Avatar } from './person'
@@ -16,6 +18,7 @@ export function DmParticipantHeading({
   profileOpen = false,
   panelId,
   connectionStatus,
+  roomId = null,
 }: {
   heard: HeardClient | null
   userId: string
@@ -27,11 +30,16 @@ export function DmParticipantHeading({
   profileOpen?: boolean
   panelId?: string
   connectionStatus?: ReactNode
+  roomId?: string | null
 }) {
+  const role = conversationAgentRole(heard, roomId, userId)
   const identity = (
     <>
       <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
-      <span className="truncate">{name}</span>
+      <span className="min-w-0">
+        <span className="block truncate">{name}</span>
+        {role && <AgentRoleLabel {...role} />}
+      </span>
     </>
   )
   return (
@@ -57,7 +65,7 @@ export function DmParticipantHeading({
           {identity}
         </Link>
       )}
-      {isPersonaUserId(userId) && (
+      {isPersonaUserId(userId) && role?.role === 'social' && (
         <button
           type="button"
           aria-label="About AI replies"

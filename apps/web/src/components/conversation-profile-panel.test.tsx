@@ -13,6 +13,7 @@ import { cachedAiListing } from '@/lib/client/ai-directory'
 const heard = {
   userId: '@me:localhost',
   matrix: {
+    getUserId: () => null,
     getRooms: () => [],
     getAccountData: () => undefined,
     getRoom: () => null,
@@ -90,7 +91,7 @@ describe('ConversationProfilePanel', () => {
     const html = render('@ai.kirra_walsh:localhost', 'Kirra Walsh')
     expect(html).toContain('Kirra Walsh · AI')
     // Only the AI label: no persona chip, and nothing about who manages it without a known mark.
-    expect(html).not.toContain('AI persona')
+    expect(html).toContain('AI persona · Social chat')
     expect(html).not.toMatch(/owned/i)
   })
 

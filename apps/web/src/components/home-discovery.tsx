@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
+import { visibleInPeople } from '@/lib/agent-role'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
-import { localpart, type HeardClient } from '@heard/core'
+import { localpart, privateAgentIds, type HeardClient } from '@heard/core'
 import { searchDiscovery } from '@/lib/client/ai-directory'
 import type { DiscoveryPost } from '@/lib/server/ai-directory'
 import { ViewTabs } from './view-tabs'
@@ -105,7 +106,14 @@ export function HomeDiscovery({
       ])
       if (request.current !== current) return
       const ignored = new Set(heard.matrix.getIgnoredUsers())
-      const visible = (id: string) => id !== heard.userId && !ignored.has(id)
+      const publicAi = new Set(
+        discovery.status === 'fulfilled'
+          ? [...discovery.value.entries, ...discovery.value.posts].map((entry) => entry.userId)
+          : [],
+      )
+      const privateIds = privateAgentIds(heard.matrix)
+      const visible = (id: string) =>
+        id !== heard.userId && !ignored.has(id) && visibleInPeople(id, publicAi, privateIds)
       const people = [
         ...(directory.status === 'fulfilled' ? directory.value.results : []),
         ...(discovery.status === 'fulfilled'

@@ -198,3 +198,32 @@ describe('Home ranking', () => {
     expect(homeViewPosts([fresh], 'liked', me, relationships, options)).toEqual([])
   })
 })
+
+describe('private identities stay out of People feeds', () => {
+  it('excludes cached private and assistant posts across every view, preserving owner-authored posts', () => {
+    const privateIds = [
+      '@ai.hm_cddafebcbabb0f8c0614:heardme.app',
+      '@agent.brad.writer:heardme.app',
+      '@ai.legacy_private:heardme.app',
+    ]
+    const publicAuthor = '@ai.public:heardme.app'
+    const all = [
+      ...privateIds.map((id) => post(id, '!cachedProfile', id)),
+      post('public', '!public', publicAuthor),
+      post('owner-via-assistant', '!mine', me),
+    ]
+    const relationships = {
+      followed: new Set([...privateIds, publicAuthor, me]),
+      connected: new Set([...privateIds, publicAuthor, me]),
+      privateAgents: new Set([privateIds[2]!]),
+    }
+    for (const view of HOME_VIEWS) {
+      const shown = homeViewPosts(all, view, me, relationships)
+      expect(shown.some((p) => privateIds.includes(p.author))).toBe(false)
+    }
+    expect(homeViewPosts(all, 'main', me, relationships).map((p) => p.eventId)).toEqual([
+      'public',
+      'owner-via-assistant',
+    ])
+  })
+})

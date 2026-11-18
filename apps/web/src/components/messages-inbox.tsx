@@ -1,5 +1,6 @@
 'use client'
 
+import { conversationAgentRole } from '@/lib/client/agent-role'
 import { ConversationsSkeleton } from '@/components/feed-loading'
 
 import { useRouter } from 'next/navigation'
@@ -77,6 +78,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
         avatarMxc: member?.getMxcAvatarUrl() ?? null,
         preview: last?.body ?? 'Say hello',
         href: messagesHref(room.roomId),
+        agentRole: partner ? conversationAgentRole(heard, room.roomId, partner)?.role : undefined,
         isAgent: !!partner && (isPersonaUserId(partner) || isAgentUserId(partner)),
         ts: last?.ts ?? (active > 0 ? active : undefined),
       }

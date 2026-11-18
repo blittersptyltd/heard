@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { AgentRoleLabel } from '@/components/agent-access-summary'
+import { conversationAgentRole } from '@/lib/client/agent-role'
 import { ChatSkeleton } from '@/components/feed-loading'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
@@ -88,6 +90,7 @@ function Conversation() {
     if (shared) router.replace(`/g/${encodeURIComponent(roomId)}`)
   }, [shared, roomId, router])
   const partner = room && heard && !chat ? heard.dmPartner(room) : null
+  const agentRole = partner ? conversationAgentRole(heard, roomId, partner) : null
   const member = partner ? room?.getMember(partner) : null
   const title = chat
     ? room?.name || 'Group'
@@ -193,6 +196,7 @@ function Conversation() {
             <span data-testid="dm-title" className="block min-w-0 flex-1">
               {partner ? (
                 <DmParticipantHeading
+                  roomId={roomId}
                   heard={heard}
                   onShowAiNotice={() => setNoticeChoice({ roomId, open: true })}
                   userId={partner}
@@ -236,6 +240,11 @@ function Conversation() {
           </p>
         ) : null}
         {!heard && !error ? <ChatSkeleton /> : null}
+        {!tablet && agentRole && (
+          <div className="px-3 py-1">
+            <AgentRoleLabel {...agentRole} />
+          </div>
+        )}
         {!tablet && heard && showAgentConnection ? (
           <div className="px-3">
             <ManagementConnection key={roomId} heard={heard} roomId={roomId} />
@@ -244,6 +253,7 @@ function Conversation() {
         {heard &&
           partner &&
           isPersonaUserId(partner) &&
+          agentRole?.role === 'social' &&
           (noticeChoice?.roomId === roomId
             ? noticeChoice.open
             : !aiNoticeDismissed(heard.matrix)) && (

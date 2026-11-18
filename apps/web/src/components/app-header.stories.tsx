@@ -256,6 +256,7 @@ export const HomeDiscoveryFlow: Story = {
       matrix: {
         getAccessToken: () => 'fixture-token',
         getIgnoredUsers: () => ['@ai.blocked:heardme.app'],
+        getUserId: () => null,
         searchUserDirectory: async ({ term }: { term: string }) => ({
           results: term.toLowerCase().includes('alex')
             ? [{ user_id: '@alex:heardme.app', display_name: 'Alex' }]
