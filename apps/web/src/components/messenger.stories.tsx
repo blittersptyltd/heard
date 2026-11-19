@@ -1,4 +1,5 @@
 import { LivenProfileChoice } from './liven-profile-choice'
+import { AgentRoleLabel } from './agent-access-summary'
 import { AgentSessionCard, ManagementConnectionBadge } from './management-commands'
 import { CommandPicker, CommandApprovals, CommandQuestions } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
@@ -15,6 +16,7 @@ import {
   useConversationScroll,
   MessengerEmpty,
   MessengerLayout,
+  MessengerMobileSummary,
   MessengerPanel,
   MessengerThread,
 } from './messenger-layout'
@@ -224,9 +226,10 @@ function Conversation({
         }
       >
         {connection ? (
-          <div className="px-3 md:hidden">
-            <ManagementConnectionBadge status={connection} />
-          </div>
+          <MessengerMobileSummary
+            role={<AgentRoleLabel role="private" privateChat />}
+            connectionStatus={<ManagementConnectionBadge status={connection} />}
+          />
         ) : null}
         <ol className="chat-messages" aria-label="Messages">
           <ChatMessageRow mine>
@@ -304,6 +307,11 @@ export const PhoneChat: Story = {
 export const AgentOnline: Story = { args: { connection: 'online' } }
 export const AgentOffline: Story = { args: { connection: 'offline', panel: false } }
 export const AgentStatusUnavailable: Story = { args: { connection: 'unknown', panel: false } }
+
+export const PhoneAgentOnline: Story = {
+  args: { connection: 'online', panel: false },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+}
 
 /** Phone: the profile panel over the chat (?panel=profile); back or swipe right closes it. */
 export const PhoneProfile: Story = {

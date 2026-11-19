@@ -91,6 +91,26 @@ export function MessengerThread({
   )
 }
 
+/** Compact mobile metadata; desktop keeps connection status beside the participant name. */
+export function MessengerMobileSummary({
+  role,
+  connectionStatus,
+}: {
+  role?: ReactNode
+  connectionStatus?: ReactNode
+}) {
+  if (!role && !connectionStatus) return null
+  return (
+    <div
+      data-testid="mobile-chat-summary"
+      className="flex shrink-0 items-center gap-2 px-3 py-1 md:hidden"
+    >
+      {role ? <div className="min-w-0">{role}</div> : null}
+      {connectionStatus}
+    </div>
+  )
+}
+
 export function MessengerEmpty() {
   return (
     <MessengerThread>
