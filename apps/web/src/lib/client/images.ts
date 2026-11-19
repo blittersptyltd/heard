@@ -50,6 +50,8 @@ async function scale(
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, width, height)
   }
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(img, 0, 0, width, height)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85))
   if (!blob || blob.size === 0) throw new Error('could not encode image')
@@ -58,14 +60,14 @@ async function scale(
 
 /**
  * Prepares a picked photo for upload: a main copy capped at 1600px and a
- * thumbnail capped at 400px, both re-encoded on the device. PNGs stay PNG so
+ * thumbnail capped at 1200px, both re-encoded on the device. PNGs stay PNG so
  * screenshots keep sharp text; everything else becomes JPEG.
  */
 export async function prepareImage(file: File): Promise<UploadInput> {
   const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
   return withDecodedImage(file, async (img) => {
     const main = await scale(img, 1600, type)
-    const thumb = await scale(img, 400, type)
+    const thumb = await scale(img, 1200, type)
     return {
       blob: main.blob,
       mimetype: type,

@@ -1,0 +1,77 @@
+import { test, expect } from '@playwright/test'
+const story = (name: string) => `/iframe.html?id=heard-attachment-image--${name}&viewMode=story`
+for (const width of [390, 820, 1180, 1440]) {
+  test(`old previews upgrade in cards and details at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto(story('legacy'))
+    const image = page.getByTestId('attachment-image')
+    await expect(image).toBeVisible()
+    await expect
+      .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+      .toBe(200)
+    await page.getByRole('button', { name: 'Card size' }).click()
+    await expect
+      .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+      .toBe(1200)
+    await expect(page.getByRole('status')).toHaveText('Preview ready')
+    await page.getByRole('button', { name: 'Detail size' }).click()
+    await expect
+      .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+      .toBe(1200)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `/tmp/heard-sharp-photo-${width}.png`, fullPage: true })
+  })
+}
+test('encrypted images upgrade through the existing client decryption path', async ({ page }) => {
+  await page.goto(story('encrypted'))
+  const image = page.getByTestId('attachment-image')
+  await expect(image).toBeVisible()
+  await page.getByRole('button', { name: 'Card size' }).click()
+  await expect
+    .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBe(1200)
+  await expect(page.getByRole('status')).toHaveText('Preview ready')
+})
+test('new upload preview is sufficient for cards and original is used for details', async ({
+  page,
+}) => {
+  await page.goto(story('new-upload'))
+  const image = page.getByTestId('attachment-image')
+  await expect(image).toBeVisible()
+  await expect
+    .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBe(600)
+  await page.getByRole('button', { name: 'Card size' }).click()
+  await expect
+    .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBe(600)
+  // Simulate a higher density display; resize updates the measured physical pixel requirement.
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true })
+    window.dispatchEvent(new Event('resize'))
+  })
+  await expect
+    .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBe(800)
+})
+test('failed originals leave the decoded preview visible and ready', async ({ page }) => {
+  let attempts = 0
+  await page.route('**/missing-original-photo.png', async (route) => {
+    attempts++
+    await route.fulfill({ status: 404, body: '' })
+  })
+  await page.goto(story('failed-original'))
+  const image = page.getByTestId('attachment-image')
+  await expect(image).toBeVisible()
+  await page.getByRole('button', { name: 'Card size' }).click()
+  await expect.poll(() => attempts).toBe(1)
+  await expect(image).toBeVisible()
+  await expect
+    .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+    .toBe(200)
+  await page.getByRole('button', { name: 'Detail size' }).click()
+  await expect(page.getByRole('status')).toHaveText('Preview ready')
+  expect(attempts).toBe(1)
+})
