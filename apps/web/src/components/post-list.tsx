@@ -88,7 +88,7 @@ export function when(ts: number): string {
 }
 
 /**
- * Where a post's "In <herd>" goes. By default it links to the herd page; the Herds feed provides
+ * Where a post's herd name goes. By default it links to the herd page; the Herds feed provides
  * a handler so it opens the herd's details panel instead (the tap equivalent of a swipe right).
  */
 export const HerdLinkContext = createContext<((roomId: string, name: string) => void) | null>(null)
@@ -101,11 +101,11 @@ function HerdLink({ post, name, className }: { post: HeardPost; name: string; cl
         type="button"
         data-testid="post-group-link"
         aria-haspopup="dialog"
-        aria-label={`In ${name}: herd details`}
+        aria-label={`${name}: herd details`}
         className={className}
         onClick={() => openDetails(post.roomId, name)}
       >
-        In {name}
+        {name}
       </button>
     )
   return (
@@ -114,7 +114,7 @@ function HerdLink({ post, name, className }: { post: HeardPost; name: string; cl
       data-testid="post-group-link"
       className={className}
     >
-      In {name}
+      {name}
     </Link>
   )
 }

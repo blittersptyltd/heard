@@ -36,7 +36,7 @@ import {
  *   the **Herds panel**: the filters, New herd, Your herds and Find herds.
  * - Swipe **left** moves to the next filter: All → Trending → Liked → Latest → Random → Followed →
  *   Followed Mix, then back to All.
- * - Swipe **right** on a herd post opens **that herd's details**. Tapping "In <herd>" on a post
+ * - Swipe **right** on a herd post opens **that herd's details**. Tapping the herd name on a post
  *   does the same. Swipe right anywhere else opens the Herds panel.
  * - Desktop is unchanged: the Herds card with its filter chips.
  *
@@ -217,9 +217,9 @@ function PostCard({
             type="button"
             onClick={onHerd}
             className="ml-auto min-h-9 rounded-full border border-gray-300 px-3 text-xs dark:border-gray-700"
-            aria-label={`In ${herd}: herd details`}
+            aria-label={`${herd}: herd details`}
           >
-            In {herd}
+            {herd}
           </button>
         )}
         {isPrivate && (
