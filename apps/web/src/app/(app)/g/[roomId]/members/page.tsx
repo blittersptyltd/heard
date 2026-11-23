@@ -210,9 +210,10 @@ export default function GroupMembersPage() {
       ) : null}
 
       {isCreator && (
-        <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} id="herd-details" />
+        <GroupDirectorySettings heard={heard} roomId={roomId} name={room.name} id="herd-details">
+          <HerdProfileSettings heard={heard} roomId={roomId} embedded />
+        </GroupDirectorySettings>
       )}
-      {isCreator && <HerdProfileSettings heard={heard} roomId={roomId} id="herd-profile" />}
       {isCreator && <GroupRulesSettings heard={heard} roomId={roomId} id="herd-rules" />}
       {isAdmin && !isCreator ? (
         <SettingsSection

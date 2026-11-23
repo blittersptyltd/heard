@@ -781,6 +781,9 @@ test('herd settings matches account settings and keeps drafts between sections',
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )
+    await page.getByTestId('herd-settings-nav-herd-profile').click()
+    const profile = page.locator('#herd-profile')
+    await expect(profile).toBeVisible()
     await page.getByLabel('Herd description').fill('Keep this unsaved draft')
     await page.getByTestId('herd-settings-nav-herd-members').click()
     await expect(page.locator('#herd-members')).toBeVisible()
@@ -791,7 +794,7 @@ test('herd settings matches account settings and keeps drafts between sections',
       'location',
     )
     await page.goBack()
-    await expect(details).toBeVisible()
+    await expect(profile).toBeVisible()
     await expect(page.getByLabel('Herd description')).toHaveValue('Keep this unsaved draft')
     await page.screenshot({ path: `/tmp/heard-settings-${width}.png` })
   }
@@ -815,4 +818,111 @@ test('herd settings matches account settings and keeps drafts between sections',
   )
   await expect(page.getByTestId('herd-settings-nav-herd-delete')).toHaveCount(0)
   await expect(page.locator('#herd-agents')).toBeVisible()
+})
+
+test('herd image cropping is square, repositionable, cancellable and removable', async ({
+  page,
+}) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herd-settings--creator&viewMode=story')
+    await page.getByTestId('herd-settings-nav-herd-profile').click()
+    const fixture = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600"><rect width="300" height="300" fill="red"/><rect y="300" width="300" height="300" fill="blue"/></svg>`,
+    )
+    const choose = () =>
+      page
+        .getByLabel('Herd image', { exact: true })
+        .setInputFiles({ name: 'portrait.svg', mimeType: 'image/svg+xml', buffer: fixture })
+    await choose()
+    const dialog = page.getByRole('dialog', { name: 'Crop herd image' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Use image' })).toBeEnabled()
+    const canvas = dialog.locator('canvas')
+    const bounds = (await canvas.boundingBox())!
+    expect(Math.abs(bounds.width - bounds.height)).toBeLessThan(1)
+    // Move the crop to the top: its centre is red, rather than the blue bottom half.
+    await page.getByLabel('Vertical position').fill('0')
+    await expect
+      .poll(() =>
+        canvas.evaluate((c) =>
+          Array.from((c as HTMLCanvasElement).getContext('2d')!.getImageData(256, 256, 1, 1).data),
+        ),
+      )
+      .toEqual([255, 0, 0, 255])
+    await page.screenshot({ path: `/tmp/herd-crop-${width}.png` })
+    await dialog.getByRole('button', { name: 'Use image' }).click()
+    await expect(dialog).not.toBeVisible()
+    await expect(page.getByAltText('Herd image preview')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Change image' })).toBeFocused()
+    await choose()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page.getByAltText('Herd image preview')).toBeVisible()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByAltText('Herd image preview')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+})
+
+test('herd crop keeps the original on errors and supports dark keyboard and zoom layouts', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 450 })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await page.goto(
+    '/iframe.html?id=heard-herd-image--upload-failure&viewMode=story&globals=theme:dark',
+  )
+  const original = await page.getByAltText('Herd image preview').getAttribute('src')
+  const file = page.getByLabel('Herd image', { exact: true })
+  await file.setInputFiles({
+    name: 'bad.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('not an image'),
+  })
+  await expect(page.getByRole('alert')).toContainText('could not be opened')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Change image' })).toBeFocused()
+  await file.setInputFiles({
+    name: 'good.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="green"/></svg>',
+    ),
+  })
+  const use = page.getByRole('button', { name: 'Use image' })
+  await expect(use).toBeEnabled()
+  await page.getByLabel('Zoom', { exact: true }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByLabel('Zoom', { exact: true })).toHaveValue('1.01')
+  await use.click()
+  await expect(page.getByRole('alert')).toContainText('Could not upload')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(use).toBeEnabled()
+  await page.screenshot({ path: '/tmp/herd-crop-dark-error.png' })
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByAltText('Herd image preview')).toHaveAttribute('src', original!)
+  await page.screenshot({ path: '/tmp/herd-image-dark.png' })
+})
+
+test('new herd keeps its draft when the nested image crop closes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-herd-profile--new-herd&viewMode=story')
+  await page.getByLabel('Herd name', { exact: true }).fill('Keep this herd')
+  await page.getByLabel('Herd image', { exact: true }).setInputFiles({
+    name: 'photo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><rect width="200" height="400" fill="green"/></svg>',
+    ),
+  })
+  const crop = page.getByRole('dialog', { name: 'Crop herd image' })
+  await expect(crop).toBeVisible()
+  await crop.getByRole('button', { name: 'Use image' }).click()
+  await expect(crop).not.toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'New herd' })).toBeVisible()
+  await expect(page.getByLabel('Herd name', { exact: true })).toHaveValue('Keep this herd')
+  await expect(page.getByAltText('Herd image preview')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Change image' })).toBeFocused()
 })

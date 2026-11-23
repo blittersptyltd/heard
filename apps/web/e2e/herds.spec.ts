@@ -98,7 +98,7 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
   await expect(owner.getByLabel('Herd topic')).toHaveValue('')
   await owner.getByLabel('Herd topic').fill('Birds and feeders')
   await owner.getByRole('checkbox', { name: 'Photos', exact: true }).check()
-  await owner.getByRole('button', { name: 'Save herd profile' }).click()
+  await owner.getByRole('button', { name: 'Save posting preferences' }).click()
   await expect(owner.getByText('Herd profile saved.')).toBeVisible({ timeout: 30_000 })
   await owner.goto(`/g/${encodeURIComponent(roomId)}`)
   await expect(owner.getByTestId('herd-topic')).toHaveText('Birds and feeders', {

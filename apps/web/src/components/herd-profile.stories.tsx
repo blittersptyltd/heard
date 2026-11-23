@@ -40,7 +40,7 @@ function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
           onEncrypted={setEncrypted}
           rules={rules}
           onRules={setRules}
-          onImage={async () => undefined}
+          onImage={async () => setDetails((old) => ({ ...old, imageMxc: 'mxc://fixture/image' }))}
           onSubmit={(event) => event.preventDefault()}
           onCancel={close}
         />

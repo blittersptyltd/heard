@@ -3204,3 +3204,14 @@ body {
     margin-left: -0.5rem;
   }
 }
+
+/* Image cropping uses the composer dialog, with its controls in one scrollable pane. */
+.herd-image-dialog {
+  max-width: 32rem;
+}
+.herd-image-crop {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+}

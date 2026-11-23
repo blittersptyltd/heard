@@ -97,8 +97,9 @@ export function NewHerdDialog({
             try {
               const imageMxc = await uploadGroupImage(heard, file)
               setDetails((old) => ({ ...old, imageMxc }))
-            } catch {
+            } catch (error) {
               setError('Could not upload herd image.')
+              throw error
             } finally {
               setBusy(false)
             }

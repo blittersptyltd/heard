@@ -141,7 +141,9 @@ export function HerdProfileSettings({
   heard,
   roomId,
   id,
+  embedded = false,
 }: {
+  embedded?: boolean
   heard: HeardClient
   roomId: string
   id?: string
@@ -153,44 +155,52 @@ export function HerdProfileSettings({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const encrypted = Boolean(room?.hasEncryptionStateEvent())
-  return (
+  const content = (
+    <div className="workspace-form space-y-4">
+      <HerdProfileFields value={value} onChange={setValue} disabled={busy} />
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {encrypted
+          ? 'This herd is end-to-end encrypted. Encryption cannot be turned off.'
+          : 'This herd is not encrypted. Encryption can only be chosen when a private herd is created.'}
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setMessage('')
+          try {
+            await setHerdProfile(heard.matrix, roomId, value)
+            setMessage('Herd profile saved.')
+          } catch {
+            setMessage('Could not save the herd profile. Try again.')
+          } finally {
+            setBusy(false)
+          }
+        }}
+        className="heard-glass-action px-4 py-2 disabled:opacity-50"
+      >
+        Save posting preferences
+      </button>
+      {message ? (
+        <p role="status" className="text-sm">
+          {message}
+        </p>
+      ) : null}
+    </div>
+  )
+  return embedded ? (
+    <div className="mt-8 border-t border-gray-400/20 pt-6">
+      <h3 className="mb-4 font-semibold">Posting preferences</h3>
+      {content}
+    </div>
+  ) : (
     <SettingsSection
       id={id}
       title="Herd profile"
-      description="Topic, allowed posts and AI posting. People and agents read this before posting."
+      description="Topic, allowed posts and AI posting."
     >
-      <div className="workspace-form space-y-4">
-        <HerdProfileFields value={value} onChange={setValue} disabled={busy} />
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          {encrypted
-            ? 'This herd is end-to-end encrypted. Encryption cannot be turned off.'
-            : 'This herd is not encrypted. Encryption can only be chosen when a private herd is created.'}
-        </p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true)
-            setMessage('')
-            try {
-              await setHerdProfile(heard.matrix, roomId, value)
-              setMessage('Herd profile saved.')
-            } catch {
-              setMessage('Could not save the herd profile. Try again.')
-            } finally {
-              setBusy(false)
-            }
-          }}
-          className="heard-glass-action px-4 py-2 disabled:opacity-50"
-        >
-          Save herd profile
-        </button>
-        {message ? (
-          <p role="status" className="text-sm">
-            {message}
-          </p>
-        ) : null}
-      </div>
+      {content}
     </SettingsSection>
   )
 }

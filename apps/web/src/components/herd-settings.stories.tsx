@@ -89,12 +89,13 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
           >
             <div className="workspace-form space-y-4">
               <GroupDetailsFields
+                section="privacy"
                 value={details}
                 onChange={setDetails}
                 onImage={async () => undefined}
               />
               <button type="button" className={button}>
-                Save herd details
+                Save discovery and privacy
               </button>
             </div>
           </SettingsSection>
@@ -104,6 +105,24 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
             description="Topic, allowed posts and AI posting. People and agents read this before posting."
           >
             <div className="workspace-form space-y-4">
+              <GroupDetailsFields
+                section="profile"
+                value={details}
+                onChange={setDetails}
+                onImage={async () =>
+                  setDetails((old) => ({ ...old, imageMxc: 'mxc://fixture/image' }))
+                }
+                nameField={
+                  <label className="block text-sm">
+                    Herd name
+                    <input
+                      className="mt-2 w-full rounded-lg border bg-transparent p-3"
+                      value={details.name}
+                      onChange={(e) => setDetails({ ...details, name: e.target.value })}
+                    />
+                  </label>
+                }
+              />
               <HerdProfileFields value={profile} onChange={setProfile} />
               <button type="button" className={button}>
                 Save herd profile
