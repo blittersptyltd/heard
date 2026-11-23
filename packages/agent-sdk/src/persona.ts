@@ -2412,7 +2412,13 @@ export class PersonaActions {
     return { roomId, status: 'joined', joined: true, requested: false }
   }
 
-  async deletePost(roomId: string, eventId: string) {
+  async deletePost(roomId: string, eventId: string, asOwner = false) {
+    if (asOwner)
+      return this.service('/api/agents/me/herd-post', {
+        action: 'delete',
+        roomId: roomIdSchema.parse(roomId),
+        eventId,
+      })
     const event = await this.readEvent(roomIdSchema.parse(roomId), eventId)
     const group = (await this.agent.client.getRoomStateEvent(roomId, 'au.heard.group', '')) as {
       kind?: string
@@ -2439,7 +2445,14 @@ export class PersonaActions {
     )
   }
 
-  async editPost(roomId: string, eventId: string, text: string) {
+  async editPost(roomId: string, eventId: string, text: string, asOwner = false) {
+    if (asOwner)
+      return this.service('/api/agents/me/herd-post', {
+        action: 'edit',
+        roomId: roomIdSchema.parse(roomId),
+        eventId,
+        text,
+      })
     await this.requireRules(roomId)
     const event = await this.readEvent(roomId, eventId)
     if (event.sender !== this.agent.userId) throw new Error('Only the author can edit this post.')

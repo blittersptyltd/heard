@@ -501,6 +501,21 @@ describe('persona permissions', () => {
     await expect(actions.editPost('!room:local', '$event', 'new')).rejects.toThrow('author')
     expect(client.sendEvent).not.toHaveBeenCalled()
   })
+  it('routes owner herd edits and deletions through delegated access without using the agent Matrix account', async () => {
+    const { actions, client } = setup()
+    const service = vi.spyOn(actions, 'service').mockResolvedValue({ eventId: '$event' })
+    await actions.editPost('!room:local', '$event', '**Updated**', true)
+    await actions.deletePost('!room:local', '$event', true)
+    expect(service.mock.calls).toEqual([
+      [
+        '/api/agents/me/herd-post',
+        { action: 'edit', roomId: '!room:local', eventId: '$event', text: '**Updated**' },
+      ],
+      ['/api/agents/me/herd-post', { action: 'delete', roomId: '!room:local', eventId: '$event' }],
+    ])
+    expect(client.doRequest).not.toHaveBeenCalled()
+    expect(client.sendEvent).not.toHaveBeenCalled()
+  })
   it('preserves images when editing text', async () => {
     const { actions, client } = setup()
     vi.spyOn(actions, 'requireRules').mockResolvedValue()

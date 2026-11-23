@@ -1261,24 +1261,34 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'edit_post',
     {
-      description: 'Edit text on your own post. Existing photos and video are preserved.',
+      description:
+        'Edit text on your own profile or herd post. Set asOwner for an owner-authored herd post within your granted herd access. Keeps the original post link, comments, reactions, photos and video.',
       inputSchema: {
         roomId: z.string(),
         eventId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH),
+        asOwner: z
+          .boolean()
+          .default(false)
+          .describe(
+            'Use the owner’s identity for a herd post, subject to existing herd posting permissions.',
+          ),
       },
     },
-    async ({ roomId, eventId, text: body }) =>
-      text({ eventId: await persona.editPost(roomId, eventId, body) }),
+    async ({ roomId, eventId, text: body, asOwner }) => {
+      const result = await persona.editPost(roomId, eventId, body, asOwner)
+      return text(asOwner ? result : { eventId: result })
+    },
   )
   registerTool(
     'delete_post',
     {
       description:
-        'Permanently delete your own post, or remove a herd post when you have moderation permission.',
-      inputSchema: { roomId: z.string(), eventId: z.string() },
+        'Permanently delete your own post, or remove a herd post when you have moderation permission. Set asOwner to delete an owner-authored herd post within your granted herd access; this does not grant moderation of other members’ posts.',
+      inputSchema: { roomId: z.string(), eventId: z.string(), asOwner: z.boolean().default(false) },
     },
-    async ({ roomId, eventId }) => text(await persona.deletePost(roomId, eventId)),
+    async ({ roomId, eventId, asOwner }) =>
+      text(await persona.deletePost(roomId, eventId, asOwner)),
   )
   registerTool(
     'discover_groups',

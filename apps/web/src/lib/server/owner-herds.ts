@@ -3,6 +3,7 @@ import {
   herdContentProblem,
   herdProfileSchema,
   DEFAULT_HERD_PROFILE,
+  type HerdPostDraft,
 } from '@heard/core/herd-content'
 import { matrix, type PublishDeps } from './post-as-owner'
 
@@ -13,7 +14,7 @@ export async function checkOwnerHerd(
   token: string,
   owner: string,
   roomId: string,
-  draft?: { body: string; images?: readonly unknown[] },
+  draft?: HerdPostDraft,
 ) {
   const result: { roomId: string; name: string; reason: HerdReason | null } = {
     roomId,

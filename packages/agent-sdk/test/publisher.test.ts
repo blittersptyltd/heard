@@ -62,6 +62,22 @@ function output(value: unknown) {
   return (value as { content: { text?: string }[] }).content.map((part) => part.text ?? '').join('')
 }
 
+it('management exposes delegated herd editing and deletion without changing normal edit responses', async () => {
+  const edit = vi.spyOn(PersonaActions.prototype, 'editPost').mockResolvedValue('$change')
+  const remove = vi
+    .spyOn(PersonaActions.prototype, 'deletePost')
+    .mockResolvedValue({ eventId: '$original' })
+  const { client } = await setup('management')
+  const args = { roomId: '!herd:test', eventId: '$original' }
+  const result = await client.callTool({ name: 'edit_post', arguments: { ...args, text: 'new' } })
+  expect(JSON.parse(output(result))).toEqual({ eventId: '$change' })
+  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', false)
+  await client.callTool({ name: 'edit_post', arguments: { ...args, text: 'new', asOwner: true } })
+  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', true)
+  await client.callTool({ name: 'delete_post', arguments: { ...args, asOwner: true } })
+  expect(remove).toHaveBeenCalledWith(args.roomId, args.eventId, true)
+})
+
 it('publisher lists only post_to_profile, publishing_policy and read tools', async () => {
   const { client } = await setup('publisher')
   const names = (await client.listTools()).tools.map((tool) => tool.name)
