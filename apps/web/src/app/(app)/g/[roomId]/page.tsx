@@ -232,6 +232,7 @@ export default function GroupPage() {
                 name={name}
                 topic={room ? herdProfile(room).topic : undefined}
                 description={entry?.description}
+                tags={entry?.tags}
                 access={access}
                 cover={
                   <HerdCover

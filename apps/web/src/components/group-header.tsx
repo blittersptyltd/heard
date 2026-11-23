@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
+import { HerdTags } from './herd-tags'
 
 /**
  * The card at the top of a herd (a shared group in the API). It is also the herd's card: feature
@@ -13,6 +14,7 @@ export function GroupHeader({
   name,
   topic,
   description,
+  tags,
   access,
   cover,
   follow,
@@ -27,6 +29,7 @@ export function GroupHeader({
   name: string
   topic?: string
   description?: string
+  tags?: string[]
   /** e.g. "Public · Open to join". */
   access?: string
   cover?: ReactNode
@@ -64,6 +67,11 @@ export function GroupHeader({
         >
           {description}
         </p>
+      ) : null}
+      {tags?.length ? (
+        <div className="mt-3">
+          <HerdTags tags={tags} />
+        </div>
       ) : null}
       <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-gray-600 dark:text-gray-400">
         {membersHref && memberCount !== null ? (

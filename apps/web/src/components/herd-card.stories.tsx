@@ -20,11 +20,13 @@ function HerdCard({
   picture,
   following: initial,
   aboutOpen = false,
+  tags = ['mountain biking', 'sydney', 'weekend rides'],
 }: {
   joined: boolean
   picture: boolean
   following: boolean
   aboutOpen?: boolean
+  tags?: string[]
 }) {
   const [open, setOpen] = useState(aboutOpen)
   const [following, setFollowing] = useState(initial)
@@ -34,6 +36,7 @@ function HerdCard({
         name="Mountain Bikers"
         topic="Trail rides around Sydney"
         description="Weekend rides, trail conditions and bike fixes. All levels welcome."
+        tags={tags}
         access="Public · Open to join"
         cover={<HerdCoverView src={picture ? COVER : null} name="Mountain Bikers" />}
         // Members follow by default and can unfollow without leaving.
@@ -97,6 +100,11 @@ type Story = StoryObj<typeof meta>
 const desktop = { viewport: { value: 'desktop', isRotated: false } }
 const phone = { viewport: { value: 'phone', isRotated: false } }
 export const Member: Story = { globals: desktop }
+export const WithoutTags: Story = { args: { tags: [] }, globals: desktop }
+export const LongTags: Story = {
+  args: { tags: ['mountain biking', 'local trails and weekend adventures', 'sydney'] },
+  globals: phone,
+}
 export const MemberDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const MemberPhone: Story = { globals: phone }
 export const MemberPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
