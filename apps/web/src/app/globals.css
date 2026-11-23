@@ -3166,7 +3166,12 @@ body {
   }
 }
 
-/* Account controls stay readable even on wide displays. */
+/* Settings controls stay readable even on wide displays. */
+.workspace-section-view .workspace-form input:not([type='checkbox']),
+.workspace-section-view .workspace-form textarea,
+.workspace-section-view .workspace-form select {
+  font-size: 1rem;
+}
 .account-settings-workspace .workspace-content {
   width: 100%;
   max-width: 48rem;

@@ -94,6 +94,7 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
 
   // The creator edits the profile on the setup page.
   await owner.getByTestId('members-link').click()
+  await owner.getByTestId('herd-settings-nav-herd-profile').click()
   await expect(owner.getByLabel('Herd topic')).toHaveValue('')
   await owner.getByLabel('Herd topic').fill('Birds and feeders')
   await owner.getByRole('checkbox', { name: 'Photos', exact: true }).check()

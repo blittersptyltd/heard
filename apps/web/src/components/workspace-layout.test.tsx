@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { SETTINGS_SECTIONS, WorkspaceLayout } from './workspace-layout'
+import { SETTINGS_SECTIONS, SettingsSection, WorkspaceLayout } from './workspace-layout'
 
 const render = (props: Partial<ComponentProps<typeof WorkspaceLayout>>) =>
   renderToStaticMarkup(
@@ -38,5 +38,33 @@ describe('Settings nav', () => {
 
   it('has no section nav on single pages', () => {
     expect(render({})).not.toContain('sections"')
+  })
+})
+
+describe('Selected settings section', () => {
+  it('hides other sections without dropping their contents', () => {
+    const html = renderToStaticMarkup(
+      <WorkspaceLayout
+        title="Herd"
+        header={null}
+        sectionView
+        active="#members"
+        sections={[
+          { href: '#details', label: 'Details' },
+          { href: '#members', label: 'Members' },
+        ]}
+      >
+        <SettingsSection id="details" title="Details">
+          <input defaultValue="Unsaved name" />
+        </SettingsSection>
+        <SettingsSection id="members" title="Members">
+          Member list
+        </SettingsSection>
+      </WorkspaceLayout>,
+    )
+    expect(html).toContain('account-settings-workspace')
+    expect(html).toMatch(/id="details" hidden=""/)
+    expect(html).not.toMatch(/id="members" hidden/)
+    expect(html).toContain('Unsaved name')
   })
 })

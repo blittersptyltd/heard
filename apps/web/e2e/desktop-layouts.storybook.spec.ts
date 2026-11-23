@@ -764,3 +764,55 @@ test('navigation positions stay stable as counts and conversation controls chang
     await page.screenshot({ path: `/tmp/heard-nav-counts-${width}.png` })
   }
 })
+
+test('herd settings matches account settings and keeps drafts between sections', async ({
+  page,
+}) => {
+  for (const width of [320, 390, 820, 1180, 1440, 2480]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herd-settings--creator&viewMode=story')
+    const details = page.locator('#herd-details')
+    await expect(details).toBeVisible()
+    await expect(page.locator('.settings-section:visible')).toHaveCount(1)
+    const grid = (await page.locator('.workspace-grid').boundingBox())!
+    const content = (await page.locator('.workspace-content').boundingBox())!
+    expect(grid.width).toBeLessThanOrEqual(1040)
+    expect(content.width).toBeLessThanOrEqual(768)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.getByLabel('Herd description').fill('Keep this unsaved draft')
+    await page.getByTestId('herd-settings-nav-herd-members').click()
+    await expect(page.locator('#herd-members')).toBeVisible()
+    await expect(details).toBeHidden()
+    await expect(page.locator('.settings-section:visible')).toHaveCount(1)
+    await expect(page.getByTestId('herd-settings-nav-herd-members')).toHaveAttribute(
+      'aria-current',
+      'location',
+    )
+    await page.goBack()
+    await expect(details).toBeVisible()
+    await expect(page.getByLabel('Herd description')).toHaveValue('Keep this unsaved draft')
+    await page.screenshot({ path: `/tmp/heard-settings-${width}.png` })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(
+    '/iframe.html?id=heard-herd-settings--creator-dark&viewMode=story&globals=theme:dark',
+  )
+  await page.getByTestId('herd-settings-nav-herd-members').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#herd-members')).toBeVisible()
+  await expect(page.locator('#workspace-content')).toBeFocused()
+  await page.screenshot({ path: '/tmp/heard-settings-dark.png' })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 720, height: 450 })
+  await page.getByTestId('herd-settings-nav-herd-rules').click()
+  await expect(page.getByLabel('Rules (optional)')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(720)
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(
+    '/iframe.html?id=heard-herd-settings--member-phone-dark&viewMode=story&globals=theme:dark#herd-delete',
+  )
+  await expect(page.getByTestId('herd-settings-nav-herd-delete')).toHaveCount(0)
+  await expect(page.locator('#herd-agents')).toBeVisible()
+})

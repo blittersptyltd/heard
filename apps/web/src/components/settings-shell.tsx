@@ -15,6 +15,7 @@ export function SettingsShell({
   leading,
   sections,
   navLabel,
+  sectionView,
 }: {
   heard: HeardClient | null
   title: ReactNode
@@ -23,6 +24,7 @@ export function SettingsShell({
   children: ReactNode
   leading?: ReactNode
   sections?: WorkspaceSection[]
+  sectionView?: boolean
   navLabel?: string
 }) {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
@@ -50,6 +52,7 @@ export function SettingsShell({
       leading={leading}
       sections={sections}
       navLabel={navLabel}
+      sectionView={sectionView}
       header={<AppHeader heard={heard} profile={profile} />}
     >
       {children}

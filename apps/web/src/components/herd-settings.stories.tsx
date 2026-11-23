@@ -2,7 +2,12 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
-import { herdSettingsNav, herdSettingsParts } from './herd-settings'
+import {
+  activeHerdSection,
+  useLocationHash,
+  herdSettingsNav,
+  herdSettingsParts,
+} from './herd-settings'
 import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
 import { HerdProfileFields } from './herd-profile'
 import { GroupRulesEditor } from './group-rules'
@@ -39,9 +44,11 @@ const members = [
  */
 function HerdSettings({ role }: { role: 'creator' | 'member' }) {
   const isCreator = role === 'creator'
+  const hash = useLocationHash()
   const [details, setDetails] = useState<GroupDetails>({
     name: 'Mountain Bikers',
     description: 'For those that like the dirt and don’t like gravity!',
+    tags: ['mountain biking', 'sydney'],
     imageMxc: null,
     listed: true,
     joinMode: 'approval',
@@ -61,8 +68,9 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
       intro="Herd settings: details, rules, invitations, agents and members."
       header={header}
       navLabel="Herd settings"
+      sectionView
       sections={herdSettingsNav(parts)}
-      active={parts[0] ? `#${parts[0].id}` : undefined}
+      active={activeHerdSection(parts, hash)}
       leading={
         <a
           href="#back"

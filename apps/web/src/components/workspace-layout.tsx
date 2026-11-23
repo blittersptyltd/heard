@@ -1,5 +1,9 @@
+'use client'
+
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+
+const VisibleSection = createContext<string | undefined>(undefined)
 
 export interface WorkspaceSection {
   href: string
@@ -32,6 +36,7 @@ export function WorkspaceLayout({
   leading,
   sections = SETTINGS_SECTIONS,
   navLabel = 'Settings',
+  sectionView = false,
 }: {
   title: ReactNode
   intro?: string
@@ -45,19 +50,42 @@ export function WorkspaceLayout({
    */
   sections?: WorkspaceSection[]
   navLabel?: string
+  /** Show one section while retaining the other forms and their unsaved values. */
+  sectionView?: boolean
 }) {
   const nav = Boolean(active) || sections !== SETTINGS_SECTIONS
+  const navigation = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const element = navigation.current
+    const current = element?.querySelector<HTMLElement>('[aria-current]')
+    if (!element || !current || element.scrollWidth <= element.clientWidth) return
+    const bounds = element.getBoundingClientRect()
+    const item = current.getBoundingClientRect()
+    if (item.left < bounds.left) element.scrollLeft += item.left - bounds.left
+    else if (item.right > bounds.right) element.scrollLeft += item.right - bounds.right
+  }, [active])
   return (
     <div
-      className={`workspace-shell${nav && sections === SETTINGS_SECTIONS ? ' account-settings-workspace' : ''}`}
+      className={`workspace-shell${nav ? ' account-settings-workspace' : ''}${sectionView ? ' workspace-section-view' : ''}`}
     >
-      <a href="#workspace-content" className="workspace-skip">
+      <a
+        href="#workspace-content"
+        className="workspace-skip"
+        onClick={
+          sectionView
+            ? (event) => {
+                event.preventDefault()
+                document.getElementById('workspace-content')?.focus()
+              }
+            : undefined
+        }
+      >
         Skip to content
       </a>
       {header}
       <div className={`workspace-grid ${nav ? '' : 'workspace-grid-single'}`}>
         {nav && (
-          <nav aria-label={`${navLabel} sections`} className="workspace-sections">
+          <nav ref={navigation} aria-label={`${navLabel} sections`} className="workspace-sections">
             <p className="workspace-nav-label">{navLabel}</p>
             <div>
               {sections.map((section) =>
@@ -65,6 +93,23 @@ export function WorkspaceLayout({
                   <a
                     key={section.href}
                     href={section.href}
+                    onClick={
+                      sectionView
+                        ? (event) => {
+                            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                              return
+                            event.preventDefault()
+                            if (window.location.hash !== section.href) {
+                              window.history.pushState(null, '', section.href)
+                              window.dispatchEvent(new HashChangeEvent('hashchange'))
+                            }
+                            document
+                              .getElementById('workspace-content')
+                              ?.focus({ preventScroll: true })
+                            window.scrollTo({ top: 0, behavior: 'instant' })
+                          }
+                        : undefined
+                    }
                     data-testid={section.testId}
                     aria-current={active === section.href ? 'location' : undefined}
                   >
@@ -90,7 +135,9 @@ export function WorkspaceLayout({
             <h1>{title}</h1>
             {intro && <p>{intro}</p>}
           </header>
-          <div className="workspace-body">{children}</div>
+          <VisibleSection.Provider value={sectionView ? active?.replace(/^#/, '') : undefined}>
+            <div className="workspace-body">{children}</div>
+          </VisibleSection.Provider>
         </main>
       </div>
     </div>
@@ -109,8 +156,9 @@ export function SettingsSection({
   /** Anchor for in-page section nav. */
   id?: string
 }) {
+  const visible = useContext(VisibleSection)
   return (
-    <section className="settings-section" id={id}>
+    <section className="settings-section" id={id} hidden={!!visible && !!id && visible !== id}>
       <h2>{title}</h2>
       {description && <p className="settings-description">{description}</p>}
       <div className="settings-section-body">{children}</div>

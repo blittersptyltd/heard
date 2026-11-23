@@ -191,6 +191,7 @@ export default function GroupMembersPage() {
       title={<span data-testid="group-name">{room.name}</span>}
       intro="Herd settings: details, rules, invitations, agents and members."
       navLabel="Herd settings"
+      sectionView
       sections={herdSettingsNav(parts)}
       active={activeHerdSection(parts, hash)}
       leading={
