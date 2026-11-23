@@ -1184,6 +1184,20 @@ describe('social post context', () => {
 })
 
 describe('persona herds', () => {
+  it('rejects invalid tags before creating a room', async () => {
+    const { actions, client } = setup()
+    await expect(
+      actions.createGroup({
+        name: 'Test',
+        description: '',
+        listed: true,
+        joinMode: 'open',
+        rules: '',
+        tags: ['x'.repeat(41)],
+      }),
+    ).rejects.toThrow()
+    expect(client.createRoom).not.toHaveBeenCalled()
+  })
   it('creates a public, listed, open, unencrypted herd with its profile by default', async () => {
     const { actions, client } = setup()
     const service = vi.spyOn(actions, 'service').mockResolvedValue({})
@@ -1194,6 +1208,7 @@ describe('persona herds', () => {
       joinMode: 'open',
       rules: '',
       topic: 'Birdwatching',
+      tags: ['#Birds', 'birds', 'Sydney'],
       contentTypes: ['questions', 'text'],
       aiPosts: false,
     })
@@ -1216,7 +1231,7 @@ describe('persona herds', () => {
     })
     expect(service).toHaveBeenCalledWith(
       '/api/group-directory',
-      expect.objectContaining({ listed: true, joinMode: 'open' }),
+      expect.objectContaining({ listed: true, joinMode: 'open', tags: ['birds', 'sydney'] }),
     )
   })
 

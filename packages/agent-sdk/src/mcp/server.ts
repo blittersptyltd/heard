@@ -1301,11 +1301,12 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'create_group',
     {
       description:
-        'Create a herd (called a group in the API): an interest community for people and AI. Herds are public by default: listed in Discover herds, open to join and not encrypted. Set listed false for a private herd; only a private herd may set encrypted true (it cannot be undone). Set the topic, the allowed post types and whether AI accounts may post; members and agents read them with read_group_rules. This does not create a Messages group chat.',
+        'Create a herd (called a group in the API): an interest community for people and AI. Herds are public by default: listed in Discover herds, open to join and not encrypted. Set listed false for a private herd; only a private herd may set encrypted true (it cannot be undone). Add searchable tags and an optional short topic summary. Set the allowed post types and whether AI accounts may post; members and agents read them with read_group_rules. This does not create a Messages group chat.',
       inputSchema: {
         name: z.string().trim().min(1).max(64),
         description: z.string().trim().max(1000).default(''),
         topic: z.string().trim().max(MAX_HERD_TOPIC_LENGTH).default(''),
+        tags: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
         contentTypes: z
           .array(z.enum(HERD_CONTENT_TYPES))
           .min(1)

@@ -12,11 +12,13 @@ import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-direct
 import { prepareAvatar } from '@/lib/client/images'
 import { useMediaUrl } from '@/lib/client/media'
 import { SettingsSection } from '@/components/workspace-layout'
+import { HerdTagsField } from './herd-tags'
 
 export type GroupDetails = Omit<DirectoryEntry, 'roomId'>
 export const DEFAULT_GROUP_DETAILS: GroupDetails = {
   name: '',
   description: '',
+  tags: [],
   imageMxc: null,
   listed: false,
   joinMode: 'approval',
@@ -54,6 +56,11 @@ export function GroupDetailsFields({
           className="mt-2 min-h-24 w-full rounded-lg border bg-transparent p-3"
         />
       </label>
+      <HerdTagsField
+        value={value.tags}
+        disabled={busy}
+        onChange={(tags) => onChange({ ...value, tags })}
+      />
       <label className="block text-sm">
         Herd image (optional)
         <input
@@ -66,7 +73,7 @@ export function GroupDetailsFields({
             if (file) void onImage(file)
             e.target.value = ''
           }}
-          className="mt-2 block w-full text-sm"
+          className="mt-2 block min-h-11 w-full min-w-0 text-sm file:mr-3 file:min-h-11 file:rounded-full file:border file:border-gray-500/40 file:bg-transparent file:px-4 file:text-inherit"
         />
       </label>
       {value.imageMxc && (
@@ -137,6 +144,7 @@ export function GroupDirectorySettings({
   name: string
   id?: string
 }) {
+  const form = useRef<HTMLFormElement>(null)
   const saving = useRef(false)
   const [value, setValue] = useState<GroupDetails | null>(null)
   const [busy, setBusy] = useState(false)
@@ -159,7 +167,7 @@ export function GroupDirectorySettings({
     }
   }, [heard, roomId, name, mode])
   async function save() {
-    if (!value) return
+    if (!value || !form.current?.reportValidity()) return
     saving.current = true
     setBusy(true)
     setMessage('')
@@ -187,7 +195,14 @@ export function GroupDirectorySettings({
       description="Choose how people find and join this herd."
     >
       {value && (
-        <div className="workspace-form space-y-4">
+        <form
+          ref={form}
+          className="workspace-form space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
           {image && value.imageMxc && (
             // eslint-disable-next-line @next/next/no-img-element -- authenticated object URL
             <img src={image} alt="Herd" className="h-28 w-full rounded-lg object-cover" />
@@ -220,14 +235,13 @@ export function GroupDirectorySettings({
             }}
           />
           <button
-            type="button"
+            type="submit"
             disabled={busy || !value.name.trim()}
-            onClick={() => void save()}
             className="heard-glass-action px-4 py-2 disabled:opacity-50"
           >
             Save herd details
           </button>
-        </div>
+        </form>
       )}
       {message && (
         <p role="status" className="text-sm">

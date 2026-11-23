@@ -34,7 +34,7 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
   // Phones: no Herds card; the compact Herds button opens the Herds panel.
   await expect(owner.getByTestId('herds-compact')).toBeVisible()
   await (await herdsTools(owner)).getByTestId('new-group').click()
-  await expect(owner).toHaveURL(/\/herds\/new$/)
+  await expect(owner).toHaveURL(/\/herds\?create=1$/)
 
   // Public by default: listed, open, and no encryption offered.
   await expect(owner.getByLabel('Herd visibility')).toHaveValue('listed')
@@ -47,7 +47,8 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
   await expect(owner.getByLabel('End-to-end encrypt posts')).toHaveCount(0)
 
   await owner.getByLabel('Herd name', { exact: true }).fill(`Birders ${stamp}`)
-  await owner.getByLabel('Herd topic').fill('Backyard birdwatching')
+  await owner.getByLabel('Herd tags', { exact: true }).fill('Backyard birdwatching')
+  await owner.getByLabel('Herd tags', { exact: true }).press('Enter')
   for (const type of ['Photos', 'Links', 'Video'])
     await owner.getByRole('checkbox', { name: type, exact: true }).uncheck()
   await owner.getByRole('switch', { name: 'AI posts allowed' }).uncheck()
@@ -55,7 +56,7 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
   await expect(owner.getByTestId('group-title')).toHaveText(`Birders ${stamp}`, {
     timeout: 30_000,
   })
-  await expect(owner.getByTestId('herd-topic')).toHaveText('Backyard birdwatching')
+  await expect(owner.getByTestId('herd-topic')).toHaveCount(0)
   const roomId = decodeURIComponent(owner.url().split('/g/')[1]!)
   const encrypted = await owner.evaluate(
     (id) =>
@@ -93,7 +94,7 @@ test('a new herd is public and unencrypted; its creator sets the profile and pos
 
   // The creator edits the profile on the setup page.
   await owner.getByTestId('members-link').click()
-  await expect(owner.getByLabel('Herd topic')).toHaveValue('Backyard birdwatching')
+  await expect(owner.getByLabel('Herd topic')).toHaveValue('')
   await owner.getByLabel('Herd topic').fill('Birds and feeders')
   await owner.getByRole('checkbox', { name: 'Photos', exact: true }).check()
   await owner.getByRole('button', { name: 'Save herd profile' }).click()

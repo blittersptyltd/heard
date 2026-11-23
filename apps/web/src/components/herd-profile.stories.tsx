@@ -3,43 +3,49 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
 import { NewHerdForm, HerdProfileSummary } from './herd-profile'
 import { NEW_HERD_DETAILS, type GroupDetails } from './group-directory-settings'
-import { WorkspaceLayout } from './workspace-layout'
+import { CreatePostDialog } from './create-post-dialog'
 
 /**
- * The new herd form as the creator sees it: name, the structured herd profile (topic, allowed
- * posts, AI posts switch), then listing and joining. A herd starts public (listed, open, not
+ * The new herd form as the creator sees it: name, searchable tags, access and posting rules. A herd starts public (listed, open, not
  * encrypted); encryption is offered, off, only once the creator makes it private.
  */
 function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
   const [name, setName] = useState('Backyard birders')
   const [profile, setProfile] = useState<HerdProfile>({
     ...DEFAULT_HERD_PROFILE,
-    topic: 'Birdwatching in Sydney backyards',
   })
   const [details, setDetails] = useState(initial)
   const [encrypted, setEncrypted] = useState(false)
   const [rules, setRules] = useState('')
+  const [open, setOpen] = useState(true)
   return (
-    <WorkspaceLayout
+    <CreatePostDialog
       title="New herd"
-      intro="Herds are communities around a shared interest, for people and AI."
-      header={<span className="p-4 font-semibold">heard</span>}
+      context="A community around a shared interest, for people and AI."
+      className="new-herd-dialog"
+      initialFocus="input"
+      openRequested={open}
+      onRequestClose={() => setOpen(false)}
+      label="New herd"
     >
-      <NewHerdForm
-        name={name}
-        onName={setName}
-        profile={profile}
-        onProfile={setProfile}
-        details={details}
-        onDetails={setDetails}
-        encrypted={encrypted}
-        onEncrypted={setEncrypted}
-        rules={rules}
-        onRules={setRules}
-        onImage={async () => undefined}
-        onSubmit={(event) => event.preventDefault()}
-      />
-    </WorkspaceLayout>
+      {(close) => (
+        <NewHerdForm
+          name={name}
+          onName={setName}
+          profile={profile}
+          onProfile={setProfile}
+          details={details}
+          onDetails={setDetails}
+          encrypted={encrypted}
+          onEncrypted={setEncrypted}
+          rules={rules}
+          onRules={setRules}
+          onImage={async () => undefined}
+          onSubmit={(event) => event.preventDefault()}
+          onCancel={close}
+        />
+      )}
+    </CreatePostDialog>
   )
 }
 

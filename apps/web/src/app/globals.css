@@ -3085,23 +3085,38 @@ body {
   }
 }
 
-.new-herd-form {
-  display: grid;
-  gap: 2rem;
-  max-width: 72rem;
+.new-herd-dialog {
+  max-width: 44rem;
 }
-.new-herd-actions {
+.new-herd-dialog label[for] {
+  min-height: 0;
+}
+.new-herd-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.new-herd-fields {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  min-width: 0;
+  padding: 0.25rem 0.25rem 1rem;
+}
+.new-herd-fields > section + section {
   border-top: 1px solid var(--border, #9ca3af66);
+  margin-top: 1.5rem;
   padding-top: 1.5rem;
 }
-@media (min-width: 1024px) {
-  .new-herd-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2rem 3rem;
-  }
-  .new-herd-actions {
-    grid-column: 1 / -1;
-  }
+.new-herd-dialog textarea {
+  min-height: 6rem;
+}
+.new-herd-actions {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border, #9ca3af66);
+  padding-top: 1rem;
 }
 
 .new-herd-form input:not([type='checkbox']),

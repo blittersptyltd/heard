@@ -28,11 +28,12 @@ export interface HerdLink {
   roomId: string
   name: string
   /** Shown after the name, such as "Invitation" or "Request sent". */
+  tags?: string[]
   note?: string
 }
 
 /**
- * The top card of the herds feed: filters, New herd, and a simple way to find herds by name.
+ * The top card of the herds feed: filters, New herd, and a simple way to find herds by name or tag.
  * Your herds and invitations are quick links; each herd's card is the top of its own page.
  */
 export function HerdsFeedHeader({
@@ -50,6 +51,7 @@ export function HerdsFeedHeader({
   compact = false,
   onPick,
   directoryOnly = false,
+  newHerdHref = '/herds?create=1',
 }: {
   filter: HerdFeedFilter
   followCount: number
@@ -70,6 +72,7 @@ export function HerdsFeedHeader({
   onPick?: () => void
   /** Directory dialog: feed filters live in the subnav. */
   directoryOnly?: boolean
+  newHerdHref?: string
 }) {
   const searchId = useId()
   const [query, setQuery] = useState(searched)
@@ -105,7 +108,8 @@ export function HerdsFeedHeader({
             </div>
           )}
           <Link
-            href="/herds/new"
+            href={newHerdHref}
+            scroll={false}
             data-testid="new-group"
             className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium"
           >
@@ -185,7 +189,7 @@ export function HerdsFeedHeader({
             maxLength={100}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search herd names"
+            placeholder="Search herd names or tags"
             className="min-h-11 min-w-0 flex-1 rounded-full border border-gray-300 bg-transparent px-3 dark:border-gray-700"
           />
           <button className="heard-glass-action min-h-11 shrink-0 px-4 text-sm">Search</button>
@@ -221,10 +225,10 @@ export function HerdsFeedHeader({
           <p data-testid="discover-empty" className="text-sm text-gray-600 dark:text-gray-400">
             {allJoined
               ? searched
-                ? 'You are already in every public herd that matches. Search for another name.'
+                ? 'You are already in every public herd that matches. Search for another name or tag.'
                 : 'You are already in every public herd. Create a new one.'
               : searched
-                ? 'No public herds match. Try another name, or create one.'
+                ? 'No public herds match. Try another name or tag, or create one.'
                 : 'No public herds yet. Create the first one.'}
           </p>
         )}
@@ -246,7 +250,8 @@ export function HerdsFeedHeader({
             {directoryOnly && (
               <li>
                 <Link
-                  href="/herds/new"
+                  href={newHerdHref}
+                  scroll={false}
                   data-testid="new-group"
                   className="heard-glass-action inline-flex min-h-11 items-center gap-1 px-3 text-sm"
                 >
@@ -268,7 +273,14 @@ function HerdChip({ herd, testId = 'herd-chip' }: { herd: HerdLink; testId?: str
       data-testid={testId}
       className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-full border border-gray-300 px-3 text-sm dark:border-gray-700"
     >
-      <span className="truncate">{herd.name}</span>
+      <span className="min-w-0">
+        <span className="block truncate">{herd.name}</span>
+        {!!herd.tags?.length && (
+          <span className="block text-xs text-gray-500 [overflow-wrap:anywhere]">
+            {herd.tags.join(' · ')}
+          </span>
+        )}
+      </span>
       {herd.note ? (
         <span className="shrink-0 text-xs text-gray-600 dark:text-gray-400">· {herd.note}</span>
       ) : null}
@@ -356,8 +368,10 @@ export function HerdsNavigation({
 export function HerdPostComposer({
   herds,
   heard,
+  newHerdHref = '/herds?create=1',
 }: {
   herds: HerdLink[]
+  newHerdHref?: string
   heard: HeardClient | null
 }) {
   return (
@@ -386,7 +400,12 @@ export function HerdPostComposer({
         ) : (
           <div className="space-y-3">
             <p>{heard ? 'Join a herd or create one before posting.' : 'Loading your herds…'}</p>
-            <Link href="/herds/new" className="inline-flex min-h-11 items-center underline">
+            <Link
+              href={newHerdHref}
+              scroll={false}
+              onClick={close}
+              className="inline-flex min-h-11 items-center underline"
+            >
               New herd
             </Link>
           </div>

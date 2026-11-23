@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { herdTagsSchema } from '@/lib/herd-tags'
 
 export const directoryInput = z.object({
   roomId: z
@@ -8,6 +9,8 @@ export const directoryInput = z.object({
     .max(255),
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(1000),
+  // Omission from an older client preserves existing tags; [] explicitly clears them.
+  tags: herdTagsSchema.optional(),
   imageMxc: z
     .string()
     .regex(/^mxc:\/\/[^/]+\/[^/?#]+$/)

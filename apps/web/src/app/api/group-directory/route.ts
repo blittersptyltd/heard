@@ -18,6 +18,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
       roomId: row.room_id,
       name: row.name,
       description: row.description,
+      tags: row.tags ?? [],
       imageMxc: row.image_mxc,
       listed: row.listed,
       joinMode: row.join_mode,
@@ -30,6 +31,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         owner_user_id: owner,
         name: entry.name,
         description: entry.description,
+        ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
         image_mxc: entry.imageMxc,
         listed: entry.listed,
         join_mode: entry.joinMode,
@@ -46,13 +48,10 @@ function realDeps(req: NextRequest): DirectoryDeps {
       return data ? fromRow(data) : null
     },
     async search(query, offset) {
-      let request = db.from('group_directory').select('*').eq('listed', true)
-      // Escape pattern characters; never interpolate user input into PostgREST filter syntax.
-      if (query) request = request.ilike('name', `%${query.replace(/[\\%_]/g, '\\$&')}%`)
-      const { data, error } = await request
-        .order('name')
-        .order('room_id')
-        .range(offset, offset + 23)
+      const { data, error } = await db.rpc('search_herd_directory', {
+        search_query: query.normalize('NFKC').replace(/^#+/, '').trim(),
+        result_offset: offset,
+      })
       if (error) throw new Error('Could not load herds.')
       return (data ?? []).map(fromRow)
     },

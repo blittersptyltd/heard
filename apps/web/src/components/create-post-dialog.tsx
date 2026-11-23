@@ -14,6 +14,9 @@ export function CreatePostDialog({
   openRequested = false,
   hideTrigger = false,
   onRequestClose,
+  className = '',
+  initialFocus = 'textarea',
+  closeDisabled = false,
 }: {
   context: string
   title?: string
@@ -28,6 +31,9 @@ export function CreatePostDialog({
   hideTrigger?: boolean
   openRequested?: boolean
   onRequestClose?: () => void
+  className?: string
+  initialFocus?: 'textarea' | 'input'
+  closeDisabled?: boolean
 }) {
   const titleId = useId()
   const contextId = useId()
@@ -56,15 +62,16 @@ export function CreatePostDialog({
     }
     resize()
     element.showModal()
-    element.querySelector('textarea')?.focus()
+    element.querySelector<HTMLElement>(initialFocus)?.focus()
     viewport?.addEventListener('resize', resize)
     viewport?.addEventListener('scroll', resize)
     return () => {
       viewport?.removeEventListener('resize', resize)
       viewport?.removeEventListener('scroll', resize)
     }
-  }, [open])
+  }, [open, initialFocus])
   const close = () => {
+    if (closeDisabled) return
     setOpen(false)
     if (openRequested) onRequestClose?.()
   }
@@ -84,10 +91,13 @@ export function CreatePostDialog({
       )}
       <dialog
         ref={dialog}
-        className="post-composer-dialog post-editor-dialog"
+        className={`post-composer-dialog post-editor-dialog ${className}`}
         aria-labelledby={titleId}
         aria-describedby={contextId}
         onClose={close}
+        onCancel={(event) => {
+          if (closeDisabled) event.preventDefault()
+        }}
       >
         <div className="post-editor-heading flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -102,6 +112,7 @@ export function CreatePostDialog({
             type="button"
             className="min-h-11 shrink-0 rounded-full border px-4"
             onClick={close}
+            disabled={closeDisabled}
           >
             Close
           </button>

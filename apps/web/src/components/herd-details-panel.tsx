@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { herdProfile, type HeardClient } from '@heard/core'
+import { HerdTags } from './herd-tags'
 import { SidePanel } from '@/components/side-panel'
 import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
 import { useMediaUrl } from '@/lib/client/media'
@@ -86,6 +87,7 @@ function HerdDetailsBody({
       imageMxc={entry?.imageMxc ?? null}
       topic={topic ?? ''}
       description={entry?.description ?? ''}
+      tags={entry?.tags}
       meta={[
         joined ? 'You’re in this herd' : access,
         members === null ? null : `${members} ${members === 1 ? 'member' : 'members'}`,
@@ -106,6 +108,7 @@ export function HerdDetailsContent({
   imageMxc,
   topic = '',
   description,
+  tags,
   meta,
   following,
   onFollow,
@@ -116,6 +119,7 @@ export function HerdDetailsContent({
   imageMxc: string | null
   topic?: string
   description: string
+  tags?: string[]
   meta: string
   following: boolean
   onFollow: (follow: boolean) => Promise<void>
@@ -149,6 +153,7 @@ export function HerdDetailsContent({
       {description ? (
         <p className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{description}</p>
       ) : null}
+      <HerdTags tags={tags} />
       <div className="flex gap-2">
         <button
           type="button"

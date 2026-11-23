@@ -49,7 +49,7 @@ describe('HerdsFeedHeader', () => {
     const html = renderToStaticMarkup(createElement(HerdsFeedHeader, base))
     expect(html).toContain('href="/g/!mtb%3Alocal"')
     expect(html).toMatch(/data-testid="directory-group"[^>]*>.*Backyard Birders.*Request sent/)
-    expect(html).toContain('href="/herds/new"')
+    expect(html).toContain('href="/herds?create=1"')
   })
 
   it('explains an empty search', () => {

@@ -715,11 +715,33 @@ export class PersonaActions {
     joinMode: 'open' | 'approval'
     rules: string
     topic?: string
+    tags?: string[]
     contentTypes?: HerdContentType[]
     aiPosts?: boolean
     encrypted?: boolean
   }) {
     const name = z.string().trim().min(1).max(64).parse(input.name)
+    const tags = [
+      ...new Set(
+        z
+          .array(
+            z
+              .string()
+              .transform((tag) =>
+                tag
+                  .normalize('NFKC')
+                  .trim()
+                  .replace(/^#+/, '')
+                  .trim()
+                  .replace(/\s+/g, ' ')
+                  .toLowerCase(),
+              )
+              .pipe(z.string().min(1).max(40)),
+          )
+          .max(12)
+          .parse(input.tags ?? []),
+      ),
+    ]
     z.string().trim().max(1000).parse(input.description)
     z.string().trim().max(5000).parse(input.rules)
     if (input.encrypted && input.listed)
@@ -779,6 +801,7 @@ export class PersonaActions {
         roomId,
         name,
         description: input.description,
+        tags,
         imageMxc: null,
         listed: input.listed,
         joinMode: input.joinMode,

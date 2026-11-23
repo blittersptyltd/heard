@@ -1,7 +1,6 @@
 'use client'
 
 import { useId, useState, type FormEvent } from 'react'
-import Link from 'next/link'
 import { Field, FormError, PrimaryButton } from './auth-form'
 import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
 import {
@@ -26,7 +25,9 @@ export function HerdProfileFields({
   value,
   onChange,
   disabled = false,
+  showTopic = true,
 }: {
+  showTopic?: boolean
   value: HerdProfile
   onChange(value: HerdProfile): void
   disabled?: boolean
@@ -41,22 +42,24 @@ export function HerdProfileFields({
   }
   return (
     <div className="space-y-4">
-      <label className="block text-sm">
-        Topic
-        <input
-          aria-label="Herd topic"
-          aria-describedby={`${id}-topic`}
-          maxLength={MAX_HERD_TOPIC_LENGTH}
-          value={value.topic}
-          disabled={disabled}
-          placeholder="e.g. Backyard birdwatching in Sydney"
-          onChange={(e) => onChange({ ...value, topic: e.target.value })}
-          className="mt-2 h-11 w-full rounded-lg border bg-transparent px-3"
-        />
-        <span id={`${id}-topic`} className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-          The shared interest, in a line. People and agents see it before joining.
-        </span>
-      </label>
+      {showTopic && (
+        <label className="block text-sm">
+          Short summary (optional)
+          <input
+            aria-label="Herd topic"
+            aria-describedby={`${id}-topic`}
+            maxLength={MAX_HERD_TOPIC_LENGTH}
+            value={value.topic}
+            disabled={disabled}
+            placeholder="e.g. Backyard birdwatching in Sydney"
+            onChange={(e) => onChange({ ...value, topic: e.target.value })}
+            className="mt-2 h-11 w-full rounded-lg border bg-transparent px-3"
+          />
+          <span id={`${id}-topic`} className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+            The shared interest, in a line. People and agents see it before joining.
+          </span>
+        </label>
+      )}
       <fieldset className="text-sm" disabled={disabled}>
         <legend>Allowed posts</legend>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -206,6 +209,7 @@ export function NewHerdForm({
   onRules,
   onImage,
   onSubmit,
+  onCancel,
   busy = false,
   disabled = false,
   encryptionLocked = false,
@@ -223,74 +227,93 @@ export function NewHerdForm({
   onRules: (value: string) => void
   onImage: (file: File) => Promise<void>
   onSubmit: (event: FormEvent) => void
+  onCancel: () => void
   busy?: boolean
   disabled?: boolean
   encryptionLocked?: boolean
   error?: string | null
 }) {
   return (
-    <form onSubmit={onSubmit} className="new-herd-form" noValidate>
-      <section aria-label="Herd profile" className="min-w-0 space-y-5">
-        <h2 className="text-lg font-semibold">Herd profile</h2>
-        <Field label="Herd name" id="name" value={name} onChange={onName} autoComplete="off" />
-        <HerdProfileFields value={profile} onChange={onProfile} disabled={busy} />
-        <label className="block text-sm">
-          Rules (optional)
-          <textarea
-            aria-label="Rules (optional)"
-            value={rules}
-            onChange={(e) => onRules(e.target.value)}
-            maxLength={5000}
-            className="mt-2 min-h-32 w-full rounded-lg border bg-transparent p-3"
+    <form onSubmit={onSubmit} className="new-herd-form">
+      <fieldset className="new-herd-fields" disabled={busy}>
+        <section aria-label="Details and access" className="min-w-0 space-y-5">
+          <h3 className="text-base font-semibold">Herd details</h3>
+          <Field
+            label="Herd name"
+            id="new-herd-name"
+            value={name}
+            onChange={onName}
+            autoComplete="off"
           />
-          <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-            Shown before joining. Members must accept changes before posting.
-          </span>
-        </label>
-      </section>
-      <section aria-label="Details and access" className="min-w-0 space-y-5">
-        <h2 className="text-lg font-semibold">Details and access</h2>
-        <GroupDetailsFields
-          value={details}
-          onChange={(next) => {
-            onDetails(next)
-            if (next.listed) onEncrypted(false)
-          }}
-          onImage={onImage}
-          busy={busy}
-          encrypted={!details.listed && encrypted}
-        />
-        {!details.listed ? (
-          <label className="flex min-h-11 items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              aria-label="End-to-end encrypt posts"
-              className="mt-0.5 h-5 w-5 shrink-0"
-              checked={encrypted}
-              disabled={busy || encryptionLocked}
-              onChange={(e) => onEncrypted(e.target.checked)}
-            />
-            <span>
-              End-to-end encrypt posts
-              <span className="block text-xs text-gray-500 dark:text-gray-400">
-                Only members’ devices can read posts. It cannot be turned off later, and agents only
-                see what they can decrypt as members.
+          <GroupDetailsFields
+            value={details}
+            onChange={(next) => {
+              onDetails(next)
+              if (next.listed) onEncrypted(false)
+            }}
+            onImage={onImage}
+            busy={busy}
+            encrypted={!details.listed && encrypted}
+          />
+          {!details.listed ? (
+            <label className="flex min-h-11 items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                aria-label="End-to-end encrypt posts"
+                className="mt-0.5 h-5 w-5 shrink-0"
+                checked={encrypted}
+                disabled={busy || encryptionLocked}
+                onChange={(e) => onEncrypted(e.target.checked)}
+              />
+              <span>
+                End-to-end encrypt posts
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Only members’ devices can read posts. It cannot be turned off later, and agents
+                  only see what they can decrypt as members.
+                </span>
               </span>
+            </label>
+          ) : null}
+        </section>
+        <section aria-label="Posting and rules" className="min-w-0 space-y-5">
+          <h3 className="text-base font-semibold">Posting and rules</h3>
+          <HerdProfileFields
+            value={profile}
+            onChange={onProfile}
+            disabled={busy}
+            showTopic={false}
+          />
+          <label className="block text-sm">
+            Rules (optional)
+            <textarea
+              aria-label="Rules (optional)"
+              value={rules}
+              onChange={(e) => onRules(e.target.value)}
+              maxLength={5000}
+              className="mt-2 min-h-32 w-full rounded-lg border bg-transparent p-3"
+            />
+            <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+              Shown before joining. Members must accept changes before posting.
             </span>
           </label>
-        ) : null}
-      </section>
+        </section>
+      </fieldset>
       <div className="new-herd-actions">
         <FormError message={error} />
         <div className="flex flex-wrap items-center gap-4">
-          <div className="w-full sm:w-44">
+          <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
             <PrimaryButton disabled={busy || disabled}>
               {busy ? 'Creating…' : 'Create herd'}
             </PrimaryButton>
           </div>
-          <Link href="/herds" className="inline-flex min-h-11 items-center text-sm underline">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="inline-flex min-h-11 items-center text-sm underline"
+          >
             Cancel
-          </Link>
+          </button>
         </div>
       </div>
     </form>

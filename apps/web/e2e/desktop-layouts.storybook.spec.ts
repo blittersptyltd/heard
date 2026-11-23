@@ -217,21 +217,23 @@ test('a stalled first photo cannot indefinitely block later cards', async ({ pag
   await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
 })
 
-test('new herd uses responsive columns and preserves privacy choices', async ({ page }) => {
+test('new herd modal supports tags and preserves privacy choices', async ({ page }) => {
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/iframe.html?id=heard-herd-profile--new-herd&viewMode=story')
-    const profile = page.getByRole('region', { name: 'Herd profile', exact: true })
-    const details = page.getByRole('region', { name: 'Details and access' })
-    const left = (await profile.boundingBox())!
-    const right = (await details.boundingBox())!
-    if (width >= 1024) {
-      expect(left.y).toBe(right.y)
-      expect(right.x).toBeGreaterThan(left.x + left.width)
-      expect(left.width).toBeGreaterThan(400)
-    } else {
-      expect(right.y).toBeGreaterThan(left.y)
-    }
+    const dialog = page.getByRole('dialog', { name: 'New herd' })
+    await expect(dialog).toBeVisible()
+    await expect(page.getByLabel('Herd name', { exact: true })).toBeFocused()
+    const box = (await dialog.boundingBox())!
+    expect(box.width).toBeLessThanOrEqual(Math.min(width, 704))
+    expect(box.height).toBeLessThanOrEqual(1000)
+    await expect(dialog.getByRole('button', { name: 'Create herd', exact: true })).toBeInViewport()
+    await page.getByLabel('Herd tags', { exact: true }).fill('#AI')
+    await page.getByLabel('Herd tags', { exact: true }).press('Enter')
+    await expect(page.getByRole('button', { name: 'Remove tag ai', exact: true })).toBeVisible()
+    await page.getByLabel('Herd tags', { exact: true }).fill('AI')
+    await page.getByLabel('Herd tags', { exact: true }).press(',')
+    await expect(page.getByRole('button', { name: 'Remove tag ai', exact: true })).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
       await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
     )
@@ -244,8 +246,12 @@ test('new herd uses responsive columns and preserves privacy choices', async ({ 
     await expect(encryption).toHaveCount(0)
     await page.getByLabel('Herd visibility').selectOption('private')
     await expect(encryption).not.toBeChecked()
-    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.locator('.new-herd-fields').evaluate((el) => {
+      el.scrollTop = 0
+    })
     await page.screenshot({ path: `/tmp/heard-new-herd-${width}.png`, fullPage: true })
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
   }
 })
 

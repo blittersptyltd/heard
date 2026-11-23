@@ -25,6 +25,7 @@ import {
   herdPageOptions,
   HerdPostComposer,
 } from '@/components/herds-feed-header'
+import { NewHerdDialog } from '@/components/new-herd-dialog'
 import { FeedSkeleton } from '@/components/feed-loading'
 import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
@@ -46,6 +47,9 @@ function HerdsContent() {
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
   const params = useSearchParams()
+  const createParams = new URLSearchParams(params.toString())
+  createParams.set('create', '1')
+  const newHerdHref = `/herds?${createParams}`
   const mediaOnly = params.get('media') === '1'
   const requested = params.get('filter')
   const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'latest'
@@ -130,6 +134,7 @@ function HerdsContent() {
     <HerdsFeedHeader
       compact
       directoryOnly
+      newHerdHref={newHerdHref}
       filter={filter}
       followCount={followed.size}
       yourHerds={joined.map((room) => ({
@@ -144,6 +149,7 @@ function HerdsContent() {
       results={discover.map((entry) => ({
         roomId: entry.roomId,
         name: entry.name,
+        tags: entry.tags,
         ...(entry.requested ? { note: 'Request sent' } : {}),
       }))}
       searched={search.query}
@@ -185,6 +191,7 @@ function HerdsContent() {
         })}
         postAction={
           <HerdPostComposer
+            newHerdHref={newHerdHref}
             heard={heard}
             herds={joined.map((room) => ({ roomId: room.roomId, name: room.name || 'Herd' }))}
           />
@@ -205,6 +212,18 @@ function HerdsContent() {
           </div>
         }
       />
+      {params.get('create') === '1' && (
+        <NewHerdDialog
+          heard={heard}
+          startError={error}
+          onCreated={(roomId) => router.replace(`/g/${encodeURIComponent(roomId)}`)}
+          onClose={() => {
+            const next = new URLSearchParams(params.toString())
+            next.delete('create')
+            router.replace(`/herds${next.size ? `?${next}` : ''}`, { scroll: false })
+          }}
+        />
+      )}
       {browseOpen && (
         <section
           id="herds-directory"
