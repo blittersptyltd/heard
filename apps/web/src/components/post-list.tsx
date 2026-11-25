@@ -767,10 +767,32 @@ function PostFocus({
   allowEngagement: boolean
 }) {
   const panel = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = panel.current
     if (!dialog) return
     dialog.show()
+    // The feed can begin well below the viewport top. A viewport-height limit
+    // alone leaves the final comments off-screen once scroll chaining is stopped.
+    const fitViewport = () => {
+      const bottom = window.visualViewport
+        ? window.visualViewport.offsetTop + window.visualViewport.height
+        : window.innerHeight
+      const height = `${Math.max(1, Math.floor(bottom - dialog.getBoundingClientRect().top - 16))}px`
+      if (dialog.style.getPropertyValue('--post-focus-max-height') !== height)
+        dialog.style.setProperty('--post-focus-max-height', height)
+    }
+    let frame = 0
+    const scheduleFit = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fitViewport)
+    }
+    fitViewport()
+    const observer = new ResizeObserver(scheduleFit)
+    observer.observe(dialog)
+    observer.observe(document.body)
+    window.addEventListener('scroll', scheduleFit, { passive: true })
+    window.addEventListener('resize', scheduleFit)
+    window.visualViewport?.addEventListener('resize', scheduleFit)
     // No title bar: focus lands on the panel itself, and Escape or the card closes it.
     dialog.focus({ preventScroll: true })
     const escape = (event: KeyboardEvent) => {
@@ -787,6 +809,11 @@ function PostFocus({
     }
     document.addEventListener('keydown', escape)
     return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', scheduleFit)
+      window.removeEventListener('resize', scheduleFit)
+      window.visualViewport?.removeEventListener('resize', scheduleFit)
       document.removeEventListener('keydown', escape)
       dialog.close()
     }

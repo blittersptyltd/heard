@@ -31,7 +31,13 @@ const posts: HeardPost[] = Array.from({ length: 18 }, (_, index) => ({
   publicCounts: { likes: index, comments: 0 },
 }))
 
-function PreviewExample({ position }: { position: PreviewPosition }) {
+function PreviewExample({
+  position,
+  longPost = false,
+}: {
+  position: PreviewPosition
+  longPost?: boolean
+}) {
   useEffect(() => setPreviewPosition(position), [position])
   return (
     <div className="space-y-6 p-4">
@@ -40,7 +46,18 @@ function PreviewExample({ position }: { position: PreviewPosition }) {
       </div>
       <PostList
         heard={heard}
-        posts={posts}
+        posts={
+          longPost
+            ? posts.map((post, index) =>
+                index === 0
+                  ? {
+                      ...post,
+                      body: `${post.body}\n\n${'A longer story with room to read and discuss.\n\n'.repeat(60)}End of the post.`,
+                    }
+                  : post,
+              )
+            : posts
+        }
         roomIds={[]}
         presentation="home"
         allowEdit={false}
@@ -61,6 +78,7 @@ export const Right: Story = {}
 export const Left: Story = { args: { position: 'left' } }
 export const Centre: Story = { args: { position: 'center' } }
 export const CentreDark: Story = { args: { position: 'center' }, globals: { theme: 'dark' } }
+export const LongPost: Story = { args: { position: 'left', longPost: true } }
 export const Mobile: Story = {
   args: { position: 'center' },
   globals: { viewport: { value: 'phone' } },

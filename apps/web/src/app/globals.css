@@ -213,7 +213,7 @@ body {
     inset: auto;
     top: 1.5rem;
     height: auto;
-    max-height: calc(100dvh - 3rem);
+    max-height: var(--post-focus-max-height, calc(100dvh - 3rem));
     /* No frame of its own: the focused post card is the column. */
     padding: 0;
     background: transparent;
