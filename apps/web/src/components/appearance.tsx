@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useSyncExternalStore } from 'react'
+import { PreviewPositionSelector } from './preview-position'
 import {
   APPEARANCE_KEY,
   DARK_BACKGROUND,
@@ -132,6 +133,7 @@ export function AppearanceSelector({ compact = false }: { compact?: boolean }) {
           Auto follows your device. Your choice is saved in this browser.
         </p>
       )}
+      {!compact && <PreviewPositionSelector />}
     </fieldset>
   )
 }

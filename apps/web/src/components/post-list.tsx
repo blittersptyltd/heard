@@ -3,6 +3,7 @@
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { PostMarkdown } from './post-markdown'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
+import { usePreviewPosition } from '@/lib/client/preview-position'
 
 import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
@@ -206,6 +207,7 @@ export function PostList({
   incomplete?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
+  const previewPosition = usePreviewPosition()
   // Sync can briefly include an acknowledged send in both pending and live events.
   const posts = [...new Map(incomingPosts.map((post) => [post.eventId, post])).values()]
   const scope = JSON.stringify(
@@ -267,6 +269,33 @@ export function PostList({
   const grid = useRef<HTMLOListElement>(null)
   const hasLeading = Boolean(leading)
   const postKeys = shown.map((post) => post.eventId).join(',')
+  const centeredPreview = !!selected && !mobile && previewPosition === 'center'
+  useLayoutEffect(() => {
+    const list = grid.current
+    if (!list) return
+    const items = Array.from(list.children) as HTMLElement[]
+    if (!centeredPreview) {
+      items.forEach((item) => item.style.removeProperty('grid-column'))
+      list.style.removeProperty('--preview-side-columns')
+      return
+    }
+    // Reserve the middle track without moving or remounting cards. Both sides
+    // remain one masonry grid, keeping feed order, selection and drafts intact.
+    const place = () => {
+      const width = list.getBoundingClientRect().width
+      const previewWidth = Math.min(672, width * 0.44)
+      const sideColumns = Math.max(1, Math.floor((width - previewWidth) / (2 * 336)))
+      list.style.setProperty('--preview-side-columns', String(sideColumns))
+      items.forEach((item, index) => {
+        const column = index % (sideColumns * 2)
+        item.style.gridColumn = String(column + 1 + (column >= sideColumns ? 1 : 0))
+      })
+    }
+    const observer = new ResizeObserver(place)
+    observer.observe(list)
+    place()
+    return () => observer.disconnect()
+  }, [centeredPreview, postKeys, hasLeading])
   useLayoutEffect(() => {
     if (presentation !== 'home' || !grid.current) return
     const desktop = window.matchMedia('(min-width: 1024px)')
@@ -310,6 +339,7 @@ export function PostList({
   return (
     <div
       className={`post-layout ${selected && !mobile ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : presentation === 'stream' ? 'stream-presentation' : ''}`}
+      data-preview-position={previewPosition}
     >
       <div
         className="feed-scroll min-w-0"
