@@ -6,6 +6,7 @@ import {
   type MatrixEvent,
   type RoomMember,
 } from 'matrix-js-sdk'
+import { isProfileRoomOf } from './heard-rooms.js'
 
 /**
  * Shares the room's past message keys with a person we just invited, so they can
@@ -78,4 +79,28 @@ export async function acceptGroupHistory(client: MatrixClient, roomId: string): 
   } catch {
     return false
   }
+}
+
+/**
+ * A new device may resume an already-joined connection without seeing the original
+ * invite. Retry its owner's history bundle explicitly, using the SDK's signature
+ * checks. This never joins a room or grants access to another account.
+ */
+export async function acceptProfileHistory(client: MatrixClient, roomId: string): Promise<boolean> {
+  const room = client.getRoom(roomId)
+  const owner = room?.currentState.getStateEvents(EventType.RoomCreate, '')?.getSender()
+  if (
+    !room ||
+    !owner ||
+    owner === client.getUserId() ||
+    client.isUserIgnored(owner) ||
+    room.getMyMembership() !== KnownMembership.Join ||
+    !isProfileRoomOf(room, owner) ||
+    !room.currentState.getStateEvents(EventType.RoomEncryption, '')
+  )
+    return false
+  const crypto = client.getCrypto() as
+    { maybeAcceptKeyBundle?: (roomId: string, sender: string) => Promise<boolean> } | undefined
+  if (!crypto?.maybeAcceptKeyBundle) return false
+  return crypto.maybeAcceptKeyBundle(roomId, owner)
 }

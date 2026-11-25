@@ -4,6 +4,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import {
+  acceptProfileHistory,
+  timelineWithPending,
   blockUser,
   blockedByNotices,
   isBlocked,
@@ -20,7 +22,8 @@ import {
 } from '@heard/core'
 import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
-import { useRoomPosts } from '@/lib/client/use-feed'
+import { useRoomPosts, useRoomPostState } from '@/lib/client/use-feed'
+import { ProfileFeedStatus } from '@/components/profile-feed-status'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { FormError } from '@/components/auth-form'
 import { ProfileCardActions } from '@/components/profile-card-actions'
@@ -150,6 +153,9 @@ export default function ProfilePage() {
   const [publicPreviewPosts, setPublicPreviewPosts] = useState<HeardPost[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [historyAttempt, setHistoryAttempt] = useState(0)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
   const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
   useEffect(() => {
     if (!heard) return
@@ -231,10 +237,11 @@ export default function ProfilePage() {
     relation !== 'self' &&
     !blocked &&
     (blockedByServer || blockedByNotices(heard.matrix).some((notice) => notice.userId === userId))
-  const privatePosts = useRoomPosts(heard, blockedBy ? null : privateRoomId)
+  const privateFeed = useRoomPostState(heard, blocked || blockedBy ? null : privateRoomId)
+  const privatePosts = privateFeed.posts
   const joinedPublicPosts = useRoomPosts(
     heard,
-    blocked || blockedBy || !following ? null : publicRoomId,
+    blocked || blockedBy || !following ? null : (publicRoom?.roomId ?? null),
   )
   const publicPosts = blocked
     ? []
@@ -242,6 +249,58 @@ export default function ProfilePage() {
       ? joinedPublicPosts
       : publicPreviewPosts
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
+  const missingAccess = relation === 'connected' && !privateRoomId && !blocked && !blockedBy
+  const incomplete = missingAccess || privateFeed.unreadable
+
+  useEffect(() => {
+    if (!heard || !privateRoomId || blocked || blockedBy || relation === 'self') return
+    let active = true
+    const timer = setTimeout(() => {
+      active = false
+      setHistoryBusy(false)
+      setHistoryError('Loading is taking longer than expected. You can retry.')
+    }, 15_000)
+    async function recover() {
+      try {
+        await acceptProfileHistory(heard!.matrix, privateRoomId!)
+        const room = heard!.matrix.getRoom(privateRoomId!)
+        if (room && active)
+          await Promise.allSettled(
+            timelineWithPending(room)
+              .filter((event) => event.isEncrypted() && !event.isRedacted())
+              .map((event) => heard!.matrix.decryptEventIfNeeded(event)),
+          )
+      } catch {
+        if (active) setHistoryError('Could not load shared history. Try again shortly.')
+      } finally {
+        clearTimeout(timer)
+        if (active) setHistoryBusy(false)
+      }
+    }
+    void recover()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [heard, privateRoomId, blocked, blockedBy, relation, historyAttempt])
+
+  async function retryPosts() {
+    if (!heard || blocked || blockedBy) return
+    setHistoryBusy(true)
+    setHistoryError(null)
+    if (!missingAccess) {
+      setHistoryAttempt((value) => value + 1)
+      return
+    }
+    try {
+      await heard.requestConnection(userId)
+      await heard.acceptPendingProfileInvites()
+    } catch {
+      setHistoryError('Could not resume access to their posts. Try again shortly.')
+    } finally {
+      setHistoryBusy(false)
+    }
+  }
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     if (!heard) return
@@ -295,6 +354,14 @@ export default function ProfilePage() {
         </p>
       )}
       <FormError message={startError ?? error} />
+      {incomplete && (
+        <ProfileFeedStatus
+          state={missingAccess ? 'access' : 'encrypted'}
+          busy={historyBusy}
+          error={historyError}
+          onRetry={() => void retryPosts()}
+        />
+      )}
       <ProfileCardActions
         relation={relation}
         blocked={blocked}
@@ -401,6 +468,7 @@ export default function ProfilePage() {
                 key={userId}
                 heard={heard}
                 posts={posts}
+                incomplete={incomplete}
                 showAuthor={false}
                 presentation="home"
                 // You post from your own profile card, so you can edit and delete your posts here too.
@@ -410,8 +478,8 @@ export default function ProfilePage() {
                 }
                 leading={profileCard}
                 roomIds={[
-                  blockedBy ? null : privateRoomId,
-                  following && !blockedBy ? publicRoomId : null,
+                  blocked || blockedBy ? null : privateRoomId,
+                  following && !blocked && !blockedBy ? (publicRoom?.roomId ?? null) : null,
                 ].filter((id): id is string => id !== null)}
               />
             ) : (

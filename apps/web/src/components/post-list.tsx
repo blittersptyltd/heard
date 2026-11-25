@@ -190,6 +190,7 @@ export function PostList({
   allowEdit = true,
   allowEngagement = true,
   loading = false,
+  incomplete = false,
 }: {
   heard: HeardClient
   posts: HeardPost[]
@@ -201,6 +202,8 @@ export function PostList({
   allowEngagement?: boolean
   /** The caller is still fetching posts (Herds: public herds from the server). */
   loading?: boolean
+  /** Access or decryption is incomplete; do not claim the feed is empty or caught up. */
+  incomplete?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
@@ -354,14 +357,20 @@ export function PostList({
         </ol>
         {waiting ? (
           <FeedSkeleton />
-        ) : posts.length === 0 ? (
+        ) : posts.length === 0 && !incomplete ? (
           <p className="mt-4 text-sm text-gray-500">Nothing here yet.</p>
         ) : null}
         {shownCount < posts.length ? (
           <div ref={more} data-testid="feed-more" aria-hidden="true" className="h-px" />
         ) : (
           // Older posts from the server only once every post we have is on the page.
-          <PostHistory key={scope} heard={heard} scope={scope} onState={setHistory} />
+          <PostHistory
+            key={scope}
+            heard={heard}
+            scope={scope}
+            onState={setHistory}
+            incomplete={incomplete}
+          />
         )}
       </div>
       {selected && !mobile ? (
@@ -801,10 +810,12 @@ function PostHistory({
   heard,
   scope,
   onState,
+  incomplete = false,
 }: {
   heard: HeardClient
   scope: string
   onState?: (state: HistoryState) => void
+  incomplete?: boolean
 }) {
   const sentinel = useRef<HTMLDivElement>(null)
   const loading = useRef(false)
@@ -860,7 +871,7 @@ function PostHistory({
         <Spinner label="Loading older posts…" testId="history-spinner" />
       ) : (
         <p role="status">
-          {state === 'done' ? 'You’re up to date.' : ''}
+          {state === 'done' && !incomplete ? 'You’re up to date.' : ''}
           {state === 'error' ? 'Could not load older posts.' : ''}
         </p>
       )}
