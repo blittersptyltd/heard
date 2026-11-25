@@ -172,6 +172,8 @@ body {
   height: 100dvh;
   max-height: none;
   overflow-y: auto;
+  /* Keep wheel/touch scrolling in the preview at either end of the post. */
+  overscroll-behavior-y: contain;
   padding: 1.5rem;
   background: var(--background);
   color: var(--foreground);
