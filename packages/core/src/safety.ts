@@ -6,7 +6,7 @@ import {
   publicAliasFor,
   unfollowPublic,
 } from './public-profile.js'
-import { looksLikeProfileRoomOf, profileAliasFor } from './connections.js'
+import { looksLikeProfileRoomOf, profileAliasFor, revokeConnectionIntent } from './connections.js'
 import { findDm } from './dm.js'
 
 /** People this user has blocked (the Matrix ignore list). */
@@ -27,6 +27,7 @@ export async function blockUser(client: MatrixClient, userId: string): Promise<v
   const ignored = new Set(client.getIgnoredUsers())
   ignored.add(userId)
   await client.setIgnoredUsers([...ignored])
+  await revokeConnectionIntent(client, userId)
   const dm = findDm(client, userId)
   if (dm) {
     // Banning first means they cannot rejoin or keep writing into the old conversation.

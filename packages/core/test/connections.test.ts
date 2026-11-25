@@ -99,7 +99,13 @@ describe.skipIf(!(await homeserverUp()))('connections and dm', () => {
         (await bob.acceptPendingProfileInvites()).length > 0 ||
         bob.relationTo(alice.userId) === 'connected',
     )
-    await waitFor(async () => bob.relationTo(alice.userId) === 'connected')
+    await waitFor(async () => {
+      await bob.acceptPendingProfileInvites()
+      await alice.acceptPendingProfileInvites()
+      return (
+        bob.relationTo(alice.userId) === 'connected' && alice.relationTo(bob.userId) === 'connected'
+      )
+    })
     await waitFor(async () => alice.relationTo(bob.userId) === 'connected')
     expect(alice.connections().map((c) => c.userId)).toContain(bob.userId)
     expect(bob.connections().find((c) => c.userId === alice.userId)?.theirProfileRoomId).toBe(

@@ -74,8 +74,8 @@ describe('ProfileCardActions', () => {
   })
   it('shows Unfollow quietly for a pending request', () => {
     const { buttons, quiet } = render({ relation: 'requested' })
-    expect(buttons).toEqual(['Unfollow', 'Block', 'Report'])
-    expect(quiet).toEqual(['Unfollow', 'Block', 'Report'])
+    expect(buttons).toEqual(['Cancel request', 'Unfollow', 'Block', 'Report'])
+    expect(quiet).toEqual(['Cancel request', 'Unfollow', 'Block', 'Report'])
   })
   it('offers Unblock, and Unfollow quietly, once blocked', () => {
     expect(render({ blocked: true }).buttons).toEqual(['Unblock', 'Unfollow'])

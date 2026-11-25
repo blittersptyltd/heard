@@ -54,6 +54,11 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
       alice.login({ username: 'alice', password: PASSWORD }),
       bob.login({ username: 'bob', password: PASSWORD }),
     ])
+    // Seed accounts are reused across integration suites; connection consent is durable.
+    for (const client of [alice, bob]) {
+      await client.matrix.setAccountData('au.heard.connection_requests', { users: [] })
+      await client.matrix.setAccountData('au.heard.disconnected_users', { users: [] })
+    }
   })
 
   afterAll(async () => {
@@ -96,7 +101,11 @@ describe.skipIf(!(await homeserverUp()))('posts and feed', () => {
         (await bob.acceptPendingProfileInvites()).length > 0 ||
         bob.relationTo(alice.userId) === 'connected',
     )
-    await waitFor(async () => bob.relationTo(alice.userId) === 'connected')
+    await waitFor(async () =>
+      bob
+        .connections()
+        .some((person) => person.userId === alice.userId && person.theirProfileRoomId),
+    )
     await alice.waitForMember(roomId, bob.userId)
     await loadOlderFeed(bob.matrix, 20)
 

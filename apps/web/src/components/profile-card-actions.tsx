@@ -55,7 +55,8 @@ export function ProfileCardActions({
 }: ProfileCardActionsProps) {
   const other = relation !== 'self'
   const active = !blocked && !blockedBy
-  const showDisconnect = active && relation === 'connected'
+  const showDisconnect =
+    active && (relation === 'connected' || relation === 'connecting' || relation === 'requested')
   const showUnfollow = !blockedBy && other && following
   const showSafety = !blocked && other
   return (
@@ -71,7 +72,7 @@ export function ProfileCardActions({
           Connect
         </PrimaryButton>
       ) : null}
-      {active && relation === 'connected' ? (
+      {active && (relation === 'connected' || relation === 'connecting') ? (
         <PrimaryButton type="button" disabled={busy || !ready} onClick={onMessage}>
           Message
         </PrimaryButton>
@@ -91,7 +92,7 @@ export function ProfileCardActions({
               onClick={onDisconnect}
               className={QUIET_ACTION}
             >
-              Disconnect
+              {relation === 'requested' ? 'Cancel request' : 'Disconnect'}
             </button>
           ) : null}
           {showUnfollow ? (

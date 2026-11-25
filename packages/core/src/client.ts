@@ -378,17 +378,15 @@ export class HeardClient {
   }
 
   acceptConnectedDmInvites(): Promise<string[]> {
-    return acceptConnectedDmInvites(
-      this.matrix,
-      (userId) => relationTo(this.matrix, userId) === 'connected',
+    return acceptConnectedDmInvites(this.matrix, (userId) =>
+      connections(this.matrix).some((person) => person.userId === userId),
     )
   }
 
   /** Group chat invitations from connections join at once, like their DMs. */
   acceptConnectedGroupChatInvites(): Promise<string[]> {
-    return acceptConnectedGroupChatInvites(
-      this.matrix,
-      (userId) => relationTo(this.matrix, userId) === 'connected',
+    return acceptConnectedGroupChatInvites(this.matrix, (userId) =>
+      connections(this.matrix).some((person) => person.userId === userId),
     )
   }
 

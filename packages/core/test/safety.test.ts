@@ -52,6 +52,11 @@ describe.skipIf(!(await homeserverUp()))('block and ban', () => {
       alice.login({ username: 'alice', password: PASSWORD }),
       bob.login({ username: 'bob', password: PASSWORD }),
     ])
+    // Seed accounts are reused across integration suites; connection consent is durable.
+    for (const client of [alice, bob]) {
+      await client.matrix.setAccountData('au.heard.connection_requests', { users: [] })
+      await client.matrix.setAccountData('au.heard.disconnected_users', { users: [] })
+    }
   })
 
   afterAll(async () => {

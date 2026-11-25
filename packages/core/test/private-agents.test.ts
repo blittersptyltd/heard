@@ -125,6 +125,7 @@ it('does not auto-join private-agent feeds even if legacy connection requests re
       users: type === 'au.heard.connection_requests' ? [bot] : [],
     }),
     joinRoom,
+    setAccountData: vi.fn(),
     isUserIgnored: () => false,
   })
   expect(await acceptPendingProfileInvites(x.client)).toEqual([])

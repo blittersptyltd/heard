@@ -182,7 +182,11 @@ export function ProfileRelationships({
     ? heard
         .connections()
         .filter(
-          (person) => !heard.matrix.isUserIgnored(person.userId) && !pending.has(person.userId),
+          (person) =>
+            !heard.matrix.isUserIgnored(person.userId) &&
+            !pending.has(person.userId) &&
+            person.inOurProfile &&
+            !!person.theirProfileRoomId,
         )
         .map((person) => ({
           userId: person.userId,

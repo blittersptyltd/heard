@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import {
   acceptProfileHistory,
+  retryConnectionSync,
   timelineWithPending,
   blockUser,
   blockedByNotices,
@@ -21,8 +22,9 @@ import {
   type ProfileRelation,
 } from '@heard/core'
 import { HOMESERVER_URL } from '@/lib/client/heard'
-import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { useHeard, useConnectionProgress } from '@/lib/client/use-heard'
 import { useRoomPosts, useRoomPostState } from '@/lib/client/use-feed'
+import { ConnectionProgressStatus } from '@/components/connection-progress'
 import { ProfileFeedStatus } from '@/components/profile-feed-status'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { FormError } from '@/components/auth-form'
@@ -118,6 +120,7 @@ async function loadPublicPreview(username: string): Promise<{
 const RELATION_TEXT: Record<ProfileRelation, string> = {
   self: '',
   connected: 'You are connected.',
+  connecting: '',
   requested: 'Request sent. They will see it next time they open heard.',
   invited: 'They accepted. Joining…',
   none: '',
@@ -128,7 +131,7 @@ export default function ProfilePage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { heard, error: startError } = useHeard()
-  const version = useRoomsVersion(heard)
+  const connectionProgress = useConnectionProgress(heard)
   const userId = `@${params.username}:${SERVER_NAME}`
   const [profile, setProfile] = useState<
     { displayName: string | null; avatarUrl: string | null } | null | undefined
@@ -214,11 +217,10 @@ export default function ProfilePage() {
   }, [heard, userId])
 
   const relation: ProfileRelation = heard ? heard.relationTo(userId) : 'none'
-  void version
   const privateRoomId =
     relation === 'self'
       ? (heard?.profileRoomId ?? null)
-      : relation === 'connected'
+      : relation === 'connected' || relation === 'connecting'
         ? (heard?.matrix
             .getRooms()
             .find(
@@ -249,8 +251,13 @@ export default function ProfilePage() {
       ? joinedPublicPosts
       : publicPreviewPosts
   const posts: HeardPost[] = [...privatePosts, ...publicPosts].sort((a, b) => b.ts - a.ts)
-  const missingAccess = relation === 'connected' && !privateRoomId && !blocked && !blockedBy
-  const incomplete = missingAccess || privateFeed.unreadable
+  const progress = connectionProgress.find((person) => person.userId === userId)
+  const missingAccess =
+    (relation === 'connecting' || relation === 'connected') &&
+    !privateRoomId &&
+    !blocked &&
+    !blockedBy
+  const incomplete = !!progress || missingAccess || privateFeed.unreadable
 
   useEffect(() => {
     if (!heard || !privateRoomId || blocked || blockedBy || relation === 'self') return
@@ -340,7 +347,9 @@ export default function ProfilePage() {
           ? 'You have blocked this person.'
           : blockedBy
             ? 'You are blocked.'
-            : RELATION_TEXT[relation]}
+            : progress
+              ? ''
+              : RELATION_TEXT[relation]}
         {relation !== 'self' && following && !blockedBy ? ' You follow their public posts.' : ''}
       </p>
       {blockedBy && (
@@ -354,7 +363,19 @@ export default function ProfilePage() {
         </p>
       )}
       <FormError message={startError ?? error} />
-      {incomplete && (
+      {progress && !blocked && !blockedBy && (
+        <ConnectionProgressStatus
+          progress={progress}
+          busy={busy || historyBusy}
+          onRetry={() =>
+            void run(async () => {
+              if (progress.needsConfirmation) await heard!.requestConnection(userId)
+              await retryConnectionSync(heard!.matrix)
+            }, 'Could not sync the connection. Heard will retry automatically.')
+          }
+        />
+      )}
+      {incomplete && !progress && (
         <ProfileFeedStatus
           state={missingAccess ? 'access' : 'encrypted'}
           busy={historyBusy}
@@ -474,7 +495,7 @@ export default function ProfilePage() {
                 // You post from your own profile card, so you can edit and delete your posts here too.
                 allowEdit={relation === 'self'}
                 allowEngagement={
-                  !blockedBy && (following || relation === 'connected' || relation === 'self')
+                  !blockedBy && (following || !!privateRoomId || relation === 'self')
                 }
                 leading={profileCard}
                 roomIds={[

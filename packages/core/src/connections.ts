@@ -62,7 +62,7 @@ export interface ConnectionActivity {
   ts: number
 }
 
-export type ProfileRelation = 'self' | 'connected' | 'requested' | 'invited' | 'none'
+export type ProfileRelation = 'self' | 'connected' | 'connecting' | 'requested' | 'invited' | 'none'
 
 /**
  * The name a member chose, without Matrix's room-level disambiguation. `member.name` turns two
@@ -157,7 +157,14 @@ export function connectionRequests(client: MatrixClient): ConnectionRequest[] {
   const privateAgents = privateAgentIds(client)
   return own
     .getMembersWithMembership(KnownMembership.Knock)
-    .filter((member) => !privateAgents.has(member.userId))
+    .filter(
+      (member) =>
+        !privateAgents.has(member.userId) &&
+        !client
+          .getAccountData(REQUESTS)
+          ?.getContent<{ users?: string[]; accepted?: string[] }>()
+          .accepted?.includes(member.userId),
+    )
     .map((member) => ({
       userId: member.userId,
       ...memberToPerson(member),
@@ -215,7 +222,10 @@ export function connectionActivity(client: MatrixClient): ConnectionActivity[] {
             ?.events.member?.getTs() ?? 0)
         : 0
       return {
-        kind: 'connected',
+        kind:
+          connection.inOurProfile && connection.theirProfileRoomId
+            ? ('connected' as const)
+            : ('connecting' as const),
         userId: connection.userId,
         displayName: connection.displayName,
         avatarUrl: connection.avatarUrl,
@@ -229,16 +239,115 @@ export function connectionActivity(client: MatrixClient): ConnectionActivity[] {
 export function relationTo(client: MatrixClient, userId: string): ProfileRelation {
   const me = client.getUserId()
   if (userId === me) return 'self'
-  if (connections(client).some((c) => c.userId === userId)) return 'connected'
+  const connection = connections(client).find((c) => c.userId === userId)
+  if (connection)
+    return connection.inOurProfile && connection.theirProfileRoomId ? 'connected' : 'connecting'
+  const intent = client
+    .getAccountData(REQUESTS)
+    ?.getContent<{ users?: string[]; accepted?: string[] }>()
+  if (
+    intent?.accepted?.includes(userId) ||
+    getProfileRoom(client)?.getMember(userId)?.membership === KnownMembership.Invite
+  )
+    return 'connecting'
   const theirs = client.getRooms().find((room) => looksLikeProfileRoomOf(room, userId))
   if (theirs?.getMyMembership() === KnownMembership.Knock) return 'requested'
   if (theirs?.getMyMembership() === KnownMembership.Invite) return 'invited'
+  if (intent?.users?.includes(userId) && !theirs) return 'requested'
   return 'none'
 }
 
 const REQUESTS = 'au.heard.connection_requests' as const
 const DISCONNECTED = 'au.heard.disconnected_users' as const
 const syncingConnections = new WeakSet<MatrixClient>()
+const connectionLocks = new WeakMap<MatrixClient, Promise<unknown>>()
+function locked<T>(client: MatrixClient, action: () => Promise<T>): Promise<T> {
+  const previous = connectionLocks.get(client) ?? Promise.resolve()
+  const work = previous.catch(() => undefined).then(action)
+  connectionLocks.set(client, work)
+  void work
+    .finally(() => {
+      if (connectionLocks.get(client) === work) connectionLocks.delete(client)
+    })
+    .catch(() => undefined)
+  return work
+}
+const syncFailures = new WeakMap<MatrixClient, Map<string, { attempts: number; retryAt: number }>>()
+const syncListeners = new WeakMap<MatrixClient, Set<() => void>>()
+export function watchConnectionSync(client: MatrixClient, onChange: () => void): () => void {
+  let listeners = syncListeners.get(client)
+  if (!listeners) syncListeners.set(client, (listeners = new Set()))
+  listeners.add(onChange)
+  return () => {
+    listeners.delete(onChange)
+  }
+}
+function changed(client: MatrixClient) {
+  syncListeners.get(client)?.forEach((listener) => listener())
+}
+function failures(client: MatrixClient) {
+  let map = syncFailures.get(client)
+  if (!map) syncFailures.set(client, (map = new Map()))
+  return map
+}
+
+export interface ConnectionProgress extends ConnectionRequest {
+  status: 'requested' | 'connecting'
+  needsConfirmation: boolean
+  failed: boolean
+}
+/** One pending list, distinct from connections whose feeds are shared both ways. */
+export function connectionProgress(client: MatrixClient): ConnectionProgress[] {
+  const people = new Map<string, ConnectionRequest>()
+  const intent = client
+    .getAccountData(REQUESTS)
+    ?.getContent<{ users?: string[]; accepted?: string[] }>()
+  const pending = new Set(intent?.users ?? [])
+  const privateAgents = privateAgentIds(client)
+  const disconnected = new Set(client.getAccountData(DISCONNECTED)?.getContent().users ?? [])
+  for (const person of [...connections(client), ...pendingConnections(client)])
+    people.set(person.userId, { ...person, reason: null })
+  for (const userId of pending) {
+    if (!people.has(userId)) {
+      const room = client
+        .getRooms()
+        .find(
+          (room) =>
+            looksLikeProfileRoomOf(room, userId) && heardGroupState(room)?.audience !== 'everyone',
+        )
+      const member = room?.getMember(userId) ?? getProfileRoom(client)?.getMember(userId)
+      people.set(userId, {
+        userId,
+        ...(member ? memberToPerson(member) : { displayName: null, avatarUrl: null }),
+        reason: null,
+      })
+    }
+  }
+  return [...people.values()].flatMap((person) => {
+    if (
+      privateAgents.has(person.userId) ||
+      disconnected.has(person.userId) ||
+      client.isUserIgnored(person.userId)
+    )
+      return []
+    const relation = relationTo(client, person.userId)
+    if (relation === 'connected' || relation === 'none' || relation === 'self') return []
+    return [
+      {
+        ...person,
+        status: relation === 'requested' ? ('requested' as const) : ('connecting' as const),
+        needsConfirmation: !pending.has(person.userId),
+        failed: failures(client).has(person.userId),
+      },
+    ]
+  })
+}
+/** Retry existing consent only; this cannot approve an unsolicited invitation. */
+export async function retryConnectionSync(client: MatrixClient): Promise<string[]> {
+  failures(client).clear()
+  changed(client)
+  return acceptPendingProfileInvites(client)
+}
 
 async function rememberUser(
   client: MatrixClient,
@@ -250,7 +359,23 @@ async function rememberUser(
   const users = new Set(saved?.users ?? [])
   if (present) users.add(userId)
   else users.delete(userId)
-  await client.setAccountData(type, { users: [...users] })
+  const accepted =
+    type === REQUESTS ? ((saved as { accepted?: string[] } | null)?.accepted ?? []) : []
+  await client.setAccountData(type, {
+    ...saved,
+    users: [...users],
+    ...(type === REQUESTS
+      ? {
+          accepted: accepted.filter((id) => users.has(id)),
+          previousLeaves: Object.fromEntries(
+            Object.entries(
+              (saved as { previousLeaves?: Record<string, string> } | null)?.previousLeaves ?? {},
+            ).filter(([id]) => users.has(id)),
+          ),
+        }
+      : {}),
+  })
+  changed(client)
 }
 
 async function rememberRequest(client: MatrixClient, userId: string, pending: boolean) {
@@ -261,7 +386,7 @@ async function rememberRequest(client: MatrixClient, userId: string, pending: bo
  * Ask to connect: knock on their profile room via its alias. Resolves with the
  * room id. Idempotent: an existing knock, invite or membership is left as is.
  */
-export async function requestConnection(
+async function requestConnectionUnlocked(
   client: MatrixClient,
   userId: string,
   reason?: string,
@@ -269,6 +394,19 @@ export async function requestConnection(
   if (client.isUserIgnored(userId)) throw new Error('heard: unblock this person before connecting')
   await rememberUser(client, DISCONNECTED, userId, false)
   await rememberRequest(client, userId, true)
+  // A fresh user request can supersede an earlier disconnect, but a later leave
+  // during this handshake must still stop automatic sharing.
+  const ownMember = getProfileRoom(client)?.getMember(userId)
+  if (ownMember?.membership === 'leave') {
+    const eventId = ownMember.events.member?.getId()
+    if (eventId) {
+      const saved = await client.getAccountDataFromServer(REQUESTS)
+      await client.setAccountData(REQUESTS, {
+        ...saved,
+        previousLeaves: { ...saved?.previousLeaves, [userId]: eventId },
+      })
+    }
+  }
   const alias = profileAliasFor(userId)
   const { room_id } = await client.getRoomIdForAlias(alias)
   const membership = client.getRoom(room_id)?.getMyMembership()
@@ -281,30 +419,61 @@ export async function requestConnection(
   return room_id
 }
 
+export function requestConnection(
+  client: MatrixClient,
+  userId: string,
+  reason?: string,
+): Promise<string> {
+  return locked(client, () => requestConnectionUnlocked(client, userId, reason))
+}
+
 /** Accept someone's request: invite them into our profile room. */
-export async function acceptConnection(client: MatrixClient, userId: string): Promise<void> {
-  const own = getProfileRoom(client)
-  if (!own) throw new Error('heard: no profile room')
-  await client.invite(own.roomId, userId)
-  // A connection can read the profile's earlier posts.
-  await shareHistoryWith(client, own.roomId, userId)
-  // Request their feed too; their explicit connection request authorises the return invite.
-  try {
-    await requestConnection(client, userId)
-  } catch {
-    // The original acceptance succeeded. Legacy clients may not have a profile yet;
-    // the People page can retry the return request without undoing that acceptance.
-  }
+export function acceptConnection(client: MatrixClient, userId: string): Promise<void> {
+  return locked(client, async () => {
+    const own = getProfileRoom(client)
+    if (!own) throw new Error('heard: no profile room')
+    if (client.isUserIgnored(userId) || privateAgentIds(client).has(userId))
+      throw new Error('heard: this account cannot be connected here')
+    // Persist the one acceptance BEFORE any invitation or network work can fail.
+    await rememberUser(client, DISCONNECTED, userId, false)
+    const saved = await client.getAccountDataFromServer(REQUESTS)
+    await client.setAccountData(REQUESTS, {
+      ...saved,
+      users: [...new Set([...(saved?.users ?? []), userId])],
+      accepted: [...new Set([...(saved?.accepted ?? []), userId])],
+    })
+    changed(client)
+  }).then(async () => {
+    await acceptPendingProfileInvites(client)
+  })
 }
 
 /** Decline a request: their knock becomes a leave. They can knock again. */
-export async function declineConnection(client: MatrixClient, userId: string): Promise<void> {
-  const own = getProfileRoom(client)
-  if (!own) throw new Error('heard: no profile room')
-  await client.kick(own.roomId, userId, 'declined')
+export function declineConnection(client: MatrixClient, userId: string): Promise<void> {
+  return locked(client, async () => {
+    const own = getProfileRoom(client)
+    if (!own) throw new Error('heard: no profile room')
+    await rememberRequest(client, userId, false)
+    await client.kick(own.roomId, userId, 'declined')
+  })
 }
 
-async function disconnectProfileSharing(client: MatrixClient, userId: string): Promise<void> {
+function disconnectProfileSharing(client: MatrixClient, userId: string): Promise<void> {
+  return locked(client, () => disconnectProfileSharingUnlocked(client, userId))
+}
+
+/** A block revokes pending consent too, even if the user later unblocks. */
+export function revokeConnectionIntent(client: MatrixClient, userId: string): Promise<void> {
+  return locked(client, async () => {
+    await rememberUser(client, DISCONNECTED, userId, true)
+    await rememberRequest(client, userId, false)
+    failures(client).delete(userId)
+  })
+}
+async function disconnectProfileSharingUnlocked(
+  client: MatrixClient,
+  userId: string,
+): Promise<void> {
   // Record intent before changing rooms so the invite watcher cannot race this cleanup.
   await rememberUser(client, DISCONNECTED, userId, true)
   await rememberRequest(client, userId, false)
@@ -365,73 +534,121 @@ export async function disconnectConnection(client: MatrixClient, userId: string)
   }
 }
 
-/** Join every profile room we were invited to after knocking. Call on start and on invites. */
+/** Finish both halves of explicit requests; retry at startup, on sync, and periodically. */
 export async function acceptPendingProfileInvites(client: MatrixClient): Promise<string[]> {
   if (syncingConnections.has(client)) return []
   syncingConnections.add(client)
-  const joined: string[] = []
   try {
-    const own = getProfileRoom(client)
-    const privateAgents = privateAgentIds(client)
-    const pending = (await client.getAccountDataFromServer(REQUESTS))?.users ?? []
-    const disconnected = new Set((await client.getAccountDataFromServer(DISCONNECTED))?.users ?? [])
-    for (const room of client.getRooms()) {
-      const me = client.getUserId() ?? ''
-      const inviter = room.getMember(me)?.events.member?.getSender()
-      const owner = profileOwner(room) ?? inviter
-      // Private control identities never receive social feed access through reconciliation.
-      if (owner && privateAgents.has(owner)) continue
-
-      if (owner && disconnected.has(owner) && looksLikeProfileRoomOf(room, owner)) {
-        const membership = room.getMyMembership()
+    return await locked(client, async () => {
+      const joined: string[] = []
+      const own = getProfileRoom(client)
+      const privateAgents = privateAgentIds(client)
+      const intent = await client.getAccountDataFromServer(REQUESTS)
+      const pending = intent?.users ?? []
+      const accepted = new Set(intent?.accepted ?? [])
+      const disconnected = new Set(
+        (await client.getAccountDataFromServer(DISCONNECTED))?.users ?? [],
+      )
+      // Honour a disconnect even if an old invitation arrives afterwards.
+      for (const room of client.getRooms()) {
+        const owner =
+          profileOwner(room) ?? room.getMember(client.getUserId() ?? '')?.events.member?.getSender()
         if (
-          membership === KnownMembership.Join ||
-          membership === KnownMembership.Invite ||
-          membership === KnownMembership.Knock
-        ) {
+          !owner ||
+          !disconnected.has(owner) ||
+          privateAgents.has(owner) ||
+          heardGroupState(room)?.audience === 'everyone' ||
+          !looksLikeProfileRoomOf(room, owner)
+        )
+          continue
+        if (['join', 'invite', 'knock'].includes(room.getMyMembership())) {
           await client.leave(room.roomId)
           await client.forget(room.roomId)
         }
-        continue
       }
-
-      if (room.getMyMembership() === KnownMembership.Invite) {
-        if (
-          !inviter ||
-          inviter === me ||
-          client.isUserIgnored(inviter) ||
-          !pending.includes(inviter) ||
-          !looksLikeProfileRoomOf(room, inviter)
-        )
+      for (const userId of pending) {
+        if (disconnected.has(userId) || privateAgents.has(userId) || client.isUserIgnored(userId)) {
+          // Unblocking later must not restore an approval that has been revoked.
+          await rememberRequest(client, userId, false)
+          failures(client).delete(userId)
           continue
-        await client.joinRoom(room.roomId)
-        joined.push(room.roomId)
+        }
+        const failure = failures(client).get(userId)
+        if (failure && failure.retryAt > Date.now()) continue
+        try {
+          let room = client
+            .getRooms()
+            .find(
+              (candidate) =>
+                heardGroupState(candidate)?.audience !== 'everyone' &&
+                looksLikeProfileRoomOf(candidate, userId),
+            )
+          const membership = room?.getMyMembership()
+          const theirMember = own?.getMember(userId)
+          const theirsInOurs = theirMember?.membership
+          const previousLeave =
+            theirsInOurs === 'leave' &&
+            !!intent?.previousLeaves?.[userId] &&
+            theirMember?.events.member?.getId() === intent.previousLeaves[userId]
+          let invited = false
+          // Never undo a leave/ban. A fresh explicit request may sync a new knock later.
+          if (
+            membership === 'leave' ||
+            membership === 'ban' ||
+            (theirsInOurs === 'leave' && !previousLeave) ||
+            theirsInOurs === 'ban'
+          )
+            continue
+          if (
+            own &&
+            (accepted.has(userId) || theirsInOurs === 'knock') &&
+            theirsInOurs !== 'join' &&
+            theirsInOurs !== 'invite'
+          ) {
+            await client.invite(own.roomId, userId)
+            invited = true
+            await shareHistoryWith(client, own.roomId, userId)
+          }
+          if (!room) {
+            const { room_id } = await client.getRoomIdForAlias(profileAliasFor(userId))
+            room = client.getRoom(room_id) ?? undefined
+            if (!room) await client.knockRoom(room_id)
+          }
+          if (
+            room &&
+            (heardGroupState(room)?.audience === 'everyone' ||
+              !looksLikeProfileRoomOf(room, userId))
+          )
+            continue
+          if (room && room.getMyMembership() === 'invite') {
+            const inviter = room.getMember(client.getUserId() ?? '')?.events.member?.getSender()
+            if (inviter !== userId || !looksLikeProfileRoomOf(room, userId)) continue
+            await client.joinRoom(room.roomId)
+            joined.push(room.roomId)
+          }
+          if (room && (room.getMyMembership() === 'join' || joined.includes(room.roomId)) && own) {
+            const latest = own.getMember(userId)?.membership
+            if (!invited && (!latest || latest === 'knock' || previousLeave)) {
+              await client.invite(own.roomId, userId)
+              await shareHistoryWith(client, own.roomId, userId)
+            }
+            // Keep intent until BOTH sides have joined, including across restarts.
+            if (room.getMyMembership() === 'join' && own.getMember(userId)?.membership === 'join')
+              await rememberRequest(client, userId, false)
+          }
+          if (failures(client).delete(userId)) changed(client)
+        } catch {
+          const attempts = (failure?.attempts ?? 0) + 1
+          failures(client).set(userId, {
+            attempts,
+            retryAt: Date.now() + Math.min(60_000, 5000 * 2 ** Math.min(attempts - 1, 4)),
+          })
+          changed(client)
+          // One offline profile must not prevent other connections completing.
+        }
       }
-      // Only reciprocate an explicitly requested connection, never an unsolicited invite.
-      if (
-        !own ||
-        !owner ||
-        client.isUserIgnored(owner) ||
-        !pending.includes(owner) ||
-        !looksLikeProfileRoomOf(room, owner)
-      )
-        continue
-      if (
-        room.getMyMembership() === KnownMembership.Leave ||
-        room.getMyMembership() === KnownMembership.Ban
-      ) {
-        await rememberRequest(client, owner, false)
-        continue
-      }
-      if (room.getMyMembership() !== KnownMembership.Join && !joined.includes(room.roomId)) continue
-      const membership = own.getMember(owner)?.membership
-      if (membership !== KnownMembership.Join && membership !== KnownMembership.Invite) {
-        await client.invite(own.roomId, owner)
-        await shareHistoryWith(client, own.roomId, owner)
-      }
-      await rememberRequest(client, owner, false)
-    }
-    return joined
+      return joined
+    })
   } finally {
     syncingConnections.delete(client)
   }

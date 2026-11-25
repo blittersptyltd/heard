@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { isGroupChat, looksLikeProfileRoomOf, watchRooms, type HeardClient } from '@heard/core'
+import {
+  connectionProgress,
+  watchConnectionSync,
+  isGroupChat,
+  looksLikeProfileRoomOf,
+  watchRooms,
+  type HeardClient,
+} from '@heard/core'
 import { ensureStarted } from './heard'
 import { watchLivenProfileSync } from './liven-profile-sync'
 import { watchNotificationRooms } from './push'
@@ -72,4 +79,16 @@ export function groupChatInvites(heard: HeardClient | null) {
       return !!inviter && !heard.matrix.isUserIgnored(inviter)
     }) ?? []
   )
+}
+
+/** Connection retries can fail without producing a Matrix room event. */
+export function useConnectionProgress(heard: HeardClient | null) {
+  useRoomsVersion(heard)
+  const [, update] = useState(0)
+  useEffect(
+    () =>
+      heard ? watchConnectionSync(heard.matrix, () => update((value) => value + 1)) : undefined,
+    [heard],
+  )
+  return heard ? connectionProgress(heard.matrix) : []
 }

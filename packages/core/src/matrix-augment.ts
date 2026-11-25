@@ -9,7 +9,11 @@ declare module 'matrix-js-sdk' {
     }
     [key: `au.heard.contact_name.${string}`]: { name?: string }
     'au.heard.ai_notice': { dismissed_ts?: number }
-    'au.heard.connection_requests': { users?: string[] }
+    'au.heard.connection_requests': {
+      users?: string[]
+      accepted?: string[]
+      previousLeaves?: Record<string, string>
+    }
     'au.heard.disconnected_users': { users?: string[] }
     'au.heard.profile_room': { room_id?: string }
     'au.heard.notifications': { seen_ts?: number }
