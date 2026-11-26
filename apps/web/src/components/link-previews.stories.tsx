@@ -3,6 +3,8 @@ import type { HeardClient } from '@heard/core'
 import { ChatComposer, ChatMessageRow } from './room-chat'
 import { CommentRow } from './post-list'
 import {
+  PreviewCard,
+  PostLinkPreview,
   ComposerLinkPreview,
   LinkedText,
   MessageLinkPreview,
@@ -188,3 +190,35 @@ const files = {
 }
 export const FileCards: Story = { ...files, globals: desktop }
 export const FileCardsPhoneDark: Story = { ...files, globals: { ...phone, theme: 'dark' } }
+
+export const YouTube: Story = {
+  render: () => (
+    <main className="mx-auto grid max-w-5xl grid-cols-1 gap-6 p-4 md:grid-cols-2">
+      <section aria-label="Feed video">
+        <PreviewCard
+          heard={heard}
+          preview={{
+            url: 'https://youtu.be/6kadyV1GkcE?t=90',
+            title: 'A creative workflow worth sharing',
+            description: 'Example channel',
+            image,
+          }}
+        />
+      </section>
+      <section aria-label="Older shared video">
+        <PostLinkPreview heard={heard} body="https://youtu.be/6kadyV1GkcE" />
+      </section>
+      <section aria-label="Comment video">
+        <MessageLinkPreview
+          heard={heard}
+          preview={{
+            url: 'https://youtube.com/shorts/6kadyV1GkcE',
+            title: 'A short video',
+            description: 'Example channel',
+            image,
+          }}
+        />
+      </section>
+    </main>
+  ),
+}

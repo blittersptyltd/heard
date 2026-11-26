@@ -119,3 +119,31 @@ describe('post cards are sender-side only', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+it('shows a YouTube play button without loading an iframe or third-party thumbnail', () => {
+  const html = renderToStaticMarkup(
+    <PreviewCard heard={heard} preview={{ ...preview, url: 'https://youtu.be/6kadyV1GkcE' }} />,
+  )
+  expect(html).toContain('Play video: A story')
+  expect(html).toContain('Open on YouTube')
+  expect(html).not.toContain('<iframe')
+  expect(html).not.toContain('src="https://')
+})
+it('lets an older YouTube post play without fetching a preview', () => {
+  const html = renderToStaticMarkup(
+    <PostLinkPreview heard={heard} body="https://youtu.be/6kadyV1GkcE" />,
+  )
+  expect(html).toContain('Play video: YouTube video')
+  expect(html).not.toContain('<iframe')
+})
+it('does not start playback in the composer', () => {
+  const html = renderToStaticMarkup(
+    <PreviewCard
+      heard={heard}
+      preview={{ ...preview, url: 'https://youtu.be/6kadyV1GkcE' }}
+      variant="composer"
+    />,
+  )
+  expect(html).not.toContain('Play video')
+  expect(html).toContain('href="https://youtu.be/')
+})

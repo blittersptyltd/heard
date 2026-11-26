@@ -61,8 +61,13 @@ for (const width of [390, 820, 1180, 1440]) {
     await reader.getByRole('button', { name: 'Enlarge photo 1', exact: true }).click()
     const photo = page.getByRole('dialog', { name: 'Full-size photo', exact: true })
     await expect(photo.getByRole('img')).toBeVisible()
+    const fitted = (await photo.getByRole('img').boundingBox())!
+    await photo.getByRole('button', { name: 'Zoom in', exact: true }).click()
+    await expect(photo.getByTestId('photo-zoom-image')).toHaveAttribute('data-scale', '1.25')
+    expect((await photo.getByRole('img').boundingBox())!.width).toBeCloseTo(fitted.width * 1.25, 0)
     await photo.getByRole('button', { name: 'Next photo' }).click()
     await expect(photo.getByTestId('photo-viewer-count')).toHaveText('2 / 2')
+    await expect(photo.getByTestId('photo-zoom-image')).toHaveAttribute('data-scale', '1')
     await page.keyboard.press('Escape')
     await expect(photo).toHaveCount(0)
     await expect(reader).toBeVisible()

@@ -1079,10 +1079,13 @@ dialog[data-pointer-focus] :focus {
   background: rgb(0 0 0 / 70%);
 }
 .photo-viewer-image {
+  flex: none;
+  transform-origin: center;
   max-width: 100%;
   max-height: 100%;
 }
 .photo-viewer-image img,
+.photo-viewer-image > svg,
 .photo-viewer-image [data-testid='attachment-loading'] {
   width: auto;
   height: auto;
@@ -1104,8 +1107,61 @@ dialog[data-pointer-focus] :focus {
   color: white;
 }
 
-.photo-viewer-image {
+.photo-viewer-stage {
+  position: absolute;
+  inset: calc(4rem + env(safe-area-inset-top)) 1rem calc(4rem + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.photo-viewer-stage[data-zoomed='true'] {
+  touch-action: none;
+  cursor: grab;
+}
+.photo-viewer-stage[data-dragging='true'] {
+  cursor: grabbing;
+}
+.photo-viewer-stage[data-zoomed='true'] img {
+  cursor: inherit;
+}
+.photo-viewer-zoom {
+  position: fixed;
+  z-index: 3;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0.125rem;
+  border: 1px solid #ffffff50;
+  border-radius: 9999px;
+  background: #222e;
+  color: white;
+}
+.photo-viewer-zoom button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 9999px;
+}
+.photo-viewer-zoom button:disabled {
+  opacity: 0.35;
+}
+.photo-viewer-zoom button:hover:not(:disabled) {
+  background: #ffffff20;
+}
+.photo-viewer-zoom button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+.photo-viewer-zoom output {
+  min-width: 3.5rem;
+  text-align: center;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 .photo-viewer-nav {
   position: fixed;
@@ -3641,4 +3697,37 @@ dialog[data-pointer-focus] :focus {
   .settings-page .workspace-device-row .settings-status {
     justify-self: start;
   }
+}
+
+/* Click-to-play YouTube: no remote player until requested, including old text-only cards. */
+.youtube-preview-media {
+  position: relative;
+  width: 100%;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  background: #171717;
+}
+.youtube-preview-media iframe,
+.youtube-preview-play {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.youtube-preview-play {
+  cursor: pointer;
+}
+.youtube-preview-play:focus-visible {
+  outline: 3px solid #a5b4fc;
+  outline-offset: -3px;
+}
+.youtube-preview .youtube-preview-media .preview-image,
+.youtube-preview .youtube-preview-media [data-testid='attachment-loading'] {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: cover;
 }

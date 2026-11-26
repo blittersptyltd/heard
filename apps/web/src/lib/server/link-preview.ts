@@ -7,6 +7,7 @@ import ipaddr from 'ipaddr.js'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { youtubeVideoId } from '@/lib/youtube'
 
 // Server code must not import @heard/core: it pulls in a second matrix-js-sdk entrypoint.
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -271,31 +272,6 @@ async function thumbnailOf(imageUrl: string, fetcher: typeof fetchPublic) {
     /* A missing/blocked image must not discard the page title. */
     return undefined
   }
-}
-
-/** Only known video URL shapes; never interpret an arbitrary host as a YouTube endpoint. */
-export function youtubeVideoId(input: string): string | undefined {
-  const url = previewUrl(input)
-  const host = url.hostname.toLowerCase()
-  let id: string | undefined
-  if (host === 'youtu.be' || host === 'www.youtu.be') {
-    id = /^\/([^/]+)\/?$/.exec(url.pathname)?.[1]
-  } else if (
-    [
-      'youtube.com',
-      'www.youtube.com',
-      'm.youtube.com',
-      'music.youtube.com',
-      'youtube-nocookie.com',
-      'www.youtube-nocookie.com',
-    ].includes(host)
-  ) {
-    id =
-      url.pathname === '/watch'
-        ? (url.searchParams.get('v') ?? undefined)
-        : /^\/(?:shorts|live|embed|v)\/([^/]+)\/?$/.exec(url.pathname)?.[1]
-  }
-  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : undefined
 }
 
 const YOUTUBE_METADATA = z.object({

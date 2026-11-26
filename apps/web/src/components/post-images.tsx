@@ -2,6 +2,7 @@
 
 import { CloseIconButton } from './close-icon-button'
 import { dialogFocusIndicators } from './dialog-focus'
+import { PhotoZoom } from './photo-zoom'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -202,7 +203,6 @@ export function PhotoViewerDialog({
   navigation?: { index: number; count: number; onIndex: (index: number) => void }
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const swipe = useRef<{ x: number; y: number } | null>(null)
   const step = (delta: number) => {
     if (!navigation) return
     const next = stepPhoto(navigation.index, delta, navigation.count)
@@ -282,22 +282,14 @@ export function PhotoViewerDialog({
           </button>
         </>
       )}
-      <div
-        className="photo-viewer-image"
-        onPointerDown={(event) => {
-          if (navigation) swipe.current = { x: event.clientX, y: event.clientY }
-        }}
-        onPointerUp={(event) => {
-          const start = swipe.current
-          swipe.current = null
-          if (start) step(swipeStep(event.clientX - start.x, event.clientY - start.y))
-        }}
-        onPointerCancel={() => {
-          swipe.current = null
-        }}
+      <PhotoZoom
+        key={navigation?.index ?? 0}
+        dialog={dialog}
+        onClose={onClose}
+        onSwipe={(dx, dy) => step(swipeStep(dx, dy))}
       >
         {children}
-      </div>
+      </PhotoZoom>
     </dialog>
   )
 }

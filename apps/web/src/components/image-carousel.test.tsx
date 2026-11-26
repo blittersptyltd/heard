@@ -108,7 +108,9 @@ describe('enlarged photo viewer', () => {
     expect(html).toContain('Previous photo')
     expect(html).toContain('Next photo')
     expect(html).toContain('2 / 3')
-    expect(html).not.toContain('disabled=""')
+    const navigation = html.match(/<button[^>]*data-testid="photo-viewer-(?:prev|next)"[^>]*>/g)
+    expect(navigation).toHaveLength(2)
+    expect(navigation!.every((button) => !button.includes('disabled'))).toBe(true)
   })
 
   it('hides the control at each end and shows none for a single photo', () => {

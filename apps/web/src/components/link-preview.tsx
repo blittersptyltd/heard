@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
   firstPostLink,
@@ -11,6 +11,8 @@ import {
 } from '@heard/core'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage } from './attachment-image'
+import { PlayIcon } from './play-icon'
+import { youtubeEmbedUrl } from '@/lib/youtube'
 
 type Room = Parameters<typeof uploadAttachment>[1]
 
@@ -55,6 +57,11 @@ export function PreviewCard({
   /** `compact` sizes the card for chat bubbles and comments; `composer` is one short row. */
   variant?: 'post' | 'compact' | 'composer'
 }) {
+  const embed = youtubeEmbedUrl(preview.url)
+  if (embed && variant !== 'composer')
+    return (
+      <YouTubePreview key={embed} heard={heard} preview={preview} embed={embed} variant={variant} />
+    )
   const image = preview.image
   return (
     <a
@@ -89,9 +96,97 @@ export function PreviewCard({
   )
 }
 
+/** No third-party requests until the reader deliberately starts playback. */
+function YouTubePreview({
+  heard,
+  preview,
+  embed,
+  variant,
+}: {
+  heard: HeardClient
+  preview: LinkPreview | FetchedPreview
+  embed: string
+  variant: 'post' | 'compact'
+}) {
+  const [playing, setPlaying] = useState(false)
+  const playButton = useRef<HTMLButtonElement>(null)
+  return (
+    <div
+      className={`link-preview youtube-preview overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700 ${variant === 'compact' ? 'link-preview-compact' : ''}`}
+      data-testid="link-preview"
+    >
+      <div className="youtube-preview-media">
+        {playing ? (
+          <iframe
+            src={embed}
+            title={`YouTube video: ${preview.title}`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <button
+            type="button"
+            ref={playButton}
+            className="group youtube-preview-play"
+            aria-label={`Play video: ${preview.title}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              setPlaying(true)
+            }}
+          >
+            {typeof preview.image === 'string' ? (
+              // eslint-disable-next-line @next/next/no-img-element -- bounded sender-provided thumbnail, never a YouTube request
+              <img src={preview.image} alt="" className="preview-image" />
+            ) : preview.image ? (
+              <AttachmentImage heard={heard} attachment={preview.image} className="preview-image" />
+            ) : null}
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex size-14 items-center justify-center rounded-full border border-white/30 bg-black/50 text-white backdrop-blur-sm transition-colors group-hover:bg-black/70 group-focus-visible:bg-black/70 motion-reduce:transition-none">
+                <PlayIcon className="size-7" />
+              </span>
+            </span>
+          </button>
+        )}
+      </div>
+      <div className="preview-caption">
+        <span className="block text-xs text-gray-600 dark:text-gray-400">YouTube</span>
+        <strong className="mt-1 block line-clamp-2 text-base">{preview.title}</strong>
+        {preview.description && (
+          <span className="mt-1 block line-clamp-2 text-sm opacity-75">{preview.description}</span>
+        )}
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+          <a
+            href={preview.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow ugc"
+            className="inline-flex min-h-11 items-center text-sm underline"
+            onClick={(event) => event.stopPropagation()}
+          >
+            Open on YouTube
+          </a>
+          {playing && (
+            <button
+              type="button"
+              className="min-h-11 text-sm underline"
+              onClick={(event) => {
+                event.stopPropagation()
+                setPlaying(false)
+                requestAnimationFrame(() => playButton.current?.focus())
+              }}
+            >
+              Stop video
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
- * A post's card is the one its author attached when posting. Readers never fetch the link;
- * a post without a card just shows a plain link to the site.
+ * Readers use the author's saved metadata, never fetching a fresh preview. Older YouTube
+ * links can also offer a player, which contacts YouTube only after an explicit play action.
  */
 export function PostLinkPreview({
   heard,
@@ -105,6 +200,9 @@ export function PostLinkPreview({
   children?: (text: string) => ReactNode
 }) {
   const url = firstPostLink(body)
+  const card =
+    preview ??
+    (url && youtubeEmbedUrl(url) ? { url, title: 'YouTube video', description: '' } : undefined)
   const displayBody =
     preview && url
       ? body
@@ -117,8 +215,8 @@ export function PostLinkPreview({
       {children?.(displayBody)}
       {(url || preview) && (
         <div className="post-link-preview">
-          {preview ? (
-            <PreviewCard heard={heard} preview={preview} />
+          {card ? (
+            <PreviewCard heard={heard} preview={card} />
           ) : url ? (
             <a
               className="block truncate text-sm underline"
