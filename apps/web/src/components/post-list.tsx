@@ -4,7 +4,7 @@ import { MessagePresentation, MessageActions, FormattedMessage } from './message
 import { PostMarkdown } from './post-markdown'
 import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
-import { usePreviewPosition } from '@/lib/client/preview-position'
+import { createPortal } from 'react-dom'
 
 import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
@@ -208,7 +208,6 @@ export function PostList({
   incomplete?: boolean
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
-  const previewPosition = usePreviewPosition()
   // Sync can briefly include an acknowledged send in both pending and live events.
   const posts = [...new Map(incomingPosts.map((post) => [post.eventId, post])).values()]
   const scope = JSON.stringify(
@@ -270,33 +269,6 @@ export function PostList({
   const grid = useRef<HTMLOListElement>(null)
   const hasLeading = Boolean(leading)
   const postKeys = shown.map((post) => post.eventId).join(',')
-  const centeredPreview = !!selected && !mobile && previewPosition === 'center'
-  useLayoutEffect(() => {
-    const list = grid.current
-    if (!list) return
-    const items = Array.from(list.children) as HTMLElement[]
-    if (!centeredPreview) {
-      items.forEach((item) => item.style.removeProperty('grid-column'))
-      list.style.removeProperty('--preview-side-columns')
-      return
-    }
-    // Reserve the middle track without moving or remounting cards. Both sides
-    // remain one masonry grid, keeping feed order, selection and drafts intact.
-    const place = () => {
-      const width = list.getBoundingClientRect().width
-      const previewWidth = Math.min(672, width * 0.44)
-      const sideColumns = Math.max(1, Math.floor((width - previewWidth) / (2 * 336)))
-      list.style.setProperty('--preview-side-columns', String(sideColumns))
-      items.forEach((item, index) => {
-        const column = index % (sideColumns * 2)
-        item.style.gridColumn = String(column + 1 + (column >= sideColumns ? 1 : 0))
-      })
-    }
-    const observer = new ResizeObserver(place)
-    observer.observe(list)
-    place()
-    return () => observer.disconnect()
-  }, [centeredPreview, postKeys, hasLeading])
   useLayoutEffect(() => {
     if (presentation !== 'home' || !grid.current) return
     const desktop = window.matchMedia('(min-width: 1024px)')
@@ -339,8 +311,7 @@ export function PostList({
   }, [presentation, postKeys, mobile, hasLeading])
   return (
     <div
-      className={`post-layout ${selected && !mobile ? 'has-focus' : ''} ${presentation === 'home' ? 'home-presentation' : presentation === 'stream' ? 'stream-presentation' : ''}`}
-      data-preview-position={previewPosition}
+      className={`post-layout ${presentation === 'home' ? 'home-presentation' : presentation === 'stream' ? 'stream-presentation' : ''}`}
     >
       <div
         className="feed-scroll min-w-0"
@@ -376,10 +347,7 @@ export function PostList({
               mobile={mobile}
               selected={post.eventId === selectedId}
               allowEngagement={allowEngagement}
-              allowEdit={allowEdit}
               onOpen={(button) => {
-                // The selected card is the panel's close control: tapping it again closes.
-                if (post.eventId === selectedId) return close()
                 trigger.current = button
                 setSelectedId(post.eventId)
               }}
@@ -404,17 +372,23 @@ export function PostList({
           />
         )}
       </div>
-      {selected && !mobile ? (
-        <PostFocus
-          heard={heard}
-          post={selected}
-          onClose={close}
-          allowEdit={allowEdit}
-          allowEngagement={
-            allowEngagement && heard.matrix.getRoom(selected.roomId)?.getMyMembership() === 'join'
-          }
-        />
-      ) : null}
+      {selected
+        ? createPortal(
+            <PostItem
+              key={selected.eventId}
+              heard={heard}
+              post={selected}
+              showAuthor
+              allowEdit={allowEdit}
+              allowEngagement={
+                allowEngagement &&
+                heard.matrix.getRoom(selected.roomId)?.getMyMembership() === 'join'
+              }
+              onCloseFocus={close}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
@@ -429,7 +403,6 @@ function PostTile({
   home,
   mobile,
   allowEngagement,
-  allowEdit,
   onOpen,
 }: {
   revealed: boolean
@@ -441,7 +414,6 @@ function PostTile({
   home: boolean
   mobile: boolean
   allowEngagement: boolean
-  allowEdit: boolean
   onOpen: (button: HTMLButtonElement) => void
 }) {
   const room = heard.matrix.getRoom(post.roomId)
@@ -490,17 +462,7 @@ function PostTile({
         className="min-w-0 feed-card-reveal"
       >
         <div className="masonry-content">
-          {mobile ? (
-            <PostItem
-              heard={heard}
-              post={post}
-              showAuthor={showAuthor}
-              allowEdit={allowEdit}
-              allowEngagement={canEngage}
-              inline
-              commentsInitiallyOpen={selected}
-            />
-          ) : home ? (
+          {home ? (
             <FeedPost
               heard={heard}
               post={post}
@@ -517,11 +479,8 @@ function PostTile({
               <button
                 type="button"
                 className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-                aria-label={
-                  selected
-                    ? `Close post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
-                    : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
-                }
+                aria-label={`Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`}
+                aria-haspopup="dialog"
                 aria-expanded={selected}
                 aria-controls={selected ? 'post-focus' : undefined}
                 onClick={(event) => onOpen(event.currentTarget)}
@@ -641,10 +600,9 @@ function FeedPost({
           type="button"
           className="feed-open sr-only"
           aria-label={
-            mobile
-              ? 'Read post'
-              : `${selected ? 'Close' : 'Open'} post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+            mobile ? 'Read post' : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
           }
+          aria-haspopup="dialog"
           aria-expanded={selected}
           aria-controls={selected ? 'post-focus' : undefined}
           onClick={(event) => onOpen(event.currentTarget)}
@@ -754,99 +712,6 @@ function FeedPost({
   )
 }
 
-function PostFocus({
-  heard,
-  post,
-  onClose,
-  allowEdit,
-  allowEngagement,
-}: {
-  heard: HeardClient
-  post: HeardPost
-  onClose: () => void
-  allowEdit: boolean
-  allowEngagement: boolean
-}) {
-  const panel = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const dialog = panel.current
-    if (!dialog) return
-    dialog.show()
-    // The feed can begin well below the viewport top. A viewport-height limit
-    // alone leaves the final comments off-screen once scroll chaining is stopped.
-    const fitViewport = () => {
-      const bottom = window.visualViewport
-        ? window.visualViewport.offsetTop + window.visualViewport.height
-        : window.innerHeight
-      const height = `${Math.max(1, Math.floor(bottom - dialog.getBoundingClientRect().top - 16))}px`
-      if (dialog.style.getPropertyValue('--post-focus-max-height') !== height)
-        dialog.style.setProperty('--post-focus-max-height', height)
-    }
-    let frame = 0
-    const scheduleFit = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(fitViewport)
-    }
-    fitViewport()
-    const observer = new ResizeObserver(scheduleFit)
-    observer.observe(dialog)
-    observer.observe(document.body)
-    window.addEventListener('scroll', scheduleFit, { passive: true })
-    window.addEventListener('resize', scheduleFit)
-    window.visualViewport?.addEventListener('resize', scheduleFit)
-    // No title bar: focus lands on the panel itself, and Escape or the card closes it.
-    dialog.focus({ preventScroll: true })
-    const escape = (event: KeyboardEvent) => {
-      // The inline editor owns Escape, including when React and this listener share a root.
-      if (
-        event.defaultPrevented ||
-        (event.target instanceof HTMLElement && event.target.closest('[data-comment-editor]'))
-      )
-        return
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', escape)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', scheduleFit)
-      window.removeEventListener('resize', scheduleFit)
-      window.visualViewport?.removeEventListener('resize', scheduleFit)
-      document.removeEventListener('keydown', escape)
-      dialog.close()
-    }
-  }, [onClose])
-  return (
-    <dialog
-      ref={panel}
-      id="post-focus"
-      aria-label="Post details"
-      aria-describedby="post-focus-help"
-      tabIndex={-1}
-      className="post-focus"
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      <p id="post-focus-help" className="sr-only">
-        Press Escape, or select the post again, to close.
-      </p>
-      <PostItem
-        key={post.eventId}
-        heard={heard}
-        post={post}
-        showAuthor
-        allowEdit={allowEdit}
-        allowEngagement={allowEngagement}
-      />
-    </dialog>
-  )
-}
-
 /** Like count from the server for a herd this device has not joined (names stay private). */
 function PublicLikes({ room, post }: { room: unknown; post: HeardPost }) {
   if (room || !post.publicCounts?.likes) return null
@@ -950,6 +815,7 @@ export function PostItem({
   allowEngagement,
   inline = false,
   commentsInitiallyOpen,
+  onCloseFocus,
 }: {
   heard: HeardClient
   post: HeardPost
@@ -958,6 +824,7 @@ export function PostItem({
   allowEngagement: boolean
   inline?: boolean
   commentsInitiallyOpen?: boolean
+  onCloseFocus?: () => void
 }) {
   const hasMarkdown = useMemo(() => hasMarkdownFormatting(post.body), [post.body])
   const room = heard.matrix.getRoom(post.roomId)
@@ -1086,7 +953,7 @@ export function PostItem({
 
   return (
     <MessagePresentation text={post.body} markdown={hasMarkdown}>
-      <PostFocusView onActivate={() => setOpen(true)}>
+      <PostFocusView onActivate={() => setOpen(true)} onClose={onCloseFocus}>
         <article
           ref={article}
           className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"

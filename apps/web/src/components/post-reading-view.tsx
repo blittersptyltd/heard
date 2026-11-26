@@ -18,11 +18,13 @@ const ReadingContext = createContext<{ open: () => void; focused: boolean } | nu
 export function PostFocusView({
   children,
   onActivate,
+  onClose,
 }: {
   children: ReactNode
   onActivate: () => void
+  onClose?: () => void
 }) {
-  const [focused, setFocused] = useState(false)
+  const [focused, setFocused] = useState(Boolean(onClose))
   const [height, setHeight] = useState<number>()
   const slot = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -36,7 +38,7 @@ export function PostFocusView({
       if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true })
       return
     }
-    const previousFocus = returnFocus.current
+    const previousFocus = returnFocus.current ?? (document.activeElement as HTMLElement | null)
     const overflow = document.body.style.overflow
     const padding = document.body.style.paddingRight
     const scrollbar = window.innerWidth - document.documentElement.clientWidth
@@ -55,7 +57,10 @@ export function PostFocusView({
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
     }
   }, [focused])
-  const close = () => setFocused(false)
+  const close = () => {
+    if (onClose) onClose()
+    else setFocused(false)
+  }
   return (
     <ReadingContext.Provider
       value={{
@@ -71,6 +76,7 @@ export function PostFocusView({
       <div ref={slot} style={focused ? { height } : undefined} className="min-w-0">
         <dialog
           ref={dialog}
+          id={onClose ? 'post-focus' : undefined}
           open
           role={focused ? 'dialog' : 'presentation'}
           aria-labelledby={focused ? titleId : undefined}
