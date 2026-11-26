@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { localpart, type HeardClient } from '@heard/core'
+import { localpart, memberDisplayName, type HeardClient } from '@heard/core'
 import { Avatar } from './person'
 
 /** Reads only identities already visible in this room; no public index of private likes. */
@@ -161,7 +161,7 @@ export function LikePeople({
             <ul>
               {ids.map((userId) => {
                 const member = room?.getMember(userId)
-                const name = member?.name ?? localpart(userId)
+                const name = (member && memberDisplayName(member)) || localpart(userId)
                 const avatar = member?.events.member?.getContent().avatar_url
                 return (
                   <li key={userId}>

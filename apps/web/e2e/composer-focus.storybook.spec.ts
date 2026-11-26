@@ -1,0 +1,33 @@
+import { test, expect } from '@playwright/test'
+for (const width of [390, 820, 1180, 1440]) {
+  test(`composer has no automatic outer ring at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-composer--images&viewMode=story')
+    const trigger = page.getByRole('button', { name: 'Create a post', exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: 'Create a post', exact: true })
+    const input = dialog.locator('textarea')
+    await expect(input).toBeFocused()
+    await input.fill('A draft with a link and an image.')
+    // Browsers can return focus to the dialog itself after a picker or popup closes.
+    await dialog.evaluate((element) => element.focus())
+    await expect(dialog).toBeFocused()
+    await expect(dialog).toHaveCSS('outline-style', 'none')
+    const close = dialog.getByRole('button', { name: 'Close', exact: true })
+    await close.focus()
+    await expect(close).toHaveCSS('outline-style', 'none')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(close).toBeFocused()
+    await expect(close).not.toHaveCSS('outline-style', 'none')
+    await dialog.dispatchEvent('pointerdown', { pointerType: 'mouse' })
+    await dialog.evaluate((element) => element.focus())
+    await expect(dialog).toHaveCSS('outline-style', 'none')
+    await page.screenshot({ path: testInfo.outputPath('composer-focus.png') })
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await trigger.click()
+    await expect(input).toBeFocused()
+    await expect(dialog).toHaveCSS('outline-style', 'none')
+  })
+}

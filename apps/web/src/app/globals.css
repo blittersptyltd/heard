@@ -278,6 +278,7 @@ body {
 /* Centred in the visible area with insets + auto margins rather than a transform: a transform would
    make the dialog the containing block for fixed popovers (emoji picker) and clip them. */
 .post-composer-dialog {
+  outline: none;
   margin: auto;
   top: var(--composer-top, 0px);
   bottom: var(--composer-bottom, 0px);
@@ -877,8 +878,8 @@ body {
   overscroll-behavior: contain;
 }
 /* Suppress automatic/touch focus rings without disabling keyboard focus. */
-.post-reader[data-pointer-focus] :focus,
-.photo-viewer[data-pointer-focus] :focus {
+dialog[data-pointer-focus],
+dialog[data-pointer-focus] :focus {
   outline: none;
 }
 

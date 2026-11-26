@@ -147,11 +147,12 @@ const likerNames = ['Tilly Hargreaves', 'Kirra Walsh', 'Salem Silva']
 const likesFixture = {
   matrix: {
     getRoom: () => ({
-      getMember: (userId: string) => ({
-        name:
+      getMember: (userId: string) => {
+        const name =
           likerNames[Number(userId.match(/person(\d+)/)?.[1])] ??
-          'A friend with a longer display name',
-      }),
+          'A friend with a longer display name'
+        return { userId, rawDisplayName: name, name: `${name} (${userId})`, events: {} }
+      },
     }),
   },
 } as unknown as HeardClient

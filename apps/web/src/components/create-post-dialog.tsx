@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { dialogFocusIndicators } from './dialog-focus'
 
 /** The same card action and accessible composer surface for profiles and groups. */
 export function CreatePostDialog({
@@ -61,6 +62,7 @@ export function CreatePostDialog({
       )
     }
     resize()
+    element.dataset.pointerFocus = ''
     element.showModal()
     element.querySelector<HTMLElement>(initialFocus)?.focus()
     viewport?.addEventListener('resize', resize)
@@ -90,6 +92,7 @@ export function CreatePostDialog({
         </button>
       )}
       <dialog
+        {...dialogFocusIndicators}
         ref={dialog}
         className={`post-composer-dialog post-editor-dialog ${className}`}
         aria-labelledby={titleId}

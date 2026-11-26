@@ -474,20 +474,34 @@ export function PostComposer({
           align="start"
         />
         {!post && (audiences.length > 1 || audienceLabel === 'Post to herd') ? (
-          <select
-            aria-label={audienceLabel}
-            data-testid="audience"
-            disabled={busy !== null}
-            value={audience}
-            onChange={(e) => setAudience(Number(e.target.value))}
-            className="min-h-11 min-w-0 max-w-48 flex-1 rounded-full border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
-          >
-            {audiences.map((a, i) => (
-              <option key={a.roomId} value={i}>
-                {a.label}
-              </option>
-            ))}
-          </select>
+          <span className="relative min-w-40 max-w-48 flex-1">
+            <select
+              aria-label={audienceLabel}
+              data-testid="audience"
+              disabled={busy !== null}
+              value={audience}
+              onChange={(e) => setAudience(Number(e.target.value))}
+              className="min-h-11 w-full min-w-0 appearance-none rounded-full border border-gray-300 bg-white py-2 pl-4 pr-10 text-base dark:border-gray-700 dark:bg-gray-900"
+            >
+              {audiences.map((a, i) => (
+                <option key={a.roomId} value={i}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
         ) : null}
         {onCancel && (
           <button
