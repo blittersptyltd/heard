@@ -876,6 +876,12 @@ body {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+/* Suppress automatic/touch focus rings without disabling keyboard focus. */
+.post-reader[data-pointer-focus] :focus,
+.photo-viewer[data-pointer-focus] :focus {
+  outline: none;
+}
+
 .post-reader[open] {
   display: grid;
   place-items: center;

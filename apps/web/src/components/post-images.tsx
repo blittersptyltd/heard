@@ -1,6 +1,7 @@
 'use client'
 
 import { CloseIconButton } from './close-icon-button'
+import { dialogFocusIndicators } from './dialog-focus'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -195,6 +196,7 @@ export function PhotoViewerDialog({
   }, [])
   return (
     <dialog
+      {...dialogFocusIndicators}
       ref={dialog}
       aria-label={label}
       className="photo-viewer"

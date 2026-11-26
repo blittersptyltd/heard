@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { CloseIconButton } from './close-icon-button'
+import { dialogFocusIndicators } from './dialog-focus'
 import { PostMarkdown } from './post-markdown'
 
 const ReadingContext = createContext<{ open: () => void; focused: boolean } | null>(null)
@@ -71,6 +72,7 @@ export function PostFocusView({
     >
       <div ref={slot} style={focused ? { height } : undefined} className="min-w-0">
         <dialog
+          {...dialogFocusIndicators}
           ref={dialog}
           id={onClose ? 'post-focus' : undefined}
           open
