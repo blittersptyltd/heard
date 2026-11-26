@@ -2,6 +2,7 @@
 
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { PostMarkdown } from './post-markdown'
+import { PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 import { usePreviewPosition } from '@/lib/client/preview-position'
 
@@ -1256,11 +1257,7 @@ function PostItem({
               preview={post.preview}
             >
               {() =>
-                post.body ? (
-                  <div className="mt-4 min-w-0 text-base leading-relaxed">
-                    <PostMarkdown heard={heard} text={post.body} mentions={post.mentions} />
-                  </div>
-                ) : null
+                post.body ? <PostReadingView heard={heard} post={post} author={name} /> : null
               }
             </PostLinkPreview>
           </>
