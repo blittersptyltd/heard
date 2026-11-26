@@ -142,6 +142,17 @@ function postAudience(post: HeardPost, group: ReturnType<typeof heardGroupState>
   return group?.kind === 'shared' || post.herdName ? 'group' : 'connections'
 }
 
+function PostIdentityIcons({ author, audience }: { author: string; audience: PostAudience }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 align-middle">
+      <PostAudienceIcon audience={audience} />
+      {isPersonaUserId(author) && (
+        <AiPersonaIcon className="h-4 w-4 text-violet-700 dark:text-violet-300" />
+      )}
+    </span>
+  )
+}
+
 export function PostAudienceIcon({ audience }: { audience: PostAudience }) {
   const label =
     audience === 'public' ? 'Public' : audience === 'group' ? 'Group members' : 'Connections'
@@ -510,13 +521,11 @@ function PostTile({
                   </span>
                 ) : null}
                 <span>
-                  {isPersonaUserId(post.author) && (
-                    <AiPersonaIcon className="mr-1 inline-block h-4 w-4 align-middle" />
-                  )}
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                 </span>
-                <PostAudienceIcon
+                <PostIdentityIcons
+                  author={post.author}
                   audience={postAudience(post, room ? heardGroupState(room) : null)}
                 />
                 {post.question ? (
@@ -633,7 +642,10 @@ function FeedPost({
             {when(post.ts)}
             {post.editedAt ? ' · Edited' : ''}
           </span>
-          <PostAudienceIcon audience={postAudience(post, room ? heardGroupState(room) : null)} />
+          <PostIdentityIcons
+            author={post.author}
+            audience={postAudience(post, room ? heardGroupState(room) : null)}
+          />
           {post.question ? (
             <span
               data-testid="question-badge"
@@ -998,7 +1010,6 @@ export function PostItem({
                   userId={post.author}
                   name={name}
                   size={36}
-                  aiIndicator
                 />
               </Link>
               <span className="min-w-0 flex-1">
@@ -1019,7 +1030,7 @@ export function PostItem({
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                   {' · '}
-                  <PostAudienceIcon audience={audience} />
+                  <PostIdentityIcons author={post.author} audience={audience} />
                 </span>
               </span>
             </div>
@@ -1034,12 +1045,9 @@ export function PostItem({
                 </span>
               ) : null}
               <span>
-                {isPersonaUserId(post.author) && (
-                  <AiPersonaIcon className="mr-1 inline-block h-4 w-4 align-middle text-violet-700 dark:text-violet-300" />
-                )}
                 {when(post.ts)}
                 {' · '}
-                <PostAudienceIcon audience={audience} />
+                <PostIdentityIcons author={post.author} audience={audience} />
               </span>
             </p>
           )
@@ -1372,7 +1380,7 @@ export function PostAuthor({
 }) {
   return (
     <span data-testid="post-author" className="inline-flex min-w-0 max-w-full items-center gap-2">
-      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} aiIndicator />
+      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} />
       <Link href={`/u/${localpart(userId)}`} className="min-w-0 truncate font-medium">
         {name}
       </Link>

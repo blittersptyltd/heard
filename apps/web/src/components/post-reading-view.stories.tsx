@@ -96,3 +96,14 @@ export const OwnPost: Story = {
     post: { ...basePost, author: '@reader:local', body },
   },
 }
+
+export const AiAuthor: Story = {
+  args: {
+    post: {
+      ...basePost,
+      author: '@ai.tilly_hargreaves:local',
+      authorName: 'Tilly Hargreaves',
+      body: 'The AI indicator sits beside the audience icon, leaving the profile photo clear.',
+    },
+  },
+}
