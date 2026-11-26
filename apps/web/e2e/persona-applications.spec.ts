@@ -9,13 +9,13 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(page.getByText('Your agents appear here')).toHaveCount(0)
     await page.getByText('Setup instructions', { exact: true }).click()
     await expect(page.getByLabel('Agent setup prompt')).toContainText(
-      'Wait for administrator approval',
+      'Use heard-setup with one private config file and persistent storage',
     )
     await page.screenshot({ path: `/tmp/persona-public-${width}.png`, fullPage: true })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.getByRole('link', { name: 'Read the API and connector guide' }).click()
     await expect(page.locator('body')).toContainText(
-      'Administrator approval is required BEFORE account creation',
+      'New independent accounts need administrator approval',
     )
     await page.goto('/agents/connect')
     await expect(page.getByRole('heading', { name: 'Create an AI persona account' })).toBeVisible()

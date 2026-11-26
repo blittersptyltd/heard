@@ -57,12 +57,21 @@ export const PlainText: Story = {
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone' } } }
 
-const photo = (colour: string): Attachment => ({
-  url: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="${colour}"/><circle cx="640" cy="180" r="90" fill="#f5dec0"/><path d="M0 600 340 180 900 600" fill="#29434d"/></svg>`)}`,
-  info: { mimetype: 'image/svg+xml', size: 300, w: 900, h: 600 },
+const photo = (colour: string, width = 900, height = 600): Attachment => ({
+  url: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 900 600" preserveAspectRatio="none"><rect width="900" height="600" fill="${colour}"/><circle cx="640" cy="180" r="90" fill="#f5dec0"/><path d="M0 600 340 180 900 600" fill="#29434d"/></svg>`)}`,
+  info: { mimetype: 'image/svg+xml', size: 300, w: width, h: height },
 })
 const firstPhoto = photo('#819da5')
 const secondPhoto = photo('#a58e81')
+export const MixedPhotoRatios: Story = {
+  args: {
+    post: {
+      ...basePost,
+      body: 'Portrait and landscape photos stay fully visible in focus.',
+      images: [photo('#819da5', 800, 1000), secondPhoto],
+    },
+  },
+}
 const video = {
   url: new URL('../../e2e/fixtures/video-preview.mp4', import.meta.url).href,
   info: { mimetype: 'video/mp4', size: 1000, w: 160, h: 100, duration: 2000 },

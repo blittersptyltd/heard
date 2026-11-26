@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import { hermesTranscriptSchema } from './hermes-transcript.js'
 import {
   hermesImageSchema,
   hermesControlsSchema,
@@ -70,6 +71,7 @@ export const nativeConfigSchema = z.object({
 type NativeConfig = z.infer<typeof nativeConfigSchema>
 type NativeRequest = {
   operation:
+    | 'transcript'
     | 'fresh'
     | 'probe'
     | 'session'
@@ -82,6 +84,7 @@ type NativeRequest = {
     | 'approve'
     | 'answer'
   session?: string
+  cursor?: string
   text?: string
   key?: string
   admission?: string
@@ -96,8 +99,9 @@ type NativeRequest = {
 }
 export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 
-// Use the installed Hermes transport to mint a local socket ticket. Neither credentials,
-// transcript history nor tool results cross stdout. No fallback gateway is started.
+// Use the installed Hermes transport to mint a local socket ticket. Neither credentials nor
+// tool results cross stdout. Transcript reads project display text only, on explicit request.
+// No fallback gateway is started.
 const BRIDGE = String.raw`
 import sys, json, asyncio, contextlib
 # Hermes bootstrap may exec into a managed Python. Arguments survive exec; consumed stdin does not.
@@ -181,6 +185,31 @@ async def run():
                 if op == 'session':
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
+                if op == 'transcript':
+                    params = {'session_id': request['session'], 'order': 'oldest', 'limit': 25, 'inline_images': False}
+                    if request.get('cursor'):
+                        params['cursor'] = request['cursor']
+                    page = await client.rpc('session.transcript', **params)
+                    if page.get('session_id') != request['session']:
+                        raise ValueError('request_failed')
+                    rows = []
+                    for row in page.get('rows', []):
+                        if row.get('row_kind') != 'message' or row.get('role') not in ('user', 'assistant'):
+                            continue
+                        # Hidden scaffolding and partial/oversized rows must never masquerade as complete messages.
+                        if row.get('display_kind') == 'hidden' or row.get('truncated'):
+                            raise ValueError('request_failed')
+                        text, timestamp, row_id = row.get('text'), row.get('timestamp'), row.get('row_id')
+                        if not isinstance(text, str) or not text.strip():
+                            continue
+                        if type(timestamp) not in (int, float) or timestamp <= 0 or type(row_id) is not int or len(text) > 500000:
+                            raise ValueError('request_failed')
+                        item = {'id': str(row_id), 'role': row['role'], 'text': text, 'timestamp': timestamp}
+                        submission = (row.get('display_metadata') or {}).get('submission_id')
+                        if isinstance(submission, str):
+                            item['submissionId'] = submission
+                        rows.append(item)
+                    return {'session': page['session_id'], 'cursor': page['next_cursor'], 'reset': page['reset'], 'rows': rows}
                 if op == 'fresh':
                     info = await client.rpc('session.info', session_id=request['session'])
                     description = await client.rpc('runtime.describe')
@@ -369,7 +398,8 @@ export class HermesNativeClient implements HermesTransport {
             throw new NativeRefusal(
               'native_process_exited: Hermes Python exited before replying. Check the selected Python executable and installed Hermes source.',
             )
-          if (line.value.length > 1_000_000) throw new Error('Invalid native response.')
+          if (line.value.length > (request.operation === 'transcript' ? 4_000_000 : 1_000_000))
+            throw new Error('Invalid native response.')
           const result: unknown = JSON.parse(line.value)
           if (result && typeof result === 'object' && 'error' in result)
             throw new NativeRefusal(
@@ -485,6 +515,13 @@ export class HermesNativeClient implements HermesTransport {
     return z
       .object({ id: z.string().min(1).max(500) })
       .parse(await this.rpc({ operation: 'fresh', session, key: requestId })).id
+  }
+  async transcript(session: string, cursor?: string) {
+    const page = hermesTranscriptSchema.parse(
+      await this.rpc({ operation: 'transcript', session, ...(cursor ? { cursor } : {}) }),
+    )
+    if (page.session !== session) throw new Error('Hermes returned a different transcript.')
+    return page
   }
   async controls(session: string) {
     const result = z

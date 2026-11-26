@@ -53,6 +53,7 @@ export const ConnectedAndFollowingNarrow: Story = {
 export const ConnectedNotFollowing: Story = { args: { following: false } }
 export const NotConnected: Story = { args: { relation: 'none', following: false } }
 export const NotConnectedFollowing: Story = { args: { relation: 'none' } }
+export const ConnectBusy: Story = { args: { relation: 'none', busy: true } }
 export const RequestSent: Story = { args: { relation: 'requested' } }
 export const Blocked: Story = { args: { blocked: true, following: false } }
 export const BlockedYou: Story = { args: { blockedBy: true, following: false } }

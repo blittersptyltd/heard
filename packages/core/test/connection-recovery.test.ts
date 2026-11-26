@@ -105,6 +105,23 @@ function fixture() {
 }
 
 describe('one-acceptance connection recovery', () => {
+  it('keeps a pending connection visible when the public feed was followed first', async () => {
+    const x = fixture()
+    x.remote(BOB, 'join', 'everyone')
+    expect(relationTo(x.matrix, BOB)).toBe('none')
+    await requestConnection(x.matrix, BOB)
+    // Account data arrives before stripped room state. It must survive a reload too.
+    expect(relationTo({ ...x.matrix } as MatrixClient, BOB)).toBe('requested')
+    expect(connectionProgress(x.matrix)[0]).toMatchObject({ userId: BOB, status: 'requested' })
+    const privateFeed = x.remote(BOB, 'knock')
+    expect(relationTo(x.matrix, BOB)).toBe('requested')
+    privateFeed.set('invite')
+    expect(relationTo(x.matrix, BOB)).toBe('invited')
+    privateFeed.set('join')
+    x.members.set(BOB, 'join')
+    expect(relationTo(x.matrix, BOB)).toBe('connected')
+  })
+
   it('persists approval before an invitation fails and retries it after restart', async () => {
     const x = fixture()
     x.members.set(BOB, 'knock')

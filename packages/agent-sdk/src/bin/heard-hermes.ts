@@ -3,6 +3,7 @@ import { LivenProfileWorker } from '../liven-profile-worker.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
 import { HermesCommands } from '../hermes-commands.js'
+import { HermesDesktopSync } from '../hermes-desktop-sync.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -72,6 +73,9 @@ async function main() {
   try {
     const configPath = join(storageDir, 'hermes-control.json')
     const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
+    const desktopSyncEnabled = process.env['HEARD_HERMES_DESKTOP_SYNC'] === '1'
+    if (desktopSyncEnabled && !native)
+      throw new Error('Desktop sync requires the native Hermes gateway.')
     const profile = z.string().min(1).parse(process.env['HEARD_HERMES_PROFILE'])
     const gatewayUrl = native
       ? pathToFileURL(resolve(z.string().min(1).parse(process.env['HEARD_HERMES_HOME']))).href
@@ -323,7 +327,15 @@ async function main() {
       controlRoom,
       Date.now,
       1500,
+      desktopSyncEnabled,
     )
+    if (desktopSyncEnabled && control.current.sessionId !== config.sessionId)
+      throw new Error(
+        'Reconnect the existing private chat to Bot Chat before enabling desktop sync.',
+      )
+    const desktopSync = desktopSyncEnabled
+      ? new HermesDesktopSync(agent.activity.store, config, hermes, controlRoom)
+      : undefined
     commands.current = new HermesCommands(
       agent.activity.store,
       config,
@@ -346,6 +358,7 @@ async function main() {
                   session: {
                     ...snapshot.session,
                     dedicated: control.current!.sessionId !== config.sessionId,
+                    ...(desktopSyncEnabled ? { canStartFresh: false } : {}),
                   },
                 }
               : {}),
@@ -389,6 +402,7 @@ async function main() {
     console.log(
       'Heard Hermes management connector running. Social persona execution remains separate.',
     )
+    let desktopSyncRetryAt = 0
     try {
       while (!stopping) {
         try {
@@ -410,6 +424,16 @@ async function main() {
             await commands.current?.tick()
           } catch {
             // Capability discovery failing must never prevent regular chat processing.
+          }
+          if (desktopSync && Date.now() >= desktopSyncRetryAt) {
+            try {
+              await desktopSync.tick()
+            } catch {
+              desktopSyncRetryAt = Date.now() + 30_000
+              console.warn(
+                'Hermes Desktop history sync unavailable; cursor retained. Chat remains active.',
+              )
+            }
           }
         } catch {
           console.error(

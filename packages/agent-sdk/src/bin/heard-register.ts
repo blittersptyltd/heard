@@ -105,6 +105,13 @@ async function main() {
       )
       return
     }
+    if (!process.env['HEARD_REGISTRATION_CODE']?.trim()) {
+      console.error(
+        'Administrator approval is required. Use heard-setup --storage <this-directory> --config <private-json> to apply and resume safely.',
+      )
+      process.exitCode = 1
+      return
+    }
     saved = schema.parse({
       username: process.env['HEARD_USERNAME']?.trim().toLowerCase(),
       code: process.env['HEARD_REGISTRATION_CODE']?.trim(),
@@ -114,26 +121,11 @@ async function main() {
     await writeFile(path, JSON.stringify(saved), { mode: 0o600, flag: 'wx' })
   }
   if (!saved.accessToken && !saved.code) {
-    saved.requestId ??= randomBytes(24).toString('hex')
-    await writeFile(`${path}.tmp`, JSON.stringify(saved), { mode: 0o600 })
-    await rename(`${path}.tmp`, path)
-    const response = await fetch(new URL('/api/personas/onboarding', appUrl), {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'start', requestId: saved.requestId }),
-    })
-    if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Invalid onboarding response.')
-    const result = await response.json()
-    if (!response.ok) throw new Error('Onboarding failed.')
-    saved.code = z
-      .string()
-      .regex(/^[a-f0-9]{48}$/)
-      .parse(result.code)
-    await writeFile(`${path}.tmp`, JSON.stringify(saved), { mode: 0o600 })
-    await rename(`${path}.tmp`, path)
+    console.error(
+      'This saved account needs approval. Resume it with heard-setup using the same storage directory; do not delete persona.json.',
+    )
+    process.exitCode = 1
+    return
   }
   if (!saved.accessToken) {
     const response = await fetch(new URL('/api/personas/register', appUrl), {

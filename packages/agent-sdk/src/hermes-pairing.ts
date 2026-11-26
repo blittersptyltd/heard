@@ -61,6 +61,7 @@ const connectionSchema = z.object({
   computer: z.string().trim().min(1).max(120),
   username: z.string().regex(/^[a-z0-9_]{3,32}$/),
   appUrl: z.string().url(),
+  syncDesktopMessages: z.boolean().optional(),
 })
 export type HermesConnection = z.infer<typeof connectionSchema>
 
@@ -84,6 +85,7 @@ export function connectionEnvironment(connection: HermesConnection, base = proce
     HEARD_HERMES_SOURCE: connection.source,
     HEARD_HERMES_PYTHON: connection.python,
     HEARD_HERMES_LABEL: connection.name,
+    ...(connection.syncDesktopMessages ? { HEARD_HERMES_DESKTOP_SYNC: '1' } : {}),
   }
 }
 

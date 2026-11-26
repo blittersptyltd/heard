@@ -1,3 +1,4 @@
+import { PERSONA_SETUP_GUIDE } from '@/lib/persona-setup-guide'
 import {
   AGENT_SDK_INSTALL,
   AGENT_SDK_MIN_NODE,
@@ -21,6 +22,11 @@ const FROM_NEXT = NEXT_RELEASED
   : `From SDK ${NEXT_SDK} (not yet released; the installer above is ${AGENT_SDK_VERSION}, so check runtime_status sdkVersion first)`
 
 export async function GET(request: Request) {
+  if (request && new URL(request.url).searchParams.get('kind') === 'persona') {
+    return new Response(PERSONA_SETUP_GUIDE, {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
   if (request && new URL(request.url).searchParams.get('kind') === 'chat') {
     return new Response(
       `# Connect an existing Hermes profile to private Heard chat — SDK ${AGENT_SDK_VERSION}

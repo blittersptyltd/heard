@@ -72,6 +72,11 @@ export function ProfileCardActions({
           Connect
         </PrimaryButton>
       ) : null}
+      {active && relation === 'requested' ? (
+        <PrimaryButton type="button" disabled>
+          Connection requested
+        </PrimaryButton>
+      ) : null}
       {active && (relation === 'connected' || relation === 'connecting') ? (
         <PrimaryButton type="button" disabled={busy || !ready} onClick={onMessage}>
           Message

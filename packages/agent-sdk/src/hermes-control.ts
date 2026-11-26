@@ -101,6 +101,7 @@ export class HermesControl {
     private room: ControlRoom,
     private now: () => number = Date.now,
     private burstDelayMs = 0,
+    private sharedBotChat = false,
   ) {
     this.config = controlConfigSchema.parse(config)
     // Binding changes must not reroute pending work into another bot/session.
@@ -275,9 +276,12 @@ export class HermesControl {
           !action.success ||
           job.imageCount ||
           job.unsupportedMedia ||
-          !this.hermes.createSession
+          !this.hermes.createSession ||
+          this.sharedBotChat
         ) {
-          job.output = 'A fresh session is unavailable. Your current session is unchanged.'
+          job.output = this.sharedBotChat
+            ? 'This conversation shares Hermes Bot Chat. Manage its context in Hermes Desktop; Heard has not created a separate session.'
+            : 'A fresh session is unavailable. Your current session is unchanged.'
           job.state = 'finished'
         } else if (action.data.expectedSession !== this.sessionId) {
           job.output = 'The session has already changed. Reopen the agent profile to start fresh.'

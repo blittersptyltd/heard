@@ -250,7 +250,13 @@ export function relationTo(client: MatrixClient, userId: string): ProfileRelatio
     getProfileRoom(client)?.getMember(userId)?.membership === KnownMembership.Invite
   )
     return 'connecting'
-  const theirs = client.getRooms().find((room) => looksLikeProfileRoomOf(room, userId))
+  // Following a public feed must not hide a knock/invite on the private feed.
+  const theirs = client
+    .getRooms()
+    .find(
+      (room) =>
+        heardGroupState(room)?.audience !== 'everyone' && looksLikeProfileRoomOf(room, userId),
+    )
   if (theirs?.getMyMembership() === KnownMembership.Knock) return 'requested'
   if (theirs?.getMyMembership() === KnownMembership.Invite) return 'invited'
   if (intent?.users?.includes(userId) && !theirs) return 'requested'

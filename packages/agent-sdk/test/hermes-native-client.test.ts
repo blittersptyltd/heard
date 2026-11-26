@@ -5,6 +5,68 @@ import { HermesNativeClient, supportedBotCommands } from '../src/hermes-native-c
 
 const config = { python: '/test/python', source: '/test/source', home: '/test/home' }
 const receipt = { admission_id: 'admission', session: 'bot', status: 'queued', outcome: null }
+it('validates transcript pages and refuses a different session', async () => {
+  const page = { session: 'bot', cursor: 'next', reset: false, rows: [] }
+  const rpc = vi.fn().mockResolvedValue(page)
+  const client = new HermesNativeClient(config, rpc)
+  expect(await client.transcript('bot', 'previous')).toEqual(page)
+  expect(rpc).toHaveBeenCalledWith({ operation: 'transcript', session: 'bot', cursor: 'previous' })
+  rpc.mockResolvedValue({ ...page, session: 'other' })
+  await expect(client.transcript('bot')).rejects.toThrow()
+  rpc.mockResolvedValue({
+    ...page,
+    rows: [{ id: '1', role: 'tool', text: 'secret', timestamp: 1 }],
+  })
+  await expect(client.transcript('bot')).rejects.toThrow()
+})
+
+it('projects native display text without tool results, reasoning or arbitrary metadata', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+base = {'row_kind': 'message', 'role': 'user', 'row_id': 1, 'text': 'Hello', 'timestamp': 123}
+class Client:
+    async def rpc(self, name, **args):
+        assert name == 'session.transcript'
+        assert args == {'session_id': 'bot', 'order': 'oldest', 'limit': 25, 'inline_images': False, 'cursor': 'previous'}
+        return self.page
+client = Client()
+client.page = {'session_id': 'bot', 'next_cursor': 'next', 'reset': False, 'rows': [
+    dict(base, display_metadata={'submission_id': 'heard-job', 'private': 'secret'}, images=['secret']),
+    dict(base, row_id=2, role='assistant', text='Answer', reasoning='secret', tool_calls=['secret']),
+    dict(base, role='tool', text='secret'), dict(base, role='system', text='secret'),
+    dict(base, row_kind='compaction', text='secret'), dict(base, text=''),
+]}
+scope = {'client': client}
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
+def run(): return asyncio.run(scope['dispatch']({'operation': 'transcript', 'session': 'bot', 'cursor': 'previous'}))
+assert run() == {'session': 'bot', 'cursor': 'next', 'reset': False, 'rows': [
+    {'id': '1', 'role': 'user', 'text': 'Hello', 'timestamp': 123, 'submissionId': 'heard-job'},
+    {'id': '2', 'role': 'assistant', 'text': 'Answer', 'timestamp': 123},
+]}
+for bad in [dict(base, truncated=True), dict(base, display_kind='hidden'), dict(base, timestamp=True)]:
+    client.page['rows'] = [bad]
+    try: run()
+    except ValueError: pass
+    else: raise AssertionError('Unsafe row accepted')
+client.page['session_id'] = 'other'
+try: run()
+except ValueError: pass
+else: raise AssertionError('Wrong session accepted')
+print('ok')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('ok')
+})
+
 describe('Hermes native transport', () => {
   it('requires durable admissions and exactly one existing Bot Chat', async () => {
     const rpc = vi

@@ -21,6 +21,7 @@ describe('agent connector downloads', () => {
     )
     const files = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).split('\n')
     expect(pkg.bin['heard-hermes']).toBe('./dist/bin/heard-hermes.js')
+    expect(pkg.bin['heard-setup']).toBe('./dist/bin/heard-setup.js')
     for (const path of Object.values(pkg.bin) as string[])
       expect(files).toContain(`package/${path.replace(/^\.\//, '')}`)
     expect(files).toContain('package/dist/hermes-pairing.js')
@@ -86,4 +87,16 @@ describe('agent connector downloads', () => {
     expect(text).toContain('"$@"')
     expect(text).toMatch(/Do not save a permanent management entry/)
   })
+})
+
+it('serves a short persona-only workflow with resumable setup', async () => {
+  const text = await (
+    await GET(new Request('https://heardme.app/agents/setup?kind=persona'))
+  ).text()
+  expect(text.split(/\s+/).length).toBeLessThan(800)
+  expect(text).toContain(AGENT_SDK_URL)
+  expect(text).toContain('heard-setup --storage')
+  expect(text).toContain('Existing accounts must keep their original storage')
+  expect(text).not.toContain('heard-hermes pair')
+  expect(text).not.toContain('## What changed')
 })

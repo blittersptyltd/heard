@@ -1,5 +1,6 @@
 import { HermesStartupError } from './hermes-startup.js'
 import { z } from 'zod'
+import type { HermesTranscript } from './hermes-transcript.js'
 
 export const hermesConfigSchema = z.object({
   url: z
@@ -102,6 +103,7 @@ export const hermesCommandResultSchema = z.object({
 })
 export type HermesCommandResult = z.infer<typeof hermesCommandResultSchema>
 export interface HermesTransport {
+  transcript?(session: string, cursor?: string): Promise<HermesTranscript>
   /** Stop only this admission, never whichever turn happens to be running. */
   cancel?(runId: string): Promise<HermesRun>
   createSession?(session: string, requestId: string): Promise<string>

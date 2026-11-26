@@ -537,6 +537,37 @@ it('does not acknowledge Hermes delivery when submission fails', async () => {
   expect(x.hermes.status).not.toHaveBeenCalled()
 })
 
+it('keeps shared Desktop chat on Bot Chat when a stale Reset action arrives', async () => {
+  const x = setup()
+  const createSession = vi.fn(async () => 'wrong-session')
+  const c = new HermesControl(
+    x.store,
+    config,
+    { ...x.hermes, createSession },
+    x.room,
+    () => 2000,
+    0,
+    true,
+  )
+  c.accept({ ...message, sessionAction: { expectedSession: config.sessionId, summary: '' } })
+  await c.tick()
+  expect(createSession).not.toHaveBeenCalled()
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+  expect(c.sessionId).toBe(config.sessionId)
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('shares Hermes Bot Chat'),
+    expect.any(String),
+  )
+  c.accept({ ...message, eventId: '$next' })
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledWith(
+    config.sessionId,
+    message.body,
+    expect.any(String),
+    undefined,
+  )
+})
+
 it('queues a fresh session after existing work, persists it, and keeps subsequent text image-free', async () => {
   const x = setup()
   const createSession = vi.fn(async () => 'heard-fresh')

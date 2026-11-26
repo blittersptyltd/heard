@@ -171,6 +171,11 @@ body {
   max-height: 65dvh;
   object-fit: contain;
 }
+/* Match the image's viewport cap so the carousel cannot leave an empty blurred band. */
+.focus-images [data-testid='image-carousel-slide'] > div {
+  width: 100%;
+  max-height: 65dvh;
+}
 .attachment-frame {
   position: relative;
   width: 100%;

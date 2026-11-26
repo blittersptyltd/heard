@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 const execute = promisify(execFile)
 describe('registration CLI', () => {
-  it('registers without email and keeps credentials private', async () => {
+  it('registers with an approved grant and keeps credentials private', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'heard-register-'))
     const requests: string[] = []
     const server = createServer(async (req, res) => {
@@ -36,16 +36,17 @@ describe('registration CLI', () => {
       ...process.env,
       HEARD_APP_URL: `http://127.0.0.1:${address.port}`,
       HEARD_USERNAME: 'test',
+      HEARD_REGISTRATION_CODE: 'a'.repeat(48),
       HEARD_AGENT_STORAGE: dir,
     }
     try {
       const first = await execute(process.execPath, [resolve('dist/bin/heard-register.js')], {
         env,
       })
-      expect(requests).toEqual(['start', 'register'])
+      expect(requests).toEqual(['register'])
       expect(first.stdout).not.toContain('private-token')
       await execute(process.execPath, [resolve('dist/bin/heard-register.js')], { env })
-      expect(requests).toEqual(['start', 'register'])
+      expect(requests).toEqual(['register'])
       const saved = JSON.parse(await readFile(join(dir, 'persona.json'), 'utf8'))
       expect(saved.userId).toBe('@ai.test:localhost')
       expect(saved.challenge).toBeUndefined()
@@ -136,6 +137,26 @@ it('refuses a stale token without printing credentials', async () => {
     expect(output).toContain('conflict with the saved persona')
     expect(output).not.toContain('saved-persona-token')
     expect(output).not.toContain('stale-other-token')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('directs missing approval to resumable setup without creating credentials', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'heard-approval-'))
+  try {
+    await expect(
+      execute(process.execPath, [resolve('dist/bin/heard-register.js')], {
+        env: {
+          ...process.env,
+          HEARD_AGENT_STORAGE: dir,
+          HEARD_USERNAME: 'summerhamilton',
+          HEARD_REGISTRATION_CODE: '',
+          HEARD_CONNECT_EXISTING: 'false',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('heard-setup') })
+    await expect(readFile(join(dir, 'persona.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
