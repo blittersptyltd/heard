@@ -1,5 +1,7 @@
 'use client'
 
+import { PlayIcon } from './play-icon'
+
 import { useEffect, useRef, useState } from 'react'
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
 import { createVideoPoster } from '@/lib/client/videos'
@@ -128,8 +130,9 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
         <button
           type="button"
           aria-label="Play video"
+          aria-busy={requested}
           disabled={requested}
-          className="relative block w-full min-h-32 cursor-pointer"
+          className="group relative block w-full min-h-32 cursor-pointer"
           onClick={() => {
             if (error && !src) setLoadAttempt((attempt) => attempt + 1)
             setError('')
@@ -155,8 +158,18 @@ function VideoPlayer({ heard, attachment }: { heard: HeardClient; attachment: At
             <AttachmentImage heard={heard} attachment={attachment.thumbnail} />
           )}
           <span className="absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-black/75 px-4 py-2">
-              {requested ? 'Loading video…' : '▶ Play video'}
+            <span className="flex size-14 items-center justify-center rounded-full border border-white/30 bg-black/50 text-white backdrop-blur-sm transition-colors group-hover:bg-black/70 group-focus-visible:bg-black/70 motion-reduce:transition-none">
+              {requested ? (
+                <>
+                  <span
+                    className="size-6 animate-spin rounded-full border-2 border-white/30 border-t-white motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only">Loading video…</span>
+                </>
+              ) : (
+                <PlayIcon className="size-7" />
+              )}
             </span>
           </span>
           <span className="absolute right-2 bottom-2 rounded bg-black/75 px-2 text-sm">

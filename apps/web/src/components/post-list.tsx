@@ -2,6 +2,7 @@
 
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
+import { PlayIcon } from './play-icon'
 import { PostMarkdown } from './post-markdown'
 import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
@@ -531,7 +532,11 @@ function PostTile({
                     Question
                   </span>
                 ) : null}
-                {post.videos?.length ? <span>▶ Video</span> : null}
+                {post.videos?.length ? (
+                  <span className="inline-flex items-center gap-1">
+                    <PlayIcon className="size-3" /> Video
+                  </span>
+                ) : null}
                 {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
               </span>
               <div
