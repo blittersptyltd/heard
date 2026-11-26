@@ -27,12 +27,9 @@ export interface ConversationItem {
   group?: { members: GroupAvatarMember[] }
 }
 
-/** Newest conversation first; conversations without activity keep their order at the end. */
+/** Newest conversation first; conversations without messages stay at the end, with stable ties. */
 export function sortConversations(items: ConversationItem[]): ConversationItem[] {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => (b.item.ts ?? -1) - (a.item.ts ?? -1) || a.index - b.index)
-    .map(({ item }) => item)
+  return [...items].sort((a, b) => (b.ts ?? -1) - (a.ts ?? -1) || a.id.localeCompare(b.id))
 }
 
 /** "3:05 pm" today, "Mon" this week, otherwise "12 Oct" (or "12 Oct 2025" in another year). */

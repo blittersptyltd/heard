@@ -2,7 +2,6 @@ import {
   EventType,
   KnownMembership,
   Preset,
-  ReceiptType,
   Visibility,
   type MatrixClient,
   type Room,
@@ -12,7 +11,8 @@ import { HEARD_GROUP_EVENT_TYPE, MEGOLM_ALGORITHM } from './constants.js'
 import { heardGroupState, waitForRoom, type HeardGroupState } from './heard-rooms.js'
 import { ADMIN_POWER_LEVEL } from './groups.js'
 import { MAX_AGENTS_PER_GROUP, isAgentUserId } from './agents.js'
-import { roomMessages } from './timeline.js'
+import { timelineWithPending } from './timeline.js'
+import { markConversationRead, unreadConversationMessages } from './conversation-unread.js'
 
 /**
  * Group chats live in Messages. They are ordinary encrypted shared rooms (kind `shared`), so agents,
@@ -185,13 +185,7 @@ export async function acceptConnectedGroupChatInvites(
 export function unreadGroupChatCount(client: MatrixClient, room: Room): number {
   const userId = client.getUserId()
   if (!userId || room.getMyMembership() !== KnownMembership.Join || !isGroupChat(room)) return 0
-  const receipt = room.getReadReceiptForUserId(userId, true, ReceiptType.Read)
-  return roomMessages(room).filter(
-    (message) =>
-      message.sender !== userId &&
-      receipt?.eventId !== message.eventId &&
-      !(receipt && room.compareEventOrdering(message.eventId, receipt.eventId) === -1),
-  ).length
+  return unreadConversationMessages(client, room)
 }
 
 /** Sends a read receipt for the latest decrypted incoming message in a group chat. */
@@ -202,9 +196,9 @@ export async function markGroupChatRead(
 ): Promise<void> {
   const room = client.getRoom(roomId)
   if (!room || !isGroupChat(room)) throw new Error('heard: not a group chat')
-  const event = room.findEventById(eventId)
+  const event = timelineWithPending(room).find((event) => event.getId() === eventId)
   if (!event || event.getSender() === client.getUserId()) return
-  await client.sendReadReceipt(event, ReceiptType.Read, true)
+  await markConversationRead(client, room, event)
 }
 
 /** Unread incoming messages across every joined group chat. */

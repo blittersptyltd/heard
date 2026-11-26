@@ -1749,7 +1749,8 @@ body {
 }
 .conversation-row[aria-current='page'] {
   background: #6366f11f;
-  box-shadow: inset 3px 0 0 #6366f1;
+  margin-inline: -0.5rem;
+  padding-inline: 1.25rem;
 }
 .messenger-thread {
   display: flex;

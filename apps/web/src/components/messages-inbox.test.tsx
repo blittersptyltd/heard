@@ -96,3 +96,18 @@ describe('dmConversationItems', () => {
     })
   })
 })
+
+it('does not rank connector activity as a message or move a chat when older history loads', () => {
+  const active = room('!active', '@ann:x', 30)
+  const older = room('!older', '@tia:x', 20)
+  const cold = room('!cold', '@empty:x', 999)
+  cold.messages = []
+  const heard = heardWith([cold, older, active])
+  const before = dmConversationItems(heard)
+  expect(before.map((item) => item.id)).toEqual(['!active', '!older', '!cold'])
+  expect(before[2]).toMatchObject({ preview: 'Open conversation', ts: undefined })
+  older.messages.unshift({ body: 'Historical message', ts: 1 })
+  expect(dmConversationItems(heard).map((item) => item.id)).toEqual(['!active', '!older', '!cold'])
+  older.messages.push({ body: 'A new reply', ts: 40 })
+  expect(dmConversationItems(heard).map((item) => item.id)).toEqual(['!older', '!active', '!cold'])
+})

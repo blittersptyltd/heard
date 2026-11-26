@@ -1,5 +1,5 @@
 import { startChatTiming } from './chat-performance.js'
-import { cachedHistoryEvents } from './history-cache.js'
+import { cachedHistoryEvents, watchCachedHistory } from './history-cache.js'
 import { managementImages } from './management-messages.js'
 import { z } from 'zod'
 import { isPersonaUserId } from './agents.js'
@@ -272,10 +272,16 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
     watchDecryption(event)
     onChange()
   }
+  const stopCache = watchCachedHistory(client, (changed) => {
+    if (changed.roomId !== roomId) return
+    cachedHistoryEvents(changed).forEach(watchDecryption)
+    onChange()
+  })
   client.on(RoomEvent.Timeline, onTimeline)
   client.on(RoomEvent.LocalEchoUpdated, onTimeline)
   client.on(RoomEvent.Redaction, onChange)
   return () => {
+    stopCache()
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
     client.off(RoomEvent.Redaction, onChange)
@@ -290,28 +296,50 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
  */
 export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
   const watched = new Set<MatrixEvent>()
+  const rooms = new Set<Room>()
+  const watchUnread = (room: Room) => {
+    if (rooms.has(room)) return
+    rooms.add(room)
+    room.on(RoomEvent.UnreadNotifications, onChange)
+  }
   const watchDecryption = (event: MatrixEvent): void => {
     if (watched.has(event) || !event.isEncrypted()) return
     watched.add(event)
     event.on(MatrixEventEvent.Decrypted, onChange)
   }
   for (const room of client.getRooms()) {
-    room.getLiveTimeline().getEvents().forEach(watchDecryption)
+    watchUnread(room)
+    timelineWithPending(room).forEach(watchDecryption)
   }
   const onTimeline = (event: MatrixEvent): void => {
     watchDecryption(event)
     onChange()
   }
+  const stopCache = watchCachedHistory(client, (room) => {
+    cachedHistoryEvents(room).forEach(watchDecryption)
+    onChange()
+  })
+  const onRoom = (room: Room) => {
+    watchUnread(room)
+    timelineWithPending(room).forEach(watchDecryption)
+    onChange()
+  }
+  client.on(RoomEvent.LocalEchoUpdated, onTimeline)
+  client.on(RoomEvent.Redaction, onChange)
   client.on(RoomEvent.Tags, onChange)
-  client.on(ClientEvent.Room, onChange)
+  client.on(ClientEvent.Room, onRoom)
   client.on(ClientEvent.AccountData, onChange)
   client.on(RoomEvent.MyMembership, onChange)
   client.on(RoomEvent.Timeline, onTimeline)
   client.on(RoomEvent.Receipt, onChange)
   client.on(RoomStateEvent.Members, onChange)
   return () => {
+    stopCache()
+    for (const room of rooms) room.off(RoomEvent.UnreadNotifications, onChange)
+    client.off(RoomEvent.LocalEchoUpdated, onTimeline)
+    client.off(RoomEvent.Redaction, onChange)
     client.off(RoomEvent.Tags, onChange)
-    client.off(ClientEvent.Room, onChange)
+    client.off(ClientEvent.Room, onRoom)
     client.off(ClientEvent.AccountData, onChange)
     client.off(RoomEvent.MyMembership, onChange)
     client.off(RoomEvent.Timeline, onTimeline)

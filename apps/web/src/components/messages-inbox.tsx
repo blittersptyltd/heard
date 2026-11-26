@@ -39,7 +39,6 @@ export function groupChatOthers(room: Room, me: string): GroupAvatarMember[] {
 
 function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
   const last = roomMessages(room).at(-1)
-  const active = room.getLastActiveTimestamp()
   const sender =
     last && (last.sender === heard.userId ? 'You' : (room.getMember(last.sender)?.name ?? ''))
   return {
@@ -47,9 +46,9 @@ function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
     unreadCount: unreadGroupChatCount(heard.matrix, room),
     name: room.name || 'Group',
     avatarMxc: room.getMxcAvatarUrl() ?? null,
-    preview: last ? `${sender ? `${sender}: ` : ''}${last.body}` : 'Group created. Say hello',
+    preview: last ? `${sender ? `${sender}: ` : ''}${last.body}` : 'Open conversation',
     href: messagesHref(room.roomId),
-    ts: last?.ts ?? (active > 0 ? active : undefined),
+    ts: last?.ts,
     group: { members: groupChatOthers(room, heard.userId) },
   }
 }
@@ -67,7 +66,6 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       if (partner && heard.matrix.isUserIgnored(partner)) return []
       const member = room.getMember(partner)
       const last = roomMessages(room).at(-1)
-      const active = room.getLastActiveTimestamp()
       const agent = partner ? conversationAgentRole(heard, room.roomId, partner) : undefined
       const item: ConversationItem = {
         id: room.roomId,
@@ -77,12 +75,12 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
           : member?.name || 'Conversation',
         userId: partner || undefined,
         avatarMxc: member?.getMxcAvatarUrl() ?? null,
-        preview: last?.body ?? 'Say hello',
+        preview: last?.body ?? 'Open conversation',
         href: messagesHref(room.roomId),
         agentRole: agent?.role,
         directChat: agent?.privateChat,
         isAgent: !!partner && (isPersonaUserId(partner) || isAgentUserId(partner)),
-        ts: last?.ts ?? (active > 0 ? active : undefined),
+        ts: last?.ts,
       }
       return [item]
     }),

@@ -48,3 +48,5 @@ export * from './history-cache.js'
 export * from './chat-performance.js'
 
 export * from './agent-identities.js'
+
+export { watchConversationPreviews } from './conversation-previews.js'

@@ -26,6 +26,20 @@ const queues = new Map<string, Promise<void>>()
 let generation = 0
 const restored = new WeakMap<Room, MatrixEvent[]>()
 const disabled = new WeakSet<MatrixClient>()
+const restores = new WeakMap<Room, Promise<number>>()
+const listeners = new WeakMap<MatrixClient, Set<(room: Room) => void>>()
+
+export function watchCachedHistory(
+  client: MatrixClient,
+  listener: (room: Room) => void,
+): () => void {
+  const entries = listeners.get(client) ?? new Set()
+  entries.add(listener)
+  listeners.set(client, entries)
+  return () => {
+    entries.delete(listener)
+  }
+}
 
 /** A display cache never mutates the SDK timeline or its pagination boundaries. */
 export function cachedHistoryEvents(room: Room): MatrixEvent[] {
@@ -102,7 +116,15 @@ async function read(db: IDBDatabase, id: string): Promise<Row | null> {
     request.onerror = () => reject(request.error)
   })
 }
-export async function restoreHistoryCache(client: MatrixClient, room: Room): Promise<number> {
+export function restoreHistoryCache(client: MatrixClient, room: Room): Promise<number> {
+  const existing = restores.get(room)
+  if (existing) return existing
+  const work = readHistoryCache(client, room)
+  restores.set(room, work)
+  return work
+}
+
+async function readHistoryCache(client: MatrixClient, room: Room): Promise<number> {
   const finishTiming = startChatTiming('cache-read')
   let db: IDBDatabase | null = null
   try {
@@ -118,8 +140,10 @@ export async function restoreHistoryCache(client: MatrixClient, room: Room): Pro
       room,
       events.map((e) => client.getEventMapper()({ ...e, unsigned: {} })),
     )
+    listeners.get(client)?.forEach((listener) => listener(room))
     return events.length
   } catch {
+    restores.delete(room)
     return 0
   } finally {
     finishTiming()

@@ -8,11 +8,15 @@ import {
   isGroupChat,
   looksLikeProfileRoomOf,
   watchRooms,
+  watchConversationPreviews,
   type HeardClient,
 } from '@heard/core'
 import { ensureStarted } from './heard'
 import { watchLivenProfileSync } from './liven-profile-sync'
 import { watchNotificationRooms } from './push'
+
+// Multiple mounted pages/header consumers share one bounded inbox warm-up.
+const previewWatchers = new WeakMap<HeardClient, { users: number; stop: () => void }>()
 
 /** Resumes the session and hands back the client, or sends the person to /login. */
 export function useHeard(): { heard: HeardClient | null; error: string | null } {
@@ -38,6 +42,21 @@ export function useHeard(): { heard: HeardClient | null; error: string | null } 
     }
   }, [router])
   useEffect(() => (heard ? watchLivenProfileSync(heard) : undefined), [heard])
+  useEffect(() => {
+    if (!heard) return
+    const watcher = previewWatchers.get(heard) ?? {
+      users: 0,
+      stop: watchConversationPreviews(heard.matrix),
+    }
+    watcher.users++
+    previewWatchers.set(heard, watcher)
+    return () => {
+      if (--watcher.users === 0) {
+        watcher.stop()
+        previewWatchers.delete(heard)
+      }
+    }
+  }, [heard])
   return { heard, error }
 }
 
@@ -46,7 +65,18 @@ export function useRoomsVersion(heard: HeardClient | null): number {
   const [version, setVersion] = useState(0)
   useEffect(() => {
     if (!heard) return
-    return watchRooms(heard.matrix, () => setVersion((v) => v + 1))
+    let frame: number | undefined
+    const stop = watchRooms(heard.matrix, () => {
+      if (frame !== undefined) return
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        setVersion((v) => v + 1)
+      })
+    })
+    return () => {
+      stop()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    }
   }, [heard])
   return version
 }

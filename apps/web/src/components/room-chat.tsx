@@ -438,9 +438,9 @@ export function RoomChat({
   )
 
   useEffect(() => {
-    if ((!partnerId && !groupChat) || !latestIncomingId) return
+    if ((!partnerId && !groupChat) || !latestIncomingId || history.loading) return
     const markRead = async (): Promise<void> => {
-      if (document.visibilityState !== 'visible') return
+      if (document.visibilityState !== 'visible' || !followingRef.current) return
       try {
         if (partnerId) await heard.markDmRead(roomId, latestIncomingId)
         else await markGroupChatRead(heard.matrix, roomId, latestIncomingId)
@@ -449,14 +449,26 @@ export function RoomChat({
       }
     }
     const markReadWhenVisible = (): void => void markRead()
+    const element = timeline.current
+    element?.addEventListener('scroll', markReadWhenVisible, { passive: true })
     markReadWhenVisible()
     document.addEventListener('visibilitychange', markReadWhenVisible)
     window.addEventListener('focus', markReadWhenVisible)
     return () => {
+      element?.removeEventListener('scroll', markReadWhenVisible)
       document.removeEventListener('visibilitychange', markReadWhenVisible)
       window.removeEventListener('focus', markReadWhenVisible)
     }
-  }, [heard, roomId, partnerId, groupChat, latestIncomingId])
+  }, [
+    heard,
+    roomId,
+    partnerId,
+    groupChat,
+    latestIncomingId,
+    history.loading,
+    followingRef,
+    timeline,
+  ])
 
   useEffect(() => {
     const event = new URLSearchParams(window.location.search).get('event')
