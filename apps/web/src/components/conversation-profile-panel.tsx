@@ -211,7 +211,6 @@ export function ConversationProfilePanel({
         heading="h3"
         fallbackBio={listing?.summary}
       />
-      <ConversationAgentAccess heard={heard} roomId={roomId} userId={userId} />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
       <LivenProfileChoice
@@ -230,6 +229,13 @@ export function ConversationProfilePanel({
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />
       </div>
+      <ConversationAgentAccess
+        key={`${roomId}:${userId}`}
+        heard={heard}
+        roomId={roomId}
+        userId={userId}
+        collapsible
+      />
     </ProfilePanelFrame>
   )
 }

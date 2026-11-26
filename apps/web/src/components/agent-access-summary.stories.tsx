@@ -65,6 +65,12 @@ export const Assistant: Story = {
   },
 }
 export const Social: Story = { args: { role: 'social', privateChat: false } }
+export const CollapsedSocial: Story = {
+  args: { role: 'social', privateChat: false, collapsible: true },
+}
+export const CollapsedPrivate: Story = {
+  args: { role: 'private', privateChat: true, collapsible: true },
+}
 export const Loading: Story = { args: { role: 'assistant', privateChat: true, status: 'loading' } }
 export const Unknown: Story = { args: { role: 'assistant', privateChat: true, status: 'unknown' } }
 export const Revoked: Story = {

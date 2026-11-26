@@ -23,21 +23,19 @@ export function AgentAccessCard({
   status = 'unknown',
   assistant,
   permissionsHref,
+  collapsible = false,
 }: {
   role: AgentRole
   privateChat: boolean
   status?: 'loading' | 'ready' | 'unknown'
   assistant?: AgentInfo
   permissionsHref?: string
+  collapsible?: boolean
 }) {
   const active = status === 'ready' && assistant && !assistant.revokedAt
   const permission = (allowed: boolean | undefined) => (allowed ? 'Allowed' : 'Not allowed')
-  return (
-    <section
-      aria-label="Role and access"
-      className="mt-4 space-y-3 rounded-xl border border-gray-500/20 p-4 text-sm"
-    >
-      <h3 className="font-semibold">Role and access</h3>
+  const content = (
+    <>
       <AgentRoleLabel role={role} privateChat={privateChat} />
       <p>
         {role === 'private'
@@ -116,6 +114,39 @@ export function AgentAccessCard({
           lasting instruction changes belong in the manager’s trusted harness conversation.
         </p>
       )}
+    </>
+  )
+  if (collapsible) {
+    return (
+      <details className="group rounded-xl border border-gray-500/20 text-sm">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 font-semibold hover:bg-gray-500/5 [&::-webkit-details-marker]:hidden">
+          Role and access
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 group-open:rotate-180"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+        <div className="space-y-3 px-4 pb-4">{content}</div>
+      </details>
+    )
+  }
+  return (
+    <section
+      aria-label="Role and access"
+      className="mt-4 space-y-3 rounded-xl border border-gray-500/20 p-4 text-sm"
+    >
+      <h3 className="font-semibold">Role and access</h3>
+      {content}
     </section>
   )
 }
@@ -124,10 +155,12 @@ export function ConversationAgentAccess({
   heard,
   roomId,
   userId,
+  collapsible = false,
 }: {
   heard: HeardClient
   roomId: string
   userId: string
+  collapsible?: boolean
 }) {
   const identity = conversationAgentRole(heard, roomId, userId)
   const [result, setResult] = useState<{
@@ -167,6 +200,7 @@ export function ConversationAgentAccess({
   return (
     <AgentAccessCard
       {...identity}
+      collapsible={collapsible}
       status={current.status}
       assistant={current.assistant}
       permissionsHref={

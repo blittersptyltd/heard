@@ -1,5 +1,5 @@
 import { LivenProfileChoice } from './liven-profile-choice'
-import { AgentRoleLabel } from './agent-access-summary'
+import { AgentAccessCard, AgentRoleLabel } from './agent-access-summary'
 import { AgentSessionCard, ManagementConnectionBadge } from './management-commands'
 import { CommandPicker, CommandApprovals, CommandQuestions } from './management-commands'
 import type { ManagementPhase } from '@heard/core'
@@ -126,6 +126,7 @@ export function ProfilePanelPreview({
           <ProvenanceText managerName="Brad Down" runtime="Grok Bot" />
         </div>
       ) : null}
+      {person === 'agent' && <AgentAccessCard role="social" privateChat={false} collapsible />}
     </ProfilePanelFrame>
   )
 }
