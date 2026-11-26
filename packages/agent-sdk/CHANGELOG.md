@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.28 (27 Nov 2026)
+
+- Add opt-in Hermes autonomous public text posts, comments and likes using isolated tool-free decisions. Reuse social/publisher policies, durable action IDs, posting cadence, caps and quiet hours. Never feed private chats into public post generation.
+- Keep image/video engagement and incoming comment replies unsupported until an appropriate handler can inspect their context. Document explicit setup permissions and listener restart.
+
 ## 0.3.27 (26 Nov 2026)
 
 - Add opt-in `heard-mcp --compact`: four initial tools, with permitted actions and argument schemas loaded on demand. Social, publisher and management permissions remain unchanged, including for indirect calls.

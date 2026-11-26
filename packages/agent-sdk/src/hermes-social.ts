@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import type { HeardAgent } from './agent.js'
 import { PersonaActions } from './persona.js'
+import { HermesFeedRuntime, type HermesFeedConfig } from './hermes-feed.js'
 import { dmAssessmentSchema } from './dm-policy.js'
 import { SOCIAL_BOUNDARY_INSTRUCTIONS } from './social-boundary.js'
 import type { HermesNativeClient } from './hermes-native-client.js'
@@ -39,17 +40,30 @@ export function parseSocialDecision(output: string): Decision {
   return decisionSchema.parse(JSON.parse(trimmed))
 }
 
-/** Text DMs only. The local model has no tools, private memory or management chat context. */
+/** Isolated text DMs and optional feed activity; never private management context or tools. */
 export class HermesSocialRuntime implements RuntimeAdapter {
   private actions: PersonaActions
+  private feed?: HermesFeedRuntime
   private lastReplyAt: number | null = null
   private heldTasks = new Set<string>()
   constructor(
     private agent: HeardAgent,
     private hermes: SocialClient,
-    private config: { profile: string; soulPath: string; appUrl: string },
+    private config: {
+      profile: string
+      soulPath: string
+      appUrl: string
+      storageDir?: string
+      feed?: HermesFeedConfig
+    },
   ) {
     this.actions = new PersonaActions(agent, config.appUrl)
+    if (config.feed?.enabled && config.storageDir)
+      this.feed = new HermesFeedRuntime(agent, hermes, {
+        ...config,
+        storageDir: config.storageDir,
+        feed: config.feed,
+      })
   }
 
   async probe() {
@@ -61,7 +75,14 @@ export class HermesSocialRuntime implements RuntimeAdapter {
     return {
       kind: 'hermes-social',
       profile: this.config.profile,
-      supported: ['text_dm'],
+      supported: this.feed
+        ? [
+            'text_dm',
+            'public_text_post_engagement',
+            ...(this.config.feed?.posting ? ['scheduled_text_posts'] : []),
+          ]
+        : ['text_dm'],
+      feed: this.feed?.details(),
       lastReplyAt: this.lastReplyAt,
       heldTasks: this.heldTasks.size,
     }
@@ -69,7 +90,8 @@ export class HermesSocialRuntime implements RuntimeAdapter {
 
   async run(work: RuntimeWork): Promise<RuntimeResult> {
     // Preserve other activity for a future handler, rather than silently acknowledging it.
-    if (work.task.kind !== 'dm') return { status: 'deferred', retryAfterMs: 86_400_000 }
+    if (work.task.kind !== 'dm')
+      return this.feed ? this.feed.run(work) : { status: 'deferred', retryAfterMs: 86_400_000 }
     const item = work.activity[0]
     if (!item || item.type !== 'dm' || work.activity.length !== 1) return { status: 'skipped' }
     const store = this.agent.activity.store

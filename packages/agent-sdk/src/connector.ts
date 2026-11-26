@@ -23,6 +23,8 @@ export {
 } from './connector-proxy.js'
 
 export interface ConnectorLimits {
+  /** Owner-configured background digest cadence; defaults to six hours. */
+  digestIntervalMs?: number
   /** Concurrent MCP sessions. At the cap the longest-idle session is evicted. Default 256. */
   maxSessions?: number
   /** Close sessions with no open request or stream for this long. Default 30 minutes. */
@@ -84,6 +86,7 @@ async function startOwnedConnector(
   const adapter = typeof adapterFactory === 'function' ? adapterFactory(agent) : adapterFactory
   const runtime = new AgentRuntime(agent.activity, adapter, {
     markRead: (items) => agent.markDmsRead(items),
+    digestIntervalMs: limits.digestIntervalMs,
   })
   const assistantChat =
     adapter instanceof GrokBotRuntime

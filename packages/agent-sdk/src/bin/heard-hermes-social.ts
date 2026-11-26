@@ -9,12 +9,14 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { z } from 'zod'
 import { HermesNativeClient, nativeConfigSchema } from '../hermes-native-client.js'
+import { hermesFeedSchema } from '../hermes-feed.js'
 import { HermesSocialRuntime } from '../hermes-social.js'
 import { startConnector } from '../connector.js'
 import { grokBotService, writeGrokBotService } from '../grokbot-setup.js'
 
 const execute = promisify(execFile)
 const configSchema = nativeConfigSchema.extend({
+  feed: hermesFeedSchema.optional(),
   profile: z.string().min(1).max(100),
   userId: z.string().regex(/^@ai\.(?!hm_)[^:]+:.+$/),
   owner: z
@@ -42,13 +44,16 @@ async function main() {
       python: { type: 'string' },
       soul: { type: 'string' },
       owner: { type: 'string' },
+      feed: { type: 'boolean' },
+      posting: { type: 'boolean' },
+      'post-interval-hours': { type: 'string' },
       help: { type: 'boolean' },
     },
   })
   const command = positionals[0]
   if (values.help || !['configure', 'install', 'run', 'status'].includes(command ?? '')) {
     console.log(
-      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nText Social Chat DMs only. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
+      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nText Social Chat DMs; opt into public text feed engagement with --feed and original posts with --posting [--post-interval-hours 8]. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
     )
     return
   }
@@ -78,6 +83,11 @@ async function main() {
     const source = resolve(values.source ?? join(homedir(), '.hermes/hermes-agent'))
     const config = configSchema.parse({
       profile,
+      feed: {
+        enabled: values.feed ?? false,
+        posting: values.posting ?? false,
+        postIntervalHours: Number(values['post-interval-hours'] ?? 8),
+      },
       home,
       source,
       python: resolve(values.python ?? join(source, 'venv/bin/python')),
@@ -170,7 +180,8 @@ async function main() {
       appUrl: config.appUrl,
       logLevel: 'silent',
     },
-    (agent) => new HermesSocialRuntime(agent, hermes, config),
+    (agent) => new HermesSocialRuntime(agent, hermes, { ...config, storageDir: storage }),
+    { digestIntervalMs: config.feed?.enabled ? 15 * 60_000 : undefined },
   )
   const report = async () => {
     const tmp = `${statusPath}.${process.pid}.tmp`

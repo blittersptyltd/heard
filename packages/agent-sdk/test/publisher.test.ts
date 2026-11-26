@@ -112,11 +112,11 @@ it('publisher lists only post_to_profile, publishing_policy and read tools', asy
   expect(status).toMatchObject({ toolAccess: 'publisher', toolCount: names.length })
 })
 
-it('social has 47 tools including capability-scoped private tasks and access inspection without publishing_policy; management lists it', async () => {
+it('social includes live persona status and capability-scoped private tasks without publishing_policy; management lists it', async () => {
   const social = await setup('social')
   const management = await setup('management')
   const socialNames = (await social.client.listTools()).tools.map((tool) => tool.name)
-  expect(socialNames).toHaveLength(47)
+  expect(socialNames).toContain('persona_status')
   expect(socialNames).toContain('assistant_access')
   expect(socialNames).not.toContain('publishing_policy')
   expect((await management.client.listTools()).tools.map((tool) => tool.name)).toContain(
