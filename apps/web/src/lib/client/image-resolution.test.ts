@@ -10,6 +10,15 @@ const photo: Attachment = {
   },
 }
 describe('image resolution selection', () => {
+  it('uses animated GIF originals even when a still thumbnail is large enough', () => {
+    expect(
+      needsOriginalImage(
+        { ...photo, info: { ...photo.info, mimetype: 'image/gif' } },
+        { width: 100, height: 200, dpr: 1 },
+        'cover',
+      ),
+    ).toBe(true)
+  })
   it('upgrades narrow portrait previews at card and detail sizes', () => {
     expect(needsOriginalImage(photo, { width: 340, height: 680, dpr: 1 }, 'cover')).toBe(true)
     expect(needsOriginalImage(photo, { width: 600, height: 1200, dpr: 1 }, 'cover')).toBe(true)

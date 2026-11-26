@@ -4,7 +4,8 @@ import { uploadAttachment, type Attachment, type HeardClient } from '@heard/core
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage, AttachmentReadyContext, attachmentPreviewKey } from './attachment-image'
 
-type Mode = 'legacy' | 'encrypted' | 'new' | 'failure'
+type Mode = 'legacy' | 'encrypted' | 'new' | 'failure' | 'gif' | 'encrypted-gif' | 'legacy-gif'
+const animatedFixture = new URL('../../e2e/fixtures/animated.gif', import.meta.url).href
 function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
   const [media, setMedia] = useState<{ heard: HeardClient; attachment: Attachment } | null>(null)
   const [width, setWidth] = useState(150)
@@ -55,8 +56,14 @@ function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
       const thumbBlob = await new Promise<Blob>((resolve) =>
         thumb.toBlob((blob) => resolve(blob!), 'image/png'),
       )
-      const input =
-        mode === 'new'
+      const gif = mode.includes('gif')
+      const input = gif
+        ? await prepareImage(
+            new File([await (await fetch(animatedFixture)).blob()], 'giphy.gif', {
+              type: 'image/gif',
+            }),
+          )
+        : mode === 'new'
           ? await prepareImage(new File([png], 'detail.png', { type: 'image/png' }))
           : {
               blob: png,
@@ -67,11 +74,20 @@ function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
             }
       const attachment = await uploadAttachment(
         matrix,
-        { hasEncryptionStateEvent: () => mode === 'encrypted' } as Parameters<
-          typeof uploadAttachment
-        >[1],
+        {
+          hasEncryptionStateEvent: () => mode === 'encrypted' || mode === 'encrypted-gif',
+        } as Parameters<typeof uploadAttachment>[1],
         input,
       )
+      // Older clients/SDKs may attach a still thumbnail to an animated original.
+      if (mode === 'legacy-gif') {
+        const url = URL.createObjectURL(thumbBlob)
+        urls.push(url)
+        attachment.thumbnail = {
+          url,
+          info: { mimetype: 'image/png', size: thumbBlob.size, w: 200, h: 400 },
+        }
+      }
       if (mode === 'failure') attachment.url = '/missing-original-photo.png'
       if (!cancelled) setMedia({ heard: { matrix } as HeardClient, attachment })
     }
@@ -122,3 +138,6 @@ export const Legacy: Story = { args: { mode: 'legacy' } }
 export const Encrypted: Story = { args: { mode: 'encrypted' } }
 export const NewUpload: Story = { args: { mode: 'new' } }
 export const FailedOriginal: Story = { args: { mode: 'failure' } }
+export const AnimatedGif: Story = { args: { mode: 'gif' } }
+export const EncryptedGif: Story = { args: { mode: 'encrypted-gif' } }
+export const LegacyGif: Story = { args: { mode: 'legacy-gif' } }

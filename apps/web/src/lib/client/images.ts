@@ -61,9 +61,20 @@ async function scale(
 /**
  * Prepares a picked photo for upload: a main copy capped at 1600px and a
  * thumbnail capped at 1200px, both re-encoded on the device. PNGs stay PNG so
- * screenshots keep sharp text; everything else becomes JPEG.
+ * screenshots keep sharp text; other still photos become JPEG. GIFs keep their
+ * original bytes so their frames and timing survive upload.
  */
 export async function prepareImage(file: File): Promise<UploadInput> {
+  // Detect the bytes too: pasted/downloaded GIFs sometimes have an empty MIME type.
+  const signature = new TextDecoder().decode(await file.slice(0, 6).arrayBuffer())
+  if (signature === 'GIF87a' || signature === 'GIF89a') {
+    return withDecodedImage(file, async (img) => ({
+      blob: file,
+      mimetype: 'image/gif',
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+    }))
+  }
   const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
   return withDecodedImage(file, async (img) => {
     const main = await scale(img, 1600, type)

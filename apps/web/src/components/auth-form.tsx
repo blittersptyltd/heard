@@ -19,7 +19,12 @@ export function AuthShell({
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
       {leading ? <div className="mb-6">{leading}</div> : null}
-      <HeardMark className="mb-4" />
+      <div className="mb-8 flex items-center justify-center gap-3 self-center">
+        <HeardMark size={64} />
+        <span aria-hidden="true" className="text-4xl font-semibold tracking-tight">
+          heard
+        </span>
+      </div>
       <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
       {children}

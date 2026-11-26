@@ -1,9 +1,36 @@
 import { managementImageSelectionError } from './images'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { prepareAvatar, squareCrop } from '@/lib/client/images'
+import { prepareAvatar, prepareImage, squareCrop } from '@/lib/client/images'
+import { readFile } from 'node:fs/promises'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('GIF uploads', () => {
+  for (const type of ['image/gif', '']) {
+    it(`preserves every frame byte with MIME type ${type || 'missing'}`, async () => {
+      vi.stubGlobal(
+        'Image',
+        class {
+          naturalWidth = 120
+          naturalHeight = 80
+          onload: (() => void) | null = null
+          set src(_value: string) {
+            this.onload?.()
+          }
+        },
+      )
+      const bytes = await readFile(new URL('../../../e2e/fixtures/animated.gif', import.meta.url))
+      const file = new File([bytes], 'giphy.gif', { type })
+      const result = await prepareImage(file)
+      expect(result.mimetype).toBe('image/gif')
+      expect(Buffer.from(await result.blob.arrayBuffer())).toEqual(bytes)
+      expect(result.width).toBe(120)
+      expect(result.height).toBe(80)
+      expect(result.thumbnail).toBeUndefined()
+    })
+  }
 })
 
 describe('prepareAvatar', () => {

@@ -1,5 +1,35 @@
 import { test, expect } from '@playwright/test'
 const story = (name: string) => `/iframe.html?id=heard-attachment-image--${name}&viewMode=story`
+for (const name of ['animated-gif', 'encrypted-gif', 'legacy-gif']) {
+  test(`${name} retains animation in cards and expanded images`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(story(name))
+    const image = page.getByTestId('attachment-image')
+    await expect(image).toBeVisible()
+    await expect
+      .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+      .toBe(120)
+    for (const size of ['Card size', 'Detail size']) {
+      await page.getByRole('button', { name: size }).click()
+      const firstFrame = await image.screenshot({ animations: 'allow' })
+      await expect
+        .poll(async () => firstFrame.equals(await image.screenshot({ animations: 'allow' })), {
+          intervals: [100, 150, 200],
+          timeout: 5000,
+        })
+        .toBe(false)
+    }
+    const result = await image.evaluate(async (node) => {
+      const blob = await (await fetch((node as HTMLImageElement).src)).blob()
+      return {
+        type: blob.type,
+        signature: new TextDecoder().decode(await blob.slice(0, 6).arrayBuffer()),
+      }
+    })
+    expect(result).toEqual({ type: 'image/gif', signature: 'GIF89a' })
+    await expect(page.getByRole('status')).toHaveText('Preview ready')
+  })
+}
 for (const width of [390, 820, 1180, 1440]) {
   test(`old previews upgrade in cards and details at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
