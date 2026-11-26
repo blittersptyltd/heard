@@ -47,13 +47,6 @@ function ResetPasswordForm() {
               : 'Verify the code sent to your recovery email.'
             : 'Use the recovery email you previously verified in account security.'
       }
-      leading={
-        !done && (
-          <Link href="/login" className="underline">
-            ← Log in
-          </Link>
-        )
-      }
     >
       {done ? (
         <div className="mt-6 space-y-6">
@@ -205,6 +198,11 @@ function ResetPasswordForm() {
                   ? 'Verify email code'
                   : 'Send email code'}
           </PrimaryButton>
+          <div className="text-center">
+            <Link href="/login" className="inline-flex min-h-11 items-center text-sm underline">
+              Back to log in
+            </Link>
+          </div>
           {challengeId && (
             <button
               type="button"

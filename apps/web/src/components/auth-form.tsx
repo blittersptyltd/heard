@@ -6,11 +6,14 @@ import { HeardMark } from '@/components/heard-mark'
 
 export function AuthShell({
   title,
+  hideTitle = false,
   intro,
   leading,
   children,
 }: {
   title: string
+  /** Keep the page heading accessible when the primary action already labels the form. */
+  hideTitle?: boolean
   intro?: string
   /** Optional control above the mark, such as Back on an edit screen. */
   leading?: React.ReactNode
@@ -25,7 +28,7 @@ export function AuthShell({
           heard
         </span>
       </div>
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+      <h1 className={hideTitle ? 'sr-only' : 'text-lg font-semibold'}>{title}</h1>
       {intro ? <p className="mt-2 text-gray-600 dark:text-gray-300">{intro}</p> : null}
       {children}
     </main>

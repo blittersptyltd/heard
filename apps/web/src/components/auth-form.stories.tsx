@@ -6,8 +6,9 @@ const meta = {
   component: AuthShell,
   args: {
     title: 'Log in',
+    hideTitle: true,
     children: (
-      <form className="mt-8 space-y-5" onSubmit={(event) => event.preventDefault()}>
+      <form className="space-y-5" onSubmit={(event) => event.preventDefault()}>
         <Field id="username" label="Username or email" value="" onChange={() => {}} />
         <Field id="password" label="Password" type="password" value="" onChange={() => {}} />
         <PrimaryButton>Log in</PrimaryButton>
@@ -19,5 +20,9 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Login: Story = {}
 export const Introduction: Story = {
-  args: { title: 'Request an invite', intro: 'Join Heard to share with your people.' },
+  args: {
+    title: 'Request an invite',
+    hideTitle: false,
+    intro: 'Join Heard to share with your people.',
+  },
 }
