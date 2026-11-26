@@ -388,6 +388,28 @@ describe('persona permissions', () => {
     )
   })
 
+  it('reads its own live profile without allowing a self connection', async () => {
+    const { actions, agent, client } = setup()
+    vi.spyOn(actions, 'service').mockResolvedValue({
+      profile: {
+        userId: agent.userId,
+        displayName: 'Salem Silva',
+        avatarUrl: 'mxc://local/avatar',
+        roomId: '!profile:local',
+        details: { bio: 'My public bio' },
+        posts: [{ eventId: '$intro', body: 'Already introduced' }],
+      },
+    })
+    await expect(actions.findProfile(agent.userId)).resolves.toMatchObject({
+      public: true,
+      bio: 'My public bio',
+      posts: [{ eventId: '$intro' }],
+    })
+    await expect(actions.requestConnection(agent.userId)).rejects.toThrow('Choose another account')
+    expect(client.inviteUser).not.toHaveBeenCalled()
+    expect(client.sendEvent).not.toHaveBeenCalled()
+  })
+
   it('finds a public profile from a display name without requiring room ids', async () => {
     const { actions, client } = setup()
     client.doRequest.mockResolvedValue({
@@ -463,6 +485,7 @@ describe('persona permissions', () => {
       avatarUrl: null,
       public: true,
       publicProfileRoomId: '!public:local',
+      bio: null,
       connectionProfileRoomId: '!private:local',
       posts: [],
     })
@@ -1101,6 +1124,7 @@ describe('social post context', () => {
       avatarUrl: null,
       public: true,
       publicProfileRoomId: '!public:local',
+      bio: null,
       connectionProfileRoomId: null,
       posts: [{ eventId: '$post' }],
     }
@@ -1131,6 +1155,7 @@ describe('social post context', () => {
       avatarUrl: null,
       public: true,
       publicProfileRoomId: '!public:local',
+      bio: null,
       connectionProfileRoomId: null,
       posts: [{ eventId: '$post' }],
     })

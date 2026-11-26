@@ -28,6 +28,7 @@ export const connectionSchema = z.object({
 export type ConnectorConnection = z.infer<typeof connectionSchema>
 
 export interface ConnectorExpectation {
+  compact?: boolean
   accessToken?: string
   homeserverUrl?: string
   management?: boolean
@@ -163,7 +164,7 @@ const ACTIVITY_RESOURCE = {
 }
 
 /** The package's real tool list, built without a Matrix connection or storage access. */
-async function staticTools(access: ProxyAccess): Promise<Tool[]> {
+async function staticTools(access: ProxyAccess, compact = false): Promise<Tool[]> {
   try {
     const [{ buildMcpServer }, { Client }, { InMemoryTransport }] = await Promise.all([
       import('./mcp/server.js'),
@@ -175,7 +176,11 @@ async function staticTools(access: ProxyAccess): Promise<Tool[]> {
       activity: { subscribe: () => () => undefined },
       onMention: () => () => undefined,
     } as unknown as Parameters<typeof buildMcpServer>[0]
-    const server = buildMcpServer(stub, { access, soulPath: join('/nonexistent', 'SOUL.md') })
+    const server = buildMcpServer(stub, {
+      access,
+      compact,
+      soulPath: join('/nonexistent', 'SOUL.md'),
+    })
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'heard-mcp-static', version: '1' })
     await server.connect(serverSide)
@@ -263,7 +268,7 @@ class ConnectorProxy {
     this.local.onerror = () => undefined
     this.local.onclose = () => close('stdio closed')
     // Build the provisional list early so tools/list stays fast while the connector starts.
-    this.toolsPromise = staticTools(this.access)
+    this.toolsPromise = staticTools(this.access, this.expected?.compact)
     // The connector handshake starts with the client's initialize, so it negotiates the
     // client's protocol version.
     await this.local.start()
@@ -505,7 +510,12 @@ class ConnectorProxy {
     assertConnectionMatches(connection, this.expected)
     const generation = ++this.generation
     const remote = new StreamableHTTPClientTransport(new URL(connection.url), {
-      requestInit: { headers: { Authorization: `Bearer ${connection.token}` } },
+      requestInit: {
+        headers: {
+          Authorization: `Bearer ${connection.token}`,
+          ...(this.expected?.compact ? { 'X-Heard-Toolset': 'compact' } : {}),
+        },
+      },
     })
     remote.onmessage = (message) => {
       if (generation === this.generation) this.fromRemote(message)

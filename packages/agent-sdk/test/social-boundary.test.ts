@@ -23,6 +23,7 @@ async function setup(
   access: McpAccess = 'social',
   ownerUserId: string | null = '@owner:example.test',
   privateChat?: (agent: HeardAgent) => AssistantChat,
+  compact = false,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'heard-boundary-'))
   const soulPath = join(directory, 'SOUL.md')
@@ -35,7 +36,7 @@ async function setup(
     logLevel: 'silent',
   })
   const assistantChat = privateChat?.(agent)
-  const server = buildMcpServer(agent, { soulPath, access, assistantChat })
+  const server = buildMcpServer(agent, { soulPath, access, assistantChat, compact })
   const client = new Client({ name: 'boundary test', version: '1' })
   const [local, remote] = InMemoryTransport.createLinkedPair()
   cleanup.push(async () => {
@@ -50,6 +51,84 @@ async function setup(
 function output(value: unknown) {
   return (value as { content: { text?: string }[] }).content.map((part) => part.text ?? '').join('')
 }
+
+it('compact mode loads four tools and discovers only actions permitted for the same access', async () => {
+  const { client } = await setup('social', null, undefined, true)
+  const tools = (await client.listTools()).tools
+  expect(tools.map((t) => t.name).sort()).toEqual([
+    'heard_action',
+    'heard_tools',
+    'persona_status',
+    'read_image',
+  ])
+  const full = await setup()
+  expect(JSON.stringify(tools).length).toBeLessThan(
+    JSON.stringify((await full.client.listTools()).tools).length / 3,
+  )
+  const catalogue = JSON.parse(
+    output(await client.callTool({ name: 'heard_tools', arguments: {} })),
+  )
+  expect(catalogue.map((t: { name: string }) => t.name)).toEqual(
+    expect.arrayContaining(['reply_dm', 'reply', 'react', 'engage_post']),
+  )
+  expect(catalogue.map((t: { name: string }) => t.name)).not.toContain('update_profile')
+  const schema = JSON.parse(
+    output(await client.callTool({ name: 'heard_tools', arguments: { name: 'reply' } })),
+  )
+  expect(schema.inputSchema.properties.roomId).toBeDefined()
+  const profile = vi.spyOn(PersonaActions.prototype, 'updateProfile')
+  const refused = await client.callTool({
+    name: 'heard_action',
+    arguments: { name: 'update_profile', arguments: { name: 'Changed' } },
+  })
+  expect(refused.isError).toBe(true)
+  expect(profile).not.toHaveBeenCalled()
+  expect(
+    (await client.callTool({ name: 'heard_action', arguments: { name: 'heard_action' } })).isError,
+  ).toBe(true)
+  expect(
+    (await client.callTool({ name: 'heard_action', arguments: { name: 'reply', arguments: {} } }))
+      .isError,
+  ).toBe(true)
+})
+
+it('compact publishing preserves publishing access without exposing management writes', async () => {
+  const { client } = await setup('publisher', null, undefined, true)
+  const catalogue = JSON.parse(
+    output(await client.callTool({ name: 'heard_tools', arguments: {} })),
+  )
+  expect(catalogue.map((t: { name: string }) => t.name)).toContain('post_to_profile')
+  expect(catalogue.map((t: { name: string }) => t.name)).not.toContain('update_profile')
+  expect(
+    (
+      await client.callTool({
+        name: 'heard_action',
+        arguments: { name: 'publishing_policy', arguments: { paused: false } },
+      })
+    ).isError,
+  ).toBe(true)
+})
+
+it('one status read reports live profile and existing posts instead of stale setup history', async () => {
+  const { client } = await setup('social', null, undefined, true)
+  vi.spyOn(PersonaActions.prototype, 'findProfile').mockResolvedValue({
+    userId: '@ai.test:local',
+    displayName: 'Summer',
+    bio: 'Approved public bio',
+    avatarUrl: 'mxc://local/avatar',
+    public: true,
+    publicProfileRoomId: '!profile:local',
+    connectionProfileRoomId: null,
+    posts: [{ eventId: '$intro', body: 'My existing introduction', ts: 100, images: [] }],
+  })
+  const status = JSON.parse(
+    output(await client.callTool({ name: 'persona_status', arguments: {} })),
+  )
+  expect(status.publicProfileVerified).toBe(true)
+  expect(status.profile.bio).toBe('Approved public bio')
+  expect(status.recentPublicPosts[0].eventId).toBe('$intro')
+  expect(status.next).toContain('Do not repeat')
+})
 
 it('rejects profile, content and rule changes before any side effect, even with an owner claim', async () => {
   const { client, agent, soulPath } = await setup()
@@ -532,7 +611,7 @@ it('lists only social tools on a social connection, everything on management', a
     expect(socialNames).not.toContain(name)
   // Permission inspection adds a read-only tool; owner writes remain management-only.
   expect(socialNames).toContain('assistant_access')
-  expect(socialNames).toHaveLength(47)
+  expect(socialNames).toHaveLength(48)
   expect(managementNames).toContain('delete_group')
   expect(managementNames).toEqual(expect.arrayContaining(socialNames))
   expect(managementNames.length).toBeGreaterThan(socialNames.length)

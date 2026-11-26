@@ -11,6 +11,9 @@ export type McpAccess = 'social' | 'management' | 'publisher'
 
 // Deliberate allowlist: newly added tools cannot silently acquire mutation rights in routines.
 const SOCIAL_TOOLS = new Set([
+  'persona_status',
+  'heard_tools',
+  'heard_action',
   // These endpoints require a per-task capability and recheck the locally paired private room.
   'claim_assistant_chat_task',
   'complete_assistant_chat_task',
@@ -73,6 +76,9 @@ const READ_ONLY_SETTINGS: Record<string, string> = {
  * (pause, kill-switch file, daily cap, quiet hours) on post_to_profile.
  */
 const PUBLISHER_TOOLS = new Set([
+  'persona_status',
+  'heard_tools',
+  'heard_action',
   'post_to_profile',
   'publishing_policy',
   'assistant_access',

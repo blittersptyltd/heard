@@ -93,6 +93,7 @@ const publicProfileSchema = z.object({
   avatarUrl: z.string().nullable(),
   roomId: roomIdSchema,
   posts: z.array(z.record(z.string(), z.unknown())),
+  details: z.object({ bio: z.string() }).optional(),
 })
 const aiDirectorySearchSchema = z.object({
   entries: z.array(
@@ -1226,7 +1227,8 @@ export class PersonaActions {
       directoryName = found.display_name
       directoryAvatar = found.avatar_url ?? null
     }
-    await this.requireContact(userId)
+    // Reading our own public profile is valid; connection/mutation paths still reject self.
+    if (userId !== this.agent.userId) await this.requireContact(userId)
     const username = userId.slice(1, userId.indexOf(':'))
     let profile: z.infer<typeof publicProfileSchema> | null = null
     try {
@@ -1247,6 +1249,7 @@ export class PersonaActions {
       avatarUrl: profile?.avatarUrl ?? directoryAvatar ?? matrixProfile.avatar_url ?? null,
       public: profile !== null,
       publicProfileRoomId: profile?.roomId ?? null,
+      bio: profile?.details?.bio ?? null,
       connectionProfileRoomId: null as string | null,
       posts: profile?.posts ?? [],
     }

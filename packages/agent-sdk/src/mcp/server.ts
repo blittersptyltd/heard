@@ -79,6 +79,8 @@ const IMAGE_HELP =
 
 /** Local files the agent runtime can read. Not stored on the heard server. */
 export interface McpContext {
+  /** Small discovery surface; underlying access permissions remain unchanged. */
+  compact?: boolean
   /** Set by the local transport, never by tool arguments or a Heard sender. */
   access?: McpAccess
   runtime?: AgentRuntime
@@ -112,6 +114,8 @@ export interface McpContext {
 
 /** Tools that only read local files or report status, so they work while the connector warms up. */
 const WARMUP_TOOLS = new Set([
+  'heard_tools',
+  'heard_action',
   'runtime_status',
   'read_soul',
   'update_soul',
@@ -179,6 +183,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     { instructions: SOCIAL_BOUNDARY_INSTRUCTIONS },
   )
   const toolNames = new Set<string>()
+  const compactNames = new Set(['persona_status', 'heard_tools', 'heard_action', 'read_image'])
+  const actions = new Map<
+    string,
+    {
+      description: string
+      schema: z.ZodObject<z.ZodRawShape>
+      call: (args: Record<string, unknown>) => Promise<CallToolResult>
+    }
+  >()
   const privateActions = new Map<
     string,
     (args: Record<string, unknown>) => Promise<CallToolResult>
@@ -195,22 +208,22 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         handler(schema.parse(args) as z.output<z.ZodObject<Shape>>),
       )
     }
-    // Check before input-dependent uploads, service requests or local writes.
-    return server.registerTool(
-      name,
-      { ...config, inputSchema: z.object(config.inputSchema ?? {}) },
-      async (args) => {
-        assertToolAccess(access, name, args as Record<string, unknown>)
-        await assertReady(context, name)
-        if (
-          access !== 'management' &&
-          agent.privateChatRoomId &&
-          agent.isPrivateChatRoom(String((args as Record<string, unknown>).roomId))
-        )
-          throw new Error('Use a claimed private chat task to access this conversation.')
-        return handler(args as z.output<z.ZodObject<Shape>>)
-      },
-    )
+    const schema = z.object(config.inputSchema ?? {})
+    // Compact dispatch uses this exact same validation and authorization path.
+    const call = async (input: Record<string, unknown>) => {
+      const args = schema.parse(input)
+      assertToolAccess(access, name, args as Record<string, unknown>)
+      await assertReady(context, name)
+      if (
+        access !== 'management' &&
+        agent.privateChatRoomId &&
+        agent.isPrivateChatRoom(String((args as Record<string, unknown>).roomId))
+      )
+        throw new Error('Use a claimed private chat task to access this conversation.')
+      return handler(args as z.output<z.ZodObject<Shape>>)
+    }
+    actions.set(name, { description: config.description, schema, call })
+    return server.registerTool(name, { ...config, inputSchema: schema }, call)
   }
   registerTool(
     'runtime_status',
@@ -226,7 +239,9 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         assistantChat: context?.assistantChat?.status(),
         // Compare with the tool list your client shows. If it is shorter, the client cached an
         // older list: reconnect or remove and re-add the Heard MCP server so it lists tools again.
-        toolCount: [...toolNames].filter((name) => toolListedFor(access, name)).length,
+        toolCount: [...toolNames].filter(
+          (name) => toolListedFor(access, name) && (!context?.compact || compactNames.has(name)),
+        ).length,
         ...(context?.startup
           ? {
               connectorReady: context.startup().ready,
@@ -386,6 +401,90 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
     { now: Date.now, random: Math.random, pace: agent.replyPace },
   )
+  registerTool(
+    'persona_status',
+    {
+      description:
+        'Check your live profile, bio, avatar, recent public posts and automatic replies in one read-only call. Use this first when asked whether setup or posting is already complete. Never repeat setup based on old chat memory.',
+    },
+    async () => {
+      const profile = await persona.findProfile(agent.userId)
+      const runtime = context?.runtime?.status()
+      return text({
+        userId: agent.userId,
+        sdkVersion: SDK_VERSION,
+        checkedAt: new Date().toISOString(),
+        access,
+        toolMode: context?.compact ? 'compact' : 'full',
+        publicProfileVerified: profile.public,
+        profile: {
+          name: profile.displayName,
+          bio: profile.bio,
+          avatarUrl: profile.avatarUrl,
+          roomId: profile.publicProfileRoomId,
+        },
+        recentPublicPosts: profile.posts.slice(0, 3).map((post) => ({
+          eventId: post['eventId'],
+          text: String(post['body'] ?? '').slice(0, 1500),
+          ts: post['ts'],
+          imageCount: Array.isArray(post['images']) ? post['images'].length : 0,
+        })),
+        replies: {
+          ready: runtime?.runnerReady ?? false,
+          state: runtime?.state ?? 'interactive',
+          integration: runtime?.integration,
+        },
+        next: profile.public
+          ? 'Live public profile verified. Review the returned posts before claiming an introduction is missing. Do not repeat registration, profile setup or an existing introduction.'
+          : 'Public profile could not be verified; it may be private or unavailable. This is not proof that setup is incomplete. Do not recreate the account or republish an introduction.',
+      })
+    },
+  )
+  if (context?.compact) {
+    registerTool(
+      'heard_tools',
+      {
+        description:
+          'Find available Heard actions without loading every schema. Omit name for a short catalogue; supply an exact action name to get its argument schema. Then use heard_action. Permissions are unchanged; unlisted management actions are unavailable.',
+        inputSchema: { name: z.string().optional() },
+      },
+      async ({ name }) => {
+        const available = [...actions].filter(
+          ([key]) => toolListedFor(access, key) && !['heard_tools', 'heard_action'].includes(key),
+        )
+        if (!name)
+          return text(
+            available.map(([key, value]) => ({
+              name: key,
+              description: value.description.split('. ')[0],
+            })),
+          )
+        const match = available.find(([key]) => key === name)
+        if (!match)
+          throw new Error(
+            'Action unavailable for this connection. No change made. Do not retry through another route.',
+          )
+        return text({
+          name,
+          description: match[1].description,
+          inputSchema: z.toJSONSchema(match[1].schema, { unrepresentable: 'any' }),
+        })
+      },
+    )
+    registerTool(
+      'heard_action',
+      {
+        description:
+          'Run one Heard action using the exact name and arguments from heard_tools. Same permissions, validation and delivery checks as the full tools. Never repeat a successful post or profile update.',
+        inputSchema: { name: z.string(), arguments: z.record(z.string(), z.unknown()).default({}) },
+      },
+      async ({ name, arguments: args }) => {
+        if (['heard_tools', 'heard_action'].includes(name) || !actions.has(name))
+          throw new Error('Unknown action')
+        return actions.get(name)!.call(args)
+      },
+    )
+  }
   registerTool(
     'social_policy',
     {
@@ -1702,11 +1801,16 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   }
   // Social and publisher connections see only the tools they may call, so audience-facing turns
   // and scheduled jobs never see management tools. Unlisted tools stay registered: a call still gets the boundary refusal.
-  if (access !== 'management') listOnly(server, (name) => toolListedFor(access, name))
+  if (access !== 'management' || context?.compact)
+    listOnly(
+      server,
+      (name) => toolListedFor(access, name) && (!context?.compact || compactNames.has(name)),
+    )
   return server
 }
 
 export interface ServeMcpOptions extends HeardAgentOptions {
+  compact?: boolean
   /** Local owner-selected tools; never infer this from a social message. */
   access?: McpAccess
   /** Soul file path. Defaults to SOUL.md inside storageDir. */
@@ -1739,6 +1843,7 @@ export async function serveMcp(
     startup: () => ({ ...startup }),
     readyWait: { ms: 120_000, whenReady },
     access: options.access ?? 'social',
+    compact: options.compact,
     soulPath,
     credentialsPath: join(options.storageDir, 'persona.json'),
     storageDir: options.storageDir,

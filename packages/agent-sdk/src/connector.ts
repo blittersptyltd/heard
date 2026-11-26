@@ -202,6 +202,7 @@ async function startOwnedConnector(
       }
       const mcp = buildMcpServer(agent, {
         access,
+        compact: req.headers['x-heard-toolset'] === 'compact',
         soulPath: options.soulPath ?? defaultSoulPath(options.storageDir),
         credentialsPath: join(options.storageDir, 'persona.json'),
         storageDir: options.storageDir,

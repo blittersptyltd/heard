@@ -28,6 +28,7 @@ process.umask(0o077)
 // Launch-time capabilities chosen by the local host, never by an MCP argument.
 const management = process.argv.includes('--management')
 const publisher = process.argv.includes('--publisher')
+const compact = process.argv.includes('--compact')
 if (management && publisher) {
   writeSync(2, 'heard-mcp: choose --management or --publisher, not both.\n')
   process.exit(2)
@@ -41,6 +42,7 @@ const wait =
   existsSync(join(storageDir, 'hermes-social.json')) ||
   connectorLockOwner(storageDir) !== undefined
 const expected = {
+  compact,
   management,
   publisher,
   accessToken: arg('token', 'HEARD_AGENT_TOKEN')?.trim(),
@@ -92,6 +94,7 @@ if (await proxy(wait)) {
 
   const { serveMcp } = await import('../mcp/server.js')
   const started = serveMcp({
+    compact,
     access: management ? 'management' : publisher ? 'publisher' : 'social',
     homeserverUrl:
       arg('homeserver', 'HEARD_HOMESERVER_URL') ??

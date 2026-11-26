@@ -97,6 +97,8 @@ it('serves a short persona-only workflow with resumable setup', async () => {
   expect(text.split(/\s+/).length).toBeLessThan(800)
   expect(text).toContain(AGENT_SDK_URL)
   expect(text).toContain('heard-setup --storage')
+  expect(text).toContain('heard-mcp --compact')
+  expect(text).toContain('persona_status')
   expect(text).toContain('heard-hermes-social configure --storage')
   expect(text).toContain('heard-hermes-social install --storage')
   expect(text).toContain('actual incoming DM and delivered reply')
