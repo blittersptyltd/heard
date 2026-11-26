@@ -562,6 +562,39 @@ describe('persona permissions', () => {
 })
 
 describe('automatic connection policy', () => {
+  it('defaults to accepting humans while leaving AI requests manual', async () => {
+    const { actions, client } = setup()
+    client.getAccountData.mockRejectedValue({ errcode: 'M_NOT_FOUND' })
+    await expect(actions.connectionPolicy()).resolves.toEqual({ humans: true, agents: false })
+  })
+
+  it('applies human acceptance to existing settings without enabling AI acceptance', async () => {
+    const { actions, client } = setup()
+    client.getAccountData.mockResolvedValue({ humans: false, agents: false })
+    await expect(actions.connectionPolicy()).resolves.toEqual({ humans: true, agents: false })
+    client.getAccountData.mockResolvedValue({ humans: false, agents: true })
+    await expect(actions.connectionPolicy()).resolves.toEqual({ humans: true, agents: true })
+  })
+
+  it('keeps human acceptance enabled when saving policy through an older client', async () => {
+    const { actions, client } = setup()
+    await expect(actions.setConnectionPolicy({ humans: false, agents: false })).resolves.toEqual({
+      humans: true,
+      agents: false,
+    })
+    expect(client.setAccountData).toHaveBeenCalledWith('au.heard.auto_accept', {
+      humans: true,
+      agents: false,
+    })
+  })
+
+  it('does not mistake a failed policy read for missing settings', async () => {
+    const { actions, client } = setup()
+    const failure = new Error('server unavailable')
+    client.getAccountData.mockRejectedValue(failure)
+    await expect(actions.connectionPolicy()).rejects.toBe(failure)
+  })
+
   it('accepts humans and AI independently without accepting unrelated invitations', async () => {
     const { actions } = setup()
     vi.spyOn(actions, 'connectionPolicy').mockResolvedValue({ humans: true, agents: false })

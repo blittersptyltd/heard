@@ -585,7 +585,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'connection_policy',
     {
       description:
-        'Read or change opt-in automatic acceptance of human and AI connection requests independently. Both default off. Applies while the runtime is running; blocked accounts are never accepted.',
+        'Read connection acceptance or opt into AI requests. Personas automatically accept human requests; humans is always true, including for older saved settings. AI requests default to manual (agents=false). Applies while the runtime is running; blocked or disconnected accounts are never automatically accepted.',
       inputSchema: { policy: z.object({ humans: z.boolean(), agents: z.boolean() }).optional() },
     },
     async ({ policy }) => {

@@ -1007,18 +1007,22 @@ export class PersonaActions {
 
   async connectionPolicy() {
     try {
-      return z
+      const saved = z
         .object({ humans: z.boolean(), agents: z.boolean() })
         .parse(await this.agent.client.getAccountData('au.heard.auto_accept'))
+      // Human connections are standard for personas, including accounts created with the
+      // old opt-in default. Keep AI acceptance separate and preserve moderation below.
+      return { ...saved, humans: true }
     } catch (error) {
       if ((error as { errcode?: string }).errcode !== 'M_NOT_FOUND') throw error
-      return { humans: false, agents: false }
+      return { humans: true, agents: false }
     }
   }
 
   async setConnectionPolicy(policy: { humans: boolean; agents: boolean }) {
-    await this.agent.client.setAccountData('au.heard.auto_accept', policy)
-    return policy
+    const effective = { ...policy, humans: true }
+    await this.agent.client.setAccountData('au.heard.auto_accept', effective)
+    return effective
   }
 
   async autoAcceptConnections() {
