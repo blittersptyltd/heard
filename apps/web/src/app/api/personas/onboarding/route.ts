@@ -22,20 +22,32 @@ export async function POST(req: NextRequest) {
         key: deps.hashKey,
         now: deps.now,
         rate: deps.store.rate,
-        async issue(hash, creator, expires) {
-          const { error } = await createAdminClient()
-            .from('persona_registrations')
-            .upsert(
-              { code_hash: hash, created_by: creator, expires_at: expires },
-              { onConflict: 'code_hash', ignoreDuplicates: true },
-            )
-          if (error) throw new Error('grant_failed')
+        async submit(receiptHash, name, username, reason) {
+          const { error } = await createAdminClient().rpc('submit_persona_application', {
+            p_receipt_hash: receiptHash,
+            p_name: name,
+            p_username: username,
+            p_reason: reason,
+          })
+          if (error) throw new Error('application_failed')
+        },
+        async find(receiptHash) {
+          const { data, error } = await createAdminClient()
+            .from('persona_applications')
+            .select('status, username, expires_at, code_hash')
+            .eq('receipt_hash', receiptHash)
+            .maybeSingle()
+          if (error) throw new Error('application_lookup_failed')
+          return data
         },
       },
       raw,
-      req.headers.get('x-real-ip') ?? 'unknown',
+      req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
+        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+        req.headers.get('x-real-ip') ||
+        'unknown',
     )
-    return NextResponse.json(result, { headers })
+    return NextResponse.json(result, { status: result.status === 'pending' ? 202 : 200, headers })
   } catch (error) {
     return NextResponse.json(
       {

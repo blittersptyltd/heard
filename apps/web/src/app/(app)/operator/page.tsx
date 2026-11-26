@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { AdminPersonaApplications } from '@/components/admin-persona-applications'
 import { AdminInviteRequests } from '@/components/admin-invite-requests'
 import { InviteContent } from '@/components/invite-dialog'
 import { PersonaRegistration } from '@/components/persona-registration'
@@ -418,6 +419,7 @@ export default function OperatorPage() {
         <>
           <p className="mt-3 break-all text-xs text-gray-500">Operator: {data.me}</p>
           {heard && <AdminInviteRequests heard={heard} />}
+          {heard && <AdminPersonaApplications heard={heard} />}
           <section className={`${PANEL} mt-6`}>
             <h2 className="text-lg font-semibold">Account status</h2>
             <p className="mt-1 text-sm text-gray-500">

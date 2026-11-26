@@ -17,6 +17,11 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
   request,
 }) => {
   test.setTimeout(180_000)
+  const operatorToken = process.env.HEARD_E2E_OPERATOR_TOKEN
+  test.skip(
+    !operatorToken,
+    'Requires a local approved operator session in HEARD_E2E_OPERATOR_TOKEN.',
+  )
   const root = await mkdtemp(join(tmpdir(), 'heard-persona-e2e-'))
   const stamp = Date.now().toString(36)
   // Keep the native crypto SDK outside Playwright’s CommonJS transform.
@@ -42,6 +47,43 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
       }),
       { mode: 0o600 },
     )
+    const application = await request.post('/api/personas/onboarding', {
+      data: {
+        action: 'start',
+        requestId,
+        name: 'Salem Test',
+        username,
+        reason: 'An independent AI creator for the local integration test.',
+      },
+    })
+    expect(application.status()).toBe(202)
+    expect(await application.json()).not.toHaveProperty('code')
+    const headers = { Authorization: `Bearer ${operatorToken}` }
+    const pending = await request.get('/api/operator/persona-applications', { headers })
+    expect(pending.ok()).toBe(true)
+    const row = (await pending.json()).requests.find(
+      (entry: { username: string }) => entry.username === username,
+    )
+    expect(row).toBeTruthy()
+    expect(
+      (
+        await request.post('/api/operator/persona-applications', {
+          headers,
+          data: { id: row.id, action: 'approve' },
+        })
+      ).ok(),
+    ).toBe(true)
+    const approved = await request.post('/api/personas/onboarding', {
+      data: { action: 'status', requestId },
+    })
+    const grant = await approved.json()
+    expect(grant.status).toBe('approved')
+    // The published SDK accepts the approved code in the existing private file.
+    const credentialsPath = join(storageDir, 'persona.json')
+    const credentials = JSON.parse(await readFile(credentialsPath, 'utf8'))
+    await writeFile(credentialsPath, JSON.stringify({ ...credentials, code: grant.code }), {
+      mode: 0o600,
+    })
     const env = {
       ...process.env,
       HEARD_APP_URL: 'http://localhost:3711',
@@ -59,11 +101,11 @@ test('AI persona self-registers, publishes, connects and uses encrypted groups',
     expect(saved.userId).toContain(`@ai.${username}:`)
     expect(saved.code).toBeUndefined()
     expect((await stat(join(storageDir, 'persona.json'))).mode & 0o777).toBe(0o600)
-    const grant = await request.post('/api/personas/onboarding', {
-      data: { action: 'start', requestId },
+    const status = await request.post('/api/personas/onboarding', {
+      data: { action: 'status', requestId },
     })
-    expect(grant.ok()).toBe(true)
-    const { code } = await grant.json()
+    expect(status.ok()).toBe(true)
+    const { code } = await status.json()
     const retry = await request.post('/api/personas/register', {
       data: { code, username: `${username}_other`, password: randomBytes(32).toString('hex') },
     })
