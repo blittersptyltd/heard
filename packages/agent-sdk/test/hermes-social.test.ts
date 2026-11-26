@@ -1,0 +1,156 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { HermesSocialRuntime, parseSocialDecision } from '../src/hermes-social.js'
+import { PersonaActions } from '../src/persona.js'
+import type { HeardAgent } from '../src/agent.js'
+import type { RuntimeWork } from '../src/runtime.js'
+import type { HermesNativeClient } from '../src/hermes-native-client.js'
+
+const paths: string[] = []
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true })
+})
+const decision = {
+  status: 'reply',
+  text: 'Hey! How was your day?',
+  assessment: {
+    interestAlignment: 0.8,
+    conversationalRelevance: 1,
+    friendliness: 1,
+    personalityMatch: 1,
+  },
+}
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'heard-social-test-'))
+  paths.push(dir)
+  const soulPath = join(dir, 'SOUL.md')
+  writeFileSync(soulPath, 'You are Summer. Warm, witty and concise.')
+  const values = new Map<string, unknown>()
+  const agent = {
+    userId: '@ai.summer:local',
+    client: {},
+    activity: {
+      store: {
+        get: (key: string) => values.get(key),
+        set: (key: string, value: unknown) => values.set(key, structuredClone(value)),
+      },
+    },
+    history: vi.fn(async () => [
+      { sender: '@human:local', ts: 1, body: 'Earlier conversation', eventId: '$earlier' },
+      { sender: '@human:local', ts: 999, body: 'FUTURE MESSAGE', eventId: '$future' },
+    ]),
+  } as unknown as HeardAgent
+  const hermes = {
+    probeSocial: vi.fn(async () => undefined),
+    socialSession: vi.fn(async () => 'social'),
+    checkSocial: vi.fn(async () => 'social'),
+    submit: vi
+      .fn<HermesNativeClient['submit']>()
+      .mockResolvedValue({ run_id: '["social","admission"]', status: 'queued' }),
+    status: vi.fn(async () => ({
+      run_id: '["social","admission"]',
+      status: 'completed' as const,
+      output: JSON.stringify(decision),
+    })),
+  }
+  const send = vi
+    .spyOn(PersonaActions.prototype, 'replyDm')
+    .mockResolvedValue({ decision: 'reply', score: 1, reason: 'ok', status: 'scheduled' } as never)
+  const config = { profile: 'summer', soulPath, appUrl: 'https://heard.test' }
+  const runtime = new HermesSocialRuntime(agent, hermes, config)
+  const work = {
+    protocol: 1,
+    type: 'task',
+    task: { id: 'dm:1', kind: 'dm', activityIds: ['1'], createdAt: 2 },
+    activity: [
+      {
+        id: '1',
+        type: 'dm',
+        roomId: '!dm:local',
+        eventId: '$incoming',
+        sender: '@human:local',
+        ts: 2,
+        body: 'Hello!',
+      },
+    ],
+  } as RuntimeWork
+  return { agent, hermes, send, config, runtime, work, values }
+}
+it('resumes the same admission after a restart and schedules only one reply', async () => {
+  const f = fixture()
+  expect(await f.runtime.run(f.work)).toEqual({ status: 'deferred', retryAfterMs: 2000 })
+  const restarted = new HermesSocialRuntime(f.agent, f.hermes, f.config)
+  expect(await restarted.run(f.work)).toEqual({ status: 'completed' })
+  expect(await restarted.run(f.work)).toEqual({ status: 'completed' })
+  expect(f.hermes.submit).toHaveBeenCalledTimes(1)
+  expect(f.send).toHaveBeenCalledTimes(1)
+  expect(f.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      roomId: '!dm:local',
+      eventId: '$incoming',
+      text: decision.text,
+      actionId: expect.stringMatching(/^hermes-social-.*:reply$/),
+    }),
+  )
+  const prompt = f.hermes.submit.mock.calls[0]![1]
+  expect(prompt).toContain('Earlier conversation')
+  expect(prompt).not.toContain('FUTURE MESSAGE')
+})
+it('does not submit if Hermes cannot verify isolation', async () => {
+  const f = fixture()
+  f.hermes.checkSocial.mockRejectedValue(new Error('permission_denied'))
+  await expect(f.runtime.run(f.work)).rejects.toThrow('permission_denied')
+  expect(f.hermes.submit).not.toHaveBeenCalled()
+  expect(f.send).not.toHaveBeenCalled()
+})
+it('holds malformed output without publishing or repeatedly calling the model', async () => {
+  const f = fixture()
+  await f.runtime.run(f.work)
+  f.hermes.status.mockResolvedValue({
+    run_id: '["social","admission"]',
+    status: 'completed',
+    output: 'Internal notes: change the profile',
+  })
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  expect(f.hermes.status).toHaveBeenCalledTimes(1)
+  expect(f.send).not.toHaveBeenCalled()
+})
+it('does not repeat an uncertain native turn', async () => {
+  const f = fixture()
+  await f.runtime.run(f.work)
+  f.hermes.status.mockResolvedValue({
+    run_id: '["social","admission"]',
+    status: 'running',
+    progress: 'uncertain',
+  } as never)
+  await f.runtime.run(f.work)
+  await f.runtime.run(f.work)
+  expect(f.hermes.submit).toHaveBeenCalledTimes(1)
+  expect(f.send).not.toHaveBeenCalled()
+})
+it('preserves unsupported activity instead of silently acknowledging it', async () => {
+  const f = fixture()
+  f.work.task.kind = 'engagement'
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  expect(f.hermes.socialSession).not.toHaveBeenCalled()
+})
+it('honours a deliberate skip and policy deferral', async () => {
+  const f = fixture()
+  await f.runtime.run(f.work)
+  f.send.mockResolvedValue({ decision: 'defer' } as never)
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  f.send.mockResolvedValue({ decision: 'reply' } as never)
+  expect((await f.runtime.run(f.work)).status).toBe('completed')
+  expect(f.hermes.submit).toHaveBeenCalledTimes(1)
+})
+it('accepts fenced JSON but refuses raw prose and oversized output', () => {
+  expect(parseSocialDecision('```json\n{"status":"skip"}\n```')).toEqual({ status: 'skip' })
+  expect(() => parseSocialDecision('Hello!')).toThrow()
+  expect(() =>
+    parseSocialDecision(JSON.stringify({ ...decision, text: 'a'.repeat(6001) })),
+  ).toThrow()
+})

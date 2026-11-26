@@ -5,6 +5,45 @@ import { HermesNativeClient, supportedBotCommands } from '../src/hermes-native-c
 
 const config = { python: '/test/python', source: '/test/source', home: '/test/home' }
 const receipt = { admission_id: 'admission', session: 'bot', status: 'queued', outcome: null }
+it('creates only isolated social sessions and rejects tools, private memory or another profile', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys, copy
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+class Client:
+    def __init__(self): self.calls=[]; self.patch={}
+    async def rpc(self, method, **args):
+        self.calls.append((method,args))
+        if method == 'runtime.describe':
+            return {'capabilities':['local-cli-create-v1'], 'session_create':{'parameters':['toolsets','ignore_rules','accept_hooks','max_turns','follow_profile_config']}}
+        if method == 'session.create':
+            assert args == dict(profile='summer',request_id='key',source='tool',toolsets=[],ignore_rules=True,accept_hooks=False,max_turns=1,follow_profile_config=True)
+            return {'stored_session_id':'social'}
+        assert method == 'session.info'
+        return dict(profile_name='summer',enabled_toolsets=[],tool_count=0,launch_request=dict(source='tool',toolsets=[],ignore_rules=True,accept_hooks=False,max_turns=1)) | self.patch
+client=Client(); env={'client':client}
+exec(compile(ast.Module(body=[node],type_ignores=[]),'bridge','exec'),env)
+async def check():
+    call=env['dispatch']
+    assert await call(dict(operation='social-session',profile='summer',key='key')) == dict(id='social',isolated=True)
+    for patch in [dict(tool_count=1),dict(enabled_toolsets=['terminal']),dict(profile_name='other'),dict(launch_request={})]:
+        client.patch=patch
+        try: await call(dict(operation='social-check',profile='summer',session='social'))
+        except ValueError as error: assert str(error)=='permission_denied'
+        else: raise AssertionError('unsafe session accepted')
+    assert not any(name in ('prompt.submit','session.list','session.transcript') for name,args in client.calls)
+asyncio.run(check());print('verified')
+`,
+      new URL('../src/hermes-native-client.ts', import.meta.url).pathname,
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('verified')
+})
 it('validates transcript pages and refuses a different session', async () => {
   const page = { session: 'bot', cursor: 'next', reset: false, rows: [] }
   const rpc = vi.fn().mockResolvedValue(page)

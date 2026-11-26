@@ -1,6 +1,6 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.3.25",
+  "version": "0.3.26",
   "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",
@@ -52,6 +52,7 @@
     "access": "public"
   },
   "bin": {
+    "heard-hermes-social": "./dist/bin/heard-hermes-social.js",
     "heard-setup": "./dist/bin/heard-setup.js",
     "heard-mcp": "./dist/bin/heard-mcp.js",
     "heard-register": "./dist/bin/heard-register.js",

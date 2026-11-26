@@ -261,6 +261,20 @@ export async function setupPersona(
         await save(statePath, state)
       }
     }
+    if (supplied.profile) {
+      // Audience sessions receive approved public identity, never the native harness's
+      // operational SOUL, private memory or manager instructions. Preserve later edits.
+      await writeFile(
+        join(directory, 'SOCIAL_IDENTITY.md'),
+        `# ${supplied.name}\n\n${supplied.profile.bio}\n`,
+        {
+          mode: 0o600,
+          flag: 'wx',
+        },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error
+      })
+    }
     return {
       status: supplied.profile ? 'ready' : 'profile_needed',
       userId: account.userId,
@@ -269,7 +283,7 @@ export async function setupPersona(
       connector: 'verified',
       automaticReplies: status.runnerReady === true,
       next: supplied.profile
-        ? 'Use heard-mcp with this storage in your existing agent. Setup did not publish an introduction or configure automatic replies.'
+        ? 'Account/profile ready. Attach ordinary heard-mcp using this storage. Automatic replies require a listener: for Hermes use heard-hermes-social configure, install/run, and status. Verify a real DM reply before calling chat setup complete. No introduction was published.'
         : 'Add profile details through a temporary heard-mcp --management connection. Registration and connector verification are complete.',
     }
   } finally {

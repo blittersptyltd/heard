@@ -37,7 +37,9 @@ const storageDir = arg('storage', 'HEARD_AGENT_STORAGE') ?? './.heard-agent'
 // still starting must never get a second crypto owner: serve stdio now and attach to the
 // connector once it publishes, instead of exiting and leaving the client in a failed state.
 const wait =
-  existsSync(join(storageDir, 'grokbot.json')) || connectorLockOwner(storageDir) !== undefined
+  existsSync(join(storageDir, 'grokbot.json')) ||
+  existsSync(join(storageDir, 'hermes-social.json')) ||
+  connectorLockOwner(storageDir) !== undefined
 const expected = {
   management,
   publisher,

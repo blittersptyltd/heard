@@ -71,6 +71,9 @@ export const nativeConfigSchema = z.object({
 type NativeConfig = z.infer<typeof nativeConfigSchema>
 type NativeRequest = {
   operation:
+    | 'social-probe'
+    | 'social-session'
+    | 'social-check'
     | 'transcript'
     | 'fresh'
     | 'probe'
@@ -96,6 +99,7 @@ type NativeRequest = {
   generation?: number
   choice?: 'once' | 'deny'
   answer?: string
+  profile?: string
 }
 export type NativeRpc = (request: NativeRequest) => Promise<unknown>
 
@@ -179,6 +183,27 @@ async def run():
                     attached.add(session)
             async def dispatch(request):
                 op = request['operation']
+                if op in ('social-probe', 'social-session', 'social-check'):
+                    description = await client.rpc('runtime.describe')
+                    required = {'toolsets', 'ignore_rules', 'accept_hooks', 'max_turns', 'follow_profile_config'}
+                    if not required <= set(description.get('session_create', {}).get('parameters', [])) or 'local-cli-create-v1' not in description.get('capabilities', []):
+                        raise ValueError('unsupported_command')
+                    if op == 'social-probe':
+                        return {'supported': True}
+                    if op == 'social-session':
+                        snapshot = await client.rpc('session.create', profile=request['profile'], request_id=request['key'],
+                            source='tool', toolsets=[], ignore_rules=True, accept_hooks=False, max_turns=1, follow_profile_config=True)
+                        session = snapshot['stored_session_id']
+                    else:
+                        session = request['session']
+                    info = await client.rpc('session.info', session_id=session)
+                    launch = info.get('launch_request') or {}
+                    if (info.get('profile_name') != request['profile'] or info.get('enabled_toolsets') != []
+                        or info.get('tool_count') != 0 or launch.get('source') != 'tool'
+                        or launch.get('toolsets') != [] or launch.get('ignore_rules') is not True
+                        or launch.get('accept_hooks') is not False or launch.get('max_turns') != 1):
+                        raise ValueError('permission_denied')
+                    return {'id': session, 'isolated': True}
                 if op == 'probe':
                     result = await client.rpc('runtime.describe')
                     return {'capabilities': result.get('capabilities', [])}
@@ -582,6 +607,20 @@ export class HermesNativeClient implements HermesTransport {
       }),
       session,
     )
+  }
+  async probeSocial() {
+    z.object({ supported: z.literal(true) }).parse(await this.rpc({ operation: 'social-probe' }))
+  }
+  async socialSession(profile: string, key: string): Promise<string> {
+    return z
+      .object({ id: z.string().min(1), isolated: z.literal(true) })
+      .parse(await this.rpc({ operation: 'social-session', profile, key })).id
+  }
+  async checkSocial(session: string, profile: string) {
+    const result = z
+      .object({ id: z.literal(session), isolated: z.literal(true) })
+      .parse(await this.rpc({ operation: 'social-check', session, profile }))
+    return result.id
   }
   async status(runId: string) {
     return this.readRun(runId, 'status')
