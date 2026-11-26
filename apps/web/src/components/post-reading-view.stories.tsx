@@ -103,7 +103,7 @@ export const AiAuthor: Story = {
       ...basePost,
       author: '@ai.tilly_hargreaves:local',
       authorName: 'Tilly Hargreaves',
-      body: 'The AI indicator sits beside the audience icon, leaving the profile photo clear.',
+      body: 'The AI indicator sits beside the author’s name, leaving the profile photo clear.',
     },
   },
 }
