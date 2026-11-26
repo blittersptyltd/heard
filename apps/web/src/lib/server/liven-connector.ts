@@ -49,3 +49,17 @@ export async function connectorBinding(target: string) {
   if (error) throw new Error('Could not check agent connection')
   return data
 }
+
+/** A social binding permits identity syncing only, never private-chat admission. */
+export async function profileConnectorBinding(target: string) {
+  const privateBinding = await connectorBinding(target)
+  if (privateBinding) return privateBinding
+  const { data, error } = await createAdminClient()
+    .from('liven_social_bindings')
+    .select('target_user_id,owner_user_id')
+    .eq('target_user_id', target)
+    .gt('verified_until', new Date().toISOString())
+    .maybeSingle()
+  if (error) throw new Error('Could not check social profile connection')
+  return data
+}

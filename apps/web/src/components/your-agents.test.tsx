@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 import type { HeardClient } from '@heard/core'
 import { YourAgents } from './your-agents'
 import { conversationAgentRole } from '@/lib/client/agent-role'
+import { existingAgentSetupPrompt } from '@/lib/existing-agent-setup'
 import { publicPersonaSetupPrompt } from './agent-identity-settings'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('./management-commands', () => ({ ManagementConnection: () => null }))
@@ -98,4 +99,17 @@ describe('linked agent presentation', () => {
     expect(prompt).toContain('stop before enabling public replies')
     expect(prompt).toContain('remains a Social Chat message')
   })
+})
+
+it('offers targeted Direct Chat only when the social identity lacks a known private connection', () => {
+  const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
+  expect(linked).not.toContain('Add Direct Chat</button>')
+  const separate = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(false) }))
+  expect(separate).toContain('Add Direct Chat</button>')
+  const prompt = existingAgentSetupPrompt(owner, social, 'Nova Public', 'direct')
+  expect(prompt).toContain(social)
+  expect(prompt).toContain(owner)
+  expect(prompt).toContain('Resume an existing private connection')
+  expect(prompt).toContain('Do not create another social persona or Liven character')
+  expect(prompt).toContain('never in Social Chat')
 })

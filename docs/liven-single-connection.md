@@ -1,5 +1,13 @@
 # Single Liven connection
 
+## Existing social profiles (27 November 2026)
+
+Your agents now offers Add Direct Chat on existing social profiles and Liven profile controls on their cards. Direct Chat uses a pre-filled, identity-specific local handoff; it reuses the saved Hermes profile and resumes an existing private connection when present. It never converts a social DM into management or duplicates the public persona. The browser cannot inspect or pair a local Hermes installation by itself.
+
+SDK 0.3.29 registers a running social connector with `/api/liven/profile-link/social-connection`, authenticated as the persona and naming its locally configured manager. Registered persona identity and any managed-agent revocation/owner are checked. Bindings expire after two minutes and renew every thirty seconds. The service-only `liven_social_bindings` table is separate from private management-room bindings, so social accounts remain eligible for People and gain no private-chat authority. Membership labels are display hints, never authorization.
+
+A live social binding enables the existing owner-consented Liven flow and target/owner-checked profile jobs. Sync runs on the same encrypted connector outside model turns. Existing OAuth consent, expiry, revocation, job leases and profile-change checks remain enforced. Deploying the website does not upgrade an already running local connector: upgrade its SDK and restart its existing supervisor with unchanged persona storage/configuration. The unavailable panel provides this exact-agent recovery prompt and a recheck button rather than silently hiding the link. No user profile is linked or rewritten by the release itself.
+
 ## November 15 regression recovery
 
 The November 12 integration branch was deployed but had not reached `main`.
@@ -30,7 +38,6 @@ Tests: 651 web unit tests and production build pass. The connection Storybook su
 Brad explicitly authorised and completed production activation on 12 November: the expired Liven confidential credential was replaced with a new 90-day secret (expires 10 February 2027), its old test-account restriction was removed, and Vercel production configuration was updated. Heard runtime `ce8b3eb` is deployed as `dpl_7Xuc8w6u25TNPdd63gykTLhaPA4p` (READY), verified at `heardme.app`. Liven runtime `d5d76db` is deployed as Railway `1ff9627c-92e7-4b16-86b1-5f76301fcafa` (SUCCESS). The complete one-consent SDK/browser synthetic suite passes against production HTTPS. User consent, target ownership and revocation checks remain enforced.
 
 Two existing Next build blockers were corrected: the setup route now takes a required Request and read-link rate-limit constants live outside the route module. Existing tab-count tests were updated to the current six-tab interface.
-
 
 ## Connection feedback follow-up
 

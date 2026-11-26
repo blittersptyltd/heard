@@ -33,7 +33,11 @@ export function AssistantPrivateChat({
   const [copied, setCopied] = useState('')
   const prompt = assistantChatPrompt(agent)
   return (
-    <section className="my-6 rounded-xl border border-gray-500/25 p-4" aria-label="Direct Chat">
+    <section
+      className="my-6 rounded-xl border border-gray-500/25 p-4"
+      aria-label="Direct Chat"
+      id="direct-chat"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold">Direct Chat</h3>
         {status}

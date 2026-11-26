@@ -1,10 +1,13 @@
 'use client'
 
 import Link from 'next/link'
+import { AddDirectChat } from './add-direct-chat'
+import { LivenProfileChoice } from './liven-profile-choice'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   agentMarkOf,
+  agentIdentityLinks,
   isPersonaUserId,
   localpart,
   privateAgentChats,
@@ -208,6 +211,10 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       computer: assistant.runtimeLabel || 'Computer not reported',
       href: assistantPermissionsHref(assistant.userId),
       action: 'Permissions',
+      secondary: {
+        href: assistantPermissionsHref(assistant.userId) + '#direct-chat',
+        label: 'Add Direct Chat',
+      },
     })
   }
   const seen = new Set([...privateIds, ...assistants.map((a) => a.userId)])
@@ -224,6 +231,36 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
         computer: mark.host || mark.runtime || 'Computer not reported',
         href: `/u/${encodeURIComponent(localpart(member.userId))}`,
         action: 'View profile',
+        identities: (
+          <div className="w-full min-w-0 space-y-3">
+            {(() => {
+              const directId = agentIdentityLinks(heard.matrix).find(
+                (link) => link.socialUserId === member.userId,
+              )?.directUserId
+              const directChat = privateChats.find((chat) => chat.userId === directId)
+              return directChat ? (
+                <Link
+                  className="settings-button"
+                  href={`/messages/${encodeURIComponent(directChat.room.roomId)}`}
+                >
+                  Direct Chat
+                </Link>
+              ) : (
+                <AddDirectChat
+                  owner={heard.userId}
+                  userId={member.userId}
+                  name={member.rawDisplayName || localpart(member.userId)}
+                />
+              )
+            })()}
+            <LivenProfileChoice
+              heard={heard}
+              targetUserId={member.userId}
+              targetName={member.rawDisplayName || localpart(member.userId)}
+              managedByYou
+            />
+          </div>
+        ),
       })
     }
   }

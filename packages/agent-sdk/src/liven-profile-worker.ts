@@ -101,6 +101,7 @@ export class LivenProfileWorker {
     private authorised: () => Promise<boolean>,
     private appUrl = 'https://heardme.app',
     private roomId?: string,
+    private social = false,
   ) {}
   private async request(method: string, body?: unknown, endpoint = 'agent') {
     const result = await fetch(`${this.appUrl}/api/liven/profile-link/${endpoint}`, {
@@ -122,8 +123,12 @@ export class LivenProfileWorker {
     this.next = Date.now() + 5000
     if (!(await this.authorised())) return
     await this.recoverIntroduction()
-    if (this.roomId && Date.now() >= this.nextRegistration) {
-      await this.request('POST', { roomId: this.roomId }, 'connection')
+    if ((this.roomId || this.social) && Date.now() >= this.nextRegistration) {
+      await this.request(
+        'POST',
+        this.social ? { ownerUserId: this.owner } : { roomId: this.roomId },
+        this.social ? 'social-connection' : 'connection',
+      )
       this.nextRegistration = Date.now() + 30000
     }
     const response = z.object({ job: jobSchema.nullable() }).parse(await this.request('GET'))

@@ -232,3 +232,38 @@ it('bounds requests from multiple manager devices', async () => {
     clock.mockRestore()
   }
 })
+
+it('social connectors register their own manager and process the same consented jobs without a private room', async () => {
+  const f = fixture()
+  const worker = new LivenProfileWorker(
+    f.agent,
+    '@owner:test',
+    async () => true,
+    'https://app.test',
+    undefined,
+    true,
+  )
+  await worker.tick()
+  expect(f.fetcher.mock.calls[0]?.[0]).toBe(
+    'https://app.test/api/liven/profile-link/social-connection',
+  )
+  expect(JSON.parse(String(f.fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+    ownerUserId: '@owner:test',
+  })
+  expect(f.fetcher.mock.calls[1]?.[0]).toBe('https://app.test/api/liven/profile-link/agent')
+  expect(f.client.setDisplayName).toHaveBeenCalledWith('Elon')
+  expect(f.fetcher.mock.calls.some(([url]) => String(url).endsWith('/connection'))).toBe(false)
+})
+it('does not poll or register social profile work without local manager authority', async () => {
+  const f = fixture()
+  await new LivenProfileWorker(
+    f.agent,
+    '@owner:test',
+    async () => false,
+    'https://app.test',
+    undefined,
+    true,
+  ).tick()
+  expect(f.fetcher).not.toHaveBeenCalled()
+  expect(f.client.setDisplayName).not.toHaveBeenCalled()
+})

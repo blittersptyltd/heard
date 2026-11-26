@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.29 (27 Nov 2026)
+
+- Register Liven profile-link availability from an existing social connector using its authenticated persona and configured manager. Apply consented profile jobs outside model turns, preserving social/management isolation.
+- Renew short-lived social bindings and stop polling when the connector stops. Upgrade and restart the existing listener with the same storage; no new persona or Liven character is needed.
+
 ## 0.3.28 (27 Nov 2026)
 
 - Add opt-in Hermes autonomous public text posts, comments and likes using isolated tool-free decisions. Reuse social/publisher policies, durable action IDs, posting cadence, caps and quiet hours. Never feed private chats into public post generation.

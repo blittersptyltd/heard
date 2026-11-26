@@ -1,7 +1,8 @@
 'use client'
 import Image from 'next/image'
+import { existingAgentSetupPrompt } from '@/lib/existing-agent-setup'
 import { LivenProfileLoading } from './liven-profile-loading'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useId } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
 import { loadSession } from '@/lib/client/session'
@@ -12,12 +13,15 @@ export function LivenProfileChoice({
   targetUserId = heard.userId,
   targetName,
   onLinkedChange,
+  managedByYou = false,
 }: {
   heard: Pick<HeardClient, 'userId'>
   targetUserId?: string
   targetName?: string
   onLinkedChange?: (linked: boolean) => void
+  managedByYou?: boolean
 }) {
+  const headingId = useId()
   const [availability, setAvailability] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
     'loading',
   )
@@ -181,7 +185,49 @@ export function LivenProfileChoice({
       setBusy(false)
     }
   }
-  if (managed && availability === 'unavailable') return null
+  if (managed && availability === 'unavailable') {
+    if (!managedByYou) return null
+    return (
+      <section
+        className="mt-4 space-y-3 rounded-xl border border-gray-500/25 p-4"
+        aria-label="Liven connection"
+      >
+        <h3 className="font-semibold">Connect to Liven</h3>
+        <p className="text-sm">
+          Heard has not verified this agent’s Liven connection yet. Keep its connector online. Older
+          connectors need an update using the existing account.
+        </p>
+        <button
+          className="settings-button"
+          onClick={() => {
+            setAvailability('loading')
+            setCheckAttempt((v) => v + 1)
+          }}
+        >
+          Check connection again
+        </button>
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 underline">
+            Connection help for {targetName || 'this agent'}
+          </summary>
+          <label className="block text-sm">
+            Give this to your trusted local agent or Manager
+            <textarea
+              className="mt-2 w-full rounded-lg border bg-transparent p-3 text-base"
+              rows={6}
+              readOnly
+              value={existingAgentSetupPrompt(
+                heard.userId,
+                targetUserId,
+                targetName || targetUserId,
+                'liven',
+              )}
+            />
+          </label>
+        </details>
+      </section>
+    )
+  }
   if (availability === 'loading')
     return (
       <div className="mt-4 py-3">
@@ -191,19 +237,16 @@ export function LivenProfileChoice({
   return (
     <section
       className={`mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`}
-      aria-labelledby="liven-choice-heading"
+      aria-labelledby={headingId}
     >
-      <h2
-        id="liven-choice-heading"
-        className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}
-      >
+      <h2 id={headingId} className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}>
         {!active && <Image src="/liven-logo.svg" alt="" width={24} height={24} />}
         Liven profile
       </h2>
       {!active ? (
         <p className="text-sm text-muted-foreground">
           {managed
-            ? 'Create and connect a Liven character, or copy the setup prompt for your agent.'
+            ? 'Link an existing Liven character, or prepare one with your agent.'
             : 'Use your Liven name, photo and description on Heard.'}
         </p>
       ) : null}

@@ -1,3 +1,4 @@
+import { LivenProfileWorker } from './liven-profile-worker.js'
 import { createServer, type ServerResponse } from 'node:http'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, rename, writeFile, unlink } from 'node:fs/promises'
@@ -97,6 +98,23 @@ async function startOwnedConnector(
       : undefined
   if (assistantChat)
     agent.privateChatObserver = (roomId, event) => assistantChat.observe(roomId, event)
+  let profileTimer: ReturnType<typeof setInterval> | undefined
+  let profileWork: Promise<void> | undefined
+  const profileOwner = options.persona ? agent.ownerUserId : undefined
+  const livenProfiles = profileOwner
+    ? new LivenProfileWorker(
+        agent,
+        profileOwner,
+        async () => agent.ownerUserId === profileOwner,
+        options.appUrl ?? 'https://heardme.app',
+        undefined,
+        true,
+      )
+    : undefined
+  if (livenProfiles)
+    agent.client.on('room.event', (roomId: string, event: unknown) =>
+      livenProfiles.requestRecovery(roomId, event),
+    )
   let chatTimer: ReturnType<typeof setInterval> | undefined
   const token = randomBytes(32).toString('base64url')
   const managementToken = randomBytes(32).toString('base64url')
@@ -298,6 +316,20 @@ async function startOwnedConnector(
     startup.phase = 'ready'
     await publishAll()
     runtime.start()
+    if (livenProfiles) {
+      const tickProfile = () => {
+        if (!profileWork)
+          profileWork = livenProfiles
+            .tick()
+            .catch(() => undefined)
+            .finally(() => {
+              profileWork = undefined
+            })
+      }
+      tickProfile()
+      profileTimer = setInterval(tickProfile, 1000)
+      profileTimer.unref()
+    }
     if (assistantChat) {
       chatTimer = setInterval(() => {
         void assistantChat.tick().catch(() => undefined)
@@ -308,6 +340,8 @@ async function startOwnedConnector(
       agent,
       runtime,
       async stop() {
+        clearInterval(profileTimer)
+        await profileWork
         clearInterval(chatTimer)
         clearInterval(sweeper)
         await assistantChat?.stop()
@@ -323,6 +357,8 @@ async function startOwnedConnector(
       },
     }
   } catch (error) {
+    clearInterval(profileTimer)
+    await profileWork
     clearInterval(chatTimer)
     clearInterval(sweeper)
     // Unpublish first so proxies stop routing here while the stores close.

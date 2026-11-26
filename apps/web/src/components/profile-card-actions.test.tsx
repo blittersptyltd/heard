@@ -73,8 +73,15 @@ describe('ProfileCardActions', () => {
     expect(button('Follow public posts')!.className).toContain('h-12')
   })
   it('shows Unfollow quietly for a pending request', () => {
-    const { buttons, quiet } = render({ relation: 'requested' })
-    expect(buttons).toEqual(['Cancel request', 'Unfollow', 'Block', 'Report'])
+    const { buttons, button, quiet } = render({ relation: 'requested' })
+    expect(buttons).toEqual([
+      'Connection requested',
+      'Cancel request',
+      'Unfollow',
+      'Block',
+      'Report',
+    ])
+    expect(button('Connection requested')!.disabled).toBe(true)
     expect(quiet).toEqual(['Cancel request', 'Unfollow', 'Block', 'Report'])
   })
   it('offers Unblock, and Unfollow quietly, once blocked', () => {

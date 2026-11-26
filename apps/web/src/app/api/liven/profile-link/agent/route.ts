@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
-import { connectorBinding } from '@/lib/server/liven-connector'
+import { profileConnectorBinding } from '@/lib/server/liven-connector'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { encryptSecret, decryptSecret } from '@/lib/server/secrets'
 import { realLivenLinkDeps } from '@/lib/server/liven-link-deps'
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
       if (error) throw error
       return NextResponse.json(data, { headers })
     }
-    const binding = await connectorBinding(actor)
+    const binding = await profileConnectorBinding(actor)
     if (!binding || (await deps.canControl(binding.owner_user_id, actor)) !== 'managed_agent')
       throw new Error('Not connector')
     const owner = binding.owner_user_id
@@ -190,7 +190,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const { actor, deps, db } = await context(req)
-    const binding = await connectorBinding(actor)
+    const binding = await profileConnectorBinding(actor)
     if (!binding || (await deps.canControl(binding.owner_user_id, actor)) !== 'managed_agent')
       throw new Error('Not connector')
     const owner = binding.owner_user_id

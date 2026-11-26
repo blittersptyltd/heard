@@ -23,6 +23,20 @@ export async function GET(req: NextRequest) {
       if ((await deps.canControl(actor, row.target_user_id)) === 'managed_agent')
         targets.push({ userId: row.target_user_id, kind: 'managed_agent', roomId: row.room_id })
     }
+    const social = await createAdminClient()
+      .from('liven_social_bindings')
+      .select('target_user_id')
+      .eq('owner_user_id', actor)
+      .gt('verified_until', new Date().toISOString())
+      .limit(100)
+    if (social.error) throw social.error
+    for (const row of social.data ?? []) {
+      if (
+        !targets.some((t) => t.userId === row.target_user_id) &&
+        (await deps.canControl(actor, row.target_user_id)) === 'managed_agent'
+      )
+        targets.push({ userId: row.target_user_id, kind: 'managed_agent' })
+    }
     return NextResponse.json({ targets }, { headers })
   } catch {
     return NextResponse.json({ error: 'Could not load profiles' }, { status: 503, headers })

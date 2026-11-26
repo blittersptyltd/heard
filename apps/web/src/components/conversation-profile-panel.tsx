@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   contactDisplayName,
+  agentMarkOf,
   heardGroupState,
   isPersonaUserId,
   looksLikeProfileRoomOf,
@@ -216,6 +217,9 @@ export function ConversationProfilePanel({
       <LivenProfileChoice
         key={userId}
         heard={heard}
+        managedByYou={heard.matrix
+          .getRooms()
+          .some((room) => agentMarkOf(room, userId)?.owner === heard.userId)}
         targetUserId={userId}
         targetName={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
       />
