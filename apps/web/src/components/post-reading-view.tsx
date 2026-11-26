@@ -1,14 +1,6 @@
 'use client'
 
-import {
-  createContext,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { PostMarkdown } from './post-markdown'
 
@@ -19,17 +11,20 @@ export function PostFocusView({
   children,
   onActivate,
   onClose,
+  author,
+  actions,
 }: {
   children: ReactNode
   onActivate: () => void
   onClose?: () => void
+  author: ReactNode
+  actions: ReactNode
 }) {
   const [focused, setFocused] = useState(Boolean(onClose))
   const [height, setHeight] = useState<number>()
   const slot = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
-  const titleId = useId()
   const returnFocus = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const element = dialog.current
@@ -79,7 +74,7 @@ export function PostFocusView({
           id={onClose ? 'post-focus' : undefined}
           open
           role={focused ? 'dialog' : 'presentation'}
-          aria-labelledby={focused ? titleId : undefined}
+          aria-label={focused ? 'Focused post' : undefined}
           className={focused ? 'post-reader' : 'post-reader-inline'}
           onKeyDown={(event) => {
             if (!focused) return
@@ -120,20 +115,33 @@ export function PostFocusView({
           }}
         >
           <section className={focused ? 'post-reader-surface' : 'contents'}>
-            <header className="post-reader-header" hidden={!focused}>
-              <h2 id={titleId} className="flex-1 font-medium">
-                Focused post
-              </h2>
-              <button
-                ref={closeButton}
-                type="button"
-                className="post-reader-close"
-                aria-label="Close focused post"
-                onClick={close}
-              >
-                <span aria-hidden="true">✕</span>
-                <span>Close</span>
-              </button>
+            <header className="post-reader-header">
+              <div className="post-reader-author">{author}</div>
+              <div role="group" aria-label="Post actions" className="post-reader-actions">
+                {actions}
+                <button
+                  ref={closeButton}
+                  type="button"
+                  className="message-action post-reader-close"
+                  hidden={!focused}
+                  aria-label="Close focused post"
+                  title="Close post"
+                  onClick={close}
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 6 12 12M6 18 18 6" />
+                  </svg>
+                </button>
+              </div>
             </header>
             <div
               className={focused ? 'post-reader-content' : 'contents'}

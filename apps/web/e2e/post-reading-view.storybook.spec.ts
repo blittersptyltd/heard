@@ -116,3 +116,54 @@ for (const width of [390, 1440]) {
     await expect(page.getByTestId('comment-form')).toHaveCount(1)
   })
 }
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`author and all post controls share a pinned header at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-reading-view--own-post&viewMode=story')
+    await page.getByRole('button', { name: 'Focus post' }).click()
+    const reader = page.getByRole('dialog', { name: 'Focused post', exact: true })
+    const header = reader.locator('.post-reader-header')
+    await expect(reader.getByText('Focused post', { exact: true })).toHaveCount(0)
+    await expect(header.locator('.post-reader-author')).toContainText('Alex')
+    const close = header.getByRole('button', { name: 'Close focused post' })
+    const remove = header.getByRole('button', { name: 'Delete post' })
+    await expect(close).toHaveText('')
+    await expect(
+      header.getByRole('button', { name: 'Show Markdown', exact: true }),
+    ).toBeInViewport()
+    await expect(header.getByRole('button', { name: 'Copy post', exact: true })).toBeInViewport()
+    await expect(header.getByRole('button', { name: 'Edit post' })).toBeInViewport()
+    const cross = (await close.boundingBox())!,
+      trash = (await remove.boundingBox())!
+    expect(cross.x).toBeGreaterThan(trash.x)
+    expect(Math.abs(cross.y - trash.y)).toBeLessThan(1)
+    expect(cross.width).toBeGreaterThanOrEqual(44)
+    if (width >= 390) {
+      const author = (await header.locator('.post-reader-author').boundingBox())!
+      expect(Math.abs(author.y + author.height / 2 - (cross.y + cross.height / 2))).toBeLessThan(1)
+    }
+    const before = await header.boundingBox()
+    await reader
+      .getByRole('region', { name: width >= 1100 ? 'Post body' : 'Post content' })
+      .evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+    expect(await header.boundingBox()).toEqual(before)
+    await expect(close).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('post-header.png') })
+    // The moved controls still operate on this post, without closing its discussion.
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await remove.click()
+    await expect(reader).toBeVisible()
+    await header.getByRole('button', { name: 'Edit post' }).click()
+    await expect(close).toBeInViewport()
+    await reader.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(header.getByRole('button', { name: 'Edit post' })).toBeVisible()
+    await close.click()
+    await expect(reader).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}

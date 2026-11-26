@@ -111,3 +111,23 @@ export const agentCommentFixtureClient = {
     },
   },
 } as unknown as HeardClient
+
+const ownRoom = {
+  ...room,
+  currentState: {
+    getStateEvents: (type: string) =>
+      type === 'm.room.power_levels'
+        ? { getContent: () => ({ users: { '@reader:local': 100 } }) }
+        : null,
+    maySendRedactionForEvent: () => true,
+  },
+  findEventById: () => ({
+    getType: () => 'au.heard.post',
+    getSender: () => '@reader:local',
+    isRedacted: () => false,
+  }),
+}
+export const ownPostFixtureClient = {
+  ...commentFixtureClient,
+  matrix: { ...commentFixtureClient.matrix, getRoom: () => ownRoom, getRooms: () => [ownRoom] },
+} as unknown as HeardClient

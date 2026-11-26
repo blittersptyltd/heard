@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { Attachment } from '@heard/core'
 import { PostItem } from './post-list'
-import { commentFixtureClient as heard } from './post-focus.fixtures'
+import { commentFixtureClient as heard, ownPostFixtureClient } from './post-focus.fixtures'
 const basePost = {
   roomId: '!reading:local',
   eventId: '$reading',
@@ -87,4 +87,12 @@ export const WithMedia: Story = {
 }
 export const MediaOnly: Story = {
   args: { post: { ...basePost, body: '', mentions: [], images: [firstPhoto] } },
+}
+
+export const OwnPost: Story = {
+  args: {
+    heard: ownPostFixtureClient,
+    allowEdit: true,
+    post: { ...basePost, author: '@reader:local', body },
+  },
 }
