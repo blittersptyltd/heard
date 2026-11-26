@@ -1,15 +1,68 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { Attachment, HeardClient } from '@heard/core'
-import { PostReadingView } from './post-reading-view'
-
+import { PostItem } from './post-list'
+const commentContent = {
+  msgtype: 'm.text',
+  body: 'Thanks for sharing the details.',
+  'm.relates_to': { rel_type: 'm.thread', event_id: '$reading' },
+}
+const commentEvent = {
+  getId: () => '$comment',
+  getSender: () => '@sam:local',
+  getType: () => 'm.room.message',
+  getTs: () => Date.UTC(2026, 10, 26),
+  getOriginalContent: () => commentContent,
+  getContent: () => commentContent,
+  isRedacted: () => false,
+  isDecryptionFailure: () => false,
+  isEncrypted: () => false,
+  replacingEvent: () => null,
+  getRelation: () => commentContent['m.relates_to'],
+}
+const room = {
+  roomId: '!reading:local',
+  name: 'Alex',
+  currentState: { getStateEvents: () => null, maySendRedactionForEvent: () => false },
+  getMember: (id: string) => ({
+    name: id === '@sam:local' ? 'Sam' : 'Alex',
+    getMxcAvatarUrl: () => null,
+  }),
+  getMyMembership: () => 'join',
+  findEventById: () => null,
+  getLiveTimeline: () => ({ getEvents: () => [commentEvent] }),
+  getPendingEvents: () => [],
+  getThread: () => null,
+  hasEncryptionStateEvent: () => false,
+  getMembers: () => [],
+  relations: {
+    getChildEventsForEvent: (id: string, type: string) =>
+      id === '$reading' && type === 'm.thread' ? { getRelations: () => [commentEvent] } : null,
+  },
+}
 const heard = {
+  userId: '@reader:local',
   matrix: {
-    getRoom: () => null,
+    getRoom: () => room,
+    getRooms: () => [room],
+    getUserId: () => '@reader:local',
     getProfileInfo: async () => ({}),
     mxcUrlToHttp: (url: string) => url,
     getAccessToken: () => '',
+    getIgnoredUsers: () => [],
+    on: () => {},
+    off: () => {},
   },
 } as unknown as HeardClient
+const basePost = {
+  roomId: '!reading:local',
+  eventId: '$reading',
+  author: '@alex:local',
+  authorName: 'Alex',
+  ts: Date.UTC(2026, 10, 26),
+  wasEncrypted: false,
+  images: [],
+  mentions: [],
+}
 const body = `# A quieter place to read
 
 Click this paragraph to open a focused reading view. You can also use the expand button with the keyboard.
@@ -29,8 +82,14 @@ The final paragraph.`
 
 const meta = {
   title: 'Heard/Post reading view',
-  component: PostReadingView,
-  args: { heard, author: 'Alex', post: { body, mentions: [] } },
+  component: PostItem,
+  args: {
+    heard,
+    showAuthor: true,
+    allowEdit: false,
+    allowEngagement: true,
+    post: { ...basePost, body },
+  },
   decorators: [
     (Story) => (
       <div className="mx-auto max-w-2xl p-6">
@@ -38,12 +97,14 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof PostReadingView>
+} satisfies Meta<typeof PostItem>
 export default meta
 type Story = StoryObj<typeof meta>
 export const Article: Story = {}
 export const PlainText: Story = {
-  args: { post: { body: 'A short post can have a quiet reading view too.', mentions: [] } },
+  args: {
+    post: { ...basePost, body: 'A short post can have a quiet reading view too.', mentions: [] },
+  },
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone' } } }
 
@@ -61,6 +122,7 @@ const video = {
 export const WithMedia: Story = {
   args: {
     post: {
+      ...basePost,
       body: '## A weekend outdoors\n\nTwo photos, a short video and a useful reference.\n\nhttps://example.com/reference',
       mentions: [],
       images: [firstPhoto, secondPhoto],
@@ -75,5 +137,5 @@ export const WithMedia: Story = {
   },
 }
 export const MediaOnly: Story = {
-  args: { post: { body: '', mentions: [], images: [firstPhoto] } },
+  args: { post: { ...basePost, body: '', mentions: [], images: [firstPhoto] } },
 }

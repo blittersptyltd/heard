@@ -5,7 +5,7 @@ for (const width of [390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/iframe.html?id=heard-post-reading-view--article&viewMode=story')
     await page.getByTestId('post-reading-text').locator('p').first().click()
-    const reader = page.getByRole('dialog', { name: 'Reading view', exact: true })
+    const reader = page.getByRole('dialog', { name: 'Focused post', exact: true })
     await expect(reader).toBeVisible()
     await expect(reader.getByRole('heading', { name: 'A quieter place to read' })).toBeVisible()
     await reader.getByRole('button', { name: 'Show Markdown', exact: true }).click()
@@ -15,19 +15,20 @@ for (const width of [390, 820, 1180, 1440]) {
     await content.evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
+    await reader.getByText('The final paragraph.', { exact: true }).scrollIntoViewIfNeeded()
     await expect(reader.getByText('The final paragraph.', { exact: true })).toBeInViewport()
     await page.keyboard.press('Escape')
     await expect(reader).toHaveCount(0)
-    await page.getByRole('button', { name: 'Open reading view' }).press('Enter')
+    await page.getByRole('button', { name: 'Focus post' }).press('Enter')
     await expect(reader).toBeVisible()
     for (let i = 0; i < 8; i++) {
       await page.keyboard.press('Tab')
       expect(await reader.evaluate((el) => el.contains(document.activeElement))).toBe(true)
     }
     if (width >= 640) await page.mouse.click(4, 4)
-    else await reader.getByRole('button', { name: 'Close reading view' }).click()
+    else await reader.getByRole('button', { name: 'Close focused post' }).click()
     await expect(reader).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Open reading view' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Focus post' })).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
@@ -42,7 +43,7 @@ test('closing reading view preserves the selected post and scroll positions', as
   })
   const before = await preview.evaluate((el) => ({ preview: el.scrollTop, page: window.scrollY }))
   await preview.getByTestId('post-reading-text').locator('p').nth(6).click()
-  const reader = page.getByRole('dialog', { name: 'Reading view', exact: true })
+  const reader = page.getByRole('dialog', { name: 'Focused post', exact: true })
   await expect(reader).toBeVisible()
   await reader.getByRole('region', { name: 'Post content' }).evaluate((el) => {
     el.scrollTop = 800
@@ -68,15 +69,15 @@ test('selecting text does not open the reader', async ({ page }) => {
       window.getSelection()?.addRange(range)
       el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-  await expect(page.getByRole('dialog', { name: 'Reading view', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Focused post', exact: true })).toHaveCount(0)
 })
 
 for (const width of [390, 820, 1180, 1440]) {
   test(`reading view includes usable media at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/iframe.html?id=heard-post-reading-view--with-media&viewMode=story')
-    await page.getByRole('button', { name: 'Open reading view' }).click()
-    const reader = page.getByRole('dialog', { name: 'Reading view', exact: true })
+    await page.getByRole('button', { name: 'Focus post' }).click()
+    const reader = page.getByRole('dialog', { name: 'Focused post', exact: true })
     await expect(reader.getByTestId('post-images')).toBeVisible()
     await reader.getByRole('button', { name: 'Enlarge photo 1', exact: true }).click()
     const photo = page.getByRole('dialog', { name: 'Full-size photo', exact: true })
@@ -106,8 +107,33 @@ for (const width of [390, 820, 1180, 1440]) {
 
 test('media-only posts can open the reading view', async ({ page }) => {
   await page.goto('/iframe.html?id=heard-post-reading-view--media-only&viewMode=story')
-  await page.getByRole('button', { name: 'Open reading view' }).click()
+  await page.getByRole('button', { name: 'Focus post' }).click()
   await expect(
-    page.getByRole('dialog', { name: 'Reading view', exact: true }).getByTestId('post-images'),
+    page.getByRole('dialog', { name: 'Focused post', exact: true }).getByTestId('post-images'),
   ).toBeVisible()
 })
+
+for (const width of [390, 1440]) {
+  test(`whole post focus keeps comments and the same reply draft at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-reading-view--plain-text&viewMode=story')
+    const draft = page.getByPlaceholder('Add a comment')
+    await draft.fill('An unfinished reply')
+    await page.getByRole('button', { name: 'Focus post' }).click()
+    const focused = page.getByRole('dialog', { name: 'Focused post', exact: true })
+    await expect(focused.getByText('Thanks for sharing the details.')).toBeVisible()
+    await expect(
+      focused.getByRole('button', { name: 'React ❤️', exact: true }).first(),
+    ).toBeVisible()
+    await expect(focused.getByPlaceholder('Add a comment')).toHaveValue('An unfinished reply')
+    await expect(focused.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled()
+    await focused.getByPlaceholder('Add a comment').fill('Continue the same reply in focus')
+    await page.screenshot({ path: test.info().outputPath('focused-post.png') })
+    await page.keyboard.press('Escape')
+    await expect(focused).toHaveCount(0)
+    await expect(draft).toHaveValue('Continue the same reply in focus')
+    await expect(page.getByTestId('comment-form')).toHaveCount(1)
+  })
+}

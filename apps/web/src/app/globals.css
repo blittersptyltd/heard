@@ -929,8 +929,18 @@ body {
   color: var(--muted-foreground);
   cursor: pointer;
 }
+.post-reading-trigger[hidden] {
+  display: none;
+}
 .post-reading-trigger:hover {
   background: #8882;
+}
+.post-reader-inline {
+  display: contents;
+  color: inherit;
+}
+.post-reader-header[hidden] {
+  display: none;
 }
 .post-reader {
   position: fixed;
@@ -1003,6 +1013,19 @@ body {
 .post-reader-content > * {
   max-width: 65ch;
   margin-inline: auto;
+}
+.post-reader-content > article {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.post-reader-content [data-testid='post-reading-text'] {
+  font-size: inherit;
+  line-height: inherit;
+}
+.post-reader-content [aria-label='Post actions'] .message-action {
+  min-width: 44px;
+  min-height: 44px;
 }
 .post-reader-content .message-markdown {
   line-height: inherit;
