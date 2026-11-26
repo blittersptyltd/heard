@@ -25,7 +25,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
         width: el.getBoundingClientRect().width,
       })),
     ).toEqual(before)
-    const content = focused.getByRole('region', { name: 'Post content' })
+    const content = focused.getByRole('region', {
+      name: width >= 1100 ? 'Post body' : 'Post content',
+    })
     const bounds = (await content.boundingBox())!
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 80)
     await page.mouse.wheel(0, 500)
@@ -61,4 +63,69 @@ test('deep links open the complete post directly', async ({ page }) => {
   await expect(focused).toContainText('Post 1: A little inspiration')
   await page.keyboard.press('Escape')
   await expect(focused).toHaveCount(0)
+})
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`comments intent and independent discussion at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
+    const card = page.getByTestId('posts').getByTestId('post').first()
+    const trigger = card.getByRole('button', { name: 'Open comments' })
+    await trigger.click()
+    const focused = page.getByRole('dialog', { name: 'Focused post', exact: true })
+    const field = focused.getByPlaceholder('Add a comment')
+    await expect(field).toBeFocused()
+    await expect(field).toBeInViewport()
+    await field.fill('A reply I am still writing')
+    if (width >= 1100) {
+      const body = focused.getByRole('region', { name: 'Post body' })
+      const thread = focused.getByRole('region', { name: 'Comment thread' })
+      const before = await field.boundingBox()
+      await thread.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(thread.getByText(/^Comment 18:/)).toBeInViewport()
+      expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+      await body.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(body.getByText('End of the post.', { exact: true })).toBeInViewport()
+      expect(await field.boundingBox()).toEqual(before)
+      await expect(field).toBeInViewport()
+    }
+    await expect(field).toHaveValue('A reply I am still writing')
+    await page.screenshot({ path: testInfo.outputPath('discussion.png') })
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  })
+}
+
+test('pinned reply keeps mentions, emoji and attachments usable', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/api/**', (route) => route.fulfill({ json: { entries: [] } }))
+  await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
+  await page.getByRole('button', { name: 'Open comments' }).first().click()
+  const focused = page.getByRole('dialog', { name: 'Focused post', exact: true })
+  const field = focused.getByPlaceholder('Add a comment')
+  await field.fill('@sa')
+  const sam = focused.getByRole('option', { name: /Sam/ })
+  await expect(sam).toBeInViewport()
+  await sam.click()
+  await expect(field).toHaveValue('@sam ')
+  await focused.getByRole('button', { name: 'Add emoji' }).click()
+  await expect(focused.getByRole('dialog', { name: 'Emoji', exact: true })).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(focused).toBeVisible()
+  await focused.getByTestId('comment-photo-input').setInputFiles({
+    name: 'test.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  })
+  await expect(focused.getByRole('button', { name: 'Remove photo 1' })).toBeInViewport()
+  await expect(focused.getByRole('button', { name: 'Reply', exact: true })).toBeInViewport()
+  await focused.getByRole('button', { name: 'Remove photo 1' }).click()
+  await expect(focused.getByTestId('comment-photos')).toHaveCount(0)
 })

@@ -216,6 +216,7 @@ export function PostList({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('post'),
   )
+  const [commentIntent, setCommentIntent] = useState(false)
   const selected = posts.find((post) => post.eventId === selectedId)
   // Progressive rendering: a page of cards at first, more as the end nears the screen.
   const [limit, setLimit] = useState(FEED_PAGE)
@@ -347,7 +348,8 @@ export function PostList({
               mobile={mobile}
               selected={post.eventId === selectedId}
               allowEngagement={allowEngagement}
-              onOpen={(button) => {
+              onOpen={(button, intent) => {
+                setCommentIntent(intent === 'comment')
                 trigger.current = button
                 setSelectedId(post.eventId)
               }}
@@ -384,6 +386,7 @@ export function PostList({
                 allowEngagement &&
                 heard.matrix.getRoom(selected.roomId)?.getMyMembership() === 'join'
               }
+              focusComment={commentIntent}
               onCloseFocus={close}
             />,
             document.body,
@@ -414,7 +417,7 @@ function PostTile({
   home: boolean
   mobile: boolean
   allowEngagement: boolean
-  onOpen: (button: HTMLButtonElement) => void
+  onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
   const room = heard.matrix.getRoom(post.roomId)
   // A herd this device has not joined: the server's counts, read-only.
@@ -552,7 +555,7 @@ function FeedPost({
   allowEngagement: boolean
   heard: HeardClient
   post: HeardPost
-  onOpen: (button: HTMLButtonElement) => void
+  onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
   const openButton = useRef<HTMLButtonElement>(null)
   const gesture = useRef({ x: 0, y: 0, moved: false })
@@ -698,7 +701,7 @@ function FeedPost({
             <LikePeople heard={heard} roomId={post.roomId} userIds={heart?.userIds ?? []} />
             <PublicLikes room={room} post={post} />
           </span>
-          <button onClick={(e) => onOpen(e.currentTarget)} aria-label="Open comments">
+          <button onClick={(e) => onOpen(e.currentTarget, 'comment')} aria-label="Open comments">
             {count === 1 ? '1 comment' : `${count} comments`}
           </button>
         </div>
@@ -815,6 +818,7 @@ export function PostItem({
   allowEngagement,
   inline = false,
   commentsInitiallyOpen,
+  focusComment = false,
   onCloseFocus,
 }: {
   heard: HeardClient
@@ -824,6 +828,7 @@ export function PostItem({
   allowEngagement: boolean
   inline?: boolean
   commentsInitiallyOpen?: boolean
+  focusComment?: boolean
   onCloseFocus?: () => void
 }) {
   const hasMarkdown = useMemo(() => hasMarkdownFormatting(post.body), [post.body])
@@ -863,6 +868,22 @@ export function PostItem({
   const group = room ? heardGroupState(room) : null
   const commentIds = list.map((item) => item.eventId).join(',')
   const article = useRef<HTMLElement>(null)
+  const [replyRequest, setReplyRequest] = useState(focusComment ? 1 : 0)
+  useEffect(() => {
+    if (!replyRequest || !open) return
+    const frame = requestAnimationFrame(() => {
+      const discussion = article.current?.querySelector<HTMLElement>('[data-testid="comments"]')
+      const target =
+        discussion?.querySelector<HTMLElement>(
+          '[data-testid="comment-form"] textarea, [data-testid="comment-form"] input:not([type="file"])',
+        ) ?? discussion
+      const destination =
+        discussion?.querySelector<HTMLElement>('.post-discussion-composer') ?? target
+      destination?.scrollIntoView({ block: 'nearest' })
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [replyRequest, open])
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (!inline || params.get('post') !== post.eventId || params.has('event')) return
@@ -956,335 +977,364 @@ export function PostItem({
       <PostFocusView onActivate={() => setOpen(true)} onClose={onCloseFocus}>
         <article
           ref={article}
-          className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"
+          className="post-focus-layout min-w-0 rounded-2xl border border-gray-200 bg-white p-4 [overflow-wrap:anywhere] dark:border-gray-800 dark:bg-gray-950"
           data-testid={inline ? 'inline-post' : 'focused-post'}
           data-event-id={post.eventId}
         >
-          {deleteError && (
-            <p role="alert" className="text-sm text-red-600">
-              {deleteError}
-            </p>
-          )}
-          <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-            {showAuthor ? (
-              <div className="flex min-w-32 flex-1 items-center gap-3">
-                <Link href={`/u/${localpart(post.author)}`} aria-label={name}>
-                  <Avatar
-                    heard={heard}
-                    mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
-                    userId={post.author}
-                    name={name}
-                    size={36}
-                  />
-                </Link>
-                <span className="min-w-0 flex-1">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Link href={`/u/${localpart(post.author)}`} className="truncate font-medium">
-                      {name}
-                    </Link>
-                    {post.question ? (
-                      <span
-                        data-testid="question-badge"
-                        className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                      >
-                        Question
-                      </span>
-                    ) : null}
+          <div className="post-focus-main" role="region" aria-label="Post body" tabIndex={0}>
+            {deleteError && (
+              <p role="alert" className="text-sm text-red-600">
+                {deleteError}
+              </p>
+            )}
+            <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+              {showAuthor ? (
+                <div className="flex min-w-32 flex-1 items-center gap-3">
+                  <Link href={`/u/${localpart(post.author)}`} aria-label={name}>
+                    <Avatar
+                      heard={heard}
+                      mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+                      userId={post.author}
+                      name={name}
+                      size={36}
+                    />
+                  </Link>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Link href={`/u/${localpart(post.author)}`} className="truncate font-medium">
+                        {name}
+                      </Link>
+                      {post.question ? (
+                        <span
+                          data-testid="question-badge"
+                          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                        >
+                          Question
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                      {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                      {when(post.ts)}
+                      {post.editedAt ? ' · Edited' : ''}
+                      {' · '}
+                      <PostAudienceIcon audience={audience} />
+                    </span>
                   </span>
-                  <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                </div>
+              ) : (
+                <p className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  {post.question ? (
+                    <span
+                      data-testid="question-badge"
+                      className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                    >
+                      Question
+                    </span>
+                  ) : null}
+                  <span>
                     {isPersonaUserId(post.author) ? 'AI · ' : ''}
                     {when(post.ts)}
-                    {post.editedAt ? ' · Edited' : ''}
                     {' · '}
                     <PostAudienceIcon audience={audience} />
                   </span>
-                </span>
+                </p>
+              )}
+              {!editing && (
+                <div
+                  role="group"
+                  aria-label="Post actions"
+                  className="ml-auto flex flex-wrap items-center justify-end gap-0.5"
+                >
+                  <MessageActions noun="post" />
+                  {allowEdit && post.author === heard.userId && (
+                    <button
+                      type="button"
+                      className="message-action"
+                      aria-label="Edit post"
+                      title="Edit post"
+                      onClick={() => setEditing(true)}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m16 3 5 5L8 21H3v-5L16 3Z" />
+                        <path d="m14 5 5 5" />
+                      </svg>
+                    </button>
+                  )}
+                  {allowEdit && canRemove && (
+                    <button
+                      type="button"
+                      disabled={busy === 'delete'}
+                      className="message-action text-red-600 dark:text-red-400"
+                      aria-label="Delete post"
+                      title="Delete post"
+                      onClick={async () => {
+                        if (!window.confirm('Delete this post? This cannot be undone.')) return
+                        setBusy('delete')
+                        setDeleteError('')
+                        try {
+                          await deletePost(heard.matrix, post)
+                        } catch (error) {
+                          setDeleteError(
+                            error instanceof Error ? error.message : 'Could not delete post.',
+                          )
+                        } finally {
+                          setBusy(null)
+                        }
+                      }}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
+              <HerdLink
+                post={post}
+                name={room?.name || post.herdName || 'Herd'}
+                className="mt-2 block text-left text-sm text-gray-600 underline dark:text-gray-400"
+              />
+            )}
+            {editing ? (
+              <div className="mt-4">
+                <PostComposer
+                  heard={heard}
+                  post={post}
+                  audiences={[{ label: 'Current audience', roomId: post.roomId }]}
+                  onPosted={() => setEditing(false)}
+                  onCancel={() => setEditing(false)}
+                />
               </div>
             ) : (
-              <p className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                {post.question ? (
-                  <span
-                    data-testid="question-badge"
-                    className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                  >
-                    Question
-                  </span>
-                ) : null}
-                <span>
-                  {isPersonaUserId(post.author) ? 'AI · ' : ''}
-                  {when(post.ts)}
-                  {' · '}
-                  <PostAudienceIcon audience={audience} />
-                </span>
-              </p>
+              <>
+                <div className="focus-images">
+                  <PostImages heard={heard} images={post.images} zoomable />
+                  {post.videos?.map((video) => (
+                    <AttachmentVideo
+                      key={video.file?.url ?? video.url}
+                      heard={heard}
+                      attachment={video}
+                    />
+                  ))}
+                </div>
+                <PostLinkPreview
+                  key={`${post.eventId}:${post.editedAt ?? 0}`}
+                  heard={heard}
+                  body={post.body}
+                  preview={post.preview}
+                >
+                  {() => <PostReadingView heard={heard} post={post} />}
+                </PostLinkPreview>
+              </>
             )}
-            {!editing && (
-              <div
-                role="group"
-                aria-label="Post actions"
-                className="ml-auto flex flex-wrap items-center justify-end gap-0.5"
-              >
-                <MessageActions noun="post" />
-                {allowEdit && post.author === heard.userId && (
-                  <button
-                    type="button"
-                    className="message-action"
-                    aria-label="Edit post"
-                    title="Edit post"
-                    onClick={() => setEditing(true)}
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m16 3 5 5L8 21H3v-5L16 3Z" />
-                      <path d="m14 5 5 5" />
-                    </svg>
-                  </button>
-                )}
-                {allowEdit && canRemove && (
-                  <button
-                    type="button"
-                    disabled={busy === 'delete'}
-                    className="message-action text-red-600 dark:text-red-400"
-                    aria-label="Delete post"
-                    title="Delete post"
-                    onClick={async () => {
-                      if (!window.confirm('Delete this post? This cannot be undone.')) return
-                      setBusy('delete')
-                      setDeleteError('')
-                      try {
-                        await deletePost(heard.matrix, post)
-                      } catch (error) {
-                        setDeleteError(
-                          error instanceof Error ? error.message : 'Could not delete post.',
-                        )
-                      } finally {
-                        setBusy(null)
-                      }
-                    }}
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
-            <HerdLink
-              post={post}
-              name={room?.name || post.herdName || 'Herd'}
-              className="mt-2 block text-left text-sm text-gray-600 underline dark:text-gray-400"
-            />
-          )}
-          {editing ? (
-            <div className="mt-4">
-              <PostComposer
-                heard={heard}
-                post={post}
-                audiences={[{ label: 'Current audience', roomId: post.roomId }]}
-                onPosted={() => setEditing(false)}
-                onCancel={() => setEditing(false)}
-              />
-            </div>
-          ) : (
-            <>
-              <div className="focus-images">
-                <PostImages heard={heard} images={post.images} zoomable />
-                {post.videos?.map((video) => (
-                  <AttachmentVideo
-                    key={video.file?.url ?? video.url}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
+              {!allowEngagement && (
+                <span className="inline-flex items-center">
+                  ❤️
+                  <LikePeople
                     heard={heard}
-                    attachment={video}
+                    roomId={post.roomId}
+                    userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
+                  />
+                  <PublicLikes room={room} post={post} />
+                </span>
+              )}
+              {!room && post.publicCounts ? (
+                <Link
+                  href={`/g/${encodeURIComponent(post.roomId)}`}
+                  data-testid="join-to-engage"
+                  className="min-h-11 content-center text-sm underline"
+                >
+                  Join the herd to like and comment
+                </Link>
+              ) : null}
+              {allowEngagement &&
+                QUICK_REACTIONS.map((key) => {
+                  const tally = tallies.find((t) => t.key === key)
+                  return (
+                    <span
+                      key={key}
+                      data-testid="post-like-control"
+                      className="inline-flex items-center"
+                    >
+                      <button
+                        type="button"
+                        aria-label={`React ${key}`}
+                        aria-pressed={tally?.mine ?? false}
+                        disabled={busy === key}
+                        onClick={() => onReact(key)}
+                        className={`h-11 min-w-11 rounded-full border px-3 text-sm ${
+                          tally?.mine
+                            ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
+                            : 'border-gray-300 dark:border-gray-700'
+                        }`}
+                      >
+                        {key}
+                      </button>
+                      <LikePeople
+                        heard={heard}
+                        roomId={post.roomId}
+                        userIds={tally?.userIds ?? []}
+                      />
+                    </span>
+                  )
+                })}
+              {post.author !== heard.userId ? (
+                <button
+                  type="button"
+                  data-testid="report-post"
+                  onClick={() =>
+                    reportWithPrompt(heard, {
+                      roomId: post.roomId,
+                      eventId: post.eventId,
+                      reportedUserId: post.author,
+                    }).catch(() => undefined)
+                  }
+                  className="ml-auto min-h-11 text-xs text-gray-500 underline dark:text-gray-400"
+                >
+                  Report
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(true)
+                  setReplyRequest((value) => value + 1)
+                }}
+                data-testid="comments-toggle"
+                aria-expanded={open}
+                aria-controls={`comments-${post.eventId}`}
+                className={`min-h-11 text-sm underline ${post.author !== heard.userId ? '' : 'ml-auto'}`}
+              >
+                {count === 1 ? '1 comment' : `${count} comments`}
+              </button>
+            </div>
+          </div>
+          {open ? (
+            <section
+              id={`comments-${post.eventId}`}
+              className="post-discussion"
+              data-testid="comments"
+              aria-label="Comments"
+              tabIndex={-1}
+            >
+              <h3 className="post-discussion-heading font-medium">Comments ({count})</h3>
+              {engagementError && (
+                <p role="alert" className="mt-2 text-sm text-red-600">
+                  {engagementError}
+                </p>
+              )}
+              <div
+                className="post-discussion-list space-y-4"
+                role="region"
+                aria-label="Comment thread"
+                tabIndex={0}
+              >
+                {!list.length && (
+                  <p className="text-sm text-muted-foreground">
+                    {room ? 'No comments yet.' : 'Join the herd to view and add comments.'}
+                  </p>
+                )}
+                {list.map((comment) => (
+                  <CommentItem
+                    key={comment.eventId}
+                    heard={heard}
+                    comment={comment}
+                    allowEngagement={allowEngagement}
                   />
                 ))}
               </div>
-              <PostLinkPreview
-                key={`${post.eventId}:${post.editedAt ?? 0}`}
-                heard={heard}
-                body={post.body}
-                preview={post.preview}
-              >
-                {() => <PostReadingView heard={heard} post={post} />}
-              </PostLinkPreview>
-            </>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
-            {!allowEngagement && (
-              <span className="inline-flex items-center">
-                ❤️
-                <LikePeople
-                  heard={heard}
-                  roomId={post.roomId}
-                  userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
-                />
-                <PublicLikes room={room} post={post} />
-              </span>
-            )}
-            {!room && post.publicCounts ? (
-              <Link
-                href={`/g/${encodeURIComponent(post.roomId)}`}
-                data-testid="join-to-engage"
-                className="min-h-11 content-center text-sm underline"
-              >
-                Join the herd to like and comment
-              </Link>
-            ) : null}
-            {allowEngagement &&
-              QUICK_REACTIONS.map((key) => {
-                const tally = tallies.find((t) => t.key === key)
-                return (
-                  <span
-                    key={key}
-                    data-testid="post-like-control"
-                    className="inline-flex items-center"
-                  >
-                    <button
-                      type="button"
-                      aria-label={`React ${key}`}
-                      aria-pressed={tally?.mine ?? false}
-                      disabled={busy === key}
-                      onClick={() => onReact(key)}
-                      className={`h-11 min-w-11 rounded-full border px-3 text-sm ${
-                        tally?.mine
-                          ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                          : 'border-gray-300 dark:border-gray-700'
-                      }`}
-                    >
-                      {key}
-                    </button>
-                    <LikePeople heard={heard} roomId={post.roomId} userIds={tally?.userIds ?? []} />
-                  </span>
-                )
-              })}
-            {post.author !== heard.userId ? (
-              <button
-                type="button"
-                data-testid="report-post"
-                onClick={() =>
-                  reportWithPrompt(heard, {
-                    roomId: post.roomId,
-                    eventId: post.eventId,
-                    reportedUserId: post.author,
-                  }).catch(() => undefined)
-                }
-                className="ml-auto min-h-11 text-xs text-gray-500 underline dark:text-gray-400"
-              >
-                Report
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setOpen((v) => !v)}
-              data-testid="comments-toggle"
-              aria-expanded={open}
-              aria-controls={`comments-${post.eventId}`}
-              className={`min-h-11 text-sm underline ${post.author !== heard.userId ? '' : 'ml-auto'}`}
-            >
-              {count === 1 ? '1 comment' : `${count} comments`}
-            </button>
-          </div>
-
-          {engagementError && (
-            <p role="alert" className="mt-2 text-sm text-red-600">
-              {engagementError}
-            </p>
-          )}
-          {open ? (
-            <div id={`comments-${post.eventId}`} className="mt-3 space-y-4" data-testid="comments">
-              {list.map((comment) => (
-                <CommentItem
-                  key={comment.eventId}
-                  heard={heard}
-                  comment={comment}
-                  allowEngagement={allowEngagement}
-                />
-              ))}
-              {allowEngagement ? (
-                <form
-                  onSubmit={onComment}
-                  data-testid="comment-form"
-                  aria-describedby={`comment-drop-help-${post.eventId}`}
-                  className={`drop-target flex flex-wrap gap-2 rounded-2xl ${
-                    commentDrop.dragging ? 'is-dragging' : ''
-                  }`}
-                  onPaste={(event) => {
-                    const images = pastedImages(event)
-                    if (images.length) addPhotos(images)
-                  }}
-                  {...commentDrop.dropProps}
-                >
-                  <DropHint active={commentDrop.dragging} label="Drop to add photos" />
-                  <span id={`comment-drop-help-${post.eventId}`} className="sr-only">
-                    You can also drop or paste photos here.
-                  </span>
-                  <CommentPhotoTray
-                    previews={photoPreviews}
-                    names={photos.map((file) => file.name)}
-                    disabled={busy === 'comment'}
-                    onRemove={(index) =>
-                      setPhotos((current) => current.filter((_, i) => i !== index))
-                    }
-                  />
-                  <div className="w-full empty:hidden">
-                    <ComposerLinkPreview
-                      heard={heard}
-                      draft={linkDraft}
-                      disabled={busy === 'comment'}
-                    />
-                  </div>
-                  <CommentMentionInput
-                    heard={heard}
-                    value={text}
-                    mentions={mentions}
-                    disabled={busy === 'comment'}
-                    onChange={(value, ids) => {
-                      setText(value)
-                      setMentions(ids)
+              <div className="post-discussion-composer">
+                {allowEngagement ? (
+                  <form
+                    onSubmit={onComment}
+                    data-testid="comment-form"
+                    aria-describedby={`comment-drop-help-${post.eventId}`}
+                    className={`drop-target flex flex-wrap gap-2 rounded-2xl ${
+                      commentDrop.dragging ? 'is-dragging' : ''
+                    }`}
+                    onPaste={(event) => {
+                      const images = pastedImages(event)
+                      if (images.length) addPhotos(images)
                     }}
-                  />
-                  <PhotoPicker
-                    id={photoPickerId}
-                    testId="comment-photo-input"
-                    compact
-                    multiple
-                    disabled={busy === 'comment' || photos.length >= MAX_COMMENT_PHOTOS}
-                    onPick={addPhotos}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy === 'comment' || (!text.trim() && !photos.length)}
-                    className="heard-glass-action h-11 px-4 text-base disabled:opacity-60"
+                    {...commentDrop.dropProps}
                   >
-                    Reply
-                  </button>
-                </form>
-              ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Follow public posts to react or comment.
-                </p>
-              )}
-            </div>
+                    <DropHint active={commentDrop.dragging} label="Drop to add photos" />
+                    <span id={`comment-drop-help-${post.eventId}`} className="sr-only">
+                      You can also drop or paste photos here.
+                    </span>
+                    <div className="post-discussion-attachments w-full empty:hidden">
+                      <CommentPhotoTray
+                        previews={photoPreviews}
+                        names={photos.map((file) => file.name)}
+                        disabled={busy === 'comment'}
+                        onRemove={(index) =>
+                          setPhotos((current) => current.filter((_, i) => i !== index))
+                        }
+                      />
+                      <ComposerLinkPreview
+                        heard={heard}
+                        draft={linkDraft}
+                        disabled={busy === 'comment'}
+                      />
+                    </div>
+                    <CommentMentionInput
+                      heard={heard}
+                      value={text}
+                      mentions={mentions}
+                      disabled={busy === 'comment'}
+                      onChange={(value, ids) => {
+                        setText(value)
+                        setMentions(ids)
+                      }}
+                    />
+                    <PhotoPicker
+                      id={photoPickerId}
+                      testId="comment-photo-input"
+                      compact
+                      multiple
+                      disabled={busy === 'comment' || photos.length >= MAX_COMMENT_PHOTOS}
+                      onPick={addPhotos}
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy === 'comment' || (!text.trim() && !photos.length)}
+                      className="heard-glass-action h-11 px-4 text-base disabled:opacity-60"
+                    >
+                      Reply
+                    </button>
+                  </form>
+                ) : (
+                  <p className="text-sm text-gray-500 dark:text-gray-400">
+                    Follow public posts to react or comment.
+                  </p>
+                )}
+              </div>
+            </section>
           ) : null}
         </article>
       </PostFocusView>

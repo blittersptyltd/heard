@@ -11,7 +11,9 @@ for (const width of [390, 820, 1180, 1440]) {
     await reader.getByRole('button', { name: 'Show Markdown', exact: true }).click()
     await expect(reader.locator('.message-markdown-source')).toContainText('# A quieter place')
     await reader.getByRole('button', { name: 'Show formatted', exact: true }).click()
-    const content = reader.getByRole('region', { name: 'Post content' })
+    const content = reader.getByRole('region', {
+      name: width >= 1100 ? 'Post body' : 'Post content',
+    })
     await content.evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
@@ -100,7 +102,7 @@ for (const width of [390, 1440]) {
     await draft.fill('An unfinished reply')
     await page.getByRole('button', { name: 'Focus post' }).click()
     const focused = page.getByRole('dialog', { name: 'Focused post', exact: true })
-    await expect(focused.getByText('Thanks for sharing the details.')).toBeVisible()
+    await expect(focused.getByText(/^Comment 1:/)).toBeVisible()
     await expect(
       focused.getByRole('button', { name: 'React ❤️', exact: true }).first(),
     ).toBeVisible()

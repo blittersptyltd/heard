@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { AppearanceSelector } from './appearance'
 import { PostList } from './post-list'
+import { commentFixtureClient } from './post-focus.fixtures'
 
 const heard = {
   userId: '@reader:local',
@@ -29,7 +30,13 @@ const posts: HeardPost[] = Array.from({ length: 18 }, (_, index) => ({
   publicCounts: { likes: index, comments: 0 },
 }))
 
-function FeedExample({ longPost = false }: { longPost?: boolean }) {
+function FeedExample({
+  longPost = false,
+  commenting = false,
+}: {
+  longPost?: boolean
+  commenting?: boolean
+}) {
   return (
     <main className="home-shell space-y-6 p-4">
       <div className="mx-auto max-w-3xl">
@@ -37,13 +44,14 @@ function FeedExample({ longPost = false }: { longPost?: boolean }) {
       </div>
       <div className="home-feed">
         <PostList
-          heard={heard}
+          heard={commenting ? commentFixtureClient : heard}
           posts={
             longPost
               ? posts.map((post, index) =>
                   index === 0
                     ? {
                         ...post,
+                        ...(commenting ? { eventId: '$reading', roomId: '!reading:local' } : {}),
                         body: `${post.body}\n\n${'A longer story with room to read and discuss.\n\n'.repeat(60)}End of the post.`,
                       }
                     : post,
@@ -53,7 +61,7 @@ function FeedExample({ longPost = false }: { longPost?: boolean }) {
           roomIds={[]}
           presentation="home"
           allowEdit={false}
-          allowEngagement={false}
+          allowEngagement={commenting}
         />
       </div>
     </main>
@@ -71,3 +79,5 @@ export const Feed: Story = {}
 export const Dark: Story = { globals: { theme: 'dark' } }
 export const LongPost: Story = { args: { longPost: true } }
 export const Mobile: Story = { globals: { viewport: { value: 'phone' } } }
+
+export const Discussion: Story = { args: { longPost: true, commenting: true } }

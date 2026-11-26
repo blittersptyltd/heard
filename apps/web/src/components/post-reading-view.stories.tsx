@@ -1,58 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import type { Attachment, HeardClient } from '@heard/core'
+import type { Attachment } from '@heard/core'
 import { PostItem } from './post-list'
-const commentContent = {
-  msgtype: 'm.text',
-  body: 'Thanks for sharing the details.',
-  'm.relates_to': { rel_type: 'm.thread', event_id: '$reading' },
-}
-const commentEvent = {
-  getId: () => '$comment',
-  getSender: () => '@sam:local',
-  getType: () => 'm.room.message',
-  getTs: () => Date.UTC(2026, 10, 26),
-  getOriginalContent: () => commentContent,
-  getContent: () => commentContent,
-  isRedacted: () => false,
-  isDecryptionFailure: () => false,
-  isEncrypted: () => false,
-  replacingEvent: () => null,
-  getRelation: () => commentContent['m.relates_to'],
-}
-const room = {
-  roomId: '!reading:local',
-  name: 'Alex',
-  currentState: { getStateEvents: () => null, maySendRedactionForEvent: () => false },
-  getMember: (id: string) => ({
-    name: id === '@sam:local' ? 'Sam' : 'Alex',
-    getMxcAvatarUrl: () => null,
-  }),
-  getMyMembership: () => 'join',
-  findEventById: () => null,
-  getLiveTimeline: () => ({ getEvents: () => [commentEvent] }),
-  getPendingEvents: () => [],
-  getThread: () => null,
-  hasEncryptionStateEvent: () => false,
-  getMembers: () => [],
-  relations: {
-    getChildEventsForEvent: (id: string, type: string) =>
-      id === '$reading' && type === 'm.thread' ? { getRelations: () => [commentEvent] } : null,
-  },
-}
-const heard = {
-  userId: '@reader:local',
-  matrix: {
-    getRoom: () => room,
-    getRooms: () => [room],
-    getUserId: () => '@reader:local',
-    getProfileInfo: async () => ({}),
-    mxcUrlToHttp: (url: string) => url,
-    getAccessToken: () => '',
-    getIgnoredUsers: () => [],
-    on: () => {},
-    off: () => {},
-  },
-} as unknown as HeardClient
+import { commentFixtureClient as heard } from './post-focus.fixtures'
 const basePost = {
   roomId: '!reading:local',
   eventId: '$reading',
