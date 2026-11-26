@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PhotoViewerDialog } from '@/components/post-images'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
+import { AiAvatarIndicator } from './ai-persona-icon'
 import { AiTag } from '@/components/ai-tag'
 
 export function Avatar({
@@ -19,6 +20,7 @@ export function Avatar({
   src: suppliedSrc,
   userId,
   robotFallback = false,
+  aiIndicator = false,
 }: {
   heard: HeardClient | null
   mxc: string | null
@@ -29,6 +31,8 @@ export function Avatar({
    */
   userId?: string
   robotFallback?: boolean
+  /** Show the AI identity badge over the photo instead of beside the name. */
+  aiIndicator?: boolean
   size?: number
   enlarge?: boolean
   /** A public media URL that does not need an authenticated Matrix request. */
@@ -52,7 +56,7 @@ export function Avatar({
   const url = suppliedSrc ?? mediaUrl
   const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'
-  const avatar = (
+  const picture = (
     <span
       style={{ width: size, height: size }}
       className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
@@ -83,6 +87,12 @@ export function Avatar({
       )}
     </span>
   )
+  const avatar =
+    aiIndicator && userId && isPersonaUserId(userId) ? (
+      <AiAvatarIndicator small={size < 48}>{picture}</AiAvatarIndicator>
+    ) : (
+      picture
+    )
   if (!enlarge || (!effectiveMxc && !suppliedSrc)) return avatar
   return (
     <>

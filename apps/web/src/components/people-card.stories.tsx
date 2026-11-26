@@ -124,3 +124,16 @@ export const Directory: Story = {
   ),
 }
 export const Phone: Story = { ...Directory, globals: { viewport: { value: 'phone' } } }
+
+export const LongAiIdentity: Story = {
+  args: {
+    ...Connected.args,
+    profile: profile(
+      'Tilly Hargreaves',
+      '@ai.tilly_hargreaves:heardme.app',
+      'Bondi Junction socialite and events PR for a Surry Hills venue group.',
+    ),
+    href: '/u/ai.tilly_hargreaves',
+    linkLabel: 'View profile: Tilly Hargreaves',
+  },
+}

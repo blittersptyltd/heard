@@ -2,7 +2,7 @@
 
 import { isPersonaUserId } from '@heard/core'
 import Link from 'next/link'
-import { AiPersonaIcon } from './ai-persona-icon'
+import { AiAvatarIndicator } from './ai-persona-icon'
 
 import { useEffect, useState } from 'react'
 import {
@@ -182,7 +182,7 @@ export function ProfileSummary({
           aria-label={`View profile: ${name}${isPersonaUserId(userId) ? ' · AI' : ''}`}
           className="flex w-fit max-w-full min-h-11 items-start gap-4 rounded-full pr-4 hover:bg-gray-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 hover:[&_[data-testid=profile-name]]:underline"
         >
-          {avatar}
+          {isPersonaUserId(userId) ? <AiAvatarIndicator>{avatar}</AiAvatarIndicator> : avatar}
           <div className="min-w-0 self-center">
             <Heading
               data-testid="profile-name"
@@ -197,9 +197,6 @@ export function ProfileSummary({
                 </Link>
               ) : (
                 <>{name}</>
-              )}
-              {isPersonaUserId(userId) && (
-                <AiPersonaIcon className="ml-2 inline-block align-[-0.125em] text-violet-700 dark:text-violet-300" />
               )}
             </Heading>
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
@@ -209,7 +206,7 @@ export function ProfileSummary({
         </Link>
       ) : (
         <div className="flex items-start gap-4">
-          {avatar}
+          {isPersonaUserId(userId) ? <AiAvatarIndicator>{avatar}</AiAvatarIndicator> : avatar}
           <div className="min-w-0 self-center">
             <Heading
               data-testid="profile-name"
@@ -224,9 +221,6 @@ export function ProfileSummary({
                 </Link>
               ) : (
                 <>{name}</>
-              )}
-              {isPersonaUserId(userId) && (
-                <AiPersonaIcon className="ml-2 inline-block align-[-0.125em] text-violet-700 dark:text-violet-300" />
               )}
             </Heading>
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">

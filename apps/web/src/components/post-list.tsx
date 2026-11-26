@@ -48,6 +48,7 @@ import {
 } from '@heard/core'
 import { requireGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
+import { AiPersonaIcon } from '@/components/ai-persona-icon'
 import {
   AttachmentImage,
   AttachmentReadyContext,
@@ -509,7 +510,9 @@ function PostTile({
                   </span>
                 ) : null}
                 <span>
-                  {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                  {isPersonaUserId(post.author) && (
+                    <AiPersonaIcon className="mr-1 inline-block h-4 w-4 align-middle" />
+                  )}
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                 </span>
@@ -627,7 +630,6 @@ function FeedPost({
             avatarMxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
           />
           <span className="text-xs opacity-60">
-            {isPersonaUserId(post.author) ? 'AI · ' : ''}
             {when(post.ts)}
             {post.editedAt ? ' · Edited' : ''}
           </span>
@@ -996,6 +998,7 @@ export function PostItem({
                   userId={post.author}
                   name={name}
                   size={36}
+                  aiIndicator
                 />
               </Link>
               <span className="min-w-0 flex-1">
@@ -1013,7 +1016,6 @@ export function PostItem({
                   ) : null}
                 </span>
                 <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-                  {isPersonaUserId(post.author) ? 'AI · ' : ''}
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                   {' · '}
@@ -1032,7 +1034,9 @@ export function PostItem({
                 </span>
               ) : null}
               <span>
-                {isPersonaUserId(post.author) ? 'AI · ' : ''}
+                {isPersonaUserId(post.author) && (
+                  <AiPersonaIcon className="mr-1 inline-block h-4 w-4 align-middle text-violet-700 dark:text-violet-300" />
+                )}
                 {when(post.ts)}
                 {' · '}
                 <PostAudienceIcon audience={audience} />
@@ -1368,7 +1372,7 @@ export function PostAuthor({
 }) {
   return (
     <span data-testid="post-author" className="inline-flex min-w-0 max-w-full items-center gap-2">
-      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} />
+      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} aiIndicator />
       <Link href={`/u/${localpart(userId)}`} className="min-w-0 truncate font-medium">
         {name}
       </Link>

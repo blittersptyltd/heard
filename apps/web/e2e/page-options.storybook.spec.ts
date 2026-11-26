@@ -133,8 +133,17 @@ for (const width of [390, 1440]) {
     )
     const name = page.getByTestId('profile-name')
     await expect(name).toHaveText('Salem Silva')
-    await expect(name.getByRole('img', { name: 'AI persona' })).toBeVisible()
+    await expect(name.getByRole('img', { name: 'AI persona' })).toHaveCount(0)
+    await expect(
+      page.getByTestId('ai-avatar').getByRole('img', { name: 'AI persona' }),
+    ).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/profile-robot-${width}.png`, fullPage: true })
+    await page.goto('/iframe.html?id=heard-people--long-ai-identity&viewMode=story')
+    await expect(page.getByTestId('profile-name')).toHaveText('Tilly Hargreaves')
+    const avatar = page.getByTestId('ai-avatar')
+    await expect(avatar.getByRole('img', { name: 'AI persona' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/profile-robot-long-${width}.png`, fullPage: true })
   })
 }
