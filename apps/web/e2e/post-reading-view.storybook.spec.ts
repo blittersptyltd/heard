@@ -70,3 +70,44 @@ test('selecting text does not open the reader', async ({ page }) => {
     })
   await expect(page.getByRole('dialog', { name: 'Reading view', exact: true })).toHaveCount(0)
 })
+
+for (const width of [390, 820, 1180, 1440]) {
+  test(`reading view includes usable media at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-reading-view--with-media&viewMode=story')
+    await page.getByRole('button', { name: 'Open reading view' }).click()
+    const reader = page.getByRole('dialog', { name: 'Reading view', exact: true })
+    await expect(reader.getByTestId('post-images')).toBeVisible()
+    await reader.getByRole('button', { name: 'Enlarge photo 1', exact: true }).click()
+    const photo = page.getByRole('dialog', { name: 'Full-size photo', exact: true })
+    await expect(photo.getByRole('img')).toBeVisible()
+    await photo.getByRole('button', { name: 'Next photo' }).click()
+    await expect(photo.getByTestId('photo-viewer-count')).toHaveText('2 / 2')
+    await page.keyboard.press('Escape')
+    await expect(photo).toHaveCount(0)
+    await expect(reader).toBeVisible()
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden')
+    await reader.getByRole('button', { name: 'Play video', exact: true }).click()
+    await expect(reader.getByLabel('Video player')).toBeVisible()
+    await expect
+      .poll(() => reader.locator('video').evaluate((el) => (el as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(2)
+    const preview = reader.getByTestId('link-preview')
+    await preview.scrollIntoViewIfNeeded()
+    await expect(preview).toContainText('Planning a weekend outdoors')
+    await expect(preview.locator('img')).toBeVisible()
+    await expect(preview).toHaveAttribute('href', 'https://example.com/reference')
+    await expect(preview).toHaveAttribute('target', '_blank')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(reader).toHaveCount(0)
+  })
+}
+
+test('media-only posts can open the reading view', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-post-reading-view--media-only&viewMode=story')
+  await page.getByRole('button', { name: 'Open reading view' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Reading view', exact: true }).getByTestId('post-images'),
+  ).toBeVisible()
+})

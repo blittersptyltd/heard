@@ -1256,9 +1256,7 @@ function PostItem({
               body={post.body}
               preview={post.preview}
             >
-              {() =>
-                post.body ? <PostReadingView heard={heard} post={post} author={name} /> : null
-              }
+              {() => <PostReadingView heard={heard} post={post} author={name} />}
             </PostLinkPreview>
           </>
         )}

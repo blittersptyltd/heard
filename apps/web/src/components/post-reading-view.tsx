@@ -6,8 +6,12 @@ import type { HeardClient, HeardPost } from '@heard/core'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 import { MessageActions, MessagePresentation } from './message-markdown'
 import { PostMarkdown } from './post-markdown'
+import { PostImages } from './post-images'
+import { AttachmentVideo } from './attachment-video'
+import { PostLinkPreview } from './link-preview'
 
-type ReadingPost = Pick<HeardPost, 'body' | 'mentions'>
+type ReadingPost = Pick<HeardPost, 'body' | 'mentions'> &
+  Partial<Pick<HeardPost, 'images' | 'videos' | 'preview'>>
 
 /** Text selection and links keep their normal behaviour; a button also offers keyboard access. */
 export function PostReadingView({
@@ -123,7 +127,7 @@ function ReadingDialog({
         if (event.key === 'Tab') {
           const controls = Array.from(
             event.currentTarget.querySelectorAll<HTMLElement>(
-              'button:not(:disabled), a[href], [tabindex="0"]',
+              'button:not(:disabled), a[href], video[controls], [tabindex="0"]',
             ),
           ).filter((element) => element.getClientRects().length > 0)
           const first = controls[0]
@@ -175,7 +179,27 @@ function ReadingDialog({
             </div>
           </header>
           <div className="post-reader-content" tabIndex={0} role="region" aria-label="Post content">
-            <PostMarkdown heard={heard} text={post.body} mentions={post.mentions} />
+            <div>
+              <div className="focus-images">
+                <PostImages heard={heard} images={post.images ?? []} zoomable />
+                {post.videos?.map((video) => (
+                  <AttachmentVideo
+                    key={video.file?.url ?? video.url}
+                    heard={heard}
+                    attachment={video}
+                  />
+                ))}
+              </div>
+              <PostLinkPreview heard={heard} body={post.body} preview={post.preview}>
+                {() =>
+                  post.body ? (
+                    <div className="mt-4">
+                      <PostMarkdown heard={heard} text={post.body} mentions={post.mentions} />
+                    </div>
+                  ) : null
+                }
+              </PostLinkPreview>
+            </div>
           </div>
         </section>
       </MessagePresentation>

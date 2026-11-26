@@ -1,9 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import type { HeardClient } from '@heard/core'
+import type { Attachment, HeardClient } from '@heard/core'
 import { PostReadingView } from './post-reading-view'
 
 const heard = {
-  matrix: { getRoom: () => null, getProfileInfo: async () => ({}) },
+  matrix: {
+    getRoom: () => null,
+    getProfileInfo: async () => ({}),
+    mxcUrlToHttp: (url: string) => url,
+    getAccessToken: () => '',
+  },
 } as unknown as HeardClient
 const body = `# A quieter place to read
 
@@ -41,3 +46,34 @@ export const PlainText: Story = {
   args: { post: { body: 'A short post can have a quiet reading view too.', mentions: [] } },
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone' } } }
+
+const photo = (colour: string): Attachment => ({
+  url: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="${colour}"/><circle cx="640" cy="180" r="90" fill="#f5dec0"/><path d="M0 600 340 180 900 600" fill="#29434d"/></svg>`)}`,
+  info: { mimetype: 'image/svg+xml', size: 300, w: 900, h: 600 },
+})
+const firstPhoto = photo('#819da5')
+const secondPhoto = photo('#a58e81')
+const video = {
+  url: new URL('../../e2e/fixtures/video-preview.mp4', import.meta.url).href,
+  info: { mimetype: 'video/mp4', size: 1000, w: 160, h: 100, duration: 2000 },
+  thumbnail: firstPhoto,
+}
+export const WithMedia: Story = {
+  args: {
+    post: {
+      body: '## A weekend outdoors\n\nTwo photos, a short video and a useful reference.\n\nhttps://example.com/reference',
+      mentions: [],
+      images: [firstPhoto, secondPhoto],
+      videos: [video],
+      preview: {
+        url: 'https://example.com/reference',
+        title: 'Planning a weekend outdoors',
+        description: 'A saved link preview with its original image.',
+        image: firstPhoto,
+      },
+    },
+  },
+}
+export const MediaOnly: Story = {
+  args: { post: { body: '', mentions: [], images: [firstPhoto] } },
+}
