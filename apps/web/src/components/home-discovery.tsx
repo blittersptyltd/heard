@@ -16,6 +16,8 @@ export function HomeNavigation({
   onSelect,
   mediaOnly,
   onMediaOnlyChange,
+  humanOnly,
+  onHumanOnlyChange,
   browseOpen,
   onBrowse,
   onShuffle,
@@ -24,6 +26,8 @@ export function HomeNavigation({
   onSelect: (view: HomeView) => void
   mediaOnly: boolean
   onMediaOnlyChange: (checked: boolean) => void
+  humanOnly: boolean
+  onHumanOnlyChange: (checked: boolean) => void
   browseOpen: boolean
   onBrowse: () => void
   onShuffle: () => void
@@ -50,6 +54,14 @@ export function HomeNavigation({
             onChange={(e) => onMediaOnlyChange(e.target.checked)}
           />
           Media only
+        </label>
+        <label className="herds-media-only">
+          <input
+            type="checkbox"
+            checked={humanOnly}
+            onChange={(event) => onHumanOnlyChange(event.target.checked)}
+          />
+          Human only
         </label>
         <button
           className="herds-browse-action"

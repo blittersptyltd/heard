@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
 import {
   HERD_FOLLOWS_EVENT_TYPE,
+  isAgentUserId,
   followedHerds,
   joinedHerdFeedItems,
   mergeHerdFeedItems,
@@ -20,6 +21,11 @@ import {
 /** Media means an attached photo or video, not a text post's link preview. */
 export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
   return posts.filter((post) => post.images.length > 0 || (post.videos?.length ?? 0) > 0)
+}
+
+/** Filter by the publishing account, not whether its attachments were AI-generated. */
+export function humanOnlyPosts(posts: HeardPost[]): HeardPost[] {
+  return posts.filter((post) => !isAgentUserId(post.author))
 }
 
 const mxc = z.string().startsWith('mxc://')

@@ -16,7 +16,7 @@ import {
   discoverEntries,
   type DirectoryEntry,
 } from '@/lib/client/group-directory'
-import { mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
+import { humanOnlyPosts, mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import {
@@ -31,10 +31,11 @@ import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
-const filterHref = (filter: HerdFeedFilter, mediaOnly: boolean) => {
+const filterHref = (filter: HerdFeedFilter, mediaOnly: boolean, humanOnly: boolean) => {
   const query = new URLSearchParams()
   if (filter !== 'latest') query.set('filter', filter)
   if (mediaOnly) query.set('media', '1')
+  if (humanOnly) query.set('human', '1')
   return `/herds${query.size ? `?${query}` : ''}`
 }
 
@@ -51,6 +52,7 @@ function HerdsContent() {
   createParams.set('create', '1')
   const newHerdHref = `/herds?${createParams}`
   const mediaOnly = params.get('media') === '1'
+  const humanOnly = params.get('human') === '1'
   const requested = params.get('filter')
   const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'latest'
   const [browseOpen, setBrowseOpen] = useState(false)
@@ -60,7 +62,8 @@ function HerdsContent() {
   const router = useRouter()
   const phone = useMediaQuery(SWIPE_QUERY)
   const { posts, loading, error: feedError } = useHerdFeed(heard, filter, seed, followed)
-  const visiblePosts = mediaOnly ? mediaOnlyPosts(posts) : posts
+  const authors = humanOnly ? humanOnlyPosts(posts) : posts
+  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
   // A new object each time, so searching the same name again refreshes the results.
   const [search, setSearch] = useState({ query: '' })
   const [entries, setEntries] = useState<DirectoryEntry[]>([])
@@ -124,7 +127,7 @@ function HerdsContent() {
     onSwipe: (direction) => {
       const index = HERD_FEED_FILTERS.indexOf(filter)
       const next = HERD_FEED_FILTERS[index + (direction === 'left' ? 1 : -1)]
-      if (next) router.replace(filterHref(next, mediaOnly), { scroll: false })
+      if (next) router.replace(filterHref(next, mediaOnly, humanOnly), { scroll: false })
     },
   })
   const membership = (roomId: string) => heard?.matrix.getRoom(roomId)?.getMyMembership()
@@ -184,8 +187,11 @@ function HerdsContent() {
         pageOptions={herdPageOptions({
           filter,
           mediaOnly,
+          humanOnly,
+          onHumanOnlyChange: (checked) =>
+            router.replace(filterHref(filter, mediaOnly, checked), { scroll: false }),
           onMediaOnlyChange: (checked) =>
-            router.replace(filterHref(filter, checked), { scroll: false }),
+            router.replace(filterHref(filter, checked, humanOnly), { scroll: false }),
           onBrowse: () => setBrowseOpen(true),
           onShuffle: () => setSeed(newSeed()),
         })}
@@ -200,10 +206,16 @@ function HerdsContent() {
           <div data-testid="herds-navigation" {...swipe}>
             <HerdsNavigation
               filter={filter}
-              onSelect={(next) => router.replace(filterHref(next, mediaOnly), { scroll: false })}
+              onSelect={(next) =>
+                router.replace(filterHref(next, mediaOnly, humanOnly), { scroll: false })
+              }
+              humanOnly={humanOnly}
+              onHumanOnlyChange={(checked) =>
+                router.replace(filterHref(filter, mediaOnly, checked), { scroll: false })
+              }
               mediaOnly={mediaOnly}
               onMediaOnlyChange={(checked) =>
-                router.replace(filterHref(filter, checked), { scroll: false })
+                router.replace(filterHref(filter, checked, humanOnly), { scroll: false })
               }
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen((open) => !open)}
@@ -250,7 +262,7 @@ function HerdsContent() {
       {heard ? (
         <div className="home-feed swipe-area" data-testid="herds-feed" {...swipe}>
           <PostList
-            key={`${filter}:${mediaOnly}`}
+            key={`${filter}:${mediaOnly}:${humanOnly}`}
             heard={heard}
             posts={visiblePosts}
             roomIds={joined.map((room) => room.roomId)}
@@ -262,9 +274,13 @@ function HerdsContent() {
                   data-testid="herd-feed-empty"
                   className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
                 >
-                  {mediaOnly
-                    ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
-                    : empty}
+                  {humanOnly
+                    ? mediaOnly
+                      ? 'No photo or video posts from humans in this view. Try turning off a filter.'
+                      : 'No posts from humans in this view. Turn off Human only to see all authors.'
+                    : mediaOnly
+                      ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
+                      : empty}
                 </p>
               ) : null
             }

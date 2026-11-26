@@ -295,6 +295,8 @@ export function HerdsNavigation({
   browseOpen,
   mediaOnly,
   onMediaOnlyChange,
+  humanOnly,
+  onHumanOnlyChange,
   onBrowse,
   onShuffle,
 }: {
@@ -303,6 +305,8 @@ export function HerdsNavigation({
   browseOpen: boolean
   mediaOnly: boolean
   onMediaOnlyChange: (checked: boolean) => void
+  humanOnly: boolean
+  onHumanOnlyChange: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }) {
@@ -333,6 +337,14 @@ export function HerdsNavigation({
             onChange={(event) => onMediaOnlyChange(event.target.checked)}
           />
           Media only
+        </label>
+        <label className="herds-media-only">
+          <input
+            type="checkbox"
+            checked={humanOnly}
+            onChange={(event) => onHumanOnlyChange(event.target.checked)}
+          />
+          Human only
         </label>
         <button
           type="button"
@@ -420,12 +432,16 @@ export function herdPageOptions({
   filter,
   mediaOnly,
   onMediaOnlyChange,
+  humanOnly,
+  onHumanOnlyChange,
   onBrowse,
   onShuffle,
 }: {
   filter: HerdFeedFilter
   mediaOnly: boolean
   onMediaOnlyChange: (checked: boolean) => void
+  humanOnly: boolean
+  onHumanOnlyChange: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }): PageOption[] {
@@ -449,6 +465,26 @@ export function herdPageOptions({
         </svg>
       ),
       onSelect: () => onMediaOnlyChange(!mediaOnly),
+    },
+    {
+      id: 'human-only',
+      label: 'Human only',
+      icon: (
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21v-2a8 8 0 0 1 16 0v2" strokeLinecap="round" />
+        </svg>
+      ),
+      checked: humanOnly,
+      onSelect: () => onHumanOnlyChange(!humanOnly),
     },
     {
       id: 'find-herds',

@@ -90,7 +90,8 @@ describe('ConversationProfilePanel', () => {
 
   it('marks an AI persona', () => {
     const html = render('@ai.kirra_walsh:localhost', 'Kirra Walsh')
-    expect(html).toContain('Kirra Walsh · AI')
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain('Kirra Walsh · AI')
+    expect(html).toContain('aria-label="AI persona"')
     // Only the AI label: no persona chip, and nothing about who manages it without a known mark.
     expect(html).toContain('AI Persona · Social Chat')
     expect(html).not.toMatch(/owned/i)

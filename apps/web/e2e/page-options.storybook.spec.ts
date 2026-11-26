@@ -54,6 +54,9 @@ for (const width of [320, 390, 768, 820]) {
     await expect(trigger).toHaveAccessibleName('Page options, filters active')
     await trigger.click()
     await expect(page.getByRole('menuitemcheckbox', { name: 'Media only' })).toBeChecked()
+    await page.getByRole('menuitemcheckbox', { name: 'Human only' }).click()
+    await trigger.click()
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Human only' })).toBeChecked()
     await page.getByRole('menuitem', { name: 'Find Herds' }).click()
     await expect(page.getByTestId('herds-directory')).toBeVisible()
     await expect(menu).not.toBeVisible()
@@ -61,6 +64,7 @@ for (const width of [320, 390, 768, 820]) {
     await expect(trigger).not.toBeVisible()
     await expect(page.getByTestId('herds-browse')).toBeVisible()
     await expect(page.getByLabel('Media only', { exact: true })).toBeChecked()
+    await expect(page.getByLabel('Human only', { exact: true })).toBeChecked()
   })
 }
 
@@ -72,7 +76,9 @@ test('page options support keyboard navigation, dismissal and dark mode', async 
   const trigger = page.getByRole('button', { name: 'Page options', exact: true })
   await trigger.focus()
   await trigger.press('ArrowDown')
-  await expect(page.getByRole('menuitemcheckbox')).toBeFocused()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Media only' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Human only' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: 'Find Herds' })).toBeFocused()
   await page.keyboard.press('Escape')
@@ -118,3 +124,17 @@ test('shuffle is available only for random feeds and menu stays inside a short v
     }
   }
 })
+
+for (const width of [390, 1440]) {
+  test(`profile AI identity uses the Messages robot at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      `/iframe.html?id=heard-people--connected&viewMode=story&globals=theme:${width === 390 ? 'light' : 'dark'}`,
+    )
+    const name = page.getByTestId('profile-name')
+    await expect(name).toHaveText('Salem Silva')
+    await expect(name.getByRole('img', { name: 'AI persona' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/profile-robot-${width}.png`, fullPage: true })
+  })
+}

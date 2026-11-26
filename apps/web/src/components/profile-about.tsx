@@ -2,6 +2,7 @@
 
 import { isPersonaUserId } from '@heard/core'
 import Link from 'next/link'
+import { AiPersonaIcon } from './ai-persona-icon'
 
 import { useEffect, useState } from 'react'
 import {
@@ -193,13 +194,12 @@ export function ProfileSummary({
                   className="rounded-sm hover:underline focus-visible:underline"
                 >
                   {name}
-                  {isPersonaUserId(userId) ? ' · AI' : ''}
                 </Link>
               ) : (
-                <>
-                  {name}
-                  {isPersonaUserId(userId) ? ' · AI' : ''}
-                </>
+                <>{name}</>
+              )}
+              {isPersonaUserId(userId) && (
+                <AiPersonaIcon className="ml-2 inline-block align-[-0.125em] text-violet-700 dark:text-violet-300" />
               )}
             </Heading>
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
@@ -221,13 +221,12 @@ export function ProfileSummary({
                   className="rounded-sm hover:underline focus-visible:underline"
                 >
                   {name}
-                  {isPersonaUserId(userId) ? ' · AI' : ''}
                 </Link>
               ) : (
-                <>
-                  {name}
-                  {isPersonaUserId(userId) ? ' · AI' : ''}
-                </>
+                <>{name}</>
+              )}
+              {isPersonaUserId(userId) && (
+                <AiPersonaIcon className="ml-2 inline-block align-[-0.125em] text-violet-700 dark:text-violet-300" />
               )}
             </Heading>
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">

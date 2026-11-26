@@ -116,6 +116,7 @@ export const CompactHomeDark: Story = {
 
 function HerdsWorkspace() {
   const [mediaOnly, setMediaOnly] = useState(false)
+  const [humanOnly, setHumanOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(false)
   const [filter, setFilter] = useState<HerdFeedFilter>('latest')
   const [query, setQuery] = useState('')
@@ -155,6 +156,8 @@ function HerdsWorkspace() {
         pageOptions={herdPageOptions({
           filter,
           mediaOnly,
+          humanOnly,
+          onHumanOnlyChange: setHumanOnly,
           onMediaOnlyChange: setMediaOnly,
           onBrowse: () => setBrowseOpen(true),
           onShuffle: () => {},
@@ -175,6 +178,8 @@ function HerdsWorkspace() {
             <HerdsNavigation
               filter={filter}
               onSelect={setFilter}
+              humanOnly={humanOnly}
+              onHumanOnlyChange={setHumanOnly}
               mediaOnly={mediaOnly}
               onMediaOnlyChange={setMediaOnly}
               browseOpen={browseOpen}
@@ -250,6 +255,7 @@ export const HomeDiscoveryFlow: Story = {
     const [shuffles, setShuffles] = useState(0)
     const [view, setView] = useState<HomeView>('main')
     const [mediaOnly, setMediaOnly] = useState(false)
+    const [humanOnly, setHumanOnly] = useState(false)
     const [open, setOpen] = useState(false)
     const client = {
       userId: '@brad:heardme.app',
@@ -276,12 +282,20 @@ export const HomeDiscoveryFlow: Story = {
               checked: mediaOnly,
               onSelect: () => setMediaOnly(!mediaOnly),
             },
+            {
+              id: 'human-only',
+              label: 'Human only',
+              checked: humanOnly,
+              onSelect: () => setHumanOnly(!humanOnly),
+            },
             { id: 'people', label: 'Find people', onSelect: () => setOpen(!open) },
           ]}
           viewNavigation={
             <HomeNavigation
               view={view}
               onSelect={setView}
+              humanOnly={humanOnly}
+              onHumanOnlyChange={setHumanOnly}
               mediaOnly={mediaOnly}
               onMediaOnlyChange={setMediaOnly}
               browseOpen={open}

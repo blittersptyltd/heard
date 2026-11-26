@@ -14,7 +14,7 @@ import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
-import { mediaOnlyPosts } from '@/lib/client/herd-feed'
+import { humanOnlyPosts, mediaOnlyPosts } from '@/lib/client/herd-feed'
 import { FeedSkeleton } from '@/components/feed-loading'
 import {
   HOME_VIEWS,
@@ -39,6 +39,7 @@ export default function HomePage() {
   const { posts } = useFeed(heard)
   const roomsVersion = useRoomsVersion(heard)
   const [mediaOnly, setMediaOnly] = useState(false)
+  const [humanOnly, setHumanOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -80,6 +81,9 @@ export default function HomePage() {
         })
       : []
   }, [heard, posts, view, roomsVersion, seed])
+
+  const authors = humanOnly ? humanOnlyPosts(shown) : shown
+  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
 
   useEffect(() => {
     if (session === null) {
@@ -131,6 +135,12 @@ export default function HomePage() {
             checked: mediaOnly,
             onSelect: () => setMediaOnly(!mediaOnly),
           },
+          {
+            id: 'human-only',
+            label: 'Human only',
+            checked: humanOnly,
+            onSelect: () => setHumanOnly(!humanOnly),
+          },
           { id: 'find-people', label: 'Find people', onSelect: () => setBrowseOpen(!browseOpen) },
         ]}
         viewNavigation={
@@ -140,6 +150,8 @@ export default function HomePage() {
               onSelect={(next) => setView(next)}
               mediaOnly={mediaOnly}
               onMediaOnlyChange={setMediaOnly}
+              humanOnly={humanOnly}
+              onHumanOnlyChange={setHumanOnly}
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen(!browseOpen)}
               onShuffle={() => setSeed(Math.random().toString(36))}
@@ -160,11 +172,7 @@ export default function HomePage() {
       <div className="home-feed swipe-area" data-testid="home-feed" data-view={view} {...swipe}>
         {heard ? (
           <div key={view} className="swipe-view" data-entered={entered ?? undefined}>
-            <PostList
-              heard={heard}
-              posts={mediaOnly ? mediaOnlyPosts(shown) : shown}
-              presentation="home"
-            />
+            <PostList heard={heard} posts={visiblePosts} presentation="home" />
           </div>
         ) : state === 'failed' ? (
           <p role="status" className="p-6">

@@ -1,4 +1,4 @@
-import { mediaOnlyPosts } from '@/lib/client/herd-feed'
+import { humanOnlyPosts, mediaOnlyPosts } from '@/lib/client/herd-feed'
 import type { HeardPost } from '@heard/core'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -83,6 +83,8 @@ describe('Herds navigation separation', () => {
         onShuffle: () => {},
         browseOpen: false,
         mediaOnly: false,
+        humanOnly: false,
+        onHumanOnlyChange: () => {},
         onMediaOnlyChange: () => {},
       }),
     )
@@ -104,6 +106,28 @@ describe('Media only herd posts', () => {
       { eventId: 'link', images: [], preview: { image: 'thumbnail' } },
     ] as HeardPost[]
     expect(mediaOnlyPosts(posts).map((post) => post.eventId)).toEqual(['photo', 'video'])
+    expect(posts).toHaveLength(5)
+  })
+})
+
+describe('Human only posts', () => {
+  it('excludes AI personas and agents, retains human authors and combines with media filtering', () => {
+    const posts = [
+      { eventId: 'human-text', author: '@brad:local', images: [] },
+      { eventId: 'persona', author: '@ai.salem:local', images: [{}] },
+      { eventId: 'human-photo', author: '@charles:local', images: [{}] },
+      { eventId: 'agent', author: '@agent.brad.helper:local', images: [] },
+      { eventId: 'human-video', author: '@ai_fan:local', images: [], videos: [{}] },
+    ] as HeardPost[]
+    expect(humanOnlyPosts(posts).map((post) => post.eventId)).toEqual([
+      'human-text',
+      'human-photo',
+      'human-video',
+    ])
+    expect(mediaOnlyPosts(humanOnlyPosts(posts)).map((post) => post.eventId)).toEqual([
+      'human-photo',
+      'human-video',
+    ])
     expect(posts).toHaveLength(5)
   })
 })

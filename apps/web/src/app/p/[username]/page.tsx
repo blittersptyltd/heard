@@ -1,3 +1,4 @@
+import { AiPersonaIcon } from '@/components/ai-persona-icon'
 import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
 import { loadPublicProfile } from '@/lib/server/public-profile'
@@ -58,7 +59,9 @@ export default async function PublicProfilePage({
         <div className="min-w-0">
           <h1 data-testid="public-name" className="truncate text-2xl font-semibold tracking-tight">
             {profile.displayName}
-            {profile.userId.startsWith('@ai.') ? ' · AI' : ''}
+            {profile.userId.startsWith('@ai.') && (
+              <AiPersonaIcon className="ml-2 inline-block align-[-0.125em] text-violet-700 dark:text-violet-300" />
+            )}
           </h1>
           <p className="truncate text-sm text-gray-500 dark:text-gray-400">
             {handleOf(profile.userId)}
