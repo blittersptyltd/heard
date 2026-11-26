@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
 import { FEED_PREFETCH, scrollRoot } from '@/lib/client/feed-window'
 import { needsOriginalImage } from '@/lib/client/image-resolution'
+import { AttachmentGif } from './attachment-gif'
 
 const cache = new Map<string, string>()
 /** Feed cards coordinate their first photo; other consumers simply display decoded images. */
@@ -33,6 +34,7 @@ export function AttachmentImage({
   fit = 'cover',
   fullResolution = false,
   backdrop = false,
+  gifControls = false,
 }: {
   heard: HeardClient
   attachment: Attachment
@@ -42,6 +44,8 @@ export function AttachmentImage({
   fit?: 'cover' | 'contain'
   fullResolution?: boolean
   backdrop?: boolean
+  /** Explicit playback in feeds/viewers; consumers inside links/buttons remain non-interactive. */
+  gifControls?: boolean
 }) {
   const onReady = useContext(AttachmentReadyContext)
   const [failed, setFailed] = useState<Record<string, boolean>>({})
@@ -160,6 +164,21 @@ export function AttachmentImage({
         className={`bg-gray-100 dark:bg-gray-800 ${
           fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'
         } ${className}`}
+      />
+    )
+  }
+  if (gifControls && attachment.info.mimetype === 'image/gif') {
+    return (
+      <AttachmentGif
+        key={src}
+        src={src}
+        alt={alt}
+        width={source.info.w}
+        height={source.info.h}
+        fit={fit}
+        className={className}
+        backdrop={backdrop}
+        onElement={setDisplay}
       />
     )
   }

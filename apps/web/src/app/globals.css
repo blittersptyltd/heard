@@ -137,6 +137,11 @@ body {
   position: absolute;
   inset: 0;
 }
+.tile-photo [data-testid='attachment-gif'] {
+  height: 100%;
+  /* Keep playback controls above the tile's separate open-post hit area. */
+  isolation: auto;
+}
 .tile-photo img,
 .tile-photo [data-testid='attachment-loading'] {
   width: 100%;

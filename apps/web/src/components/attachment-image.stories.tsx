@@ -3,10 +3,18 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { uploadAttachment, type Attachment, type HeardClient } from '@heard/core'
 import { prepareImage } from '@/lib/client/images'
 import { AttachmentImage, AttachmentReadyContext, attachmentPreviewKey } from './attachment-image'
+import { PostImages } from './post-images'
+import { PostList } from './post-list'
 
 type Mode = 'legacy' | 'encrypted' | 'new' | 'failure' | 'gif' | 'encrypted-gif' | 'legacy-gif'
 const animatedFixture = new URL('../../e2e/fixtures/animated.gif', import.meta.url).href
-function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
+function ImageStory({
+  mode = 'legacy',
+  view = 'image',
+}: {
+  mode?: Mode
+  view?: 'image' | 'post' | 'feed'
+}) {
   const [media, setMedia] = useState<{ heard: HeardClient; attachment: Attachment } | null>(null)
   const [width, setWidth] = useState(150)
   const [ready, setReady] = useState(false)
@@ -15,6 +23,8 @@ function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
     const urls: string[] = []
     let cancelled = false
     const matrix = {
+      getRoom: () => null,
+      getProfileInfo: async () => ({ displayname: 'GIF creator' }),
       mxcUrlToHttp: (url: string) => url,
       getAccessToken: () => '',
       getMediaConfig: async () => ({ 'm.upload.size': 24 * 1024 * 1024 }),
@@ -103,6 +113,34 @@ function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
       urls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [mode])
+  if (view === 'feed')
+    return (
+      <main className="home-shell">
+        <header className="p-4">heard</header>
+        <div className="home-feed">
+          {media && (
+            <PostList
+              heard={media.heard}
+              presentation="home"
+              roomIds={[]}
+              posts={[
+                {
+                  eventId: '$gif',
+                  roomId: '!fixture:local',
+                  author: '@creator:local',
+                  authorName: 'GIF creator',
+                  ts: 1_793_051_898_066,
+                  wasEncrypted: false,
+                  body: 'An animation to play when you want.',
+                  images: [media.attachment],
+                  mentions: [],
+                },
+              ]}
+            />
+          )}
+        </div>
+      </main>
+    )
   return (
     <main className="p-4">
       <div className="mb-4 flex flex-wrap gap-3">
@@ -122,7 +160,11 @@ function ImageStory({ mode = 'legacy' }: { mode?: Mode }) {
               if (key === attachmentPreviewKey(media.attachment)) setReady(true)
             }}
           >
-            <AttachmentImage {...media} alt="Fine detail test image" />
+            {view === 'post' ? (
+              <PostImages heard={media.heard} images={[media.attachment]} zoomable />
+            ) : (
+              <AttachmentImage {...media} alt="Fine detail test image" gifControls />
+            )}
           </AttachmentReadyContext.Provider>
         )}
       </div>
@@ -141,3 +183,5 @@ export const FailedOriginal: Story = { args: { mode: 'failure' } }
 export const AnimatedGif: Story = { args: { mode: 'gif' } }
 export const EncryptedGif: Story = { args: { mode: 'encrypted-gif' } }
 export const LegacyGif: Story = { args: { mode: 'legacy-gif' } }
+export const GifPost: Story = { args: { mode: 'gif', view: 'post' } }
+export const GifFeed: Story = { args: { mode: 'gif', view: 'feed' } }

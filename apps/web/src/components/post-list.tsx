@@ -507,7 +507,7 @@ function PostTile({
               />
               {photo ? (
                 <div className="tile-photo" data-testid="post-images">
-                  <AttachmentImage heard={heard} attachment={photo} />
+                  <AttachmentImage heard={heard} attachment={photo} gifControls />
                 </div>
               ) : null}
               <span className="tile-meta">

@@ -51,10 +51,35 @@ export function PostImages({
               heard={heard}
               attachment={image}
               backdrop
+              gifControls
               alt={several ? `Photo ${i + 1} of ${images.length}` : ''}
               fit={several ? 'contain' : 'cover'}
             />
           )
+          if (zoomable && image.info.mimetype === 'image/gif') {
+            return (
+              <div key={image.file?.url ?? image.url ?? i} className="relative h-full">
+                {photo}
+                <button
+                  type="button"
+                  aria-label={`Enlarge photo ${i + 1}`}
+                  onClick={() => setZoomed(i)}
+                  className="absolute top-2 right-2 z-20 flex size-11 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    aria-hidden="true"
+                    className="size-5"
+                  >
+                    <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+                  </svg>
+                </button>
+              </div>
+            )
+          }
           return zoomable ? (
             <button
               key={image.file?.url ?? image.url ?? i}
@@ -132,6 +157,7 @@ export function PhotoGalleryViewer({
         heard={heard}
         attachment={image}
         fullResolution
+        gifControls
         alt={label}
         fit="contain"
       />
@@ -154,6 +180,7 @@ export function PhotoViewer({
         heard={heard}
         attachment={image}
         fullResolution
+        gifControls
         alt="Full-size photo"
         fit="contain"
       />
