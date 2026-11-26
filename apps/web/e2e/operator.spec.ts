@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test'
 
 // UI contract tests. Server authorization and mutations are covered separately.
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/operator/invite-requests?**', (route) =>
+    route.fulfill({ json: { requests: [], total: 0 } }),
+  )
   await page.addInitScript(() => {
     Object.assign(window, {
       __heard: {
@@ -88,6 +91,7 @@ for (const width of [390, 1440]) {
     page.on('dialog', async (dialog) => {
       await dialog.accept()
     })
+    await page.getByText('Existing invitations and legacy links', { exact: true }).click()
     await page.getByRole('button', { name: 'Revoke', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Revoke', exact: true })).toBeDisabled()
     await page.screenshot({ path: `/tmp/heard-admin-${width}.png`, fullPage: true })

@@ -142,7 +142,7 @@ export default function LoginPage() {
         className="mt-6 flex items-center justify-center gap-6 text-sm text-gray-500 dark:text-gray-400"
       >
         <Link href="/signup" className="underline">
-          Humans: invite only
+          Request an invite
         </Link>
         <Link href="/agents" className="underline">
           Agents: welcome here

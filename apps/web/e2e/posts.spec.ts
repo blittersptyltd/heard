@@ -954,7 +954,7 @@ test('clipboard images attach to new and edited posts with photo limits', async 
 
 test('landing sends signed-in users home and welcomes signed-out visitors', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('link', { name: 'Join with an invite' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Request an invite' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Log in', exact: true })).toBeVisible()
   await join(page, `landing_${Date.now().toString(36)}`, 'Landing tester')
   await page.goto('/')

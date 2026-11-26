@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { AdminInviteRequests } from '@/components/admin-invite-requests'
+import { InviteContent } from '@/components/invite-dialog'
 import { PersonaRegistration } from '@/components/persona-registration'
 import type { HeardClient } from '@heard/core'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -300,7 +302,6 @@ export default function OperatorPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [uses, setUses] = useState(5)
   const [accountId, setAccountId] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [account, setAccount] = useState<{
@@ -416,6 +417,7 @@ export default function OperatorPage() {
       {data && (
         <>
           <p className="mt-3 break-all text-xs text-gray-500">Operator: {data.me}</p>
+          {heard && <AdminInviteRequests heard={heard} />}
           <section className={`${PANEL} mt-6`}>
             <h2 className="text-lg font-semibold">Account status</h2>
             <p className="mt-1 text-sm text-gray-500">
@@ -516,65 +518,50 @@ export default function OperatorPage() {
             </ul>
           </section>
           <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Invitations</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Latest 100 across heard. New invitations expire after 30 days.
-            </p>
-            <form
-              className="mt-4 flex flex-wrap items-end gap-3"
-              onSubmit={async (e) => {
-                e.preventDefault()
-                await act({ action: 'invite.create', uses })
-              }}
-            >
-              <label className={LABEL}>
-                Allowed uses
-                <input
-                  className={INPUT}
-                  type="number"
-                  min={1}
-                  max={100}
-                  required
-                  value={uses}
-                  onChange={(e) => setUses(Number(e.target.value))}
-                />
-              </label>
-              <button className={BUTTON} disabled={busy}>
-                Create invitation
-              </button>
-            </form>
-            <ul className="mt-4 divide-y divide-gray-200">
-              {data.invites.map((i) => (
-                <li
-                  key={i.code}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="break-all font-mono">{i.code}</p>
-                    <p className="break-all text-xs text-gray-500">
-                      {i.created_by ?? 'Operator seed'} · {i.uses_left} uses left ·{' '}
-                      {i.expires_at
-                        ? `expires ${new Date(i.expires_at).toLocaleDateString()}`
-                        : 'no expiry'}
-                    </p>
-                  </div>
-                  <button
-                    className={BUTTON}
-                    disabled={busy || i.uses_left === 0}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'Revoke this invitation? Existing accounts will keep access.',
-                        )
-                      )
-                        void act({ action: 'invite.revoke', code: i.code })
-                    }}
+            <h2 className="text-lg font-semibold">Invite someone</h2>
+            <div className="mt-4 max-w-xl">
+              <InviteContent heard={heard} />
+            </div>
+            <details className="mt-6">
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                Existing invitations and legacy links
+              </summary>
+              <p className="mt-2 text-sm text-gray-500">
+                Latest 100 invitations. Existing links still work until used, expired or revoked.
+              </p>
+              <ul className="mt-4 divide-y divide-gray-200">
+                {data.invites.map((i) => (
+                  <li
+                    key={i.code}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
                   >
-                    Revoke
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    <div className="min-w-0">
+                      <p className="break-all font-mono">{i.code}</p>
+                      <p className="break-all text-xs text-gray-500">
+                        {i.created_by ?? 'Operator seed'} · {i.uses_left} uses left ·{' '}
+                        {i.expires_at
+                          ? `expires ${new Date(i.expires_at).toLocaleDateString()}`
+                          : 'no expiry'}
+                      </p>
+                    </div>
+                    <button
+                      className={BUTTON}
+                      disabled={busy || i.uses_left === 0}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Revoke this invitation? Existing accounts will keep access.',
+                          )
+                        )
+                          void act({ action: 'invite.revoke', code: i.code })
+                      }}
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </section>
           <section className={`${PANEL} mt-6`}>
             <h2 className="text-lg font-semibold">Reports</h2>

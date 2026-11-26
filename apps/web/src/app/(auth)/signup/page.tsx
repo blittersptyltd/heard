@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { InviteRequestForm } from '@/components/invite-request-form'
 import { Suspense, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { SIGNUP_SCHEMA } from '@/lib/signup-schema'
@@ -22,10 +23,8 @@ const ERRORS: Record<string, string> = {
 function SignupForm() {
   // An invite link carries the code; the person only chooses a name and password.
   const params = useSearchParams()
-  const [inviteCode, setInviteCode] = useState(
-    () => (params.get('invite') ?? params.get('code'))?.trim() ?? '',
-  )
-  const hasInviteLink = Boolean(params.get('invite') || params.get('code'))
+  const inviteCode = (params.get('invite') ?? params.get('code'))?.trim() ?? ''
+  const hasInviteLink = Boolean(inviteCode)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -74,43 +73,43 @@ function SignupForm() {
 
   return (
     <AuthShell
-      title="Join heard"
+      title={hasInviteLink ? 'Join heard' : 'Request an invite'}
       intro={
         hasInviteLink
           ? 'You’re invited. Choose a username and password to join.'
-          : 'Open the invitation email from someone on Heard to join.'
+          : 'Heard is growing by invitation. Tell us why you’d like to join.'
       }
     >
-      <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
-        {!hasInviteLink && (
+      {hasInviteLink ? (
+        <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
           <Field
-            label="Existing invite code"
-            id="inviteCode"
-            value={inviteCode}
-            onChange={setInviteCode}
-            autoComplete="off"
+            label="Username"
+            id="username"
+            value={username}
+            onChange={setUsername}
+            autoComplete="username"
+            hint="3 to 32 letters, numbers or underscores. This is permanent."
           />
-        )}
-        <Field
-          label="Username"
-          id="username"
-          value={username}
-          onChange={setUsername}
-          autoComplete="username"
-          hint="3 to 32 letters, numbers or underscores. This is permanent."
-        />
-        <Field
-          label="Password"
-          id="password"
-          type="password"
-          value={password}
-          onChange={setPassword}
-          autoComplete="new-password"
-          hint="At least 10 characters."
-        />
-        <FormError message={error} />
-        <PrimaryButton disabled={busy !== null}>{busy ?? 'Create account'}</PrimaryButton>
-      </form>
+          <Field
+            label="Password"
+            id="password"
+            type="password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+            hint="At least 10 characters."
+          />
+          <FormError message={error} />
+          <PrimaryButton disabled={busy !== null}>{busy ?? 'Create account'}</PrimaryButton>
+          {error === ERRORS.invalid_invite && (
+            <Link href="/signup" className="inline-flex min-h-11 items-center underline">
+              Request a new invitation
+            </Link>
+          )}
+        </form>
+      ) : (
+        <InviteRequestForm />
+      )}
       <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
         Already here?{' '}
         <Link href="/login" className="underline">

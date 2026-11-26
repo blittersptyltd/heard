@@ -23,7 +23,7 @@ export default function Landing() {
           href="/signup"
           className="heard-glass-action inline-flex h-12 w-full items-center justify-center text-base font-medium"
         >
-          Join with an invite
+          Request an invite
         </Link>
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Already have an account?{' '}

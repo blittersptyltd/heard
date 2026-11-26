@@ -46,7 +46,7 @@ beforeEach(() => {
   fixture.rows.mockResolvedValue({ data: [], error: null })
   fixture.provider.mockResolvedValue({
     enabled: true,
-    sender: 'hello@heard.example',
+    sender: 'hello@heardme.app',
     encrypted_key: 'fixture',
   })
   fixture.fetch.mockResolvedValue(
@@ -71,6 +71,10 @@ describe('email invitation route', () => {
     expect(url).toBe('https://api.resend.com/emails')
     const payload = JSON.parse(options.body)
     expect(payload.to).toEqual(['friend@example.com'])
+    expect(payload.from).toBe('Heard <hello@heardme.app>')
+    expect(payload.reply_to).toBe('support@heardme.app')
+    expect(payload.html).toContain('https://heardme.app/icon-192.png')
+    expect(payload.html).toContain('Join Heard')
     expect(payload.text).toContain('https://heard.example/signup?invite=')
     expect(payload.text).not.toContain('untrusted.example')
     const token = fixture.insert.mock.calls[0]![0].code
@@ -93,6 +97,11 @@ describe('email invitation route', () => {
       expect(result.status).toBe(503)
       expect(await result.json()).toEqual({ error: 'email_unavailable' })
     }
+  })
+  it('rejects senders outside the Heard domain', async () => {
+    fixture.provider.mockResolvedValue({ enabled: true, sender: 'hello@other.example' })
+    expect((await POST(request())).status).toBe(503)
+    expect(fixture.fetch).not.toHaveBeenCalled()
   })
   it('does not try delivery when the provider is disabled', async () => {
     fixture.provider.mockResolvedValue({ enabled: false })

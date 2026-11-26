@@ -3,8 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 /** Needs the local homeserver and Supabase stack running with the dev invite seeded. */
 
 async function joinWithInvite(page: Page, username: string, password: string): Promise<string> {
-  await page.goto('/signup')
-  await page.getByLabel('Invite code').fill('heard-dev-invite')
+  await page.goto('/signup?invite=heard-dev-invite')
   await page.getByLabel('Username').fill(username)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
@@ -34,8 +33,7 @@ test('a person can join with an invite code, sees the recovery key once, and lan
 })
 
 test('a bad invite code is refused', async ({ page }) => {
-  await page.goto('/signup')
-  await page.getByLabel('Invite code').fill('nope-nope')
+  await page.goto('/signup?invite=nope-nope')
   await page.getByLabel('Username').fill(`e2e_bad_${Date.now().toString(36)}`)
   await page.getByLabel('Password').fill('a long enough password')
   await page.getByRole('button', { name: 'Create account' }).click()
