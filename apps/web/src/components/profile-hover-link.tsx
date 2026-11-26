@@ -13,14 +13,16 @@ export function ProfileHoverLink({
   userId,
   children,
   className = '',
+  fallbackName,
 }: {
   heard: HeardClient
   userId: string
   children?: ReactNode
   className?: string
+  fallbackName?: string
 }) {
   const [profile, setProfile] = useState({
-    name: localpart(userId),
+    name: fallbackName || localpart(userId),
     avatarUrl: null as string | null,
     bio: undefined as string | undefined,
   })
@@ -31,7 +33,10 @@ export function ProfileHoverLink({
         if (active)
           setProfile((current) => ({
             ...current,
-            name: value.displayname?.trim() || localpart(userId),
+            name:
+              value.displayname?.trim() && value.displayname.trim() !== userId
+                ? value.displayname.trim()
+                : fallbackName || localpart(userId),
             avatarUrl: value.avatar_url ?? null,
           }))
       })
@@ -39,7 +44,7 @@ export function ProfileHoverLink({
     return () => {
       active = false
     }
-  }, [heard, userId])
+  }, [heard, userId, fallbackName])
 
   function loadBio(): void {
     if (profile.bio !== undefined) return
@@ -54,7 +59,7 @@ export function ProfileHoverLink({
   }
 
   return (
-    <span className="group/profile-link relative inline-block">
+    <span className="group/profile-link relative inline-block min-w-0 max-w-full">
       <Link
         href={`/u/${localpart(userId)}`}
         className={className}

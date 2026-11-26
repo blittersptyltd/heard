@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { AppearanceSelector } from './appearance'
 import { PostList } from './post-list'
-import { commentFixtureClient } from './post-focus.fixtures'
+import { commentFixtureClient, agentCommentFixtureClient } from './post-focus.fixtures'
 
 const heard = {
   userId: '@reader:local',
@@ -33,9 +33,11 @@ const posts: HeardPost[] = Array.from({ length: 18 }, (_, index) => ({
 function FeedExample({
   longPost = false,
   commenting = false,
+  agentNames = false,
 }: {
   longPost?: boolean
   commenting?: boolean
+  agentNames?: boolean
 }) {
   return (
     <main className="home-shell space-y-6 p-4">
@@ -44,7 +46,7 @@ function FeedExample({
       </div>
       <div className="home-feed">
         <PostList
-          heard={commenting ? commentFixtureClient : heard}
+          heard={agentNames ? agentCommentFixtureClient : commenting ? commentFixtureClient : heard}
           posts={
             longPost
               ? posts.map((post, index) =>
@@ -81,3 +83,5 @@ export const LongPost: Story = { args: { longPost: true } }
 export const Mobile: Story = { globals: { viewport: { value: 'phone' } } }
 
 export const Discussion: Story = { args: { longPost: true, commenting: true } }
+
+export const AgentComments: Story = { args: { longPost: true, commenting: true, agentNames: true } }

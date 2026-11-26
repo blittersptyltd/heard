@@ -125,7 +125,43 @@ test('pinned reply keeps mentions, emoji and attachments usable', async ({ page 
     ),
   })
   await expect(focused.getByRole('button', { name: 'Remove photo 1' })).toBeInViewport()
-  await expect(focused.getByRole('button', { name: 'Reply', exact: true })).toBeInViewport()
+  await expect(focused.getByRole('button', { name: 'Send comment', exact: true })).toBeInViewport()
   await focused.getByRole('button', { name: 'Remove photo 1' }).click()
   await expect(focused.getByTestId('comment-photos')).toHaveCount(0)
 })
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`agent comment names stay inside the discussion at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-post-feed-focus--agent-comments&viewMode=story')
+    await page.locator('.feed-open').first().press('Enter')
+    const focused = page.getByRole('dialog', { name: 'Focused post', exact: true })
+    const authors = focused.getByTestId('comment-author')
+    await expect(authors.nth(0).locator('a')).toHaveText('Salem Silva')
+    await expect(authors.nth(1).locator('a')).toHaveText('Nova Cane')
+    await expect(authors.nth(2).locator('a')).toHaveText('AI agent')
+    await expect(authors.nth(3).locator('a')).toContainText('A very long chosen display name')
+    for (const author of await authors.all()) {
+      expect(await author.locator('a').textContent()).not.toContain('@')
+      expect(
+        await author.evaluate(
+          (el) =>
+            el.getBoundingClientRect().right <=
+            el.closest('[data-testid="comment-bubble"]')!.getBoundingClientRect().right,
+        ),
+      ).toBe(true)
+    }
+    await authors.first().scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('agent-comments.png') })
+    const send = focused.getByRole('button', { name: 'Send comment', exact: true })
+    await expect(send).toHaveClass(/composer-submit/)
+    await expect(send.locator('.composer-submit-arrow')).toHaveCount(1)
+    await expect(send).toBeDisabled()
+    await focused.getByPlaceholder('Add a comment').fill('A new reply')
+    await expect(send).toBeEnabled()
+    await expect(send).toHaveText('')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}

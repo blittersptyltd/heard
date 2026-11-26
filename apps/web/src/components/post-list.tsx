@@ -1,6 +1,7 @@
 'use client'
 
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
+import { ComposerSubmitButton } from './composer-submit-button'
 import { PostMarkdown } from './post-markdown'
 import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
@@ -37,6 +38,8 @@ import {
   comments,
   heardGroupState,
   localpart,
+  memberDisplayName,
+  isAgentUserId,
   reactions,
   toggleReaction,
   type HeardClient,
@@ -1320,13 +1323,12 @@ export function PostItem({
                       disabled={busy === 'comment' || photos.length >= MAX_COMMENT_PHOTOS}
                       onPick={addPhotos}
                     />
-                    <button
-                      type="submit"
-                      disabled={busy === 'comment' || (!text.trim() && !photos.length)}
-                      className="heard-glass-action h-11 px-4 text-base disabled:opacity-60"
-                    >
-                      Reply
-                    </button>
+                    <ComposerSubmitButton
+                      label="Send comment"
+                      busyLabel="Sending comment…"
+                      busy={busy === 'comment'}
+                      disabled={!text.trim() && !photos.length}
+                    />
                   </form>
                 ) : (
                   <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -1376,19 +1378,28 @@ export function CommentAuthor({
 }: {
   heard: HeardClient
   userId: string
-  name: string
+  name: string | null
   avatarMxc: string | null
 }) {
+  const fallbackName =
+    name ||
+    (isPersonaUserId(userId)
+      ? 'AI persona'
+      : isAgentUserId(userId)
+        ? 'AI agent'
+        : localpart(userId))
   return (
-    <span data-testid="comment-author" className="inline-flex min-w-0 items-center gap-2">
-      <Avatar heard={heard} mxc={avatarMxc} name={name} size={24} />
+    <span
+      data-testid="comment-author"
+      className="inline-flex min-w-0 max-w-full items-center gap-2"
+    >
+      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={fallbackName} size={24} />
       <ProfileHoverLink
         heard={heard}
         userId={userId}
-        className="min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
-      >
-        {name}
-      </ProfileHoverLink>
+        fallbackName={fallbackName}
+        className="block min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
+      />
     </span>
   )
 }
@@ -1405,7 +1416,8 @@ function CommentItem({
   const room = heard.matrix.getRoom(comment.roomId)
   const [busy, setBusy] = useState<string | null>(null)
   const tallies = room ? reactions(room, comment.eventId, heard.userId) : []
-  // Name and avatar come from room member state, so no profile request per comment.
+  // Prefer the chosen name, without Matrix’s ID suffix for duplicate display names.
+  // Missing names and avatars share the profile cache across comments.
   const member = room?.getMember(comment.sender)
 
   async function onReact(key: string): Promise<void> {
@@ -1425,7 +1437,7 @@ function CommentItem({
         <CommentAuthor
           heard={heard}
           userId={comment.sender}
-          name={member?.name ?? localpart(comment.sender)}
+          name={member ? memberDisplayName(member) : null}
           avatarMxc={member?.getMxcAvatarUrl() ?? null}
         />
       }
@@ -1441,7 +1453,7 @@ function CommentItem({
             <AttachmentImage
               heard={heard}
               attachment={comment.image}
-              alt={`Photo from ${member?.name ?? localpart(comment.sender)}`}
+              alt={`Photo from ${(member && memberDisplayName(member)) || 'a commenter'}`}
             />
           </div>
         ) : comment.preview ? (
@@ -1493,7 +1505,7 @@ function CommentItem({
   )
 }
 
-/** Photos waiting to go out with a comment, each removable before Reply. */
+/** Photos waiting to go out with a comment, each removable before sending. */
 export function CommentPhotoTray({
   previews,
   names,

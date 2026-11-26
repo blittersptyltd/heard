@@ -107,7 +107,7 @@ for (const width of [390, 1440]) {
       focused.getByRole('button', { name: 'React ❤️', exact: true }).first(),
     ).toBeVisible()
     await expect(focused.getByPlaceholder('Add a comment')).toHaveValue('An unfinished reply')
-    await expect(focused.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled()
+    await expect(focused.getByRole('button', { name: 'Send comment', exact: true })).toBeEnabled()
     await focused.getByPlaceholder('Add a comment').fill('Continue the same reply in focus')
     await page.screenshot({ path: test.info().outputPath('focused-post.png') })
     await page.keyboard.press('Escape')

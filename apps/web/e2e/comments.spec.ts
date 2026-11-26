@@ -77,7 +77,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(post.getByTestId('emoji-picker')).toHaveCount(0)
   await expect(post.getByLabel('Add a comment')).toHaveValue(reply)
   await expect(post.getByLabel('Add a comment')).toBeFocused()
-  await post.getByRole('button', { name: 'Reply' }).click()
+  await post.getByRole('button', { name: 'Send comment' }).click()
   await expect(post.getByTestId('comments')).toContainText(reply, { timeout: 30_000 })
   await expect(post.getByTestId('comments-toggle')).toHaveText('1 comment')
 
@@ -314,7 +314,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await expect(originalPost.getByRole('listbox')).toHaveCount(0)
   // Removing the chosen tag must not leave a hidden mention behind.
   await mentionInput.fill('No tag here')
-  await originalPost.getByRole('button', { name: 'Reply', exact: true }).click()
+  await originalPost.getByRole('button', { name: 'Send comment', exact: true }).click()
   await expect(originalPost.getByTestId('comments')).toContainText('No tag here')
   expect(
     await hal.evaluate(() => {
@@ -335,7 +335,7 @@ test('comments and reactions on a post, with activity for the owner', async ({ b
   await mentionInput.press('ArrowDown')
   await mentionInput.press('Enter')
   await expect(mentionInput).toHaveValue(`Joining us @ivy_${stamp} `)
-  await originalPost.getByRole('button', { name: 'Reply', exact: true }).click()
+  await originalPost.getByRole('button', { name: 'Send comment', exact: true }).click()
   const taggedComment = originalPost.getByTestId('comment').filter({ hasText: 'Joining us' })
   await expect(taggedComment.getByRole('link', { name: 'Ivy', exact: true })).toHaveAttribute(
     'href',

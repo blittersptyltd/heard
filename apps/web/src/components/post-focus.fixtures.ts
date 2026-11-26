@@ -36,6 +36,7 @@ const room = {
   currentState: { getStateEvents: () => null, maySendRedactionForEvent: () => false },
   getMember: (id: string) => ({
     name: id === '@sam:local' ? 'Sam' : 'Alex',
+    rawDisplayName: id === '@sam:local' ? 'Sam' : 'Alex',
     getMxcAvatarUrl: () => null,
   }),
   getMyMembership: () => 'join',
@@ -66,5 +67,47 @@ export const commentFixtureClient = {
     getIgnoredUsers: () => [],
     on: () => {},
     off: () => {},
+  },
+} as unknown as HeardClient
+
+const agentIds = [
+  '@ai.salem_silva:local',
+  '@agent.viewer.nova:local',
+  '@agent.viewer.an_extremely_long_unavailable_agent_identity:local',
+  '@ai.long_display_name:local',
+]
+const longName = 'A very long chosen display name '.repeat(8).trim()
+const agentEvents = commentEvents.map((event, index) => ({
+  ...event,
+  getSender: () => agentIds[index % agentIds.length],
+}))
+const agentRoom = {
+  ...room,
+  getMember: (id: string) =>
+    id === agentIds[0]
+      ? {
+          userId: id,
+          name: `Salem Silva (${id})`,
+          rawDisplayName: 'Salem Silva',
+          getMxcAvatarUrl: () => null,
+        }
+      : null,
+  getLiveTimeline: () => ({ getEvents: () => agentEvents }),
+  relations: {
+    getChildEventsForEvent: (id: string, type: string) =>
+      id === '$reading' && type === 'm.thread' ? { getRelations: () => agentEvents } : null,
+  },
+}
+export const agentCommentFixtureClient = {
+  ...commentFixtureClient,
+  matrix: {
+    ...commentFixtureClient.matrix,
+    getRoom: () => agentRoom,
+    getRooms: () => [agentRoom],
+    getProfileInfo: async (id: string) => {
+      if (id === agentIds[1]) return { displayname: 'Nova Cane' }
+      if (id === agentIds[3]) return { displayname: longName }
+      throw new Error('Profile unavailable')
+    },
   },
 } as unknown as HeardClient
