@@ -725,6 +725,14 @@ body {
   outline: 3px solid #6366f1;
   outline-offset: 3px;
 }
+/* Returning from a touch-opened post must not leave a keyboard ring around the card. */
+@media (max-width: 1023px) {
+  .feed-card-reveal[data-pointer-focus] .feed-post:has(.feed-open:focus-visible),
+  .feed-card-reveal[data-pointer-focus] .post-tile > button:focus-visible {
+    outline: none;
+  }
+}
+
 .feed-post .mobile-post-media img {
   cursor: pointer;
 }
@@ -1071,11 +1079,12 @@ body {
   z-index: 2;
   top: calc(0.75rem + env(safe-area-inset-top));
   right: calc(0.75rem + env(safe-area-inset-right));
-  min-height: 44px;
-  padding: 0.5rem 1rem;
-  border: 1px solid #ffffff80;
-  border-radius: 9999px;
-  background: #222;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: white;
 }
 
 .photo-viewer-image {
@@ -2477,6 +2486,7 @@ body {
     margin-left: 0;
   }
   .app-view-navigation .view-position {
+    width: 100%;
     flex-direction: column;
     flex-wrap: nowrap;
     gap: 0.25rem;

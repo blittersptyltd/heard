@@ -1,5 +1,7 @@
 'use client'
 
+import { CloseIconButton } from './close-icon-button'
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, HeardClient } from '@heard/core'
@@ -217,15 +219,13 @@ export function PhotoViewerDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <button
-        type="button"
+      <CloseIconButton
         autoFocus
         aria-label="Close photo"
+        title="Close photo"
         onClick={onClose}
         className="photo-viewer-close"
-      >
-        <span aria-hidden="true">✕</span> Close
-      </button>
+      />
       {navigation && (
         <>
           <span data-testid="photo-viewer-count" className="photo-viewer-count" aria-live="polite">

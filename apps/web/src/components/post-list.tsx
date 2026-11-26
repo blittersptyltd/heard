@@ -466,6 +466,12 @@ function PostTile({
         inert={!revealed}
         aria-hidden={!revealed || undefined}
         className="min-w-0 feed-card-reveal"
+        onPointerDownCapture={(event) => {
+          if (mobile) event.currentTarget.dataset.pointerFocus = ''
+        }}
+        onKeyDownCapture={(event) => {
+          delete event.currentTarget.dataset.pointerFocus
+        }}
       >
         <div className="masonry-content">
           {home ? (
