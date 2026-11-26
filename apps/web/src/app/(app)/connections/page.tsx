@@ -12,6 +12,7 @@ import {
   retryConnectionSync,
 } from '@heard/core'
 import { useHeard, useConnectionProgress } from '@/lib/client/use-heard'
+import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
 import { ConnectionProgressStatus } from '@/components/connection-progress'
 import { ConnectionRequests } from '@/components/connection-requests'
@@ -46,20 +47,23 @@ export default function ConnectionsPage() {
       active="/connections"
       intro="Connections share their profile feeds with each other. Herds and messages stay separate."
     >
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-gray-500">Manage who you follow and share private posts with.</p>
-        <button
-          type="button"
-          onClick={() => setInviteOpen(true)}
-          data-testid="invites-link"
-          className="heard-glass-action inline-flex min-h-11 items-center justify-center px-5 py-2 text-sm font-medium"
-        >
-          Invite someone
-        </button>
-      </div>
-
-      <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
-      {heard && <ProfileRelationships heard={heard} userId={heard.userId} settings />}
+      <SettingsSection
+        title="Your network"
+        description="Manage who you follow and share private posts with."
+        action={
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            data-testid="invites-link"
+            className="heard-glass-action inline-flex min-h-11 items-center justify-center px-5 py-2 text-sm font-medium"
+          >
+            Invite someone
+          </button>
+        }
+      >
+        <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
+        {heard && <ProfileRelationships heard={heard} userId={heard.userId} settings />}
+      </SettingsSection>
       {notice && (
         <p role="status" className="mt-3 text-sm">
           {notice}
@@ -69,18 +73,16 @@ export default function ConnectionsPage() {
       {!heard && <p role="status">Loading people…</p>}
       {heard && (
         <>
-          <section id="requests">
-            <h2 className="text-lg font-semibold">Requests ({requests.length})</h2>
+          <SettingsSection id="requests" title={`Requests (${requests.length})`}>
             {requests.length === 0 ? (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No one is waiting.</p>
             ) : (
               <ConnectionRequests heard={heard} cards />
             )}
-          </section>
+          </SettingsSection>
 
           {progress.length > 0 && (
-            <section id="connecting">
-              <h2 className="text-lg font-semibold">Pending ({progress.length})</h2>
+            <SettingsSection id="connecting" title={`Pending (${progress.length})`}>
               <ul data-testid="pending-connections" className="mt-4 divide-y divide-gray-500/20">
                 {progress.map((person) => (
                   <li
@@ -139,11 +141,10 @@ export default function ConnectionsPage() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </SettingsSection>
           )}
 
-          <section>
-            <h2 className="text-lg font-semibold">Connected ({complete.length})</h2>
+          <SettingsSection title={`Connected (${complete.length})`}>
             {complete.length === 0 ? (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
                 {progress.length
@@ -151,7 +152,7 @@ export default function ConnectionsPage() {
                   : 'Share your link to connect with family and friends.'}
               </p>
             ) : (
-              <div data-testid="connections" className="max-w-2xl">
+              <div data-testid="connections" className="w-full">
                 <RelationshipList
                   heard={heard}
                   people={complete.map((person) => ({
@@ -171,7 +172,7 @@ export default function ConnectionsPage() {
                 />
               </div>
             )}
-          </section>
+          </SettingsSection>
         </>
       )}
     </SettingsShell>

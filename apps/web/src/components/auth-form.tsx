@@ -91,7 +91,7 @@ export function PrimaryButton({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className="heard-glass-action h-12 w-full text-base font-medium disabled:opacity-60"
+      className="settings-primary heard-glass-action h-12 w-full text-base font-medium disabled:opacity-60"
     >
       {children}
     </button>
@@ -117,7 +117,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       data-testid={testId}
-      className="h-12 w-full rounded-lg border border-gray-300 text-base disabled:opacity-60 dark:border-gray-700"
+      className="settings-secondary h-12 w-full rounded-lg border border-gray-300 text-base disabled:opacity-60 dark:border-gray-700"
     >
       {children}
     </button>

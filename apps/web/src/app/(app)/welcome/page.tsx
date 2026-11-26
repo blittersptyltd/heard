@@ -1,6 +1,7 @@
 'use client'
 
 import { LivenProfileChoice } from '@/components/liven-profile-choice'
+import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor, type ProfileEditorHandle } from '@/components/profile-editor'
 import { usePathname, useRouter } from 'next/navigation'
@@ -123,67 +124,78 @@ export default function WelcomePage() {
     <Shell
       heard={heard}
       active="/settings/profile"
-      title={showEditWorkspace ? 'Edit profile' : 'Welcome to heard'}
+      title={showEditWorkspace ? 'Profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
     >
-      {editing && heard ? (
-        <LivenProfileChoice heard={heard} onLinkedChange={setLivenLinked} />
-      ) : null}
+      {livenLinked && (
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Your profile is managed in Liven. Use the Liven controls below to edit it or disconnect.
+        </p>
+      )}
       <form
         id="heard-basic-profile"
         tabIndex={-1}
         onSubmit={onSubmit}
-        className="workspace-form mt-8"
+        className={
+          showEditWorkspace ? 'workspace-form settings-profile-form' : 'workspace-form mt-8'
+        }
         noValidate
       >
         <fieldset disabled={livenLinked} className="space-y-6">
-          <div className="flex items-center gap-4">
-            <label
-              htmlFor="photo"
-              aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
-              className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-            >
-              {shown ? (
-                // eslint-disable-next-line @next/next/no-img-element -- local preview or authenticated media
-                <img
-                  src={shown}
-                  alt=""
-                  data-testid="avatar-preview"
-                  className="h-full w-full object-cover"
-                />
-              ) : existingAvatarUrl ? (
-                <span className="text-lg font-medium text-gray-700 dark:text-gray-200">
-                  {initial}
-                </span>
-              ) : profileLoaded ? (
-                'Add photo'
-              ) : null}
-            </label>
-            <input
-              id="photo"
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) choosePhoto(file)
-              }}
-            />
-            <div className="flex-1">
-              <Field
-                label="Your name"
-                id="displayName"
-                value={displayName}
-                onChange={(value) => {
-                  nameTyped.current = true
-                  setDisplayName(value)
-                  setIdentityDirty(true)
+          <ProfileIdentitySection
+            settings={showEditWorkspace}
+            title="Name and photo"
+            description="How you appear on your posts and in conversations."
+            layout="split"
+          >
+            <div className="flex items-center gap-4">
+              <label
+                htmlFor="photo"
+                aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
+                className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+              >
+                {shown ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- local preview or authenticated media
+                  <img
+                    src={shown}
+                    alt=""
+                    data-testid="avatar-preview"
+                    className="h-full w-full object-cover"
+                  />
+                ) : existingAvatarUrl ? (
+                  <span className="text-lg font-medium text-gray-700 dark:text-gray-200">
+                    {initial}
+                  </span>
+                ) : profileLoaded ? (
+                  'Add photo'
+                ) : null}
+              </label>
+              <input
+                id="photo"
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) choosePhoto(file)
                 }}
-                autoComplete="name"
               />
+              <div className="min-w-0 flex-1">
+                <Field
+                  label="Your name"
+                  id="displayName"
+                  value={displayName}
+                  onChange={(value) => {
+                    nameTyped.current = true
+                    setDisplayName(value)
+                    setIdentityDirty(true)
+                  }}
+                  autoComplete="name"
+                />
+              </div>
             </div>
-          </div>
+          </ProfileIdentitySection>
           {heard && showEditWorkspace && (
             <ProfileEditor
               ref={profileEditor}
@@ -210,6 +222,17 @@ export default function WelcomePage() {
           )}
         </fieldset>
       </form>
+      {editing && heard ? (
+        <LivenProfileChoice heard={heard} onLinkedChange={setLivenLinked} />
+      ) : null}
     </Shell>
   )
+}
+
+function ProfileIdentitySection({
+  settings,
+  children,
+  ...props
+}: React.ComponentProps<typeof SettingsSection> & { settings: boolean }) {
+  return settings ? <SettingsSection {...props}>{children}</SettingsSection> : <>{children}</>
 }

@@ -79,7 +79,13 @@ const options = [
   { value: 'auto', label: 'Auto', path: 'M4 4h16v12H4zM8 20h8m-4-4v4' },
 ] as const
 
-export function AppearanceSelector({ compact = false }: { compact?: boolean }) {
+export function AppearanceSelector({
+  compact = false,
+  hideLegend = false,
+}: {
+  compact?: boolean
+  hideLegend?: boolean
+}) {
   const choice = useSyncExternalStore(subscribe, getAppearance, getServerAppearance)
   const id = useId()
   return (
@@ -87,7 +93,13 @@ export function AppearanceSelector({ compact = false }: { compact?: boolean }) {
       className={compact ? '' : 'rounded-2xl border border-gray-200 p-5 dark:border-gray-800'}
     >
       <legend
-        className={compact ? 'mb-2 text-sm text-gray-600 dark:text-gray-300' : 'px-1 font-medium'}
+        className={
+          hideLegend
+            ? 'sr-only'
+            : compact
+              ? 'mb-2 text-sm text-gray-600 dark:text-gray-300'
+              : 'px-1 font-medium'
+        }
       >
         Appearance
       </legend>

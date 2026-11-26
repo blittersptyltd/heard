@@ -623,8 +623,11 @@ test('Notifications live in settings with a bell, complete replies and dates', a
     await expect(bell.locator('svg')).toBeVisible()
     await expect(page.getByTestId('settings-link')).toHaveAttribute('aria-label', 'Settings')
     await expect(page.getByTestId('settings-link').locator('svg')).toBeVisible()
-    await expect(page.locator('.disclosure-chevron')).toBeVisible()
-    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(768)
+    await expect(page.getByRole('button', { name: 'Activity', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(984)
     await expect(bell).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('link', { name: 'Activity', exact: true })).toHaveCount(0)
     await expect(
@@ -637,18 +640,18 @@ test('Notifications live in settings with a bell, complete replies and dates', a
     expect(await reply.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await expect(page.locator('time').first()).toHaveAttribute('datetime', /2026-/)
     await expect(page.getByTestId('notifications')).toContainText('Post:')
-    await page.getByText('Push notifications and preferences', { exact: true }).click()
+    await page.getByRole('button', { name: 'Preferences', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Push notifications' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Check connection' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
       await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
     )
-    await page.getByText('Push notifications and preferences', { exact: true }).click()
+    await page.getByRole('button', { name: 'Activity', exact: true }).click()
     if (width === 390 || width === 1440)
       await page.screenshot({ path: `/tmp/heard-notifications-${width}.png` })
     await page.goto('/iframe.html?id=heard-account-workspace--overview&viewMode=story')
     await expect(page.locator('.workspace-content')).toBeVisible()
-    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(768)
+    expect((await page.locator('.workspace-content').boundingBox())!.width).toBeLessThanOrEqual(984)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
       await page.evaluate(() => document.documentElement.getBoundingClientRect().width),
     )

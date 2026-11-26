@@ -1,5 +1,6 @@
 'use client'
 
+import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import { listDevices, signOutDevice, type DeviceSummary } from '@heard/core'
@@ -42,43 +43,50 @@ export default function DevicesPage() {
     <SettingsShell
       heard={heard}
       active="/settings/devices"
-      title="Your devices"
+      title="Devices"
       intro="Every device signed in as you. Verified devices hold your keys; unverified ones cannot read your history until you approve them."
     >
       <FormError message={error} />
       {devices === null && !error && <p role="status">Loading your devices…</p>}
-      <ul data-testid="devices" className="mt-6 divide-y divide-gray-200 dark:divide-gray-800">
-        {(devices ?? []).map((d) => (
-          <li key={d.deviceId} data-testid="device-row" className="workspace-device-row">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">
-                {d.displayName ?? d.deviceId}
-                {d.current ? <span className="ml-2 text-xs text-gray-500">this device</span> : null}
-              </p>
-              <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
-                {d.deviceId}
-                {d.lastSeenTs ? ` · ${new Date(d.lastSeenTs).toLocaleString()}` : ''}
-              </p>
-            </div>
-            <span
-              data-testid={`verified-${d.deviceId}`}
-              className={`text-xs ${d.verified ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400'}`}
-            >
-              {d.verified ? 'Verified' : 'Unverified'}
-            </span>
-            {!d.current ? (
-              <button
-                type="button"
-                disabled={busy === d.deviceId}
-                onClick={() => signOut(d)}
-                className="text-xs text-red-600 underline"
+      <SettingsSection
+        title="Signed-in devices"
+        description="Review devices with access to your account. Sign out any you no longer use."
+      >
+        <ul data-testid="devices" className="settings-list">
+          {(devices ?? []).map((d) => (
+            <li key={d.deviceId} data-testid="device-row" className="workspace-device-row">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">
+                  {d.displayName ?? d.deviceId}
+                  {d.current ? (
+                    <span className="ml-2 text-xs text-gray-500">this device</span>
+                  ) : null}
+                </p>
+                <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
+                  Device {d.deviceId}
+                  {d.lastSeenTs ? ` · Last active ${new Date(d.lastSeenTs).toLocaleString()}` : ''}
+                </p>
+              </div>
+              <span
+                data-testid={`verified-${d.deviceId}`}
+                className={`settings-status ${d.verified ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400'}`}
               >
-                Sign out
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+                {d.verified ? 'Verified' : 'Unverified'}
+              </span>
+              {!d.current ? (
+                <button
+                  type="button"
+                  disabled={busy === d.deviceId}
+                  onClick={() => signOut(d)}
+                  className="settings-button settings-danger"
+                >
+                  Sign out
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </SettingsSection>
     </SettingsShell>
   )
 }

@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardNotification } from '@heard/core'
 import { activityText } from '@/lib/client/activity-text'
 import { PersonRow } from './person'
-import { WorkspaceLayout } from './workspace-layout'
+import { SettingsSection, WorkspaceLayout } from './workspace-layout'
 import { AppHeader } from './app-header'
 import { NotificationSettings } from './notifications-toggle'
 import { DEFAULT_PUSH_PREFERENCES } from '@/lib/push-preferences'
@@ -84,6 +85,7 @@ const ROWS: Row[] = [
 ]
 
 function Activity() {
+  const [view, setView] = useState<'activity' | 'preferences'>('activity')
   return (
     <WorkspaceLayout
       title="Notifications"
@@ -91,62 +93,76 @@ function Activity() {
       active="/notifications"
       header={<AppHeader heard={null} profile={null} operator={false} />}
     >
-      <div className="max-w-3xl">
-        <details className="notification-preferences mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
-          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-medium">
-            Push notifications and preferences
-            <svg
-              className="disclosure-chevron h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </summary>
-          <div className="mt-3">
-            <NotificationSettings
-              state="on"
-              preferences={DEFAULT_PUSH_PREFERENCES}
-              onToggle={() => undefined}
-              onChange={() => undefined}
-              onRepair={() => undefined}
-            />
-          </div>
-        </details>
-        <ul
-          data-testid="notifications"
-          className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+      <nav className="settings-tabs" aria-label="Notification views">
+        <button
+          type="button"
+          aria-pressed={view === 'activity'}
+          aria-controls="notification-activity"
+          onClick={() => setView('activity')}
         >
-          {ROWS.map((row, i) => {
-            const { action, snippet } = activityText(
-              row.n,
-              { target: row.target, group: row.group },
-              { full: true },
-            )
-            return (
-              <PersonRow
-                key={i}
-                heard={null}
-                href={row.n.chat ? '/messages/crew' : '/home'}
-                userId={row.from}
-                displayName={row.name}
-                action={action}
-                avatarUrl={null}
-                detail={snippet}
-                expanded
-                timestamp={1794000000000 - i * 60000}
-                postTimestamp={row.n.postId ? 1793900000000 : undefined}
-              >
-                {i < 2 ? (
-                  <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
-                ) : null}
-              </PersonRow>
-            )
-          })}
-        </ul>
+          Activity
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === 'preferences'}
+          aria-controls="notification-preferences"
+          onClick={() => setView('preferences')}
+        >
+          Preferences
+        </button>
+      </nav>
+      <div id="notification-preferences" hidden={view !== 'preferences'}>
+        <SettingsSection
+          title="Push notifications"
+          description="Choose which updates reach you and manage alerts on this device."
+          layout="split"
+        >
+          <NotificationSettings
+            state="on"
+            preferences={DEFAULT_PUSH_PREFERENCES}
+            onToggle={() => undefined}
+            onChange={() => undefined}
+            onRepair={() => undefined}
+          />
+        </SettingsSection>
+      </div>
+      <div id="notification-activity" hidden={view !== 'activity'}>
+        <SettingsSection
+          title="Recent activity"
+          description="Comments, likes and updates from your people."
+        >
+          <ul
+            data-testid="notifications"
+            className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
+          >
+            {ROWS.map((row, i) => {
+              const { action, snippet } = activityText(
+                row.n,
+                { target: row.target, group: row.group },
+                { full: true },
+              )
+              return (
+                <PersonRow
+                  key={i}
+                  heard={null}
+                  href={row.n.chat ? '/messages/crew' : '/home'}
+                  userId={row.from}
+                  displayName={row.name}
+                  action={action}
+                  avatarUrl={null}
+                  detail={snippet}
+                  expanded
+                  timestamp={1794000000000 - i * 60000}
+                  postTimestamp={row.n.postId ? 1793900000000 : undefined}
+                >
+                  {i < 2 ? (
+                    <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                  ) : null}
+                </PersonRow>
+              )
+            })}
+          </ul>
+        </SettingsSection>
       </div>
     </WorkspaceLayout>
   )

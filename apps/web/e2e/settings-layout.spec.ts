@@ -43,7 +43,7 @@ test('account workspace adapts across phone, tablet and desktop', async ({ page 
       'page',
     )
     await sections.getByRole('link', { name: 'Devices', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Your devices', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible()
     await expect(page.getByTestId('device-row').first()).toBeVisible()
     const navBox = await sections.boundingBox()
     const contentBox = await page.locator('#workspace-content').boundingBox()

@@ -210,7 +210,7 @@ export function ProfileRelationships({
     setRefresh((value) => value + 1)
   }
   return (
-    <div className="mt-4">
+    <div className={settings ? 'settings-relations' : 'mt-4'}>
       <div className="flex flex-wrap gap-x-4">
         {tabs.map((item) => (
           <button

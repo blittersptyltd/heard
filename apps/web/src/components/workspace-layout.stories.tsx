@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { WorkspaceLayout, SettingsSection } from './workspace-layout'
 import { Field, PrimaryButton, FormError } from './auth-form'
 import { AppearanceSelector } from './appearance'
+import { ShareLink } from './share-link'
 import { NotificationSettings } from './notifications-toggle'
 import { DEFAULT_PUSH_PREFERENCES } from '@/lib/push-preferences'
 
@@ -31,31 +32,38 @@ export const Overview: Story = {
   args: {
     children: (
       <div className="space-y-6">
-        <AppearanceSelector />
-        <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-          <input type="checkbox" className="mt-1 h-5 w-5" />
-          <span>
-            <span className="block font-medium">Public profile</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">
-              Off. Only connections can read your posts.
+        <SettingsSection
+          title="Appearance"
+          layout="split"
+          description="Choose how Heard looks on this device."
+        >
+          <AppearanceSelector compact hideLegend />
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Auto follows your device. Your choice is saved in this browser.
+          </p>
+        </SettingsSection>
+        <SettingsSection
+          title="Profile visibility"
+          layout="split"
+          description="Choose who can discover your public posts."
+        >
+          <label className="flex min-h-11 items-start gap-3">
+            <input type="checkbox" className="mt-1 h-5 w-5" />
+            <span>
+              <span className="block font-medium">Public profile</span>
+              <span className="block text-sm text-gray-500 dark:text-gray-400">
+                Off. Only connections can read your posts.
+              </span>
             </span>
-          </span>
-        </label>
-        <NotificationSettings
-          state="off"
-          preferences={DEFAULT_PUSH_PREFERENCES}
-          loading={false}
-          onToggle={() => undefined}
-          onChange={() => undefined}
-        />
+          </label>
+        </SettingsSection>
         <SettingsSection
           title="Your account"
-          description="Signed in as @alex:heardme.app. Share your profile link so people can connect with you."
+          layout="split"
+          description="Signed in as @alex. Share your profile link so people can connect with you."
         >
-          <button
-            type="button"
-            className="min-h-11 rounded-full border border-gray-300 px-4 py-2 dark:border-gray-700"
-          >
+          <ShareLink url="https://heardme.app/u/alex" />
+          <button type="button" className="settings-button self-start">
             Sign out
           </button>
         </SettingsSection>
@@ -65,10 +73,14 @@ export const Overview: Story = {
 }
 export const Profile: Story = {
   args: {
-    title: 'Edit profile',
+    title: 'Profile',
     active: '/settings/profile',
     children: (
-      <SettingsSection title="Your introduction">
+      <SettingsSection
+        title="Your introduction"
+        layout="split"
+        description="Tell your people a little about yourself."
+      >
         <div className="workspace-form space-y-5">
           <Field label="Your name" id="name" value="Alex Morgan" onChange={() => undefined} />
           <label className="block">
@@ -98,8 +110,8 @@ export const Devices: Story = {
                   <strong>{name}</strong>
                   <p className="text-sm opacity-70">Last active today</p>
                 </div>
-                <span>Verified</span>
-                {index > 0 && <button className="underline">Sign out</button>}
+                <span className="settings-status">Verified</span>
+                {index > 0 && <button className="settings-button settings-danger">Sign out</button>}
               </li>
             ),
           )}
@@ -157,7 +169,11 @@ export const Security: Story = {
       'Verify a recovery email and choose how to protect new logins. Your message recovery key stays separate.',
     children: (
       <div className="workspace-form space-y-6">
-        <SettingsSection title="Confirm it’s you">
+        <SettingsSection
+          title="Confirm it’s you"
+          layout="split"
+          description="Enter your current password to unlock the changes below."
+        >
           <Field
             label="Current password"
             id="security-password"
@@ -170,7 +186,11 @@ export const Security: Story = {
             verification code.
           </p>
         </SettingsSection>
-        <SettingsSection title="Recovery email">
+        <SettingsSection
+          title="Recovery email"
+          layout="split"
+          description="Use a verified email to recover access to your account."
+        >
           <Field
             label="Recovery email"
             id="recovery-email"
@@ -192,13 +212,16 @@ export const YourData: Story = {
     children: (
       <div className="settings-card-grid items-start">
         <SettingsSection
-          title="Export"
+          title="Export your data"
+          layout="split"
           description="Take your messages, posts, comments and photos with you."
         >
           <PrimaryButton>Export everything</PrimaryButton>
         </SettingsSection>
         <SettingsSection
           title="Delete account"
+          layout="split"
+          tone="danger"
           description="Export first if you want a copy. Deleting your account cannot be undone."
         >
           <Field
@@ -214,6 +237,28 @@ export const YourData: Story = {
           <button className="rounded-lg border p-3">Delete my account</button>
         </SettingsSection>
       </div>
+    ),
+  },
+}
+
+export const NotificationPreferences: Story = {
+  args: {
+    title: 'Notifications',
+    active: '/notifications',
+    children: (
+      <SettingsSection
+        title="Push notifications"
+        description="Choose which updates reach you and manage alerts on this device."
+        layout="split"
+      >
+        <NotificationSettings
+          state="off"
+          preferences={DEFAULT_PUSH_PREFERENCES}
+          loading={false}
+          onToggle={() => undefined}
+          onChange={() => undefined}
+        />
+      </SettingsSection>
     ),
   },
 }

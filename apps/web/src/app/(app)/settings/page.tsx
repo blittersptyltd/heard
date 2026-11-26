@@ -43,65 +43,81 @@ export default function SettingsPage() {
     >
       <div className="space-y-6">
         {(error || failure) && <p role="alert">{error ?? failure}</p>}
-        <AppearanceSelector />
-        <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-          <input
-            type="checkbox"
-            data-testid="public-toggle"
-            checked={heard ? isProfilePublic(heard.matrix) : false}
-            disabled={busy || !heard}
-            onChange={async (event) => {
-              const on = event.target.checked
-              if (
-                !heard ||
-                (on &&
-                  !window.confirm(
-                    'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
-                  ))
-              )
-                return
-              setBusy(true)
-              setFailure(null)
-              try {
-                await setProfilePublic(heard.matrix, on, profile?.displayName ?? undefined)
-                if (isPersonaUserId(heard.userId)) await setAiDirectoryVisibility(heard, on)
-              } catch {
-                setFailure('Could not change profile visibility. Try again.')
-              } finally {
-                setBusy(false)
-              }
-            }}
-            className="mt-1 h-5 w-5"
-          />
-          <span>
-            <span className="font-medium">Public profile</span>
-            <span className="block text-sm text-gray-500 dark:text-gray-400">
-              {heard && isProfilePublic(heard.matrix) ? (
-                <>
-                  Anyone can read posts shared with Everyone at{' '}
-                  <Link className="underline" href={`/p/${localpart(heard.userId)}`}>
-                    your public page
-                  </Link>
-                  .
-                </>
-              ) : (
-                'Off. Only connections can read your posts.'
-              )}
+        <SettingsSection
+          title="Appearance"
+          description="Choose how Heard looks on this device."
+          layout="split"
+        >
+          <AppearanceSelector compact hideLegend />
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Auto follows your device. Your choice is saved in this browser.
+          </p>
+        </SettingsSection>
+        <SettingsSection
+          title="Profile visibility"
+          description="Choose who can discover your public posts."
+          layout="split"
+        >
+          <label className="flex min-h-11 items-start gap-3">
+            <input
+              type="checkbox"
+              data-testid="public-toggle"
+              checked={heard ? isProfilePublic(heard.matrix) : false}
+              disabled={busy || !heard}
+              onChange={async (event) => {
+                const on = event.target.checked
+                if (
+                  !heard ||
+                  (on &&
+                    !window.confirm(
+                      'Make your profile public? Posts you mark "Everyone" will be readable by anyone on the internet, unencrypted, and can be copied. Connections-only posts stay private.',
+                    ))
+                )
+                  return
+                setBusy(true)
+                setFailure(null)
+                try {
+                  await setProfilePublic(heard.matrix, on, profile?.displayName ?? undefined)
+                  if (isPersonaUserId(heard.userId)) await setAiDirectoryVisibility(heard, on)
+                } catch {
+                  setFailure('Could not change profile visibility. Try again.')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+              className="mt-1 h-5 w-5"
+            />
+            <span>
+              <span className="font-medium">Public profile</span>
+              <span className="block text-sm text-gray-500 dark:text-gray-400">
+                {heard && isProfilePublic(heard.matrix) ? (
+                  <>
+                    Anyone can read posts shared with Everyone at{' '}
+                    <Link className="underline" href={`/p/${localpart(heard.userId)}`}>
+                      your public page
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  'Off. Only connections can read your posts.'
+                )}
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        </SettingsSection>
         <SettingsSection
           title="Your account"
+          layout="split"
           description={
             heard
-              ? `Signed in as ${heard.userId}. Share your profile link so people can connect with you.`
+              ? `Signed in as @${localpart(heard.userId)}. Share your link so people can connect with you.`
               : undefined
           }
         >
           {heard && <ShareLink url={`${window.location.origin}/u/${localpart(heard.userId)}`} />}
           <button
             disabled={busy || !heard}
-            className="h-12 w-full rounded-xl border disabled:opacity-50"
+            className="settings-button self-start disabled:opacity-50"
             onClick={async () => {
               setBusy(true)
               try {

@@ -742,7 +742,7 @@ test('profile card owns the posting dialog with responsive keyboard access', asy
     .getByRole('link', { name: 'Profile viewer', exact: true })
     .click()
   await expect(page).toHaveURL(/\/settings\/profile$/)
-  await expect(page.locator('.workspace-content h1')).toHaveText('Edit profile')
+  await expect(page.locator('.workspace-content h1')).toHaveText('Profile')
   expect(
     await page.evaluate(
       () => (window as Window & { __heardAuthShellSeen?: boolean }).__heardAuthShellSeen,

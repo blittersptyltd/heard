@@ -70,8 +70,13 @@ export default function DataPage() {
       title="Your data"
       intro="Everything you can read, you can take with you. Everything about you, you can remove."
     >
+      <FormError message={error} />
       <div className="settings-card-grid items-start">
-        <SettingsSection title="Export">
+        <SettingsSection
+          title="Export your data"
+          layout="split"
+          description="Keep a copy of your conversations, posts and media."
+        >
           <p className="text-sm text-gray-600 dark:text-gray-300">
             A zip with every group, conversation and profile you are in: messages, posts, comments
             and photos, decrypted on this device. It never touches a server in this form.
@@ -90,7 +95,12 @@ export default function DataPage() {
           ) : null}
         </SettingsSection>
 
-        <SettingsSection title="Delete account">
+        <SettingsSection
+          title="Delete account"
+          layout="split"
+          tone="danger"
+          description="Permanently close your Heard account."
+        >
           <p className="text-sm text-gray-600 dark:text-gray-300">
             Your account is deactivated, you leave every room, your agents are revoked and heard
             forgets you. Messages you sent stay with the people who received them, as they do on any
@@ -115,8 +125,7 @@ export default function DataPage() {
               />
               <span>I understand this cannot be undone.</span>
             </label>
-            <FormError message={error} />
-            <SecondaryButton type="submit">
+            <SecondaryButton type="submit" disabled={busy || !heard || !password || !confirm}>
               {busy ? 'Deleting…' : 'Delete my account'}
             </SecondaryButton>
           </form>

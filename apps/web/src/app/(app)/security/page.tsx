@@ -108,7 +108,11 @@ export default function SecurityPage() {
         {!summary && !error && <p role="status">Loading…</p>}
         {summary && (
           <>
-            <SettingsSection title="Confirm it’s you">
+            <SettingsSection
+              layout="split"
+              title="Confirm it’s you"
+              description="Enter your current password to unlock the changes below."
+            >
               <Field
                 label="Current password"
                 id="security-password"
@@ -196,7 +200,11 @@ export default function SecurityPage() {
               </SettingsSection>
             ) : (
               <>
-                <SettingsSection title="Recovery email">
+                <SettingsSection
+                  layout="split"
+                  title="Recovery email"
+                  description="Use a verified email to recover access to your account."
+                >
                   <p className="text-sm">
                     {summary.email
                       ? `Verified: ${summary.email}`
@@ -221,7 +229,11 @@ export default function SecurityPage() {
                     Verify email
                   </PrimaryButton>
                 </SettingsSection>
-                <SettingsSection title="Authenticator app">
+                <SettingsSection
+                  layout="split"
+                  title="Authenticator app"
+                  description="Protect new logins with a code from your authenticator."
+                >
                   <p className="text-sm">
                     {summary.totpEnabled
                       ? 'Enabled.'
@@ -253,7 +265,11 @@ export default function SecurityPage() {
                     {summary.totpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
                   </PrimaryButton>
                 </SettingsSection>
-                <SettingsSection title="SMS verification">
+                <SettingsSection
+                  layout="split"
+                  title="SMS verification"
+                  description="Receive a verification code on your phone."
+                >
                   <p className="text-sm">
                     {summary.smsEnabled
                       ? `Enabled: ${summary.phone}`
@@ -282,7 +298,7 @@ export default function SecurityPage() {
               </>
             )}
             {enabled && (
-              <SettingsSection title="Backup codes">
+              <SettingsSection layout="split" title="Backup codes">
                 <p className="text-sm">
                   {summary.backupCodesRemaining} unused codes. Each code works once, in place of
                   your authenticator or SMS.

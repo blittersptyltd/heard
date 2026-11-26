@@ -15,7 +15,7 @@ export function AgentsViews({
 }) {
   return (
     <>
-      <nav aria-label="Agent settings" className="mb-6 flex gap-4 border-b border-gray-500/20">
+      <nav aria-label="Agent settings" className="settings-tabs">
         {[
           { id: 'agents', href: '/agents', label: 'Your agents' },
           { id: 'connect', href: '/agents/connect', label: 'Connect an agent' },
@@ -24,7 +24,7 @@ export function AgentsViews({
             key={tab.id}
             href={tab.href}
             aria-current={view === tab.id ? 'page' : undefined}
-            className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm ${view === tab.id ? 'border-current font-semibold' : 'border-transparent text-muted-foreground'}`}
+            className="text-sm"
           >
             {tab.label}
           </Link>

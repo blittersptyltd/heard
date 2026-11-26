@@ -1,6 +1,7 @@
 'use client'
 
 import { ConnectionRequests } from '@/components/connection-requests'
+import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
 import { useEffect, useState } from 'react'
 import {
@@ -11,6 +12,7 @@ import {
   connectionActivity,
   roomPosts,
   localpart,
+  memberDisplayName,
   markNotificationsSeen,
   notifications,
   notificationsSeenAt,
@@ -36,6 +38,7 @@ function targetText(room: Room, n: HeardNotification): string | null {
 
 export default function NotificationsPage() {
   const { heard } = useHeard()
+  const [view, setView] = useState<'activity' | 'preferences'>('activity')
   const version = useRoomsVersion(heard)
   void version
   const list = heard ? notifications(heard.matrix) : []
@@ -149,7 +152,7 @@ export default function NotificationsPage() {
         key: `event:${n.roomId}:${n.eventId}`,
         href: `${base}?${query}`,
         userId: n.from,
-        displayName: member?.name ?? localpart(n.from),
+        displayName: (member && memberDisplayName(member)) || localpart(n.from),
         action,
         avatarUrl: member?.getMxcAvatarUrl() ?? null,
         ts: n.ts,
@@ -168,61 +171,75 @@ export default function NotificationsPage() {
       active="/notifications"
       intro="Comments, reactions, mentions and connection requests."
     >
-      <div className="max-w-3xl">
-        <details className="notification-preferences mb-6 rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
-          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-medium">
-            Push notifications and preferences
-            <svg
-              className="disclosure-chevron h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              aria-hidden="true"
+      <nav className="settings-tabs" aria-label="Notification views">
+        <button
+          type="button"
+          aria-pressed={view === 'activity'}
+          aria-controls="notification-activity"
+          onClick={() => setView('activity')}
+        >
+          Activity
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === 'preferences'}
+          aria-controls="notification-preferences"
+          onClick={() => setView('preferences')}
+        >
+          Preferences
+        </button>
+      </nav>
+      <div id="notification-preferences" hidden={view !== 'preferences'}>
+        <SettingsSection
+          title="Push notifications"
+          description="Choose which updates reach you and manage alerts on this device."
+          layout="split"
+        >
+          <NotificationsToggle heard={heard} />
+        </SettingsSection>
+      </div>
+      <div id="notification-activity" hidden={view !== 'activity'}>
+        <SettingsSection
+          title="Recent activity"
+          description="Comments, likes and updates from your people."
+        >
+          {heard && heard.connectionRequests().length > 0 && (
+            <section id="requests" aria-label="Connection requests">
+              <h2 className="font-semibold">Connection requests</h2>
+              <ConnectionRequests heard={heard} />
+            </section>
+          )}
+          {activity.length === 0 ? (
+            <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+              Nothing yet. Connection requests, comments, reactions and mentions land here.
+            </p>
+          ) : (
+            <ul
+              data-testid="notifications"
+              className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
             >
-              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </summary>
-          <div className="mt-3">
-            <NotificationsToggle heard={heard} />
-          </div>
-        </details>
-        {heard && heard.connectionRequests().length > 0 && (
-          <section id="requests" aria-label="Connection requests">
-            <h2 className="font-semibold">Connection requests</h2>
-            <ConnectionRequests heard={heard} />
-          </section>
-        )}
-        {activity.length === 0 ? (
-          <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-            Nothing yet. Connection requests, comments, reactions and mentions land here.
-          </p>
-        ) : (
-          <ul
-            data-testid="notifications"
-            className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
-          >
-            {activity.map((entry) => (
-              <PersonRow
-                key={entry.key}
-                href={entry.href}
-                heard={heard}
-                userId={entry.userId}
-                displayName={entry.displayName}
-                avatarUrl={entry.avatarUrl}
-                action={(entry as { action?: string }).action}
-                detail={(entry as { detail?: string | null }).detail}
-                expanded
-                timestamp={entry.ts}
-                postTimestamp={(entry as { postTimestamp?: number }).postTimestamp}
-              >
-                {entry.unread && (
-                  <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
-                )}
-              </PersonRow>
-            ))}
-          </ul>
-        )}
+              {activity.map((entry) => (
+                <PersonRow
+                  key={entry.key}
+                  href={entry.href}
+                  heard={heard}
+                  userId={entry.userId}
+                  displayName={entry.displayName}
+                  avatarUrl={entry.avatarUrl}
+                  action={(entry as { action?: string }).action}
+                  detail={(entry as { detail?: string | null }).detail}
+                  expanded
+                  timestamp={entry.ts}
+                  postTimestamp={(entry as { postTimestamp?: number }).postTimestamp}
+                >
+                  {entry.unread && (
+                    <span aria-label="new" className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                  )}
+                </PersonRow>
+              ))}
+            </ul>
+          )}
+        </SettingsSection>
       </div>
     </SettingsShell>
   )

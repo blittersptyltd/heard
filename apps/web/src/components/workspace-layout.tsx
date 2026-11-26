@@ -66,7 +66,7 @@ export function WorkspaceLayout({
   }, [active])
   return (
     <div
-      className={`workspace-shell${nav ? ' account-settings-workspace' : ''}${sectionView ? ' workspace-section-view' : ''}`}
+      className={`workspace-shell${nav ? ' account-settings-workspace' : ''}${nav && sections === SETTINGS_SECTIONS ? ' settings-page' : ''}${sectionView ? ' workspace-section-view' : ''}`}
     >
       <a
         href="#workspace-content"
@@ -149,18 +149,33 @@ export function SettingsSection({
   description,
   children,
   id,
+  layout = 'stack',
+  tone,
+  action,
 }: {
   title: ReactNode
   description?: string
   children: ReactNode
+  layout?: 'stack' | 'split'
+  tone?: 'danger'
+  action?: ReactNode
   /** Anchor for in-page section nav. */
   id?: string
 }) {
   const visible = useContext(VisibleSection)
   return (
-    <section className="settings-section" id={id} hidden={!!visible && !!id && visible !== id}>
-      <h2>{title}</h2>
-      {description && <p className="settings-description">{description}</p>}
+    <section
+      className={`settings-section settings-section-${layout}${tone ? ` settings-section-${tone}` : ''}`}
+      id={id}
+      hidden={!!visible && !!id && visible !== id}
+    >
+      <header className="settings-section-heading">
+        <div>
+          <h2>{title}</h2>
+          {description && <p className="settings-description">{description}</p>}
+        </div>
+        {action}
+      </header>
       <div className="settings-section-body">{children}</div>
     </section>
   )

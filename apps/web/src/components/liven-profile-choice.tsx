@@ -198,7 +198,7 @@ export function LivenProfileChoice({
         className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}
       >
         {!active && <Image src="/liven-logo.svg" alt="" width={24} height={24} />}
-        {targetUserId === heard.userId ? 'Your personal profile' : 'Liven profile'}
+        Liven profile
       </h2>
       {!active ? (
         <p className="text-sm text-muted-foreground">
@@ -209,7 +209,7 @@ export function LivenProfileChoice({
       ) : null}
       {availability === 'unavailable' ? (
         <p role="status" className="text-sm">
-          Liven profile linking is not available yet. You can keep editing your Heard profile below.
+          Liven profile linking is not available yet. You can keep editing your Heard profile.
         </p>
       ) : null}
       {availability === 'error' ? (

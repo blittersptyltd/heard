@@ -1,5 +1,7 @@
 'use client'
 
+import { SettingsSection } from './workspace-layout'
+
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
   EMPTY_PROFILE_DETAILS,
@@ -153,11 +155,11 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
     }
     useImperativeHandle(ref, () => ({ save }))
     return (
-      <section className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-800">
-        <h2 className="text-lg font-semibold">Your introduction</h2>
-        <p className="mt-1 text-sm text-gray-500">
-          Tell your people a little about yourself. Saving a changed bio also shares it as a post.
-        </p>
+      <SettingsSection
+        title="Your introduction"
+        description="Tell your people a little about yourself. Saving a changed bio also shares it as a post."
+        layout="split"
+      >
         {!loaded ? (
           <>
             <p role="alert">{error || 'Loading introduction…'}</p>
@@ -168,7 +170,7 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
             )}
           </>
         ) : (
-          <div className="mt-4 space-y-4">
+          <div className="space-y-4">
             <label className="block text-sm">
               About me
               <textarea
@@ -240,7 +242,7 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
             )}
           </div>
         )}
-      </section>
+      </SettingsSection>
     )
   },
 )

@@ -42,9 +42,15 @@ export function YourAgentsList({
   loading?: boolean
   error?: string
 }) {
+  const [query, setQuery] = useState('')
+  const filtered = rows.filter((row) =>
+    `${row.name} ${row.purpose} ${row.computer} ${row.profile ?? ''}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  )
   return (
     <SettingsSection
-      title="Your agents"
+      title={`Connected agents (${rows.length})`}
       description="Direct Chats are for instructions and work. Social Chats are separate conversations with public personas."
     >
       {loading && (
@@ -62,11 +68,28 @@ export function YourAgentsList({
       )}
       {!loading && !error && !rows.length && (
         <p className="text-sm text-muted-foreground">
-          No agents connected yet. Choose a purpose below to get started.
+          No agents connected yet. Use Connect an agent to get started.
         </p>
       )}
-      <ul className="divide-y divide-gray-500/20">
-        {rows.map((row) => (
+      {rows.length > 0 && (
+        <label className="block">
+          <span className="sr-only">Search agents</span>
+          <input
+            className="settings-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search name, role or computer"
+          />
+        </label>
+      )}
+      {rows.length > 0 && filtered.length === 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          No agents match your search.
+        </p>
+      )}
+      <ul className="settings-list settings-agent-list">
+        {filtered.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
             <div className="min-w-0 flex-1 basis-52">
               <div className="flex flex-wrap items-center gap-2">
@@ -84,17 +107,11 @@ export function YourAgentsList({
             </div>
             <div className="flex flex-wrap gap-2">
               {row.secondary && (
-                <Link
-                  href={row.secondary.href}
-                  className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
-                >
+                <Link href={row.secondary.href} className="settings-button">
                   {row.secondary.label}
                 </Link>
               )}
-              <Link
-                href={row.href}
-                className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
-              >
+              <Link href={row.href} className="settings-button">
                 {row.action}
               </Link>
             </div>
@@ -102,10 +119,7 @@ export function YourAgentsList({
           </li>
         ))}
       </ul>
-      <Link
-        href="/agents/connect"
-        className="mt-3 inline-flex min-h-11 items-center underline text-sm"
-      >
+      <Link href="/agents/connect" className="settings-button self-start">
         Connect an agent
       </Link>
     </SettingsSection>
