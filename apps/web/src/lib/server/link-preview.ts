@@ -6,6 +6,7 @@ import { load } from 'cheerio'
 import ipaddr from 'ipaddr.js'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
 
 // Server code must not import @heard/core: it pulls in a second matrix-js-sdk entrypoint.
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -114,7 +115,7 @@ export function describeFile(file: LinkedFile): string {
  */
 export async function fetchPublic(
   input: string,
-  image = false,
+  image: boolean | 'json' = false,
   redirects = 0,
 ): Promise<{ bytes: Buffer; type: string; url: string; file?: LinkedFile }> {
   if (redirects > 3) throw new Error('too_many_redirects')
@@ -124,7 +125,7 @@ export async function fetchPublic(
   if (!addresses.length || addresses.some(({ address }) => !publicAddress(address)))
     throw new Error('private_address')
   const address = addresses[0]!
-  const limit = image ? MAX_SOURCE_IMAGE_BYTES : 512 * 1024
+  const limit = image === true ? MAX_SOURCE_IMAGE_BYTES : image === 'json' ? 64 * 1024 : 512 * 1024
   // Node's streaming HTTP API needs an event adapter; no cookies or caller headers are forwarded.
   const result = await new Promise<{
     bytes: Buffer
@@ -140,7 +141,12 @@ export async function fetchPublic(
         lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
         headers: {
           'User-Agent': 'heard-link-preview/1.0',
-          Accept: image ? 'image/*' : 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+          Accept:
+            image === true
+              ? 'image/*'
+              : image === 'json'
+                ? 'application/json'
+                : 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
           'Accept-Encoding': 'identity',
         },
       },
@@ -164,7 +170,12 @@ export async function fetchPublic(
           resolve({ bytes: Buffer.alloc(0), type: file.type, file })
           return
         }
-        const allowed = image ? IMAGE_TYPES : HTML_TYPES
+        const allowed =
+          image === true
+            ? IMAGE_TYPES
+            : image === 'json'
+              ? ['application/json', 'application/json+oembed']
+              : HTML_TYPES
         if (
           status !== 200 ||
           !allowed.includes(type) ||
@@ -182,7 +193,7 @@ export async function fetchPublic(
             chunks.push(chunk)
             return
           }
-          // Images must be whole. A long page is cut at the limit: its <head> metadata and
+          // Images and JSON must be whole. A long page is cut at the limit: its <head> metadata and
           // opening text are what a preview or reader needs, and memory stays bounded.
           if (image) {
             res.destroy(new Error('response_too_large'))
@@ -262,7 +273,59 @@ async function thumbnailOf(imageUrl: string, fetcher: typeof fetchPublic) {
   }
 }
 
+/** Only known video URL shapes; never interpret an arbitrary host as a YouTube endpoint. */
+export function youtubeVideoId(input: string): string | undefined {
+  const url = previewUrl(input)
+  const host = url.hostname.toLowerCase()
+  let id: string | undefined
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    id = /^\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+  } else if (
+    [
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'music.youtube.com',
+      'youtube-nocookie.com',
+      'www.youtube-nocookie.com',
+    ].includes(host)
+  ) {
+    id =
+      url.pathname === '/watch'
+        ? (url.searchParams.get('v') ?? undefined)
+        : /^\/(?:shorts|live|embed|v)\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+  }
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : undefined
+}
+
+const YOUTUBE_METADATA = z.object({
+  type: z.literal('video'),
+  title: z.string().trim().min(1),
+  author_name: z.string().optional(),
+})
+
+async function youtubePreview(url: string, id: string, fetcher: typeof fetchPublic) {
+  const endpoint = new URL('https://www.youtube.com/oembed')
+  endpoint.searchParams.set('url', `https://www.youtube.com/watch?v=${id}`)
+  endpoint.searchParams.set('format', 'json')
+  let title = 'YouTube video'
+  let description = ''
+  try {
+    const response = await fetcher(endpoint.href, 'json')
+    const metadata = YOUTUBE_METADATA.parse(JSON.parse(response.bytes.toString('utf8')))
+    title = clampGraphemes(metadata.title.replace(/\s+/g, ' '), 300)
+    description = clampGraphemes((metadata.author_name ?? '').replace(/\s+/g, ' ').trim(), 600)
+  } catch {
+    // Restricted/deleted videos or a temporary provider failure still leave a usable link.
+  }
+  // Fixed provider URL derived only from a validated ID, never provider HTML or an iframe.
+  const image = await thumbnailOf(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`, fetcher)
+  return { url: previewUrl(url).href, title, description, ...(image ? { image } : {}) }
+}
+
 export async function getLinkPreview(url: string, fetcher = fetchPublic) {
+  const videoId = youtubeVideoId(url)
+  if (videoId) return youtubePreview(url, videoId, fetcher)
   const page = await fetcher(url)
   if (page.file) {
     // A file card: its name, type and size. An image link may carry its own thumbnail.

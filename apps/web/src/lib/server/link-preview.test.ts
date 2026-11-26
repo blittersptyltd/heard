@@ -404,3 +404,118 @@ describe('file links', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('YouTube previews', () => {
+  const id = '6kadyV1GkcE'
+  it.each([
+    `https://youtu.be/${id}?si=share&t=42`,
+    `https://www.youtube.com/watch?v=${id}&t=42`,
+    `https://m.youtube.com/watch?v=${id}`,
+    `https://music.youtube.com/watch?v=${id}`,
+    `https://youtube.com/shorts/${id}`,
+    `https://youtube.com/live/${id}`,
+    `https://www.youtube-nocookie.com/embed/${id}`,
+  ])('gets metadata without scraping the watch page for %s', async (url) => {
+    const bytes = await sharp({
+      create: { width: 480, height: 360, channels: 3, background: '#123456' },
+    })
+      .jpeg()
+      .toBuffer()
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        bytes: Buffer.from(
+          JSON.stringify({
+            type: 'video',
+            title: 'A video title',
+            author_name: 'The channel',
+            html: '<iframe src="https://evil.test" />',
+            thumbnail_url: 'http://127.0.0.1/private',
+          }),
+        ),
+        type: 'application/json',
+        url: 'https://www.youtube.com/oembed',
+      })
+      .mockResolvedValueOnce({
+        bytes,
+        type: 'image/jpeg',
+        url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      })
+    const preview = await getLinkPreview(url, fetcher)
+    expect(preview).toMatchObject({
+      url,
+      title: 'A video title',
+      description: 'The channel',
+      image: expect.stringMatching(/^data:image\/webp;base64,/),
+    })
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      `https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D${id}&format=json`,
+      'json',
+    )
+    expect(fetcher).toHaveBeenNthCalledWith(2, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, true)
+    expect(preview).not.toHaveProperty('html')
+  })
+  it.each([
+    'https://youtube.com.evil.test/watch?v=6kadyV1GkcE',
+    'https://notyoutube.com/watch?v=6kadyV1GkcE',
+    'https://youtu.be/invalid',
+    'https://youtube.com/@channel',
+    'https://youtube.com/playlist?list=123',
+  ])('leaves non-video or spoofed URL %s on the regular path', async (url) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue({
+        bytes: Buffer.from('<title>Regular page</title>'),
+        type: 'text/html',
+        url,
+      })
+    expect((await getLinkPreview(url, fetcher)).title).toBe('Regular page')
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url)
+  })
+  it('keeps a useful fallback when YouTube is unavailable', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('unsupported_response'))
+    expect(await getLinkPreview(`https://youtu.be/${id}`, fetcher)).toEqual({
+      url: `https://youtu.be/${id}`,
+      title: 'YouTube video',
+      description: '',
+    })
+  })
+  it('clamps provider text and keeps the title when the thumbnail fails', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        bytes: Buffer.from(
+          JSON.stringify({ type: 'video', title: '😀'.repeat(300), author_name: 'x'.repeat(700) }),
+        ),
+        type: 'application/json',
+        url: 'https://www.youtube.com/oembed',
+      })
+      .mockRejectedValueOnce(new Error('bad_image'))
+    const preview = await getLinkPreview(`https://youtu.be/${id}`, fetcher)
+    expect(preview.title).toBe('😀'.repeat(150))
+    expect(preview.description).toHaveLength(600)
+    expect(preview).not.toHaveProperty('image')
+  })
+  it('fetches bounded JSON through the same public-address and redirect checks', async () => {
+    respond(200, { 'content-type': 'application/json' }, '{"title":"Video"}')
+    expect((await fetchPublic('https://www.youtube.com/oembed', 'json')).bytes.toString()).toBe(
+      '{"title":"Video"}',
+    )
+    respond(200, { 'content-type': 'text/html' }, '<title>Consent page</title>')
+    await expect(fetchPublic('https://www.youtube.com/oembed', 'json')).rejects.toThrow(
+      'unsupported_response',
+    )
+    respond(200, { 'content-type': 'application/json' }, 'x'.repeat(65 * 1024))
+    await expect(fetchPublic('https://www.youtube.com/oembed', 'json')).rejects.toThrow(
+      'response_too_large',
+    )
+    respond(302, { location: 'http://127.0.0.1/private' })
+    vi.mocked(lookup)
+      .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
+      .mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never)
+    await expect(fetchPublic('https://www.youtube.com/oembed', 'json')).rejects.toThrow(
+      'private_address',
+    )
+  })
+})
