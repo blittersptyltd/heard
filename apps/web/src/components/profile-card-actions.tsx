@@ -91,7 +91,7 @@ export function ProfileCardActions({
       {agentSettingsHref || showDisconnect || showUnfollow || showSafety ? (
         <div
           data-testid="profile-quiet-actions"
-          className="flex flex-wrap items-center gap-x-3 text-sm"
+          className="flex flex-wrap items-center gap-x-2 text-sm"
         >
           {agentSettingsHref && (
             <Link href={agentSettingsHref} className={QUIET_ACTION}>

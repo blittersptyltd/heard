@@ -46,7 +46,7 @@ type Story = StoryObj<typeof meta>
 export const ConnectedAndFollowing: Story = {}
 export const ManagedPersona: Story = {
   args: { agentSettingsHref: '/settings/agents/%40ai.tilly%3Aheard.local' },
-  parameters: { agentProfile: true },
+  parameters: { agentProfile: true, cardWidth: 373 },
 }
 export const ConnectedAndFollowingPhone: Story = {
   parameters: { viewport: { defaultViewport: 'phone' } },
