@@ -33,7 +33,7 @@ export function AssistantDirectory({ agents }: { agents: AgentInfo[] }) {
             </p>
           </div>
           <Link
-            href={assistantPermissionsHref(agent.userId)}
+            href={assistantPermissionsHref(agent.userId) + '?from=assistants'}
             aria-label={`Permissions for ${agent.displayName}`}
             className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm"
           >

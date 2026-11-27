@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { AgentInfo } from '@/lib/client/agents-api'
 import { AssistantPrivateChat } from './assistant-private-chat'
@@ -28,11 +27,7 @@ const meta = {
         title="Assistant permissions"
         active="/agents"
         header={<AppHeader heard={null} profile={null} operator={false} />}
-        leading={
-          <Link href="/agents" className="inline-flex min-h-11 items-center text-sm underline">
-            Back to your agents
-          </Link>
-        }
+        closeHref="/agents"
       >
         <Story />
       </WorkspaceLayout>

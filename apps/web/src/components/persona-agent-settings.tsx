@@ -202,11 +202,7 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
       heard={heard}
       active="/agents"
       title={group ? `${group.name} settings` : 'Agent settings'}
-      leading={
-        <Link href="/agents" className="settings-button">
-          Your agents
-        </Link>
-      }
+      closeHref="/agents"
     >
       {heard && directory && group ? (
         <PersonaSettingsOverview
@@ -254,10 +250,16 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
   )
 }
 
-export function AgentSettings({ agentId }: { agentId: string }) {
+export function AgentSettings({
+  agentId,
+  fromAssistants,
+}: {
+  agentId: string
+  fromAssistants?: boolean
+}) {
   return isPersonaUserId(agentId) ? (
     <PersonaAgentSettings agentId={agentId} />
   ) : (
-    <AssistantSettings agentId={agentId} />
+    <AssistantSettings agentId={agentId} fromAssistants={fromAssistants} />
   )
 }

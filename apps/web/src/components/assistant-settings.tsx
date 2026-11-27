@@ -16,7 +16,13 @@ import { mintPublishCredential } from '@/lib/client/publish-device'
 import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 import { AGENT_SDK_INSTALL, AGENT_SDK_MIN_NODE } from '@/lib/agent-sdk-release'
 
-export function AssistantSettings({ agentId }: { agentId?: string }) {
+export function AssistantSettings({
+  agentId,
+  fromAssistants,
+}: {
+  agentId?: string
+  fromAssistants?: boolean
+}) {
   const { heard, error: connectionError } = useHeard()
   useRoomsVersion(heard)
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
@@ -159,10 +165,13 @@ export function AssistantSettings({ agentId }: { agentId?: string }) {
       active="/agents"
       title={agentId ? 'Assistant permissions' : 'Publishing assistants'}
       intro={agentId ? undefined : 'Choose an assistant to manage its permissions.'}
+      closeHref={agentId ? (fromAssistants ? '/settings/agents' : '/agents') : undefined}
       leading={
-        <Link href="/agents" className="inline-flex min-h-11 items-center text-sm underline">
-          Back to your agents
-        </Link>
+        !agentId && (
+          <Link href="/agents" className="inline-flex min-h-11 items-center text-sm underline">
+            Back to your agents
+          </Link>
+        )
       }
     >
       <FormError message={error ?? connectionError} />

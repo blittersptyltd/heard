@@ -1,5 +1,6 @@
 'use client'
 
+import { CloseIconLink } from './close-icon-button'
 import Link from 'next/link'
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
 
@@ -34,6 +35,7 @@ export function WorkspaceLayout({
   active,
   children,
   leading,
+  closeHref,
   sections = SETTINGS_SECTIONS,
   navLabel = 'Settings',
   sectionView = false,
@@ -44,6 +46,7 @@ export function WorkspaceLayout({
   active?: string
   children: ReactNode
   leading?: ReactNode
+  closeHref?: string
   /**
    * Section nav; defaults to the account settings pages. `#id` links jump within the page. The
    * nav shows when `active` is set or custom sections are given.
@@ -131,8 +134,15 @@ export function WorkspaceLayout({
         )}
         <main id="workspace-content" tabIndex={-1} className="workspace-content">
           {leading}
-          <header className="workspace-title">
-            <h1>{title}</h1>
+          <header
+            className={
+              closeHref
+                ? 'workspace-title grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3'
+                : 'workspace-title'
+            }
+          >
+            <h1 className={closeHref ? 'wrap-anywhere' : undefined}>{title}</h1>
+            {closeHref && <CloseIconLink href={closeHref} label="Close settings" />}
             {intro && <p>{intro}</p>}
           </header>
           <VisibleSection.Provider value={sectionView ? active?.replace(/^#/, '') : undefined}>

@@ -13,7 +13,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(page.getByLabel('Agent id')).toHaveCount(0)
     await expect(page.getByText('Content Developer', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'New token' })).not.toBeVisible()
-    await expect(page.getByRole('link', { name: 'Back to your agents' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
       'href',
       '/agents',
     )
@@ -36,10 +36,13 @@ test('directory links select the correct assistant without showing permission fo
   await expect(page.getByRole('button', { name: 'Save permissions' })).toHaveCount(0)
   await expect(
     page.getByRole('link', { name: 'Permissions for Personal Branding Expert' }),
-  ).toHaveAttribute('href', '/settings/agents/%40agent.brad.personalbrandingexpert%3Aheard.test')
+  ).toHaveAttribute(
+    'href',
+    '/settings/agents/%40agent.brad.personalbrandingexpert%3Aheard.test?from=assistants',
+  )
   await expect(page.getByRole('link', { name: 'Permissions for Steve' })).toHaveAttribute(
     'href',
-    '/settings/agents/%40agent.brad.steve%3Aheard.test',
+    '/settings/agents/%40agent.brad.steve%3Aheard.test?from=assistants',
   )
   await page.goto('/iframe.html?id=heard-your-agents--connected&viewMode=story')
   await expect(page.getByRole('link', { name: 'Permissions', exact: true })).toHaveAttribute(

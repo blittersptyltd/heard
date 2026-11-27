@@ -27,6 +27,12 @@ test('assistant links and reloads deliver the literal account ID to the permissi
       expect(payload).toContain(`"agentId":"${userId}"`)
       expect(payload).not.toContain(`"agentId":"${encodeURIComponent(userId)}"`)
     }
+    const close = page.getByRole('link', { name: 'Close settings' })
+    await expect(close).toHaveAttribute('href', '/agents')
+    await page.goto(href + '?from=assistants')
+    await page.reload()
+    await close.click()
+    await expect(page).toHaveURL(/\/settings\/agents$/)
   } finally {
     await context.close()
   }
@@ -45,7 +51,7 @@ test('persona settings route opens for either Summer identity and returns to You
       await page.goto(assistantPermissionsHref(id))
       await expect(page.getByRole('heading', { name: 'Agent settings', exact: true })).toBeVisible()
       await expect(page.getByText('Loading agent settings…')).toBeVisible()
-      await page.getByRole('link', { name: 'Your agents', exact: true }).click()
+      await page.getByRole('link', { name: 'Close settings', exact: true }).click()
       await expect(page).toHaveURL(/\/agents$/)
     }
   } finally {

@@ -13,6 +13,7 @@ export function SettingsShell({
   active,
   children,
   leading,
+  closeHref,
   sections,
   navLabel,
   sectionView,
@@ -23,6 +24,7 @@ export function SettingsShell({
   active?: string
   children: ReactNode
   leading?: ReactNode
+  closeHref?: string
   sections?: WorkspaceSection[]
   sectionView?: boolean
   navLabel?: string
@@ -50,6 +52,7 @@ export function SettingsShell({
       intro={intro}
       active={active}
       leading={leading}
+      closeHref={closeHref}
       sections={sections}
       navLabel={navLabel}
       sectionView={sectionView}
