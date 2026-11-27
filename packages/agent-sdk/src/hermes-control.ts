@@ -50,6 +50,14 @@ export type ControlPhase =
   | 'done'
 export interface ControlRoom {
   readImage?(eventId: string, index: number): Promise<{ bytes: Uint8Array; mimetype: string }>
+  mirrorImage?(
+    data: string,
+    mimetype: string,
+    id: string,
+  ): Promise<import('./media.js').HeardAttachment>
+  mirror?(content: object, actionId: string): Promise<unknown>
+  mirrorCaughtUp?(after: number): boolean
+  live?(content: object): Promise<unknown>
   feedback?(phase: ControlPhase, sourceEventId: string): Promise<void>
   /** Must freshly check encryption, invite-only visibility and both joined/invited members. */
   authorised(): Promise<boolean>
@@ -68,6 +76,8 @@ type Job = {
   sources?: { id: string; eventId: string }[]
   replacement?: { ids: string[]; cancelAttempted: boolean }
   sessionAction?: unknown
+  resetOutcome?: 'completed' | 'uncertain' | 'failed'
+  resetStarted?: boolean
   sessionCreated?: boolean
   sessionId?: string
   id: string
@@ -80,6 +90,8 @@ type Job = {
   preparationAttempts?: number
   firstAttempt?: number
   runId?: string
+  mirroredResult?: boolean
+  resultAt?: number
   output?: string
   sourceEventId?: string
   feedbackPhase?: ControlPhase
@@ -103,14 +115,92 @@ export class HermesControl {
     private burstDelayMs = 0,
     private sharedBotChat = false,
   ) {
-    this.config = controlConfigSchema.parse(config)
-    // Binding changes must not reroute pending work into another bot/session.
+    const supplied = controlConfigSchema.parse(config)
+    const saved = store.get<ControlConfig>('hermes_control_config')
+    const identity = (value: ControlConfig) => JSON.stringify({ ...value, sessionId: '' })
+    if (
+      saved &&
+      (identity(saved) !== identity(supplied) ||
+        (!hermes.resetContext && saved.sessionId !== supplied.sessionId))
+    )
+      throw new Error(
+        'Control binding changed. Profile, gateway, room and owner must remain unchanged.',
+      )
+    this.config = saved ? controlConfigSchema.parse(saved) : supplied
     const binding = keyFor(JSON.stringify(this.config))
     const previous = store.get<string>('hermes_control_binding')
     if (previous && previous !== binding)
       throw new Error('Control binding changed. Use a new private store.')
-    store.set('hermes_control_binding', binding)
-    this.prefix = `hermes_control:${binding}:`
+    // The namespace never rotates: queued jobs, command receipts and transcript dedupe survive.
+    const namespace = store.get<string>('hermes_control_namespace') ?? binding
+    store.transaction(() => {
+      store.set('hermes_control_binding', binding)
+      store.set('hermes_control_config', this.config)
+      store.set('hermes_control_namespace', namespace)
+    })
+    this.prefix = `hermes_control:${namespace}:`
+  }
+  /** Only the transport's unique, profile-scoped canonical Bot Chat may move this pointer. */
+  async reconcileBotSession() {
+    if (!this.hermes.resetContext) return
+    const session = await this.hermes.botSession()
+    if (session === this.config.sessionId && session === this.sessionId) return
+    const old = this.sessionId
+    const config = { ...this.config, sessionId: session }
+    this.store.transaction(() => {
+      const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
+      for (const id of queue) {
+        const job = this.store.get<Job>(this.prefix + id)!
+        // Never redirect a submitted/uncertain admission. Its receipt still belongs to the old ID.
+        if (job.state !== 'queued' || job.firstAttempt !== undefined || job.resetStarted) continue
+        if (!job.sessionId || job.sessionId === old || job.sessionId === this.config.sessionId) {
+          job.sessionId = session
+          job.images = undefined
+          const action = freshSessionSchema.safeParse(job.sessionAction)
+          if (action.success && [old, this.config.sessionId].includes(action.data.expectedSession))
+            job.sessionAction = { ...action.data, expectedSession: session }
+          this.save(job)
+        }
+      }
+      const commands = `hermes_commands:${this.store.get<string>('hermes_control_namespace')}:`
+      for (const key of this.store.get<string[]>(commands + 'queue') ?? []) {
+        const command = this.store.get<{
+          state: string
+          sessionId?: string
+          message: ControlMessage
+        }>(key)
+        if (
+          command?.state === 'queued' &&
+          !command.message.approval &&
+          [old, this.config.sessionId].includes(command.sessionId ?? old)
+        )
+          this.store.set(key, { ...command, sessionId: session })
+      }
+      this.store.set(
+        `hermes_desktop:${this.store.get<string>('hermes_control_namespace')}:cursor`,
+        { session, origin: 'unknown' },
+      )
+      this.store.set(this.prefix + 'session', session)
+      this.store.set('hermes_control_config', config)
+      this.store.set('hermes_control_binding', keyFor(JSON.stringify(config)))
+    })
+    Object.assign(this.config, config)
+  }
+
+  get resetResult() {
+    return this.store.get<{ requestId: string; status: 'completed' | 'uncertain' | 'failed' }>(
+      this.prefix + 'reset',
+    )
+  }
+  private saveReset(job: Job) {
+    this.store.transaction(() => {
+      this.save(job)
+      if (job.sourceEventId)
+        this.store.set(this.prefix + 'reset', {
+          requestId: job.sourceEventId,
+          status: job.resetOutcome ?? 'failed',
+        })
+    })
   }
   get sessionId() {
     return this.store.get<string>(this.prefix + 'session') ?? this.config.sessionId
@@ -190,9 +280,11 @@ export class HermesControl {
     const result: Job[] = []
     let lastTs = job.lastTs ?? job.ts
     let size = job.body.length
+    let sourceCount = this.sources(job).length
     for (const id of queue.slice(queue.indexOf(job.id) + 1)) {
       const next = this.store.get<Job>(this.prefix + id)!
       if (
+        sourceCount + this.sources(next).length > 64 ||
         next.state !== 'queued' ||
         next.firstAttempt !== undefined ||
         !this.plain(next) ||
@@ -203,6 +295,7 @@ export class HermesControl {
       )
         break
       result.push(next)
+      sourceCount += this.sources(next).length
       lastTs = next.lastTs ?? next.ts
       size += next.body.length + 100
     }
@@ -256,6 +349,7 @@ export class HermesControl {
     if (this.busy) return
     this.busy = true
     try {
+      await this.reconcileBotSession()
       const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
       const id = queue[0]
       if (!id) return
@@ -276,8 +370,7 @@ export class HermesControl {
           !action.success ||
           job.imageCount ||
           job.unsupportedMedia ||
-          !this.hermes.createSession ||
-          this.sharedBotChat
+          !this.hermes.resetContext
         ) {
           job.output = this.sharedBotChat
             ? 'This conversation shares Hermes Bot Chat. Manage its context in Hermes Desktop; Heard has not created a separate session.'
@@ -286,32 +379,38 @@ export class HermesControl {
         } else if (action.data.expectedSession !== this.sessionId) {
           job.output = 'The session has already changed. Reopen the agent profile to start fresh.'
           job.state = 'finished'
-        } else {
-          job.firstAttempt ??= this.now()
-          if (this.now() - job.firstAttempt >= RETRY_WINDOW) {
-            job.state = 'held'
-            this.save(job)
-            return
+        } else if (this.hermes.resetContext) {
+          if (job.resetStarted) {
+            job.resetOutcome = 'uncertain'
+            job.output =
+              'Hermes context reset outcome is uncertain. Check Hermes Desktop before retrying Reset. Your private chat is still connected.'
+          } else {
+            await this.hermes.probe()
+            if (!(await this.room.authorised())) return
+            job.resetStarted = true
+            this.save(job) // Compact is not replay-safe: never repeat after a lost acknowledgement.
+            await this.feedback(job, 'working')
+            const pulse = setInterval(() => {
+              void this.feedback(job, 'working').catch(() => {})
+            }, 15_000)
+            try {
+              await this.hermes.resetContext(this.sessionId, `heard-reset-${job.id}`)
+              job.resetOutcome = 'completed'
+              job.output = 'Started a fresh Hermes context. Your Heard history is unchanged.'
+            } catch (error) {
+              job.resetOutcome = 'uncertain'
+              job.output =
+                'Hermes could not confirm the context reset. Check Hermes Desktop before retrying Reset. Your private chat is still connected.'
+              job.state = 'finished'
+              this.saveReset(job)
+              throw error
+            } finally {
+              clearInterval(pulse)
+            }
           }
-          this.save(job)
-          const session = await this.hermes.createSession(this.sessionId, `heard-fresh-${job.id}`)
-          if (!session || session === this.sessionId)
-            throw new Error('Fresh session was not created')
-          job.sessionCreated = true
-          job.sessionId = session
-          job.body = action.data.summary
-          job.sessionAction = undefined
-          job.firstAttempt = undefined
-          if (!job.body) {
-            job.output = 'Started a fresh Hermes session. Your Heard history is unchanged.'
-            job.state = 'finished'
-          }
-          this.store.transaction(() => {
-            this.store.set(this.prefix + 'session', session)
-            this.save(job)
-          })
+          job.state = 'finished'
         }
-        this.save(job)
+        this.saveReset(job)
       }
       if (job.state === 'queued' || job.state === 'submitting') {
         job.sessionId ??= this.sessionId
@@ -329,6 +428,7 @@ export class HermesControl {
         // Recheck the actual capability before any retry, including after a gateway restart.
         await this.hermes.probe()
         if (
+          !this.hermes.resetContext &&
           job.sessionId === this.config.sessionId &&
           (await this.hermes.botSession()) !== this.config.sessionId
         )
@@ -377,6 +477,14 @@ export class HermesControl {
           job.firstAttempt ??= this.now()
           job.state = 'submitting'
           this.save(job) // durable before the network: same idempotency key on uncertain delivery
+          // Retain only provenance IDs after completion, so transcript echoes reconcile even
+          // after a restart. Never persist the private prompt a second time.
+          this.store.set(
+            `hermes_submission:heard-${job.id}`,
+            (job.sources ?? [{ eventId: job.sourceEventId }])
+              .map((source) => source.eventId)
+              .filter(Boolean),
+          )
           const run = await this.hermes.submit(
             job.sessionId!,
             job.body,
@@ -433,6 +541,8 @@ export class HermesControl {
           return
         }
         if (run.status === 'completed') await this.feedback(job, 'replying')
+        job.resultAt = this.now()
+        job.mirroredResult = run.status === 'completed' && Boolean(this.room.mirror)
         job.output =
           run.status === 'completed'
             ? run.output?.trim() || 'Completed in Hermes.'
@@ -442,8 +552,18 @@ export class HermesControl {
       }
       if (job.state === 'finished') {
         if (!(await this.room.authorised())) return
+        if (
+          job.mirroredResult &&
+          this.room.mirrorCaughtUp &&
+          !this.room.mirrorCaughtUp(job.resultAt ?? 0)
+        ) {
+          await this.feedback(job, 'replying')
+          return
+        }
         // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
-        const chunks = job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.']
+        const chunks = job.mirroredResult
+          ? []
+          : (job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.'])
         for (const [index, chunk] of chunks.entries()) {
           if (!(await this.room.authorised())) return
           await this.room.send(chunk, `hermes:${job.id}:result:${index}`)
@@ -462,6 +582,14 @@ export class HermesControl {
       if (job) {
         try {
           await this.feedback(job, 'reconnecting')
+          if (job.state !== 'finished' && !job.statusSent && (await this.room.authorised())) {
+            await this.room.send(
+              'Hermes could not process this request yet. Your message is retained. Check the connector diagnostic for the specific failure; no re-pair is required.',
+              `hermes:${job.id}:connection-error`,
+            )
+            job.statusSent = 'connection-error'
+            this.save(job)
+          }
         } catch {
           /* Keep original failure. */
         }

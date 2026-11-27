@@ -1,3 +1,4 @@
+import { projectHermesMirror } from './hermes-mirror.js'
 import { startChatTiming } from './chat-performance.js'
 import { cachedHistoryEvents, watchCachedHistory } from './history-cache.js'
 import { managementImages } from './management-messages.js'
@@ -91,10 +92,16 @@ export function timelineWithPending(room: Room): MatrixEvent[] {
   ].sort((a, b) => a.getTs() - b.getTs())
 }
 
-export function roomMessages(room: Room): HeardMessage[] {
-  return timelineWithPending(room)
-    .map(toHeardMessage)
-    .filter((m): m is HeardMessage => m !== null)
+export function hasHermesMirror(room: Room): boolean {
+  return projectHermesMirror(room, timelineWithPending(room), []) !== null
+}
+
+export function roomMessages(room: Room, options: { mirror?: boolean } = {}): HeardMessage[] {
+  const events = timelineWithPending(room)
+  const ordinary = events.map(toHeardMessage).filter((m): m is HeardMessage => m !== null)
+  return options.mirror === false
+    ? ordinary
+    : (projectHermesMirror(room, events, ordinary) ?? ordinary)
 }
 
 /**
@@ -157,10 +164,16 @@ export async function catchUpHistory(client: MatrixClient, room: Room, cancelled
 export async function loadOlderMessages(
   client: MatrixClient,
   room: Room,
-  options: { count?: number; maxPages?: number; initial?: boolean; cancelled?: () => boolean } = {},
+  options: {
+    count?: number
+    maxPages?: number
+    initial?: boolean
+    cancelled?: () => boolean
+    mirror?: boolean
+  } = {},
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
   const decryptForDisplay = async (events: MatrixEvent[]) => {
-    if (options.initial && roomMessages(room).length > 0) return
+    if (options.initial && roomMessages(room, { mirror: options.mirror }).length > 0) return
     // A slow/missing key on an unrelated event must not hold visible messages hostage.
     let ready: (() => void) | undefined
     const visible = new Promise<void>((resolve) => {
@@ -195,7 +208,7 @@ export async function loadOlderMessages(
   // Existing readable messages require neither a network request nor more decryption.
   if (options.initial) {
     await decryptForDisplay(timelineWithPending(room).filter((event) => event.isEncrypted()))
-    if (options.cancelled?.() || roomMessages(room).length > 0) {
+    if (options.cancelled?.() || roomMessages(room, { mirror: options.mirror }).length > 0) {
       return {
         hasMore: room.oldState.paginationToken !== null || !historyStarted.has(room),
         undecryptable: room
@@ -205,7 +218,7 @@ export async function loadOlderMessages(
       }
     }
   }
-  const initial = roomMessages(room).length
+  const initial = roomMessages(room, { mirror: options.mirror }).length
   // An empty chat needs its first visible reply, not 30 additional messages before settling.
   const count = options.count ?? (options.initial ? 1 : 30)
   const visitedTokens = new Map<string, number>()
@@ -240,7 +253,7 @@ export async function loadOlderMessages(
     if (
       options.cancelled?.() ||
       room.oldState.paginationToken === null ||
-      roomMessages(room).length >= initial + count
+      roomMessages(room, { mirror: options.mirror }).length >= initial + count
     )
       break
   }

@@ -684,7 +684,7 @@ test('group messages expose a like toggle with counts at phone and desktop sizes
   }
 })
 
-test('reset context requires confirmation and preserves reviewed handover text', async ({
+test('reset context requires confirmation and completes without changing the Bot Chat id', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -695,37 +695,80 @@ test('reset context requires confirmation and preserves reviewed handover text',
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Reset', exact: true }).click()
-  await page.getByLabel('Handover summary (optional)').fill('Keep our launch goal.')
+  await expect(page.getByLabel('Handover summary (optional)')).toHaveCount(0)
   await page.getByLabel('Simulate failure').check()
   await page.getByRole('button', { name: 'Confirm reset context' }).click()
   await expect(page.getByRole('alert')).toContainText('Could not reset context')
   await page.getByLabel('Simulate failure').uncheck()
   await page.getByRole('button', { name: 'Confirm reset context' }).click()
-  await expect(page.getByText('Session: heard-session', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('Submitted summary')).toHaveText('Keep our launch goal.')
+  await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Submitted summary')).toBeEmpty()
   await expect(
     page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
   ).toContainText('Context reset')
   await page.screenshot({ path: '/tmp/heard-fresh-session.png' })
 })
 
-test('reset context can omit handover and fits narrow phone and desktop widths', async ({
-  page,
-}) => {
-  for (const width of [320, 1440]) {
+test('reset context fits phone, tablet and desktop widths', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
     await expect(page.getByText('Context usage not reported')).toBeVisible()
     await page.getByRole('button', { name: 'Reset', exact: true }).click()
-    await expect(page.getByLabel('Handover summary (optional)')).toHaveValue('')
-    await expect(
-      page.getByText('previous messages and images will not be carried over', { exact: false }),
-    ).toBeVisible()
+    await expect(page.getByLabel('Handover summary (optional)')).toHaveCount(0)
+    await expect(page.getByText('same Bot Chat', { exact: false })).toBeVisible()
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
     await page.getByRole('button', { name: 'Confirm reset context' }).click()
-    await expect(page.getByText('Session: heard-session', { exact: true })).toBeVisible()
+    await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Submitted summary')).toBeEmpty()
+    await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeEnabled()
+    await page.screenshot({ path: `/tmp/heard-reset-${width}.png` })
   }
+})
+
+test('uncertain same-chat reset gives feedback and releases the Reset control', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
+  await page.getByLabel('Simulate uncertain reset').check()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm reset context' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
+  ).toContainText('could not confirm')
+  await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeEnabled()
+  await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
+})
+
+test('same-session reset waits for its own acknowledgement, including repeat resets', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await page.goto('/iframe.html?id=heard-messenger--agent-sessions&viewMode=story')
+  await page.evaluate(() => {
+    document.documentElement.classList.add('dark')
+    document.body.style.zoom = '2'
+  })
+  const reset = page.getByRole('button', { name: 'Reset', exact: true })
+  await reset.focus()
+  await page.keyboard.press('Enter')
+  await page.screenshot({ path: '/tmp/heard-reset-confirm-zoom.png' })
+  await page.getByRole('button', { name: 'Confirm reset context' }).click()
+  await expect(reset).toBeEnabled()
+  await page.getByLabel('Delay reset acknowledgement').check()
+  await reset.click()
+  await page.getByRole('button', { name: 'Confirm reset context' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
+  ).toContainText('Waiting for Hermes')
+  await expect(reset).toBeDisabled()
+  await page.getByRole('button', { name: 'Finish pending reset' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Hermes session' }).getByRole('status'),
+  ).toContainText('Context reset')
+  await expect(reset).toBeEnabled()
+  await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
 })

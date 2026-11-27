@@ -570,7 +570,11 @@ export const AgentSessions = {
   render: () => <SessionFixture />,
 }
 function SessionFixture() {
-  const [id, setId] = useState('desktop-session')
+  const id = 'desktop-session'
+  const [reset, setReset] = useState<{ requestId: string; status: 'completed' | 'uncertain' }>()
+  const [uncertain, setUncertain] = useState(false)
+  const [delay, setDelay] = useState(false)
+  const [waiting, setWaiting] = useState<string>()
   const [fail, setFail] = useState(false)
   const [summary, setSummary] = useState('')
   return (
@@ -579,17 +583,44 @@ function SessionFixture() {
         <input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />
         Simulate failure
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={uncertain}
+          onChange={(e) => setUncertain(e.target.checked)}
+        />
+        Simulate uncertain reset
+      </label>
+      <label>
+        <input type="checkbox" checked={delay} onChange={(e) => setDelay(e.target.checked)} />
+        Delay reset acknowledgement
+      </label>
+      {waiting ? (
+        <button
+          onClick={() => {
+            setReset({ requestId: waiting, status: 'completed' })
+            setWaiting(undefined)
+          }}
+        >
+          Finish pending reset
+        </button>
+      ) : null}
       <AgentSessionCard
         session={{
           id,
           model: 'Session model',
           dedicated: id !== 'desktop-session',
           canStartFresh: true,
+          resetMode: 'in_place',
+          reset,
         }}
         onStart={async (_id, text) => {
           if (fail) throw new Error('offline')
           setSummary(text)
-          setId('heard-session')
+          const requestId = `$reset-${Date.now()}`
+          if (delay) setWaiting(requestId)
+          else setReset({ requestId, status: uncertain ? 'uncertain' : 'completed' })
+          return requestId
         }}
       />
       <output aria-label="Submitted summary">{summary}</output>

@@ -28,6 +28,14 @@ import { PrivateSetupError } from '../hermes-registration.js'
 
 let startupStage = 'local configuration'
 
+function diagnostic(error: unknown) {
+  // Keep the real reason without credentials from transport errors.
+  return (error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/(access_token|token|password|secret)([=:\s]+)[^\s,;]+/gi, '$1$2[redacted]')
+    .slice(0, 1000)
+}
+
 async function main() {
   process.umask(0o077)
   const command = process.argv[2]
@@ -83,20 +91,22 @@ async function main() {
   const release = acquireConnectorLock(storageDir)
   let agent: HeardAgent | undefined
   let hermes: HermesTransport | undefined
+  let mirrorHermes: HermesTransport | undefined
   let stopping = false
   const shutdown = new AbortController()
   const stop = () => {
     stopping = true
     shutdown.abort()
     hermes?.close?.()
+    mirrorHermes?.close?.()
   }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
   try {
     const configPath = join(storageDir, 'hermes-control.json')
     const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
-    const desktopSyncEnabled = process.env['HEARD_HERMES_DESKTOP_SYNC'] === '1'
-    if (desktopSyncEnabled && !native)
+    const desktopSyncEnabled = native && process.env['HEARD_HERMES_DESKTOP_SYNC'] !== '0'
+    if (process.env['HEARD_HERMES_DESKTOP_SYNC'] === '1' && !native)
       throw new Error('Desktop sync requires the native Hermes gateway.')
     const profile = z.string().min(1).parse(process.env['HEARD_HERMES_PROFILE'])
     const gatewayUrl = native
@@ -277,11 +287,54 @@ async function main() {
       )
       return
     }
-    const config = existing!
+    let config = existing!
     const connectedAgent = agent
     let controlChannel: string | null = null
     let typingActive = false
+    let lastLive = ''
+    let lastLiveAt = 0
     const controlRoom = {
+      ...(desktopSyncEnabled
+        ? {
+            mirrorCaughtUp(after: number) {
+              const prefix = `hermes_mirror:${connectedAgent.activity.store.get<string>('hermes_control_namespace')}:`
+              return (
+                connectedAgent.activity.store.get<boolean>(prefix + 'healthy') === true &&
+                (connectedAgent.activity.store.get<number>(prefix + 'caught-up-at') ?? 0) > after
+              )
+            },
+            async mirrorImage(data: string, mimetype: string, id: string) {
+              if (!(await controlRoom.authorised())) throw new Error('Management access changed')
+              const image = await connectedAgent.uploadImage(
+                config.roomId,
+                { base64: data, mimetype },
+                `hermes-mirror-image:${id}`,
+              )
+              if (!image.file || image.url) throw new Error('Mirror attachments must be encrypted')
+              return image
+            },
+            async mirror(content: object, actionId: string) {
+              if (!(await controlRoom.authorised())) throw new Error('Management access changed')
+              return connectedAgent.sendManagementMirror(content, actionId)
+            },
+            async live(content: object) {
+              if (!controlChannel) return
+              const fingerprint = JSON.stringify({ ...content, expiresAt: undefined })
+              if (fingerprint === lastLive && Date.now() - lastLiveAt < 5000) return
+              await publishHermesChannel(
+                connectedAgent.client,
+                config.roomId,
+                controlChannel,
+                owner,
+                botId,
+                'au.heard.hermes.live',
+                content,
+              )
+              lastLive = fingerprint
+              lastLiveAt = Date.now()
+            },
+          }
+        : {}),
       async authorised() {
         try {
           return (
@@ -351,12 +404,27 @@ async function main() {
       1500,
       desktopSyncEnabled,
     )
-    if (desktopSyncEnabled && control.current.sessionId !== config.sessionId)
-      throw new Error(
-        'Reconnect the existing private chat to Bot Chat before enabling desktop sync.',
-      )
+    // SQLite owns the atomic session pointer/binding/queue update. The JSON file is a
+    // recoverable mirror; a crash between writes resumes from the committed journal.
+    let mirroredConfig = JSON.stringify(config)
+    config = control.current.config
+    const mirrorConfig = async () => {
+      const value = JSON.stringify(config)
+      if (value === mirroredConfig) return
+      await writeFile(`${configPath}.tmp`, value, { mode: 0o600 })
+      await rename(`${configPath}.tmp`, configPath)
+      mirroredConfig = value
+    }
+    await control.current.reconcileBotSession()
+    await mirrorConfig()
+    if (desktopSyncEnabled)
+      mirrorHermes = new HermesNativeClient({
+        python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
+        source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
+        home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
+      })
     const desktopSync = desktopSyncEnabled
-      ? new HermesDesktopSync(agent.activity.store, config, hermes, controlRoom)
+      ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
       : undefined
     commands.current = new HermesCommands(
       agent.activity.store,
@@ -365,6 +433,12 @@ async function main() {
       controlRoom,
       async (snapshot) => {
         if (!controlChannel) return
+        const lastSyncedAt =
+          connectedAgent.activity.store.get<number>(
+            `hermes_mirror:${connectedAgent.activity.store.get<string>('hermes_control_namespace')}:caught-up-at`,
+          ) ?? 0
+        const mirrorStatus =
+          lastSyncedAt > Date.now() - 20_000 ? 'live' : lastSyncedAt ? 'stale' : 'syncing'
         await publishHermesChannel(
           connectedAgent.client,
           config.roomId,
@@ -379,8 +453,13 @@ async function main() {
               ? {
                   session: {
                     ...snapshot.session,
+                    ...(desktopSyncEnabled
+                      ? { mirror: { status: mirrorStatus, lastSyncedAt } }
+                      : {}),
                     dedicated: control.current!.sessionId !== config.sessionId,
-                    ...(desktopSyncEnabled ? { canStartFresh: false } : {}),
+                    ...(hermes?.resetContext
+                      ? { resetMode: 'in_place', reset: control.current!.resetResult }
+                      : {}),
                   },
                 }
               : {}),
@@ -424,7 +503,22 @@ async function main() {
     console.log(
       'Heard Hermes management connector running. Social persona execution remains separate.',
     )
-    let desktopSyncRetryAt = 0
+    // A separate native socket and loop keep Desktop streaming alive while reset/commands
+    // are awaiting Hermes. Neither mirror delivery nor backfill blocks submitting a message.
+    const mirrorWork = Promise.all(
+      ['history', 'live'].map(async (mode) => {
+        while (!stopping && desktopSync) {
+          try {
+            if (mode === 'live') await desktopSync.streamTick()
+            else await desktopSync.tick()
+          } catch (error) {
+            console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
+            await new Promise((resolve) => setTimeout(resolve, 3000))
+          }
+          await new Promise((resolve) => setTimeout(resolve, 750))
+        }
+      }),
+    )
     try {
       while (!stopping) {
         try {
@@ -442,30 +536,19 @@ async function main() {
             }
           }
           await control.current.tick()
+          await mirrorConfig()
           try {
             await commands.current?.tick()
           } catch {
             // Capability discovery failing must never prevent regular chat processing.
           }
-          if (desktopSync && Date.now() >= desktopSyncRetryAt) {
-            try {
-              await desktopSync.tick()
-            } catch {
-              desktopSyncRetryAt = Date.now() + 30_000
-              console.warn(
-                'Hermes Desktop history sync unavailable; cursor retained. Chat remains active.',
-              )
-            }
-          }
-        } catch {
-          console.error(
-            'Management connection unavailable; queued work retained. Check Hermes and room permissions.',
-          )
+        } catch (error) {
+          console.error(`Hermes management failed: ${diagnostic(error)}. Queued work retained.`)
         }
         await new Promise((resolve) => setTimeout(resolve, 750))
       }
     } finally {
-      await profileWork
+      await Promise.all([profileWork, mirrorWork])
     }
   } finally {
     stopping = true
@@ -474,6 +557,7 @@ async function main() {
     process.removeListener('SIGINT', stop)
     try {
       hermes?.close?.()
+      mirrorHermes?.close?.()
       await agent?.close()
     } finally {
       release()

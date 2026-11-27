@@ -585,24 +585,33 @@ Incoming public **text** posts from followed/connected feeds are assessed for a 
 ## Hermes management chat
 
 `heard-hermes` connects an **operator-only** Heard conversation to an existing local Hermes
-profile's canonical **Bot Chat**. Instructions submitted from Heard appear in that Bot Chat;
-run status and final text return to Heard. This is not an adapter for arbitrary desktop sessions.
-Desktop message mirroring is opt-in (see below). Native mode supports image attachments
-with text; handle approvals in Hermes. No model or tool permissions are overridden.
+profile's canonical **Bot Chat**. Hermes owns the conversation and working context; Heard
+shows its ordered transcript and streams reply text and activity through the existing encrypted
+connection. Instructions submitted from Heard enter that same Bot Chat. This is not an adapter
+for arbitrary desktop sessions. Handle approvals in Hermes. No model or tool permissions change.
 
-For a native connection, set `syncDesktopMessages: true` in its private saved connection JSON
-(or `HEARD_HERMES_DESKTOP_SYNC=1` for an environment-configured runner), then restart that connector.
-The binding must still point to Bot Chat; a separate session created by Heard's Reset must be
-reviewed and reconnected first. With mirroring enabled, Heard cannot create a separate session.
-Context remains owned by Hermes Bot Chat, independently of whether its messages are mirrored.
+Native mirroring is enabled by default. An explicit `syncDesktopMessages: false` in the saved
+connection JSON (or `HEARD_HERMES_DESKTOP_SYNC=0` for an environment-configured runner) disables it.
+Upgrade the Heard web app first, then upgrade and restart the existing connector with its saved
+configuration and private storage. Do not re-pair or replace the account, room or crypto store.
 
-Mirroring starts with messages authored after first enablement. Its durable cursor catches up
-after restarts, without importing older conversations with uncertain origin. Desktop user text
-and assistant display text appear as attributed messages from the connector in the private room.
-They are never submitted back as instructions. Heard-originated turns are excluded using native
-submission IDs. Tool results, reasoning, attachments and edits/deletions are not mirrored.
-Replayed rows are deduplicated by role, authoring timestamp and text (identical rows with identical
-timestamps collapse). A changed Bot Chat binding or changed room membership stops mirroring.
+The mirror catches up existing Bot Chat history and resumes from a durable cursor after restarts.
+It preserves source order, original authors and timestamps, with submission IDs preventing echoes
+of Heard-originated messages. Mirrored content is never submitted back as instructions. Transcript
+rewrites are published as a new generation; the old generation stays visible until catch-up
+commits. Original Heard messages remain available under **View original Heard history**.
+
+Reply text, generic tool activity and approval/input status stream while the Bot Chat runs.
+Explicit local image references in display messages are uploaded as encrypted attachments
+(up to four supported images per message, 5 MB each). Missing or oversized images remain references.
+Desktop file/diff widgets, raw tool results and reasoning are not copied; very long display text
+has an explicit truncation notice. Room membership and the canonical Bot Chat binding are checked
+before delivery. The private mirror does not consume the persona's social posting quota.
+
+Reset compacts and refreshes the same Bot Chat context without clearing Heard history or creating
+a session. If Hermes replaces its canonical Bot Chat ID within the same profile and gateway,
+the connector reconciles the saved binding and queued work. A different profile, gateway or
+non-Bot-Chat destination still requires an explicit new pairing.
 
 Use a **dedicated management account and private storage**, distinct from the influencer's social
 account and operator account. Both can represent the same underlying bot, but the social runtime

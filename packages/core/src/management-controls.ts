@@ -11,6 +11,19 @@ export const managementControlsSchema = z.object({
       model: z.string().max(200).optional(),
       dedicated: z.boolean().default(false),
       canStartFresh: z.boolean(),
+      resetMode: z.literal('in_place').optional(),
+      mirror: z
+        .object({
+          status: z.enum(['syncing', 'live', 'stale']),
+          lastSyncedAt: z.number().nonnegative(),
+        })
+        .optional(),
+      reset: z
+        .object({
+          requestId: z.string().min(1).max(500),
+          status: z.enum(['completed', 'uncertain', 'failed']),
+        })
+        .optional(),
       context: z
         .object({
           used: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -139,15 +152,20 @@ export async function startManagementSession(
     room && owner
       ? managementControls(room, owner, Date.now(), managementChannel(client, room, owner))?.session
       : null
-  if (!session?.canStartFresh || session.id !== action.expectedSession)
+  if (
+    !session?.canStartFresh ||
+    session.resetMode !== 'in_place' ||
+    session.id !== action.expectedSession
+  )
     throw new Error('Session controls changed. Reopen the profile and try again.')
-  await client.sendMessage(roomId, {
+  const sent = await client.sendMessage(roomId, {
     msgtype: 'm.text',
     body: action.summary
       ? `Start fresh with this handover:\n\n${action.summary}`
-      : 'Start a fresh Hermes session',
+      : 'Reset Hermes context',
     'au.heard.session': action,
   } as never)
+  return sent.event_id
 }
 
 export const managementAnswerSchema = z.object({

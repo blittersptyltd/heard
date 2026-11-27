@@ -123,6 +123,9 @@ export interface CreateRoomOptions {
 }
 
 export interface HeardMessage {
+  /** Display projection from the bound private Hermes Bot Chat. */
+  hermesMirror?: boolean
+  hermesActivity?: boolean
   /** Preview units carried inside an encrypted AI reply; not a payment receipt. */
   aiReply?: { sourceEventId: string; units: number; mode: 'preview' }
   roomId: string

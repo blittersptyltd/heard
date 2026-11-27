@@ -190,3 +190,17 @@ it('clears inherited social tokens and password login flags', async () => {
   expect(env).not.toHaveProperty('HEARD_CONNECT_EXISTING')
   expect(env.HEARD_HERMES_HOME).toBe(root)
 })
+
+it('preserves an explicit mirror opt-out while leaving unspecified connections on the native default', async () => {
+  await pairHermes(args)
+  const connection = await readHermesConnection(join(storage, 'hermes-connection.json'))
+  expect(connectionEnvironment(connection, {})).not.toHaveProperty('HEARD_HERMES_DESKTOP_SYNC')
+  expect(connectionEnvironment({ ...connection, syncDesktopMessages: false }, {})).toHaveProperty(
+    'HEARD_HERMES_DESKTOP_SYNC',
+    '0',
+  )
+  expect(connectionEnvironment({ ...connection, syncDesktopMessages: true }, {})).toHaveProperty(
+    'HEARD_HERMES_DESKTOP_SYNC',
+    '1',
+  )
+})

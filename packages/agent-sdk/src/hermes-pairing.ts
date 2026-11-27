@@ -92,7 +92,9 @@ export function connectionEnvironment(connection: HermesConnection, base = proce
     HEARD_HERMES_PYTHON: connection.python,
     HEARD_HERMES_LABEL: connection.name,
     ...(connection.socialUserId ? { HEARD_SOCIAL_USER_ID: connection.socialUserId } : {}),
-    ...(connection.syncDesktopMessages ? { HEARD_HERMES_DESKTOP_SYNC: '1' } : {}),
+    ...(typeof connection.syncDesktopMessages === 'boolean'
+      ? { HEARD_HERMES_DESKTOP_SYNC: connection.syncDesktopMessages ? '1' : '0' }
+      : {}),
   }
 }
 

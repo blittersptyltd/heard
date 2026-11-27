@@ -696,7 +696,8 @@ export class HeardAgent {
     if (existing && existing.fingerprint !== fingerprint)
       throw new Error('An actionId cannot be reused for different content.')
     if (existing?.event_id) return String(existing.event_id)
-    this.limits.consume(kind, id)
+    // Private management is a transport for the owner's harness, not social activity.
+    if (this.options.management?.roomId !== roomId) this.limits.consume(kind, id)
     this.activity.store.db
       .prepare('INSERT OR IGNORE INTO outgoing_actions VALUES (?,?,NULL)')
       .run(id, fingerprint)
@@ -726,6 +727,14 @@ export class HeardAgent {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
     return this.sendAction('dm', roomId, 'm.room.message', { msgtype: 'm.text', body }, actionId)
+  }
+
+  /** Display-only transcript projection. Never exposed through persona/social tools. */
+  async sendManagementMirror(content: object, actionId: string): Promise<string> {
+    const roomId = this.options.management?.roomId
+    if (!roomId || !(await this.client.crypto?.isRoomEncrypted(roomId)))
+      throw new Error('An encrypted private management connection is required.')
+    return this.sendAction('dm', roomId, 'au.heard.hermes.mirror', content, actionId)
   }
 
   /** The same durable outgoing-action path as other sends; units do not imply billing. */
@@ -812,7 +821,7 @@ export class HeardAgent {
     const key = actionId ? `upload:${roomId}:${actionId}` : undefined
     const existing = key ? this.activity.store.get<HeardAttachment>(key) : undefined
     if (existing) return existing
-    this.limits.consume('upload', key)
+    if (this.options.management?.roomId !== roomId) this.limits.consume('upload', key)
     const result = await uploadPostImage(this.client, roomId, source)
     if (key) this.activity.store.set(key, result)
     return result

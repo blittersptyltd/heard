@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { HermesDesktopSync } from '../src/hermes-desktop-sync.js'
 import { LocalStore } from '../src/local-store.js'
 import type { HermesTranscript } from '../src/hermes-transcript.js'
-
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).forEach((fn) => fn()))
 const config = {
@@ -31,136 +30,143 @@ function setup() {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })
   })
+  const empty = { session: 'bot', rows: [], cursor: 'end', reset: false }
   const hermes = {
     probe: vi.fn(),
     submit: vi.fn(),
     status: vi.fn(),
     botSession: vi.fn(async () => 'bot'),
-    transcript: vi.fn<(session: string, cursor?: string) => Promise<HermesTranscript>>(),
+    transcript: vi
+      .fn<(session: string, cursor?: string) => Promise<HermesTranscript>>()
+      .mockResolvedValue(empty),
+    live: vi.fn(async () => ({
+      session: 'bot',
+      text: 'Live reply',
+      active: true,
+      phase: 'replying' as const,
+    })),
   }
   const room = {
     authorised: vi.fn(async () => true),
-    send: vi.fn<(text: string, id: string) => Promise<void>>().mockResolvedValue(undefined),
+    send: vi.fn(),
+    mirror: vi
+      .fn<(content: Record<string, unknown>, id: string) => Promise<void>>()
+      .mockResolvedValue(),
+    live: vi.fn(),
   }
   const page = (rows: HermesTranscript['rows'], cursor = 'next', reset = false) =>
-    hermes.transcript.mockResolvedValue({ session: 'bot', rows, cursor, reset })
+    hermes.transcript.mockResolvedValueOnce({ session: 'bot', rows, cursor, reset })
   return {
     store,
     hermes,
     room,
     page,
-    make: (now = 10_000) => new HermesDesktopSync(store, config, hermes, room, () => now),
+    make: (now = 10_000) => new HermesDesktopSync(store, { ...config }, hermes, room, () => now),
   }
 }
-
-it('skips old history and Heard echoes across pages, including after a restart', async () => {
+it('mirrors old and new messages from both surfaces in canonical order, with original roles and times', async () => {
   const x = setup()
-  const sync = x.make()
+  x.store.set('hermes_submission:heard-job', ['$heard'])
   x.page([
     row('old', 'user', 1),
     row('heard', 'user', 11, 'heard-job'),
-    row('reply', 'assistant', 12),
+    row('reply', 'assistant', 11),
   ])
-  await sync.tick()
-  x.page([
-    row('more-heard', 'assistant', 13),
-    row('desktop', 'user', 14),
-    row('answer', 'assistant', 15),
+  await x.make().tick()
+  const rows = x.room.mirror.mock.calls.map(([value]) => value).filter((value) => !value.commit)
+  expect(rows.map(({ role, timestamp, index }) => [role, timestamp, index])).toEqual([
+    ['user', 1000, 0],
+    ['user', 11000, 1],
+    ['assistant', 11000, 2],
   ])
-  await x.make(99_000).tick()
-  expect(x.hermes.transcript).toHaveBeenLastCalledWith('bot', 'next')
-  expect(x.room.send.mock.calls.map(([text]) => text.split('\n\n')[1])).toEqual([
-    'Text desktop',
-    'Text answer',
-  ])
-  expect(x.room.send.mock.calls[0]![0]).toContain('You · Hermes Desktop')
+  expect(rows[1]?.sourceEventIds).toEqual(['$heard'])
+  expect(rows[2]?.sourceEventIds).toEqual(['$heard'])
+  expect(x.room.send).not.toHaveBeenCalled()
   expect(x.hermes.submit).not.toHaveBeenCalled()
-})
-
-it('advances empty filtered pages and preserves origin for the next assistant page', async () => {
-  const x = setup()
-  const sync = x.make()
-  x.page([row('desktop', 'user', 11)], 'one')
-  await sync.tick()
-  x.page([], 'two')
-  await sync.tick()
-  x.page([row('answer', 'assistant', 12)], 'three')
-  await sync.tick()
-  expect(x.hermes.transcript).toHaveBeenLastCalledWith('bot', 'two')
-  expect(x.room.send).toHaveBeenCalledTimes(2)
-})
-
-it('deduplicates a reset replay while retaining repeated text at different times', async () => {
-  const x = setup()
-  const sync = x.make()
-  const first = row('desktop', 'user', 11)
-  x.page([first])
-  await sync.tick()
-  x.page(
-    [
-      { ...first, id: 'copied' },
-      { ...first, id: 'again', timestamp: 12 },
-    ],
-    'replayed',
-    true,
-  )
-  await sync.tick()
-  expect(x.room.send).toHaveBeenCalledTimes(2)
-  expect(x.room.send.mock.calls[0]![1]).not.toBe(x.room.send.mock.calls[1]![1])
-})
-
-it('retries partial sends with stable action IDs without advancing the cursor', async () => {
-  const x = setup()
-  const sync = x.make()
-  x.page([{ ...row('desktop', 'user', 11), text: 'x'.repeat(8000) }])
-  x.room.send.mockResolvedValueOnce().mockRejectedValueOnce(new Error('uncertain delivery'))
-  await expect(sync.tick()).rejects.toThrow('uncertain delivery')
+  await x.make().streamTick()
+  expect(x.room.live).toHaveBeenCalledWith(expect.objectContaining({ text: 'Live reply' }))
   await x.make(99_000).tick()
-  expect(x.hermes.transcript.mock.calls).toEqual([
-    ['bot', undefined],
-    ['bot', undefined],
-  ])
-  expect(x.room.send.mock.calls[0]).toEqual(x.room.send.mock.calls[2])
-  expect(x.room.send.mock.calls[1]).toEqual(x.room.send.mock.calls[3])
+  expect(x.hermes.transcript).toHaveBeenLastCalledWith('bot', 'end')
 })
-
-it('stops disclosing immediately when membership changes, then safely resumes', async () => {
+it('replays a compaction in a new generation and commits only when caught up', async () => {
   const x = setup()
   const sync = x.make()
-  x.page([row('desktop', 'user', 11), row('answer', 'assistant', 12)])
+  x.page([row('original', 'user', 11)])
+  await sync.tick()
+  x.page([row('copied', 'user', 11)], 'replay', true)
+  await sync.tick()
+  const commits = x.room.mirror.mock.calls.map(([v]) => v).filter((v) => v.commit)
+  expect(commits[1]!.epoch).toBeGreaterThan(commits[0]!.epoch as number)
+  expect(commits[1]!.total).toBe(1)
+})
+it('retries partial chunks with identical action IDs and no cursor advance', async () => {
+  const x = setup()
+  const long = { ...row('one', 'user', 1), text: '😀'.repeat(8000) }
+  x.page([long])
+  x.room.mirror.mockResolvedValueOnce().mockRejectedValueOnce(new Error('uncertain'))
+  await expect(x.make().tick()).rejects.toThrow('uncertain')
+  x.page([long])
+  await x.make(99000).tick()
+  expect(x.hermes.transcript.mock.calls[1]).toEqual(['bot', undefined])
+  expect(x.room.mirror.mock.calls[0]).toEqual(x.room.mirror.mock.calls[2])
+  expect(x.room.mirror.mock.calls[1]).toEqual(x.room.mirror.mock.calls[3])
+  expect(Buffer.byteLength(JSON.stringify(x.room.mirror.mock.calls[0]![0]))).toBeLessThan(32000)
+})
+it('stops disclosure on membership changes and refuses a foreign session', async () => {
+  const x = setup()
+  x.page([row('one', 'user', 1), row('two', 'assistant', 2)])
   x.room.authorised
     .mockResolvedValueOnce(true)
     .mockResolvedValueOnce(true)
     .mockResolvedValueOnce(false)
-  await sync.tick()
-  expect(x.room.send).toHaveBeenCalledTimes(1)
-  await sync.tick()
-  expect(x.room.send).toHaveBeenCalledTimes(2)
-  expect(x.hermes.transcript).toHaveBeenLastCalledWith('bot', undefined)
-})
-
-it('fails closed for a changed binding or a transcript from another session', async () => {
-  const x = setup()
-  const sync = x.make()
-  x.hermes.botSession.mockResolvedValueOnce('other')
-  await expect(sync.tick()).rejects.toThrow('Bot Chat changed')
-  expect(x.hermes.transcript).not.toHaveBeenCalled()
-  x.hermes.transcript.mockResolvedValue({
-    session: 'other',
-    rows: [row('u', 'user', 11)],
-    cursor: 'x',
+  await x.make().tick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(1)
+  x.hermes.botSession.mockResolvedValueOnce('foreign')
+  await expect(x.make().tick()).rejects.toThrow('Bot Chat changed')
+  x.hermes.transcript.mockResolvedValueOnce({
+    session: 'foreign',
+    rows: [],
     reset: false,
+    cursor: 'x',
   })
-  await expect(sync.tick()).rejects.toThrow('Unexpected transcript session')
-  expect(x.room.send).not.toHaveBeenCalled()
+  await expect(x.make().tick()).rejects.toThrow('Unexpected transcript session')
+})
+it('does not mistake filtered pages for the end of history', async () => {
+  const x = setup()
+  x.hermes.transcript.mockResolvedValueOnce({
+    session: 'bot',
+    rows: [],
+    reset: true,
+    cursor: 'tools',
+    caughtUp: false,
+  })
+  x.page([row('after-tools', 'assistant', 1)])
+  await x.make().tick()
+  expect(x.room.mirror.mock.calls.map(([r]) => r.text).filter(Boolean)).toEqual([
+    'Text after-tools',
+  ])
+  expect(x.hermes.transcript.mock.calls[1]).toEqual(['bot', 'tools'])
 })
 
-it('does not infer the origin of assistant-only rows after a reset', async () => {
+it('uploads explicit Desktop images once and reuses the encrypted attachment during replay', async () => {
   const x = setup()
-  const sync = x.make()
-  x.page([row('desktop', 'user', 11)])
+  const image = { file: { url: 'mxc://test/image' }, info: { mimetype: 'image/png', size: 12 } }
+  const displayImage = vi.fn(async () => ({ data: 'aW1hZ2U=', mimetype: 'image/png' }))
+  const mirrorImage = vi.fn(async () => image)
+  const imageRow = {
+    ...row('image', 'assistant', 1),
+    text: 'A photo\nMEDIA:/photo.png',
+    images: [{ id: 'image-key', reference: 'MEDIA:/photo.png' }],
+  }
+  x.page([imageRow])
+  const sync = new HermesDesktopSync(x.store, config, { ...x.hermes, displayImage }, {
+    ...x.room,
+    mirrorImage,
+  } as never)
   await sync.tick()
-  x.page([row('unknown', 'assistant', 12)], 'reset', true)
+  expect(x.room.mirror.mock.calls[0]![0]).toMatchObject({ text: 'A photo', images: [image] })
+  x.page([imageRow], 'rewritten', true)
   await sync.tick()
-  expect(x.room.send).toHaveBeenCalledTimes(1)
+  expect(displayImage).toHaveBeenCalledTimes(1)
+  expect(mirrorImage).toHaveBeenCalledTimes(1)
 })

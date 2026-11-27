@@ -300,16 +300,18 @@ it('sends a fresh-session action only with fresh trusted session controls', asyn
         expiresAt: now + 60000,
         commands: [],
         approvals: [],
-        session: { id: 'current', canStartFresh: true },
+        session: { id: 'current', canStartFresh: true, resetMode: 'in_place' },
       }),
     ])
-    const sendMessage = vi.fn(async () => ({}))
+    const sendMessage = vi.fn(async () => ({ event_id: '$reset' }))
     const client = {
       getUserId: () => '@owner:test',
       getRoom: () => conversation,
       sendMessage,
     } as never
-    await startManagementSession(client, '!room:test', 'current', '  Keep this goal  ')
+    expect(
+      await startManagementSession(client, '!room:test', 'current', '  Keep this goal  '),
+    ).toBe('$reset')
     expect(sendMessage).toHaveBeenCalledWith(
       '!room:test',
       expect.objectContaining({
@@ -334,13 +336,13 @@ it('sends answers only for a fresh encrypted question in the bound session', asy
       expiresAt: now + 60000,
       commands: [],
       approvals: [],
-      session: { id: 'current', canStartFresh: true },
+      session: { id: 'current', canStartFresh: true, resetMode: 'in_place' },
       questions: [
         { id: 'q1', generation: 2, question: 'Which?', choices: ['One'], multiSelect: false },
       ],
     }
     let conversation = room([event('au.heard.management.controls', '@bot:test', snapshot)])
-    const sendMessage = vi.fn(async () => ({}))
+    const sendMessage = vi.fn(async () => ({ event_id: '$reset' }))
     const client = {
       getUserId: () => '@owner:test',
       getRoom: () => conversation,

@@ -25,7 +25,7 @@ export class HermesCommands {
     private now = Date.now,
     private currentSession = () => config.sessionId,
   ) {
-    this.prefix = `hermes_commands:${createHash('sha256').update(JSON.stringify(config)).digest('hex')}:`
+    this.prefix = `hermes_commands:${store.get<string>('hermes_control_namespace') ?? createHash('sha256').update(JSON.stringify(config)).digest('hex')}:`
   }
   accept(message: ControlMessage): boolean {
     if (message.sessionAction !== undefined) return false

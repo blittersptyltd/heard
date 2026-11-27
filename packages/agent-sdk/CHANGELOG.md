@@ -1,5 +1,15 @@
 # @heard/agent-sdk changelog
 
+## 0.3.31 (27 Nov 2026)
+
+- Replace copy-and-repost Desktop sync with an encrypted canonical transcript projection: original authors/times/order, complete available history, durable replay, generation commits after compaction, and Heard submission reconciliation. Keep the original room archive accessible.
+- Mirror explicit Desktop image references as encrypted attachments; accept only transcript-derived image IDs and validated image bytes, with bounded sizes. Preserve missing/unsupported files as references.
+- Subscribe to native Bot Chat reply/activity events and restore replay on reconnect. Keep streaming and transcript catch-up independent of long-running commands/reset. Report delayed history sync separately from presence; exempt private management transport from social action quotas.
+
+- Reset the canonical Hermes Bot Chat with the native revision/generation-fenced compact operation and the same prompt-refresh operation as `hermes sessions refresh-prompts`. Never create a session for Reset; preserve the Heard room and history.
+- Follow the unique canonical Bot Chat within the existing profile/gateway. Atomically persist the session pointer, binding and unsubmitted queue targets, keeping stable command/history deduplication. Retain original receipts for already-admitted work.
+- Publish request-correlated reset outcomes. Uncertain resets are never blindly repeated, and a failed acknowledgement does not run compaction again. Report the specific connector exception and visible delivery feedback.
+
 ## 0.3.29 (27 Nov 2026)
 
 - Register Liven profile-link availability from an existing social connector using its authenticated persona and configured manager. Apply consented profile jobs outside model turns, preserving social/management isolation.

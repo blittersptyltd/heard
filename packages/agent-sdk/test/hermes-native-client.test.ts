@@ -79,20 +79,24 @@ client.page = {'session_id': 'bot', 'next_cursor': 'next', 'reset': False, 'rows
     dict(base, display_metadata={'submission_id': 'heard-job', 'private': 'secret'}, images=['secret']),
     dict(base, row_id=2, role='assistant', text='Answer', reasoning='secret', tool_calls=['secret']),
     dict(base, role='tool', text='secret'), dict(base, role='system', text='secret'),
-    dict(base, row_kind='compaction', text='secret'), dict(base, text=''),
+    dict(base, text=''),
 ]}
 scope = {'client': client}
 exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
 def run(): return asyncio.run(scope['dispatch']({'operation': 'transcript', 'session': 'bot', 'cursor': 'previous'}))
-assert run() == {'session': 'bot', 'cursor': 'next', 'reset': False, 'rows': [
+assert run() == {'session': 'bot', 'cursor': 'next', 'reset': False, 'caughtUp': False, 'rows': [
     {'id': '1', 'role': 'user', 'text': 'Hello', 'timestamp': 123, 'submissionId': 'heard-job'},
     {'id': '2', 'role': 'assistant', 'text': 'Answer', 'timestamp': 123},
 ]}
-for bad in [dict(base, truncated=True), dict(base, display_kind='hidden'), dict(base, timestamp=True)]:
+client.page['rows'] = [dict(base, truncated=True)]
+assert 'Long message truncated' in run()['rows'][0]['text']
+for bad in [dict(base, timestamp=True)]:
     client.page['rows'] = [bad]
     try: run()
     except ValueError: pass
     else: raise AssertionError('Unsafe row accepted')
+client.page['rows'] = [dict(base, display_kind='hidden')]
+assert run()['rows'] == []
 client.page['session_id'] = 'other'
 try: run()
 except ValueError: pass
@@ -265,44 +269,57 @@ it('fails closed if discovery is malformed or missing', async () => {
   expect(rpc).toHaveBeenCalledTimes(1)
 })
 
-it('creates a separate session with stable request identity and validates the returned id', async () => {
-  const rpc = vi.fn().mockResolvedValue({ id: 'new-session' })
+it('resets context in place and rejects a changed session id', async () => {
+  const rpc = vi.fn().mockResolvedValue({ id: 'bot' })
   const client = new HermesNativeClient(config, rpc)
-  expect(await client.createSession('old-session', 'stable-request')).toBe('new-session')
+  await client.resetContext('bot', 'stable-reset')
   expect(rpc).toHaveBeenCalledWith({
-    operation: 'fresh',
-    session: 'old-session',
-    key: 'stable-request',
+    operation: 'reset-context',
+    session: 'bot',
+    key: 'stable-reset',
   })
-  rpc.mockResolvedValue({ id: '' })
-  await expect(client.createSession('old-session', 'stable-request')).rejects.toThrow()
+  rpc.mockResolvedValue({ id: 'new-session' })
+  await expect(client.resetContext('bot', 'stable-reset')).rejects.toThrow()
+  expect('createSession' in client).toBe(false)
 })
 
-it('uses the installed native create contract without copying messages, images or title', () => {
+it('native Reset uses same-session refresh and compact, never session.create', () => {
   const result = execFileSync(
     'python3',
     [
       '-c',
       String.raw`
-import ast, asyncio, pathlib, sys
+import ast, asyncio, pathlib, sys, types
 source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
 node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
+refreshes = []
+class Persistence:
+    def __enter__(self): return self
+    def __exit__(self, *args): pass
+    @property
+    def sessions(self): return self
+    def request_prompt_refresh(self, session): refreshes.append(session)
+sys.modules['persistence_assembly'] = types.SimpleNamespace(open_persistence=lambda scope, eager: Persistence(), profile_scope=lambda home: home)
 class Client:
-    def __init__(self): self.calls = []
-    async def rpc(self, name, **args):
-        self.calls.append((name, args))
-        if name == 'session.info':
-            return {'cwd': '/workspace', 'launch_request': {'source': 'cli', 'model': 'chosen', 'title': 'Bot Chat', 'request_id': 'old', 'messages': ['private'], 'images': ['old.png']}}
-        if name == 'runtime.describe':
-            return {'capabilities': ['local-cli-create-v1'], 'session_create': {'parameters': ['source', 'model', 'cwd', 'title', 'request_id']}}
-        if name == 'session.create': return {'stored_session_id': 'fresh'}
-        raise AssertionError(name)
+    def __init__(self): self.calls = []; self.session = 'bot'
+    async def rpc(self, method, **args):
+        self.calls.append((method,args))
+        if method == 'session.list': return {'sessions': [{'session_id': self.session, 'title': 'Bot Chat'}]}
+        if method == 'session.resume': return {'revision': 3, 'execution_generation': 2}
+        if method == 'session.mutate': return {'operation':'compress', 'session_id': 'bot', 'revision': 4}
+        raise AssertionError(method)
+async def attach(session): assert session == 'bot'
 client = Client()
-scope = {'client': client}
+scope = {'client':client, 'attach':attach, 'asyncio':asyncio, 'home':pathlib.Path('/profiles/demo')}
 exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
-result = asyncio.run(scope['dispatch']({'operation': 'fresh', 'session': 'old-session', 'key': 'stable'}))
-assert result == {'id': 'fresh'}
-assert client.calls[-1] == ('session.create', {'request_id': 'stable', 'source': 'cli', 'model': 'chosen', 'cwd': '/workspace'})
+assert asyncio.run(scope['dispatch']({'operation':'reset-context','session':'bot','key':'stable-reset'})) == {'id':'bot'}
+assert refreshes == ['bot']
+assert ('session.mutate', {'_timeout':660, 'session_id':'bot','request_id':'stable-reset','expected_revision':3,'expected_generation':2,'operation':'compress','payload':{}}) in client.calls
+client.session = 'different'
+try: asyncio.run(scope['dispatch']({'operation':'reset-context','session':'bot','key':'stable-reset'}))
+except ValueError: pass
+else: raise AssertionError('accepted wrong session')
+assert refreshes == ['bot']
 print('ok')
 `,
       fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
@@ -325,7 +342,8 @@ class Client:
     async def rpc(self, name, **args):
         if name == 'commands.catalog': return {}
         if name == 'session.resume': return {'prompts': []}
-        if name == 'session.info': return {'model': 'chosen'}
+        if name == 'session.info': return {'model': 'chosen', 'title': 'Bot Chat'}
+        if name == 'session.list': return {'sessions':[{'session_id':'bot','title':'Bot Chat'}]}
         if name == 'runtime.describe': return {'capabilities': ['local-cli-create-v1']}
         if name == 'session.stats':
             assert args == {'session_id': 'bot'}
@@ -409,6 +427,7 @@ class Client:
         if name == 'commands.catalog': return {}
         if name == 'session.resume': return {'execution_generation':self.generation, 'prompts':[{'kind':'clarify','prompt_id':'single','execution_generation':4,'question':'Single?', 'choices':['Yes'], 'multi_select':False}], 'open_requests':[{'id':'srq-test','method':'clarify','params':{'answers':self.locked,'questions':[{'qid':'q0','question':'Full question?', 'choices':['Photos, old', 'Documents'],'multi_select':True}]}}]}
         if name == 'session.info': return {}
+        if name == 'session.list': return {'sessions':[{'session_id':'bot','title':'Bot Chat'}]}
         if name == 'runtime.describe': return {}
         if name == 'session.stats': return {}
         if name == 'clarify.lock': return {'status':'ok','remaining':[]}
@@ -535,4 +554,101 @@ print('ok')
     { encoding: 'utf8' },
   )
   expect(result.trim()).toBe('ok')
+})
+
+it('projects live Desktop events, handles replay and UTF-16 offsets without exposing tool args or reasoning', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60',1)[1].split('\x60',1)[0]
+node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.FunctionDef) and n.name=='display_event')
+scope={'attached': {'bot'}, 'live_views': {}, 'live_sequences': {}, 'restoring_live': {}}
+exec(compile(ast.Module(body=[node],type_ignores=[]),'bridge','exec'),scope)
+def send(seq, kind, payload={}, session='bot'):
+    scope['display_event']({'session_id':session,'replay_epoch':'epoch','seq':seq,'type':kind,'payload':payload})
+send(1,'message.start')
+send(2,'message.delta',{'text':'Hi 😀', 'offset':0})
+send(2,'message.delta',{'text':'Hi 😀', 'offset':0})
+send(3,'message.delta',{'text':' there', 'offset':5})
+assert scope['live_views']['bot']['text']=='Hi 😀 there'
+send(4,'reasoning.delta',{'text':'private reasoning'})
+send(5,'tool.start',{'name':'terminal','args':{'secret':'private payload'}})
+assert scope['live_views']['bot']=={'text':'Hi 😀 there','active':True,'phase':'tool'}
+send(6,'message.delta',{'text':'foreign'},session='other')
+assert 'other' not in scope['live_views']
+send(7,'message.interim',{'text':'Hi 😀 there'})
+assert scope['live_views']['bot']['text']==''
+send(8,'message.delta',{'text':'Final','offset':0})
+send(9,'message.complete',{'text':'Final','reasoning':'secret'})
+assert scope['live_views']['bot']=={'text':'','active':False,'phase':'working'}
+send(10,'session.replay_gap')
+assert not scope['attached'] and not scope['live_views']
+print('verified')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('verified')
+})
+
+it('validates live snapshots and rejects a different session', async () => {
+  const rpc = vi
+    .fn()
+    .mockResolvedValue({ session: 'bot', text: 'Hello', active: true, phase: 'replying' })
+  const client = new HermesNativeClient(config, rpc)
+  expect((await client.live('bot')).text).toBe('Hello')
+  rpc.mockResolvedValue({ session: 'other', text: 'secret', active: true, phase: 'replying' })
+  await expect(client.live('bot')).rejects.toThrow('different live session')
+})
+
+it('copies only explicit display-image references from the requested transcript session', () => {
+  const result = execFileSync(
+    'python3',
+    [
+      '-c',
+      String.raw`
+import ast, asyncio, pathlib, sys, tempfile, types
+from pathlib import Path
+source=Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60',1)[1].split('\x60',1)[0]
+node=next(n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.AsyncFunctionDef) and n.name=='dispatch')
+files=types.ModuleType('hermes_cli.web_routers.files')
+files._fs_regular_file=lambda path: (path,path.stat())
+sys.modules['hermes_cli.web_routers.files']=files
+fastapi=types.ModuleType('fastapi');fastapi.HTTPException=type('HTTPException',(Exception,),{})
+sys.modules['fastapi']=fastapi
+class Client:
+    async def rpc(self, method, **args):
+        assert method=='session.transcript'
+        return self.page
+client=Client();scope={'client':client,'Path':Path,'display_images':{}}
+exec(compile(ast.Module(body=[node],type_ignores=[]),'bridge','exec'),scope)
+async def check():
+    with tempfile.TemporaryDirectory() as root:
+        path=Path(root)/'preview.png';path.write_bytes(b'\x89PNG\r\n\x1a\nfixture')
+        client.page={'session_id':'bot','next_cursor':'end','reset':False,'rows':[
+            {'row_id':1,'row_kind':'message','role':'user','text':'Look at this\n@image:"'+str(path)+'"','timestamp':1},
+            {'row_id':2,'row_kind':'message','role':'assistant','text':'A prose path '+str(path),'timestamp':2},
+        ]}
+        call=scope['dispatch']
+        page=await call({'operation':'transcript','session':'bot'})
+        ref=page['rows'][0]['images'][0]['id']
+        assert 'images' not in page['rows'][1]
+        assert await call({'operation':'display-image','session':'other','key':ref}) is None
+        assert await call({'operation':'display-image','session':'bot','key':str(path)}) is None
+        assert (await call({'operation':'display-image','session':'bot','key':ref}))['mimetype']=='image/png'
+        path.write_text('not an image')
+        assert await call({'operation':'display-image','session':'bot','key':ref}) is None
+        path.unlink()
+        assert await call({'operation':'display-image','session':'bot','key':ref}) is None
+asyncio.run(check());print('verified')
+`,
+      fileURLToPath(new URL('../src/hermes-native-client.ts', import.meta.url)),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.trim()).toBe('verified')
 })

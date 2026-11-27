@@ -21,7 +21,12 @@ const rowSchema = z.object({
   events: z.array(wireSchema).max(MAX_EVENTS),
 })
 type Row = z.infer<typeof rowSchema>
-const durableTypes = new Set(['m.room.message', 'm.reaction', 'm.room.redaction'])
+const durableTypes = new Set([
+  'm.room.message',
+  'm.reaction',
+  'm.room.redaction',
+  'au.heard.hermes.mirror',
+])
 const queues = new Map<string, Promise<void>>()
 let generation = 0
 const restored = new WeakMap<Room, MatrixEvent[]>()

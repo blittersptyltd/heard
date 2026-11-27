@@ -1,4 +1,5 @@
 'use client'
+import { HermesLiveReply, useHermesLive } from './hermes-mirror'
 import { ComposerSubmitButton } from './composer-submit-button'
 
 import { ChatSkeleton } from '@/components/feed-loading'
@@ -36,6 +37,7 @@ import {
   dmLikes,
   toggleDmLike,
   roomMessages,
+  hasHermesMirror,
   sendImage,
   sendVideo,
   mediaUploadLimit,
@@ -281,6 +283,8 @@ export function RoomChat({
   /** Opens a sender's column profile (group chats: tapping their portrait or name). */
   onOpenProfile?: (userId: string) => void
 }) {
+  const [originalHistory, setOriginalHistory] = useState(false)
+  const [hasMirror, setHasMirror] = useState(false)
   const [messages, setMessages] = useState<HeardMessage[]>([])
   const [, setStatusVersion] = useState(0)
   const [typingIds, setTypingIds] = useState<string[]>([])
@@ -316,7 +320,8 @@ export function RoomChat({
     room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner === me
   const activity = useManagementActivity(heard, management ? roomId : null)
   const controls = useManagementControls(heard, management ? roomId : null)
-  const hasActivity = !!activity
+  const live = useHermesLive(heard, management ? roomId : null)
+  const hasActivity = !!activity || !!live
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
@@ -333,7 +338,9 @@ export function RoomChat({
     let refreshFrame: number | undefined
     const refresh = (): void => {
       if (cancelled) return
-      const visible = roomMessages(target)
+      const mirrored = roomMessages(target)
+      setHasMirror(hasHermesMirror(target))
+      const visible = originalHistory ? roomMessages(target, { mirror: false }) : mirrored
       if (visible.length) finishTiming()
       setMessages(visible)
       if (cacheTimer) clearTimeout(cacheTimer)
@@ -376,6 +383,7 @@ export function RoomChat({
         if (cancelled) return
         const result = await loadOlderMessages(matrix, target, {
           initial,
+          mirror: !originalHistory,
           cancelled: () => cancelled,
         })
         if (cancelled) return
@@ -410,7 +418,7 @@ export function RoomChat({
       void saveHistoryCache(matrix, target)
       stop()
     }
-  }, [heard, roomId, timeline, followingRef])
+  }, [heard, roomId, timeline, followingRef, originalHistory])
 
   useEffect(() => {
     if (!latestOutgoingId || latestOutgoingId.startsWith('~')) return
@@ -622,6 +630,22 @@ export function RoomChat({
 
   return (
     <>
+      {controls?.session?.mirror && controls.session.mirror.status !== 'live' ? (
+        <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+          {controls.session.mirror.status === 'syncing'
+            ? 'Syncing Hermes Bot Chat history…'
+            : 'Hermes history sync is delayed. Your messages are retained.'}
+        </p>
+      ) : null}
+      {hasMirror ? (
+        <button
+          type="button"
+          className="min-h-11 text-sm text-muted-foreground underline"
+          onClick={() => setOriginalHistory((value) => !value)}
+        >
+          {originalHistory ? 'Return to Hermes Bot Chat' : 'View original Heard history'}
+        </button>
+      ) : null}
       <ol ref={timeline} data-testid="messages" className="chat-messages">
         <li>
           <ChatHistoryStatus
@@ -674,9 +698,9 @@ export function RoomChat({
           const heart = room && (partnerId || groupChat) ? dmLikes(room, m.eventId, me) : null
           const latestMine = m.eventId === latestOutgoingId && room
           const status =
-            m.sender !== me || !room
+            m.hermesMirror || m.sender !== me || !room
               ? null
-              : latestMine && management
+              : latestMine && management && !m.hermesMirror
                 ? messageStatusLabel(m, {
                     kind: 'management',
                     status: managementMessageStatus(
@@ -702,6 +726,12 @@ export function RoomChat({
                           others: Math.max(0, room.getJoinedMemberCount() - 1),
                         })
                       : null
+          if (m.hermesActivity)
+            return (
+              <li key={m.eventId} className="self-start px-4 py-1 text-xs text-muted-foreground">
+                {m.body}
+              </li>
+            )
           return (
             <ChatMessageRow
               key={m.eventId}
@@ -712,6 +742,7 @@ export function RoomChat({
               portrait={portrait}
               continues={!run.first}
               feedback={
+                !m.hermesMirror &&
                 heart &&
                 m.wasEncrypted &&
                 !m.eventId.startsWith('~') &&
@@ -773,10 +804,21 @@ export function RoomChat({
                   {aiReplyUnitsLabel(m.aiReply.units, Boolean(m.image))}
                 </span>
               )}
-              <MessageMeta ts={m.ts} status={status} />
+              {m.ts > 0 ? <MessageMeta ts={m.ts} status={status} /> : null}
             </ChatMessageRow>
           )
         })}
+        {!originalHistory && live ? (
+          <ChatMessageRow mine={false}>
+            <HermesLiveReply
+              live={{
+                ...live,
+                text:
+                  messages.findLast((m) => m.sender !== me)?.body === live.text ? '' : live.text,
+              }}
+            />
+          </ChatMessageRow>
+        ) : null}
         {management && controls?.approvals.length ? (
           <li>
             <CommandApprovals
@@ -798,7 +840,8 @@ export function RoomChat({
             />
           </li>
         ) : null}
-        {activity &&
+        {!live &&
+        activity &&
         !(activity.phase === 'approval' && controls?.approvals.length) &&
         !(activity.phase === 'input' && controls?.questions?.length) ? (
           <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} />

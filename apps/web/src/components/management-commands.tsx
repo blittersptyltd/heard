@@ -179,7 +179,7 @@ export function AgentSessionSettings({ heard, roomId }: { heard: HeardClient; ro
       key={roomId}
       session={controls?.session}
       onStart={async (id, summary) => {
-        await startManagementSession(heard.matrix, roomId, id, summary)
+        return startManagementSession(heard.matrix, roomId, id, summary)
       }}
     />
   )
@@ -190,14 +190,18 @@ export function AgentSessionCard({
   onStart,
 }: {
   session: ManagementControls['session']
-  onStart: (id: string, summary: string) => Promise<void>
+  onStart: (id: string, summary: string) => Promise<string | void>
 }) {
   const [editing, setEditing] = useState(false)
-  const [summary, setSummary] = useState('')
-  const [pending, setPending] = useState<string | null>(null)
+  const [pending, setPending] = useState<{ sessionId: string; requestId?: string } | null>(null)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const complete = Boolean(pending && session && pending !== session.id)
+  const reset =
+    pending?.requestId && session?.reset?.requestId === pending.requestId
+      ? session.reset
+      : undefined
+  const settled = Boolean(reset)
+  const complete = reset ? reset.status === 'completed' : settled
   if (!session && !pending) return null
   return (
     <section
@@ -210,7 +214,11 @@ export function AgentSessionCard({
           <button
             type="button"
             className="inline-flex min-h-11 shrink-0 items-center rounded-md text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-50"
-            disabled={!session?.canStartFresh || Boolean(pending && !complete)}
+            disabled={
+              !session?.canStartFresh ||
+              session.resetMode !== 'in_place' ||
+              Boolean(pending && !settled)
+            }
             onClick={() => {
               setEditing(true)
               setPending(null)
@@ -261,11 +269,18 @@ export function AgentSessionCard({
           ) : null}
         </>
       ) : null}
+      {session && session.resetMode !== 'in_place' ? (
+        <p className="text-xs text-muted-foreground">
+          Update this Hermes connector to reset context safely.
+        </p>
+      ) : null}
       {pending ? (
         <p role="status" className="text-sm">
           {complete
             ? 'Context reset. Your chat history is unchanged.'
-            : 'Waiting for Hermes to reset context after pending work. Check the conversation for any delivery error.'}
+            : settled
+              ? 'Hermes could not confirm the reset. Check the reply in this chat before retrying.'
+              : 'Waiting for Hermes to reset context after pending work. Check the conversation for any delivery error.'}
         </p>
       ) : null}
       {editing ? (
@@ -273,14 +288,13 @@ export function AgentSessionCard({
           className="space-y-3"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (!session || sending) return
+            if (!session || session.resetMode !== 'in_place' || sending) return
             setSending(true)
             setError('')
             try {
-              await onStart(session.id, summary)
-              setPending(session.id)
+              const requestId = await onStart(session.id, '')
+              setPending({ sessionId: session.id, ...(requestId ? { requestId } : {}) })
               setEditing(false)
-              setSummary('')
             } catch {
               setError('Could not reset context. Check the connection and try again.')
             } finally {
@@ -289,23 +303,9 @@ export function AgentSessionCard({
           }}
         >
           <p className="text-sm">
-            Reset the context Hermes uses for this chat by starting a new session. Your Heard
-            message history stays visible, but previous messages and images will not be carried
-            over. Your previous Hermes session stays available.
-          </p>
-          <label className="block text-sm">
-            Handover summary (optional)
-            <textarea
-              className="mt-2 min-h-28 w-full rounded-xl border border-border bg-background p-3 text-base"
-              value={summary}
-              maxLength={4000}
-              disabled={sending}
-              onChange={(event) => setSummary(event.target.value)}
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Write or paste the context you want to carry over. This text will be sent as the first
-            message in the new session.
+            Refresh Hermes’s working context and summarize older conversation history in the same
+            Bot Chat. Your current profile instructions are reloaded for the next turn. Your Heard
+            history stays unchanged.
           </p>
           <div className="flex flex-wrap gap-2">
             <button

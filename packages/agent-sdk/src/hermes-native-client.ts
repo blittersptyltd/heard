@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { hermesTranscriptSchema } from './hermes-transcript.js'
+import { hermesTranscriptSchema, hermesLiveSchema } from './hermes-transcript.js'
 import {
   hermesImageSchema,
   hermesControlsSchema,
@@ -75,7 +75,9 @@ type NativeRequest = {
     | 'social-session'
     | 'social-check'
     | 'transcript'
-    | 'fresh'
+    | 'live'
+    | 'display-image'
+    | 'reset-context'
     | 'probe'
     | 'session'
     | 'submit'
@@ -146,10 +148,63 @@ async def run():
             progress = {}
             attached = set()
             pending_phase = {}
+            live_views = {}
+            live_sequences = {}
+            restoring_live = {}
+            display_images = {}
+            def display_event(event):
+                session = event.get('session_id')
+                if session in restoring_live:
+                    restoring_live[session].append(event)
+                    if len(restoring_live[session]) > 1000:
+                        restoring_live[session] = [{'session_id': session, 'type': 'session.replay_gap'}]
+                    return
+                if session not in attached:
+                    return
+                kind, payload = event.get('type'), event.get('payload') or {}
+                if kind == 'session.replay_gap':
+                    attached.discard(session)
+                    live_views.pop(session, None)
+                    live_sequences.pop(session, None)
+                    return
+                sequence = event.get('seq')
+                epoch = event.get('replay_epoch')
+                previous = live_sequences.get(session)
+                if isinstance(sequence, int):
+                    if previous and previous[0] == epoch and sequence <= previous[1]:
+                        return
+                    if previous and previous[0] != epoch:
+                        live_views.pop(session, None)
+                    live_sequences[session] = (epoch, sequence)
+                view = live_views.setdefault(session, {'text': '', 'active': False, 'phase': 'working'})
+                if kind == 'message.start':
+                    view.update(text='', active=True, phase='working')
+                elif kind == 'message.delta':
+                    text = payload.get('text')
+                    if isinstance(text, str) and text:
+                        offset = payload.get('offset')
+                        current = view['text'].encode('utf-16-le')
+                        if isinstance(offset, int) and offset != len(current) // 2:
+                            # Gaps/replays are recovered from the authoritative transcript.
+                            return
+                        view.update(text=(view['text'] + text)[:16000], active=True, phase='replying')
+                    elif text is None:
+                        view.update(text='', phase='working')
+                elif kind in ('message.interim', 'message.complete'):
+                    view.update(text='', active=kind != 'message.complete', phase='working')
+                elif kind in ('tool.start', 'tool.started'):
+                    view.update(active=True, phase='tool')
+                elif kind in ('tool.complete', 'tool.completed'):
+                    view['phase'] = 'working'
+                elif kind == 'approval.request':
+                    view.update(active=True, phase='approval')
+                elif kind == 'clarify.request':
+                    view.update(active=True, phase='input')
             async def consume():
                 while True:
                     frame = await client.events.get()
                     event = frame.get('params') or {}
+                    display_event(event)
                     admission = event.get('admission_id')
                     if not admission:
                         continue
@@ -176,11 +231,12 @@ async def run():
             consumer = asyncio.create_task(consume())
             async def attach(session):
                 if session not in attached:
-                    snapshot = await client.rpc('session.resume', session_id=session)
+                    snapshot = await client.rpc('session.resume', session_id=session, omit_messages=True)
                     for prompt in snapshot.get('prompts', []):
                         if prompt.get('kind') in ('approval', 'clarify'):
                             pending_phase[session] = (prompt.get('execution_generation'), 'approval' if prompt['kind'] == 'approval' else 'input')
                     attached.add(session)
+                    return snapshot
             async def dispatch(request):
                 op = request['operation']
                 if op in ('social-probe', 'social-session', 'social-check'):
@@ -210,6 +266,45 @@ async def run():
                 if op == 'session':
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
+                if op == 'live':
+                    session = request['session']
+                    if session not in attached:
+                        restoring_live[session] = []
+                        try:
+                            snapshot = await attach(session)
+                            live_views[session] = {'text': '', 'active': bool(snapshot.get('running')), 'phase': 'working'}
+                            replay = await client.rpc('session.events.since', session_id=session, last_sequence=0, replay_epoch=snapshot.get('replay_epoch'))
+                            buffered = restoring_live.pop(session)
+                            frames = [] if replay.get('snapshot_required') or replay.get('truncated') else replay.get('events', [])
+                            for frame in sorted(frames + buffered, key=lambda event: event.get('seq', 0)):
+                                display_event(frame)
+                        finally:
+                            restoring_live.pop(session, None)
+                    return {'session': request['session'], **live_views.get(request['session'], {'text': '', 'active': False, 'phase': 'working'})}
+                if op == 'display-image':
+                    # Only refs previously read from this exact session's display transcript.
+                    # The caller cannot nominate a filesystem path.
+                    path = display_images.get((request['session'], request['key']))
+                    if path is None:
+                        return None
+                    import base64
+                    from hermes_cli.web_routers.files import _fs_regular_file
+                    from fastapi import HTTPException
+                    try:
+                        target, stat = _fs_regular_file(Path(path))
+                        if stat.st_size > 5 * 1024 * 1024:
+                            return None
+                        with target.open('rb') as file:
+                            data = file.read(5 * 1024 * 1024 + 1)
+                        if len(data) > 5 * 1024 * 1024:
+                            return None
+                        mime = ('image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else
+                            'image/jpeg' if data.startswith(b'\xff\xd8\xff') else
+                            'image/gif' if data[:6] in (b'GIF87a', b'GIF89a') else
+                            'image/webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else None)
+                        return {'data': base64.b64encode(data).decode(), 'mimetype': mime} if mime else None
+                    except (OSError, ValueError, HTTPException):
+                        return None
                 if op == 'transcript':
                     params = {'session_id': request['session'], 'order': 'oldest', 'limit': 25, 'inline_images': False}
                     if request.get('cursor'):
@@ -219,34 +314,84 @@ async def run():
                         raise ValueError('request_failed')
                     rows = []
                     for row in page.get('rows', []):
-                        if row.get('row_kind') != 'message' or row.get('role') not in ('user', 'assistant'):
+                        if row.get('display_kind') == 'hidden':
                             continue
-                        # Hidden scaffolding and partial/oversized rows must never masquerade as complete messages.
-                        if row.get('display_kind') == 'hidden' or row.get('truncated'):
-                            raise ValueError('request_failed')
-                        text, timestamp, row_id = row.get('text'), row.get('timestamp'), row.get('row_id')
+                        role, text = row.get('role'), row.get('text')
+                        activity = None
+                        if row.get('row_kind') == 'compaction':
+                            role, text, activity = 'assistant', 'Context compacted in Hermes.', 'activity'
+                        elif role == 'tool':
+                            name = row.get('name')
+                            if not isinstance(name, str) or not name:
+                                continue
+                            role, text, activity = 'assistant', 'Used ' + name[:200], 'activity'
+                        elif row.get('row_kind') != 'message' or role not in ('user', 'assistant'):
+                            continue
                         if not isinstance(text, str) or not text.strip():
                             continue
-                        if type(timestamp) not in (int, float) or timestamp <= 0 or type(row_id) is not int or len(text) > 500000:
+                        timestamp, row_id = row.get('timestamp', 0), row.get('row_id')
+                        if timestamp is None:
+                            timestamp = 0
+                        if type(timestamp) not in (int, float) or timestamp < 0 or type(row_id) is not int:
                             raise ValueError('request_failed')
-                        item = {'id': str(row_id), 'role': row['role'], 'text': text, 'timestamp': timestamp}
+                        if row.get('truncated') or len(text) > 500000:
+                            text = text[:499800] + '\n\n[Long message truncated. Open Hermes Desktop for the full message.]'
+                        item = {'id': str(row_id), 'role': role, 'text': text, 'timestamp': timestamp}
+                        if activity:
+                            item['kind'] = activity
+                        if '@image:' in text or 'MEDIA:' in text:
+                            import re, hashlib
+                            refs = []
+                            # Same explicit display directives used by Desktop. Never expand a
+                            # path mentioned in prose, a tool result, a URL or a model instruction.
+                            pattern = r'(?m)(?:^|(?<=\())(?:@image:|MEDIA:)(\x60[^\x60\n]+\x60|"[^"\n]+"|\x27[^\x27\n]+\x27|/[^\n)]+)'
+                            for match in re.finditer(pattern, text):
+                                value = match[1].strip().strip('\x60"\x27')
+                                path = Path(value)
+                                if not path.is_absolute() or path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.gif', '.webp'):
+                                    continue
+                                identity = hashlib.sha256((request['session'] + ':' + str(row_id) + ':' + value).encode()).hexdigest()
+                                display_images[(request['session'], identity)] = value
+                                refs.append({'id': identity, 'reference': match[0]})
+                                if len(refs) == 4:
+                                    break
+                            if refs:
+                                item['images'] = refs
+                            while len(display_images) > 1000:
+                                del display_images[next(iter(display_images))]
                         submission = (row.get('display_metadata') or {}).get('submission_id')
                         if isinstance(submission, str):
                             item['submissionId'] = submission
                         rows.append(item)
-                    return {'session': page['session_id'], 'cursor': page['next_cursor'], 'reset': page['reset'], 'rows': rows}
-                if op == 'fresh':
-                    info = await client.rpc('session.info', session_id=request['session'])
-                    description = await client.rpc('runtime.describe')
-                    accepted = set(description.get('session_create', {}).get('parameters', []))
-                    if 'local-cli-create-v1' not in description.get('capabilities', []):
-                        raise ValueError('unsupported_command')
-                    launch = {k: v for k, v in (info.get('launch_request') or {}).items()
-                              if k in accepted and k not in {'request_id', 'title', 'messages', 'images', 'attachments', 'history', 'seed'}}
-                    if info.get('cwd') and 'cwd' in accepted:
-                        launch['cwd'] = info['cwd']
-                    snapshot = await client.rpc('session.create', request_id=request['key'], **launch)
-                    return {'id': snapshot['stored_session_id']}
+                    return {'session': page['session_id'], 'cursor': page['next_cursor'], 'reset': page['reset'], 'rows': rows, 'caughtUp': not page.get('rows')}
+                if op == 'reset-context':
+                    # Never use session.create for a Bot Chat reset. Validate before any mutation.
+                    sessions = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
+                    rows = sessions.get('sessions', [])
+                    if len(rows) != 1 or rows[0].get('title') != 'Bot Chat' or rows[0].get('session_id') != request['session']:
+                        raise ValueError('permission_denied')
+                    await attach(request['session'])
+                    # Same official persistence operation used by hermes sessions refresh-prompts.
+                    # Scoped to this exact session/profile; it rebuilds SOUL and skills on the next turn.
+                    from persistence_assembly import open_persistence, profile_scope
+                    def refresh():
+                        with open_persistence(profile_scope(home=home), eager=True) as persistence:
+                            persistence.sessions.request_prompt_refresh(request['session'])
+                    await asyncio.to_thread(refresh)
+                    snapshot = await client.rpc('session.resume', session_id=request['session'], omit_messages=True)
+                    # The same revision/generation-fenced compact operation used by Hermes Desktop.
+                    # A busy or failed mutation is an error, never a textual 'exec' acknowledgement.
+                    result = await client.rpc('session.mutate', _timeout=660, session_id=request['session'],
+                        request_id=request['key'], expected_revision=snapshot['revision'],
+                        expected_generation=snapshot['execution_generation'], operation='compress', payload={})
+                    if (result.get('session_id') != request['session'] or result.get('operation') != 'compress'
+                        or type(result.get('revision')) is not int or result.get('status') == 'noop'):
+                        raise ValueError('request_failed')
+                    sessions = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
+                    rows = sessions.get('sessions', [])
+                    if len(rows) != 1 or rows[0].get('title') != 'Bot Chat' or rows[0].get('session_id') != request['session']:
+                        raise ValueError('request_failed')
+                    return {'id': request['session']}
                 await attach(request['session'])
                 if op == 'controls':
                     catalog = await client.rpc('commands.catalog', session_id=request['session'])
@@ -284,7 +429,8 @@ async def run():
                             'choices': [] if full_review else [c for c in p.get('choices', []) if c in ('once', 'deny')]})
                     info = await client.rpc('session.info', session_id=request['session'])
                     description = await client.rpc('runtime.describe')
-                    session = {'id': request['session'], 'canStartFresh': 'local-cli-create-v1' in description.get('capabilities', [])}
+                    bots = (await client.rpc('session.list', title='Bot Chat', include_hidden=True)).get('sessions', [])
+                    session = {'id': request['session'], 'canStartFresh': len(bots) == 1 and bots[0].get('title') == 'Bot Chat' and bots[0].get('session_id') == request['session']}
                     if isinstance(info.get('model'), str):
                         session['model'] = info['model'][:200]
                     # Optional runtime metrics must never disable commands or approvals.
@@ -413,9 +559,11 @@ export class HermesNativeClient implements HermesTransport {
           this.child.stdin.write(JSON.stringify(request) + '\n')
           const line = await Promise.race([
             this.lines!.next(),
-            delay(45_000, undefined, { signal: timeout.signal }).then(() => {
+            delay(request.operation === 'reset-context' ? 680_000 : 45_000, undefined, {
+              signal: timeout.signal,
+            }).then(() => {
               throw new NativeRefusal(
-                'native_response_timeout: Hermes did not answer within 45 seconds. No fallback gateway was started.',
+                'native_response_timeout: Hermes did not answer before the operation deadline. No fallback gateway was started.',
               )
             }),
           ])
@@ -423,7 +571,14 @@ export class HermesNativeClient implements HermesTransport {
             throw new NativeRefusal(
               'native_process_exited: Hermes Python exited before replying. Check the selected Python executable and installed Hermes source.',
             )
-          if (line.value.length > (request.operation === 'transcript' ? 4_000_000 : 1_000_000))
+          if (
+            line.value.length >
+            (request.operation === 'display-image'
+              ? 8_000_000
+              : request.operation === 'transcript'
+                ? 4_000_000
+                : 1_000_000)
+          )
             throw new Error('Invalid native response.')
           const result: unknown = JSON.parse(line.value)
           if (result && typeof result === 'object' && 'error' in result)
@@ -536,11 +691,27 @@ export class HermesNativeClient implements HermesTransport {
       ...(result.output && status === 'completed' ? { output: result.output } : {}),
     }
   }
-  async createSession(session: string, requestId: string) {
-    return z
-      .object({ id: z.string().min(1).max(500) })
-      .parse(await this.rpc({ operation: 'fresh', session, key: requestId })).id
+  async resetContext(session: string, requestId: string) {
+    z.object({ id: z.literal(session) }).parse(
+      await this.rpc({ operation: 'reset-context', session, key: requestId }),
+    )
   }
+  async displayImage(session: string, id: string) {
+    return z
+      .object({
+        data: z.string().max(7_000_000),
+        mimetype: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+      })
+      .nullable()
+      .parse(await this.rpc({ operation: 'display-image', session, key: id }))
+  }
+
+  async live(session: string) {
+    const value = hermesLiveSchema.parse(await this.rpc({ operation: 'live', session }))
+    if (value.session !== session) throw new Error('Hermes returned a different live session.')
+    return value
+  }
+
   async transcript(session: string, cursor?: string) {
     const page = hermesTranscriptSchema.parse(
       await this.rpc({ operation: 'transcript', session, ...(cursor ? { cursor } : {}) }),

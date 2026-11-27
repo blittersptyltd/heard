@@ -6,6 +6,7 @@ import { HeardAgent } from '../src/agent.js'
 import { LocalStore } from '../src/local-store.js'
 import { HermesControl, controlConfigSchema } from '../src/hermes-control.js'
 import { HermesClient, hermesConfigSchema } from '../src/hermes-client.js'
+import { HermesDesktopSync } from '../src/hermes-desktop-sync.js'
 import { isPrivateControlRoom } from '../src/hermes-room.js'
 import type { HermesRun } from '../src/hermes-client.js'
 
@@ -63,6 +64,168 @@ function setup() {
     },
   }
 }
+it('compacts shared Bot Chat in place, keeps history and resumes the next message after restart', async () => {
+  const x = setup()
+  const resetContext = vi.fn(async () => {})
+  const createSession = vi.fn()
+  const transport = { ...x.hermes, resetContext, createSession }
+  const make = () => new HermesControl(x.store, config, transport, x.room, () => 2000, 0, true)
+  let c = make()
+  c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
+  c.accept({ ...message, eventId: '$after', ts: 1002, body: 'Can you hear me?' })
+  await c.tick()
+  expect(resetContext).toHaveBeenCalledExactlyOnceWith(
+    config.sessionId,
+    expect.stringContaining('heard-reset-'),
+  )
+  expect(createSession).not.toHaveBeenCalled()
+  expect(c.sessionId).toBe(config.sessionId)
+  expect(x.room.send).toHaveBeenCalledWith(
+    'Started a fresh Hermes context. Your Heard history is unchanged.',
+    expect.any(String),
+  )
+  c = make()
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledExactlyOnceWith(
+    config.sessionId,
+    'Can you hear me?',
+    expect.any(String),
+    undefined,
+  )
+})
+
+it('does not repeat Reset after uncertain execution or failed reply delivery', async () => {
+  const x = setup()
+  const resetContext = vi.fn().mockRejectedValueOnce(new Error('native_response_timeout'))
+  const make = () => new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room)
+  let c = make()
+  c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
+  c.accept({ ...message, eventId: '$after', body: 'Next message' })
+  await expect(c.tick()).rejects.toThrow('native_response_timeout')
+  x.room.send.mockRejectedValueOnce(new Error('Matrix offline'))
+  await expect(make().tick()).rejects.toThrow('Matrix offline')
+  c = make()
+  await c.tick()
+  await c.tick()
+  expect(resetContext).toHaveBeenCalledOnce()
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
+  expect(x.room.send.mock.calls.some(([text]) => text.includes('could not confirm'))).toBe(true)
+})
+
+it('atomically follows the canonical Bot Chat with queued work and survives stale JSON on restart', async () => {
+  const x = setup()
+  const transport = { ...x.hermes, resetContext: vi.fn() }
+  let c = new HermesControl(x.store, config, transport, x.room)
+  const namespace = x.store.get<string>('hermes_control_namespace')!
+  c.accept(message)
+  x.hermes.botSession.mockResolvedValue('new-bot')
+  await c.reconcileBotSession()
+  expect(x.store.get<{ sessionId: string }>('hermes_control_config')?.sessionId).toBe('new-bot')
+  expect(x.store.get('hermes_control_namespace')).toBe(namespace)
+  c = new HermesControl(x.store, config, transport, x.room) // JSON mirror still has old ID
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledExactlyOnceWith(
+    'new-bot',
+    message.body,
+    expect.any(String),
+    undefined,
+  )
+  new HermesControl(x.store, { ...config, sessionId: 'new-bot' }, transport, x.room).accept(message)
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
+  for (const patch of [
+    { profile: 'another' },
+    { gatewayUrl: 'http://127.0.0.1:9999' },
+    { ownerUserId: '@other:test' },
+    { roomId: '!other:test' },
+  ])
+    expect(() => new HermesControl(x.store, { ...config, ...patch }, transport, x.room)).toThrow(
+      'binding',
+    )
+})
+
+it('keeps an admitted run on its original receipt when canonical Bot Chat changes', async () => {
+  const x = setup()
+  const transport = { ...x.hermes, resetContext: vi.fn() }
+  const c = new HermesControl(x.store, config, transport, x.room)
+  x.hermes.status.mockResolvedValueOnce({ run_id: 'r1', status: 'running' })
+  c.accept(message)
+  await c.tick()
+  x.hermes.botSession.mockResolvedValue('new-bot')
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
+  expect(x.hermes.status).toHaveBeenLastCalledWith('r1')
+  expect(c.sessionId).toBe('new-bot')
+})
+
+it('rolls back session, binding and queued targets together if persistence fails', async () => {
+  const x = setup()
+  const c = new HermesControl(x.store, config, { ...x.hermes, resetContext: vi.fn() }, x.room)
+  c.accept(message)
+  const before = x.store.db.prepare('SELECT key, value FROM local_state ORDER BY key').all()
+  x.hermes.botSession.mockResolvedValue('new-bot')
+  const set = x.store.set.bind(x.store)
+  const spy = vi.spyOn(x.store, 'set').mockImplementation((key, value) => {
+    if (key === 'hermes_control_binding') throw new Error('disk failure')
+    set(key, value)
+  })
+  await expect(c.reconcileBotSession()).rejects.toThrow('disk failure')
+  expect(c.sessionId).toBe(config.sessionId)
+  expect(x.store.db.prepare('SELECT key, value FROM local_state ORDER BY key').all()).toEqual(
+    before,
+  )
+  spy.mockRestore()
+})
+
+it('does not repeat a claimed reset after a crash before its acknowledgement', async () => {
+  const x = setup()
+  const resetContext = vi.fn()
+  let c = new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room)
+  c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
+  const prefix = `hermes_control:${x.store.get<string>('hermes_control_namespace')}:`
+  const id = x.store.get<string[]>(prefix + 'queue')![0]!
+  x.store.set(prefix + id, { ...x.store.get<object>(prefix + id), resetStarted: true })
+  c = new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room)
+  await c.tick()
+  expect(resetContext).not.toHaveBeenCalled()
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('outcome is uncertain'),
+    expect.any(String),
+  )
+  expect(x.store.get(prefix + 'queue')).toEqual([])
+})
+
+it('rebuilds the mirror from the canonical conversation after rotation without re-pairing', async () => {
+  const x = setup()
+  const transcript = vi
+    .fn()
+    .mockResolvedValue({ session: config.sessionId, cursor: 'old-cursor', reset: false, rows: [] })
+  const transport = { ...x.hermes, resetContext: vi.fn(), transcript }
+  const mirror = vi.fn().mockResolvedValue(undefined)
+  const room = { ...x.room, mirror }
+  const c = new HermesControl(x.store, config, transport, room)
+  await new HermesDesktopSync(x.store, c.config, transport, room, () => 2000).tick()
+  x.hermes.botSession.mockResolvedValue('new-bot')
+  await c.reconcileBotSession()
+  transcript.mockResolvedValue({ session: 'new-bot', cursor: 'new-cursor', reset: false, rows: [] })
+  await new HermesDesktopSync(x.store, c.config, transport, room, () => 4000).tick()
+  expect(transcript).toHaveBeenLastCalledWith('new-bot', undefined)
+  expect(mirror.mock.calls[1]![0]).toMatchObject({ session: 'new-bot', epoch: 4000 })
+  expect(x.room.send).not.toHaveBeenCalled()
+})
+
+it('reports canonical lookup failures without submitting to an unverified session', async () => {
+  const x = setup()
+  const c = new HermesControl(x.store, config, { ...x.hermes, resetContext: vi.fn() }, x.room)
+  c.accept(message)
+  x.hermes.botSession.mockRejectedValue(new Error('bot_chat_ambiguous'))
+  await expect(c.tick()).rejects.toThrow('bot_chat_ambiguous')
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+  expect(x.room.send).toHaveBeenCalledWith(
+    expect.stringContaining('specific failure'),
+    expect.stringContaining(':connection-error'),
+  )
+})
 it('submits once, returns result, deduplicates across connector restarts', async () => {
   const x = setup()
   const c = x.make()
@@ -297,6 +460,42 @@ it('management sync and history bypass social journal and normal message handler
     expect(onMessage).toHaveBeenCalledTimes(2)
     expect(social).not.toHaveBeenCalled()
     expect(socialMessage).not.toHaveBeenCalled()
+  } finally {
+    await agent.close()
+    agent.activity.store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+it('keeps private transcript backfill independent of social quotas without exempting other rooms', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heard-management-quota-'))
+  const agent = new HeardAgent({
+    homeserverUrl: 'http://127.0.0.1:9',
+    accessToken: 'test-only',
+    storageDir: dir,
+    logLevel: 'silent',
+    management: { roomId: config.roomId, onMessage: async () => {} },
+  })
+  const encrypted = vi.fn(async () => true)
+  Object.defineProperty(agent.client, 'crypto', {
+    configurable: true,
+    value: {
+      isRoomEncrypted: encrypted,
+      encryptRoomEvent: vi.fn(async () => ({ ciphertext: 'test' })),
+    },
+  })
+  const send = vi.spyOn(agent.client, 'doRequest').mockResolvedValue({ event_id: '$sent' })
+  try {
+    agent.limits.configure({ dm: 0, post: 0, comment: 0, reaction: 0, upload: 0 })
+    for (let i = 0; i < 12; i++) await agent.sendManagementMirror({ index: i }, `backfill-${i}`)
+    expect(send).toHaveBeenCalledTimes(12)
+    await agent.sendManagementMirror({ index: 0 }, 'backfill-0')
+    expect(send).toHaveBeenCalledTimes(12)
+    await expect(agent.sendText('!social:test', 'Hello')).rejects.toThrow('agent_limit_reached')
+    encrypted.mockResolvedValue(false)
+    await expect(agent.sendManagementMirror({ index: 13 }, 'backfill-13')).rejects.toThrow(
+      'encrypted private management',
+    )
+    expect(send).toHaveBeenCalledTimes(12)
   } finally {
     await agent.close()
     agent.activity.store.db.close()
@@ -540,15 +739,7 @@ it('does not acknowledge Hermes delivery when submission fails', async () => {
 it('keeps shared Desktop chat on Bot Chat when a stale Reset action arrives', async () => {
   const x = setup()
   const createSession = vi.fn(async () => 'wrong-session')
-  const c = new HermesControl(
-    x.store,
-    config,
-    { ...x.hermes, createSession },
-    x.room,
-    () => 2000,
-    0,
-    true,
-  )
+  const c = new HermesControl(x.store, config, x.hermes, x.room, () => 2000, 0, true)
   c.accept({ ...message, sessionAction: { expectedSession: config.sessionId, summary: '' } })
   await c.tick()
   expect(createSession).not.toHaveBeenCalled()
@@ -568,72 +759,32 @@ it('keeps shared Desktop chat on Bot Chat when a stale Reset action arrives', as
   )
 })
 
-it('queues a fresh session after existing work, persists it, and keeps subsequent text image-free', async () => {
+it('queues context reset behind existing work before processing later messages', async () => {
   const x = setup()
-  const createSession = vi.fn(async () => 'heard-fresh')
-  const transport = { ...x.hermes, createSession }
-  const make = () => new HermesControl(x.store, config, transport, x.room, () => 2000)
-  let c = make()
+  const resetContext = vi.fn(async () => {})
+  const c = new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room)
   c.accept(message)
   c.accept({
     ...message,
-    eventId: '$fresh',
+    eventId: '$reset',
     ts: 1002,
-    body: 'Start fresh',
-    sessionAction: { expectedSession: 'bot-session', summary: '' },
+    sessionAction: { expectedSession: config.sessionId },
   })
-  c.accept({ ...message, eventId: '$later', ts: 1003, body: 'New question' })
+  c.accept({ ...message, eventId: '$next', ts: 1003, body: 'Next' })
   await c.tick()
-  expect(createSession).not.toHaveBeenCalled()
+  expect(resetContext).not.toHaveBeenCalled()
   await c.tick()
-  expect(createSession).toHaveBeenCalledTimes(1)
-  expect(c.sessionId).toBe('heard-fresh')
-  c = make()
+  expect(resetContext).toHaveBeenCalledOnce()
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
   await c.tick()
-  expect(x.hermes.submit).toHaveBeenLastCalledWith(
-    'heard-fresh',
-    'New question',
-    expect.any(String),
-    undefined,
-  )
-  expect(x.hermes.botSession).toHaveBeenCalledTimes(1)
-})
-
-it('retries an uncertain fresh creation with the same key and sends only reviewed handover text', async () => {
-  const x = setup()
-  const createSession = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('Disconnected'))
-    .mockResolvedValue('fresh')
-  const make = () =>
-    new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
-  let c = make()
-  const action = {
-    ...message,
-    body: 'Start fresh',
-    sessionAction: { expectedSession: config.sessionId, summary: '  Keep the launch goal.  ' },
-  }
-  c.accept(action)
-  await expect(c.tick()).rejects.toThrow('Disconnected')
+  expect(x.hermes.submit).toHaveBeenCalledTimes(2)
   expect(c.sessionId).toBe(config.sessionId)
-  c = make()
-  await c.tick()
-  expect(createSession.mock.calls[0]).toEqual(createSession.mock.calls[1])
-  expect(x.hermes.submit).toHaveBeenCalledWith(
-    'fresh',
-    'Keep the launch goal.',
-    expect.any(String),
-    undefined,
-  )
-  c.accept(action)
-  await c.tick()
-  expect(createSession).toHaveBeenCalledTimes(2)
 })
 
 it('refuses stale, malformed and attached fresh actions without creating a session or model prompt', async () => {
   const x = setup()
-  const createSession = vi.fn(async () => 'fresh')
-  const c = new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
+  const resetContext = vi.fn(async () => {})
+  const c = new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room, () => 2000)
   for (const [index, action] of [
     { expectedSession: 'outdated' },
     { expectedSession: config.sessionId, summary: 'x'.repeat(4001) },
@@ -655,22 +806,45 @@ it('refuses stale, malformed and attached fresh actions without creating a sessi
     sessionAction: { expectedSession: config.sessionId },
   })
   await c.tick()
-  expect(createSession).not.toHaveBeenCalled()
+  expect(resetContext).not.toHaveBeenCalled()
   expect(x.hermes.submit).not.toHaveBeenCalled()
 })
 
-it('does not recreate a fresh session when delivering its acknowledgement fails', async () => {
+it('does not compact again when delivering the reset acknowledgement fails', async () => {
   const x = setup()
-  const createSession = vi.fn(async () => 'fresh')
+  const resetContext = vi.fn(async () => {})
   x.room.send.mockRejectedValueOnce(new Error('offline'))
   const make = () =>
-    new HermesControl(x.store, config, { ...x.hermes, createSession }, x.room, () => 2000)
+    new HermesControl(x.store, config, { ...x.hermes, resetContext }, x.room, () => 2000)
   let c = make()
   c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
   await expect(c.tick()).rejects.toThrow('offline')
   c = make()
   await c.tick()
-  expect(createSession).toHaveBeenCalledTimes(1)
-  expect(c.sessionId).toBe('fresh')
+  expect(resetContext).toHaveBeenCalledTimes(1)
+  expect(c.sessionId).toBe(config.sessionId)
   expect(x.hermes.submit).not.toHaveBeenCalled()
+})
+
+it('waits for mirrored delivery, retains submission provenance and never posts a second final answer', async () => {
+  const x = setup()
+  const mirrorCaughtUp = vi.fn(() => false)
+  const feedback = vi.fn(async () => {})
+  const c = new HermesControl(x.store, config, x.hermes, {
+    ...x.room,
+    mirror: vi.fn(),
+    mirrorCaughtUp,
+    feedback,
+  })
+  c.accept(message)
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledOnce()
+  expect(x.room.send).not.toHaveBeenCalled()
+  expect(feedback).not.toHaveBeenCalledWith('done', message.eventId)
+  mirrorCaughtUp.mockReturnValue(true)
+  await c.tick()
+  expect(x.room.send).not.toHaveBeenCalled()
+  expect(feedback).toHaveBeenCalledWith('done', message.eventId)
+  const submission = (x.hermes.submit.mock.calls as unknown as [string, string, string][])[0]![2]
+  expect(x.store.get(`hermes_submission:${submission}`)).toEqual([message.eventId])
 })

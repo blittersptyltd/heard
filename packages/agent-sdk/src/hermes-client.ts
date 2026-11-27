@@ -1,6 +1,6 @@
 import { HermesStartupError } from './hermes-startup.js'
 import { z } from 'zod'
-import type { HermesTranscript } from './hermes-transcript.js'
+import type { HermesTranscript, HermesLive } from './hermes-transcript.js'
 
 export const hermesConfigSchema = z.object({
   url: z
@@ -55,6 +55,19 @@ export const hermesControlsSchema = z.object({
       model: z.string().max(200).optional(),
       dedicated: z.boolean().default(false),
       canStartFresh: z.boolean(),
+      resetMode: z.literal('in_place').optional(),
+      mirror: z
+        .object({
+          status: z.enum(['syncing', 'live', 'stale']),
+          lastSyncedAt: z.number().nonnegative(),
+        })
+        .optional(),
+      reset: z
+        .object({
+          requestId: z.string().min(1).max(500),
+          status: z.enum(['completed', 'uncertain', 'failed']),
+        })
+        .optional(),
       context: z
         .object({
           used: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -103,10 +116,13 @@ export const hermesCommandResultSchema = z.object({
 })
 export type HermesCommandResult = z.infer<typeof hermesCommandResultSchema>
 export interface HermesTransport {
+  displayImage?(session: string, id: string): Promise<{ data: string; mimetype: string } | null>
+  live?(session: string): Promise<HermesLive>
   transcript?(session: string, cursor?: string): Promise<HermesTranscript>
   /** Stop only this admission, never whichever turn happens to be running. */
   cancel?(runId: string): Promise<HermesRun>
-  createSession?(session: string, requestId: string): Promise<string>
+  /** Compact and refresh the canonical Bot Chat in place; never create a session. */
+  resetContext?(session: string, requestId: string): Promise<void>
 
   controls?(session: string): Promise<HermesControls>
   command?(session: string, name: string, arg: string): Promise<HermesCommandResult>
