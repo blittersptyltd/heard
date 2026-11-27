@@ -1,3 +1,4 @@
+import { watchDecryption as subscribeDecryption } from './watch-decryption.js'
 import { truncateGraphemes } from './text.js'
 import {
   firstLink,
@@ -10,7 +11,6 @@ import {
   ClientEvent,
   EventStatus,
   KnownMembership,
-  MatrixEventEvent,
   RoomEvent,
   type MatrixClient,
   type MatrixEvent,
@@ -434,11 +434,10 @@ export async function loadOlderFeed(client: MatrixClient, limit = 20): Promise<b
 
 /** Calls onChange when any feed room's timeline changes, including late decryptions. */
 export function watchFeed(client: MatrixClient, onChange: () => void): () => void {
-  const watched = new Set<MatrixEvent>()
+  const watched = new Map<MatrixEvent, () => void>()
   const watchDecryption = (event: MatrixEvent): void => {
     if (watched.has(event) || !event.isEncrypted()) return
-    watched.add(event)
-    event.on(MatrixEventEvent.Decrypted, onChange)
+    watched.set(event, subscribeDecryption(event, onChange))
   }
   for (const room of feedRooms(client)) room.getLiveTimeline().getEvents().forEach(watchDecryption)
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
@@ -463,7 +462,7 @@ export function watchFeed(client: MatrixClient, onChange: () => void): () => voi
     client.off(RoomEvent.Redaction, onChange)
     client.off(ClientEvent.Room, onChange)
     client.off(RoomEvent.MyMembership, onChange)
-    for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
+    for (const stop of watched.values()) stop()
     watched.clear()
   }
 }

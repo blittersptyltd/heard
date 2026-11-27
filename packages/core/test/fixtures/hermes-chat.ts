@@ -110,7 +110,10 @@ export function fixture() {
       },
     ],
   })
-  push(roomId, 'm.room.message', { msgtype: 'm.text', body: 'Stored before this reply' })
+  push(roomId, 'm.room.message', {
+    msgtype: 'm.text',
+    body: 'Stored before this reply — malformed link http://[broken stays readable',
+  })
   push(channelId, 'au.heard.hermes.live', {
     version: 1,
     session: 'bot',

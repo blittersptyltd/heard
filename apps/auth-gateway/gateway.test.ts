@@ -80,8 +80,10 @@ test('HTTP gateway isolates credentials while streaming ordinary Matrix requests
   const { createGatewayServer } = await import('./server.ts')
   const key = 'test-only-secret'.repeat(3)
   let upstreamCalls = 0
+  let upstreamPath = ''
   const upstream = createServer((req, res) => {
     upstreamCalls++
+    upstreamPath = req.url ?? ''
     assert.equal(req.headers['x-heard-gateway-key'], undefined)
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ upstream: true }))
@@ -128,6 +130,18 @@ test('HTTP gateway isolates credentials while streaming ordinary Matrix requests
     })
     assert.equal(trusted.status, 200)
     assert.equal(upstreamCalls, 2)
+    const rulePath =
+      '/_matrix/client/v3/pushrules/global/override/' +
+      encodeURIComponent(
+        'au.heard.push.v1.comment.' +
+          encodeURIComponent('!room:heardme.app') +
+          '.' +
+          encodeURIComponent('$event'),
+      )
+    const rule = await fetch(base + rulePath, { method: 'PUT', body: '{}' })
+    assert.equal(rule.status, 200)
+    assert.equal(upstreamPath, rulePath)
+    assert.equal(upstreamCalls, 3)
   } finally {
     gateway.closeAllConnections()
     gateway.close()
@@ -205,4 +219,28 @@ test('contact names pass with safe keys while double encoding remains blocked', 
   )
   const safeKey = `au.heard.contact_name.v2.${Buffer.from(contact).toString('hex')}`
   assert.equal(routeRequest(path(safeKey), 'PUT', false), 'proxy')
+})
+
+test('allows opaque encoded push rule IDs without weakening route guards', () => {
+  const id =
+    'au.heard.push.v1.comment.' +
+    encodeURIComponent('!room:heardme.app') +
+    '.' +
+    encodeURIComponent('$event_id')
+  for (const suffix of ['', '/actions', '/enabled'])
+    assert.equal(
+      routeRequest(
+        '/_matrix/client/v3/pushrules/global/override/' + encodeURIComponent(id) + suffix,
+        'PUT',
+        false,
+      ),
+      'proxy',
+    )
+  for (const path of [
+    '/_matrix/client/v3/pushrules/global/override/%252e%252e/%252e%252e/account/password',
+    '/_matrix/client/v3/pushrules/global/override/%252faccount%252fpassword',
+    '/_matrix/client/v3/pushrules/global/override/%255c..',
+    '/_matrix/client/v3/account/%2570assword',
+  ])
+    assert.equal(routeRequest(path, 'PUT', false), 'deny')
 })

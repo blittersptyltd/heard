@@ -22,9 +22,18 @@ export function routeRequest(
   } catch {
     return 'deny'
   }
+  // Push rule IDs are opaque data. Heard embeds encoded room/event IDs, and
+  // the SDK encodes the whole ID again. Permit those data escapes only here;
+  // never allow encoded separators, traversal or credential-route escapes.
+  const pushRule = path.match(
+    /^\/_matrix\/client\/(?:v1|v3|r0)\/pushrules\/global\/(?:override|underride|sender|room|content)\/([^/]+)(?:\/(?:actions|enabled))?$/,
+  )
+  const checkedPath = pushRule
+    ? path.replace(pushRule[1]!, pushRule[1]!.replace(/%(?:21|24|3a|40|2b|3d)/gi, '_'))
+    : path
   // Reject ambiguous encodings before URL parsing or proxy normalization.
   if (
-    /[%\\\s]/.test(path) ||
+    /[%\\\s]/.test(checkedPath) ||
     path.includes('//') ||
     path.split('/').some((p) => p === '.' || p === '..')
   )

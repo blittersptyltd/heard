@@ -26,6 +26,23 @@ import {
 const card = { url: 'https://example.com/page', title: 'Example', description: 'About' }
 
 describe('link extraction', () => {
+  it('keeps malformed URL text readable instead of throwing from validation', () => {
+    for (const text of [
+      'Try http://[broken then continue',
+      'See https://%zz and https://example.com/',
+      'Use http://:bad/ here',
+    ]) {
+      expect(
+        linkSegments(text)
+          .map((segment) => segment.text)
+          .join(''),
+      ).toBe(text)
+    }
+    expect(firstLink('Try http://[broken then https://example.com/')).toBe('https://example.com/')
+    expect(
+      messageLinkPreview({ [LINK_PREVIEW_KEY]: { ...card, url: 'http://[broken' } }, 'text'),
+    ).toBeUndefined()
+  })
   it.each([
     ['See https://example.com/page.', 'https://example.com/page'],
     ['(https://example.com/a)', 'https://example.com/a'],

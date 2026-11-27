@@ -15,8 +15,13 @@ export const linkUrlSchema = z
   .max(2048)
   .url()
   .refine((value) => {
-    const url = new URL(value)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+    // Refinements also run when the preceding URL check fails.
+    try {
+      const url = new URL(value)
+      return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+    } catch {
+      return false
+    }
   })
 
 export const matrixImageSchema = z

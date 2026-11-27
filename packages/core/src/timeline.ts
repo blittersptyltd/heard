@@ -1,3 +1,4 @@
+import { watchDecryption as subscribeDecryption } from './watch-decryption.js'
 import { projectHermesMirror } from './hermes-mirror.js'
 import { startChatTiming } from './chat-performance.js'
 import { cachedHistoryEvents, watchCachedHistory } from './history-cache.js'
@@ -9,7 +10,6 @@ import {
   RoomStateEvent,
   ClientEvent,
   EventType,
-  MatrixEventEvent,
   MsgType,
   RoomEvent,
   type MatrixClient,
@@ -277,11 +277,10 @@ export async function loadOlderMessages(
  * or history loading. Returns an unsubscribe.
  */
 export function watchRoom(client: MatrixClient, roomId: string, onChange: () => void): () => void {
-  const watched = new Set<MatrixEvent>()
+  const watched = new Map<MatrixEvent, () => void>()
   const watchDecryption = (event: MatrixEvent): void => {
     if (watched.has(event) || !event.isEncrypted()) return
-    watched.add(event)
-    event.on(MatrixEventEvent.Decrypted, onChange)
+    watched.set(event, subscribeDecryption(event, onChange))
   }
   const room = client.getRoom(roomId)
   if (room) timelineWithPending(room).forEach(watchDecryption)
@@ -303,7 +302,7 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
     client.off(RoomEvent.Redaction, onChange)
-    for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
+    for (const stop of watched.values()) stop()
     watched.clear()
   }
 }
@@ -313,7 +312,7 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
  * our membership, member lists, timelines or account data. Returns an unsubscribe.
  */
 export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
-  const watched = new Set<MatrixEvent>()
+  const watched = new Map<MatrixEvent, () => void>()
   const rooms = new Set<Room>()
   const watchUnread = (room: Room) => {
     if (rooms.has(room)) return
@@ -322,8 +321,7 @@ export function watchRooms(client: MatrixClient, onChange: () => void): () => vo
   }
   const watchDecryption = (event: MatrixEvent): void => {
     if (watched.has(event) || !event.isEncrypted()) return
-    watched.add(event)
-    event.on(MatrixEventEvent.Decrypted, onChange)
+    watched.set(event, subscribeDecryption(event, onChange))
   }
   for (const room of client.getRooms()) {
     watchUnread(room)
@@ -363,7 +361,7 @@ export function watchRooms(client: MatrixClient, onChange: () => void): () => vo
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.Receipt, onChange)
     client.off(RoomStateEvent.Members, onChange)
-    for (const event of watched) event.off(MatrixEventEvent.Decrypted, onChange)
+    for (const stop of watched.values()) stop()
     watched.clear()
   }
 }
