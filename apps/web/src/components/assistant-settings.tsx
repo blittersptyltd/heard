@@ -1,8 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { groups, herdProfile, privateAgentChats } from '@heard/core'
+import { getProfileRoom, groups, herdProfile, privateAgentChats } from '@heard/core'
 import type { AssistantPermissionsValue } from '@/components/assistant-permissions'
+import { AgentIdentitySettings } from './agent-identity-settings'
+import { PrivateAgentSharing } from './private-agent-sharing'
 import { AssistantPrivateChat } from './assistant-private-chat'
 import { ManagementConnection } from './management-commands'
 import { AssistantDetail, AssistantDirectory } from '@/components/assistant-detail'
@@ -192,15 +194,29 @@ export function AssistantSettings({ agentId }: { agentId?: string }) {
             key={selected.userId}
             agent={selected}
             chat={
-              <AssistantPrivateChat
-                agent={selected}
-                roomId={chat?.room.roomId}
-                status={
-                  heard && chat ? (
-                    <ManagementConnection heard={heard} roomId={chat.room.roomId} />
-                  ) : undefined
-                }
-              />
+              <>
+                <AssistantPrivateChat
+                  agent={selected}
+                  roomId={chat?.room.roomId}
+                  status={
+                    heard && chat ? (
+                      <ManagementConnection heard={heard} roomId={chat.room.roomId} />
+                    ) : undefined
+                  }
+                />
+                {heard && chat && (
+                  <>
+                    <AgentIdentitySettings
+                      owner={heard.userId}
+                      directUserId={selected.userId}
+                      name={selected.displayName}
+                    />
+                    {['join', 'invite'].includes(
+                      getProfileRoom(heard.matrix)?.getMember(selected.userId)?.membership ?? '',
+                    ) && <PrivateAgentSharing heard={heard} userId={selected.userId} />}
+                  </>
+                )}
+              </>
             }
             herds={herds}
             busy={busy === selected.userId}

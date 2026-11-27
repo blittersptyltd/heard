@@ -47,22 +47,23 @@ function IdentitiesFixture({ view = 'agents' }: { view?: AgentsView }) {
               {
                 id: direct,
                 name: 'Nova Cane',
-                purpose: 'AI Agent · Direct Chat',
-                computer: 'Office Mac Studio',
-                href: '/messages/%21direct%3Aheard.test',
-                action: 'Direct Chat',
+                userId: direct,
+                detail: 'Direct Chat · Office Mac Studio',
+                actions: [
+                  { href: '/messages/%21direct%3Aheard.test', label: 'Direct Chat' },
+                  { href: `/settings/agents/${encodeURIComponent(direct)}`, label: 'Settings' },
+                ],
                 status: <ManagementConnectionBadge status="online" />,
-                identities: (
-                  <AgentIdentitySettings name="Nova Cane" directUserId={direct} owner={owner} />
-                ),
               },
               {
                 id: social,
                 name: 'Nova Cane',
-                purpose: 'AI Persona · Social Chat',
-                computer: 'Office Mac Studio',
-                href: '/u/ai.nova',
-                action: 'View profile',
+                userId: social,
+                detail: '@ai.nova · Social Chat',
+                actions: [
+                  { href: '/u/ai.nova', label: 'View profile' },
+                  { href: `/settings/agents/${encodeURIComponent(social)}`, label: 'Settings' },
+                ],
               },
             ]}
           />
@@ -88,6 +89,7 @@ const meta = {
 } satisfies Meta<typeof AgentIdentitySettings>
 export default meta
 type Story = StoryObj<typeof meta>
+export const PublicPersonaSetup: Story = {}
 export const List: Story = { render: () => <IdentitiesFixture /> }
 export const Connect: Story = { render: () => <IdentitiesFixture view="connect" /> }
 export const Chats: Story = {

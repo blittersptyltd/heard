@@ -3634,8 +3634,29 @@ dialog[data-pointer-focus] :focus {
   border-radius: 0.75rem;
   text-decoration: none;
 }
-.settings-page .settings-agent-list > li {
-  padding: 1rem 0;
+.agent-directory {
+  container-type: inline-size;
+}
+.agent-directory td {
+  padding-left: 0.75rem;
+}
+@container (max-width: 32rem) {
+  .agent-directory tr {
+    display: grid;
+    padding: 0.75rem 0;
+    gap: 0.5rem;
+  }
+  .agent-directory th,
+  .agent-directory td {
+    padding: 0;
+  }
+  .agent-directory-actions {
+    justify-content: flex-start;
+  }
+  .agent-directory table,
+  .agent-directory tbody {
+    display: block;
+  }
 }
 .settings-profile-form {
   margin-top: 0;

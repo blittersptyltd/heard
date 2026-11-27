@@ -17,6 +17,7 @@ function fixture(linked: boolean, sameName = false) {
   const member = (id: string, name: string) => ({
     userId: id,
     rawDisplayName: name,
+    getMxcAvatarUrl: () => null,
     membership: 'join',
     events: { member: { getContent: () => ({ 'au.heard.agent': { owner, runtime: 'Hermes' } }) } },
   })
@@ -69,7 +70,8 @@ describe('linked agent presentation', () => {
     expect(linked).toContain('Connected agents (1)')
     expect(linked).toContain(assistantPermissionsHref(direct))
     expect(linked).toContain('Nova Cane')
-    expect(linked).toContain('Nova Public')
+    expect(linked).toContain('<table')
+    expect(linked).not.toContain('<details')
     expect(linked).not.toContain('Choose a persona')
     expect(linked).not.toContain('Link persona')
     expect(linked).toContain('Direct Chat')
@@ -128,11 +130,13 @@ describe('linked agent presentation', () => {
   })
 })
 
-it('offers targeted Direct Chat only when the social identity lacks a known private connection', () => {
+it('opens social settings for setup and keeps prompts out of the directory', () => {
   const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
   expect(linked).not.toContain('Add Direct Chat</button>')
   const separate = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(false) }))
-  expect(separate).toContain('Add Direct Chat</button>')
+  expect(separate).not.toContain('Add Direct Chat</button>')
+  expect(separate).toContain(assistantPermissionsHref(social))
+  expect(separate).not.toContain('Add a public persona')
   const prompt = existingAgentSetupPrompt(owner, social, 'Nova Public', 'direct')
   expect(prompt).toContain(social)
   expect(prompt).toContain(owner)

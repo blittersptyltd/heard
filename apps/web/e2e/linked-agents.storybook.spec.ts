@@ -16,11 +16,17 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     )
     await expect(page.getByRole('heading', { name: 'Nova Cane', exact: true })).toHaveCount(2)
     await expect(page.getByText('1. What would you like to do?')).toHaveCount(0)
-    await page.getByText('Add a public persona', { exact: true }).click()
-    await expect(page.getByRole('combobox')).toHaveCount(0)
-    await expect(page.getByRole('textbox')).toContainText(
-      'Keep two separate conversations in Messages',
+    const table = page.getByRole('table', { name: 'Connected agents' })
+    await expect(table.getByRole('rowheader')).toHaveCount(2)
+    await expect(table.locator('details, select, textarea')).toHaveCount(0)
+    const search = page.getByRole('searchbox', { name: 'Search agents' })
+    await search.fill('@ai.nova')
+    await expect(table.getByRole('rowheader')).toHaveCount(1)
+    await expect(table.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings/agents/%40ai.nova%3Aheard.test',
     )
+    await search.fill('')
     await expect(page.getByRole('link', { name: 'Direct Chat', exact: true })).toHaveAttribute(
       'href',
       '/messages/%21direct%3Aheard.test',
@@ -60,7 +66,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
 test('copy failure is recoverable, keyboard and zoom remain usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(url('list'))
+  await page.goto(url('public-persona-setup'))
   await page.evaluate(() => {
     document.body.style.zoom = '2'
     Object.defineProperty(navigator, 'clipboard', {

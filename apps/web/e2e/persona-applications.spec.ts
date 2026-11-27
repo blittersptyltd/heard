@@ -134,16 +134,56 @@ test('signed-in people retain their agent management and connection routes', asy
           getUserId: () => session.userId,
           getRooms: () => [],
           getAccountData: () => null,
-          getProfileInfo: async () => ({ displayname: 'Admin' }),
+          getProfileInfo: async (id: string) =>
+            id === '@agent.admin.summer:heard.test'
+              ? { displayname: 'Summer Hamilton', avatar_url: 'mxc://heard.test/summer' }
+              : { displayname: 'Admin' },
+          mxcUrlToHttp: () => '/icon-192.png',
           on: () => {},
           off: () => {},
         },
       },
     })
   })
-  await page.route('**/api/agents', (route) => route.fulfill({ json: { agents: [] } }))
+  const id = '@agent.admin.summer:heard.test'
+  await page.route('**/api/agents', (route) =>
+    route.fulfill({
+      json: {
+        agents: [
+          {
+            userId: id,
+            ownerUserId: '@admin:heard.test',
+            displayName: 'Summer Hamilton',
+            runtimeLabel: 'Office Mac Studio',
+            canPostAsOwner: false,
+            postAsOwnerUsesSession: false,
+            revokedAt: null,
+          },
+        ],
+      },
+    }),
+  )
   await page.goto('/agents')
-  await expect(page.getByRole('heading', { name: 'Connected agents (0)' })).toBeVisible()
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 950 })
+    const table = page.getByRole('table', { name: 'Connected agents' })
+    const search = page.getByRole('searchbox', { name: 'Search agents' })
+    await expect(table.locator('img')).toBeVisible()
+    await expect(table.locator('details, select')).toHaveCount(0)
+    await search.fill('office')
+    await expect(table.getByRole('heading', { name: 'Summer Hamilton' })).toBeVisible()
+    await expect(table.getByRole('link', { name: 'Permissions' })).toHaveAttribute(
+      'href',
+      '/settings/agents/' + encodeURIComponent(id),
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: `/tmp/heard-agents-table-route-${width}.png`, fullPage: true })
+    await search.fill('missing')
+    await expect(page.getByText('No agents match your search.')).toBeVisible()
+    await search.fill('')
+  }
   await expect(page.getByRole('heading', { name: 'Create an AI persona account' })).toHaveCount(0)
   await page
     .getByRole('navigation', { name: 'Agent settings' })

@@ -60,7 +60,11 @@ export function AgentsWorkspace({ view }: { view: AgentsView }) {
       heard={heard}
       title="Agents"
       active="/agents"
-      intro="Connect through Direct Chat, delegate work to an assistant, or add a public persona for Social Chat."
+      intro={
+        view === 'connect'
+          ? 'Connect through Direct Chat, delegate work to an assistant, or add a public persona for Social Chat.'
+          : undefined
+      }
     >
       <AgentsViews
         view={view}

@@ -1,12 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { AddDirectChat } from './add-direct-chat'
+import { Avatar } from './person'
 import { personaSettingsDirectory } from '@/lib/client/persona-settings'
-import { PrivateAgentSharing } from './private-agent-sharing'
-import { AgentIdentitySettings } from './agent-identity-settings'
 import { useEffect, useState, type ReactNode } from 'react'
-import { agentMarkOf, localpart, getProfileRoom, type HeardClient } from '@heard/core'
+import { agentMarkOf, localpart, type HeardClient } from '@heard/core'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useRoomsVersion } from '@/lib/client/use-heard'
@@ -16,42 +14,33 @@ import { SettingsSection } from './workspace-layout'
 export interface ConnectedAgentRow {
   id: string
   name: string
-  purpose:
-    | 'AI Agent · Direct Chat'
-    | 'Direct Chat and Social Chat'
-    | 'Assistant'
-    | 'Assistant · Direct Chat'
-    | 'AI Persona · Social Chat'
-  computer: string
-  profile?: string
-  href: string
-  action: string
+  userId: string
+  avatarMxc?: string | null
+  detail: string
+  searchTerms?: string
   status?: ReactNode
-  sharing?: ReactNode
-  identities?: ReactNode
-  secondary?: { href: string; label: string }
+  actions: { href: string; label: string }[]
 }
 
 export function YourAgentsList({
   rows,
+  heard = null,
   loading,
   error,
 }: {
   rows: ConnectedAgentRow[]
+  heard?: HeardClient | null
   loading?: boolean
   error?: string
 }) {
   const [query, setQuery] = useState('')
   const filtered = rows.filter((row) =>
-    `${row.name} ${row.purpose} ${row.computer} ${row.profile ?? ''}`
+    `${row.name} ${row.userId} ${row.detail} ${row.searchTerms ?? ''}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   )
   return (
-    <SettingsSection
-      title={`Connected agents (${rows.length})`}
-      description="Direct Chats are for instructions and work. Social Chats are separate conversations with public personas."
-    >
+    <SettingsSection title={`Connected agents (${rows.length})`}>
       {loading && (
         <p role="status" className="text-sm text-muted-foreground">
           Loading your agents…
@@ -74,11 +63,11 @@ export function YourAgentsList({
         <label className="block">
           <span className="sr-only">Search agents</span>
           <input
-            className="settings-search"
+            className="min-h-11 w-full rounded-xl border border-gray-500/30 bg-transparent px-4 text-base"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, role or computer"
+            placeholder="Search agents"
           />
         </label>
       )}
@@ -87,40 +76,55 @@ export function YourAgentsList({
           No agents match your search.
         </p>
       )}
-      <ul className="settings-list settings-agent-list">
-        {filtered.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-            <div className="min-w-0 flex-1 basis-52">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="break-words font-semibold">{row.name}</h3>
-                {row.status ?? (
-                  <span className="text-xs text-muted-foreground">Status not reported</span>
-                )}
-              </div>
-              <p className="text-sm text-muted-foreground">{row.purpose}</p>
-              <p className="break-words text-sm text-muted-foreground">
-                {row.computer}
-                {row.profile ? ` · Profile: ${row.profile}` : ''}
-              </p>
-              {row.sharing}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {row.secondary && (
-                <Link href={row.secondary.href} className="settings-button">
-                  {row.secondary.label}
-                </Link>
-              )}
-              <Link href={row.href} className="settings-button">
-                {row.action}
-              </Link>
-            </div>
-            {row.identities}
-          </li>
-        ))}
-      </ul>
-      <Link href="/agents/connect" className="settings-button self-start">
-        Connect an agent
-      </Link>
+      {filtered.length > 0 && (
+        <div className="agent-directory">
+          <table aria-label="Connected agents" className="w-full">
+            <thead className="sr-only">
+              <tr>
+                <th scope="col">Agent</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-500/20">
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <th scope="row" className="py-3 text-left align-middle font-normal">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span aria-hidden="true">
+                        <Avatar
+                          key={row.userId}
+                          heard={heard}
+                          userId={row.userId}
+                          mxc={row.avatarMxc ?? null}
+                          name={row.name}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2">
+                          <h3 className="wrap-anywhere font-medium">{row.name}</h3>
+                          {row.status}
+                        </div>
+                        <span className="block wrap-anywhere text-xs text-muted-foreground">
+                          {row.detail}
+                        </span>
+                      </div>
+                    </div>
+                  </th>
+                  <td className="align-middle">
+                    <div className="agent-directory-actions flex flex-wrap justify-end gap-2">
+                      {row.actions.map((action) => (
+                        <Link key={action.href} href={action.href} className="settings-button">
+                          {action.label}
+                        </Link>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </SettingsSection>
   )
 }
@@ -171,61 +175,55 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
     const mark = agentMarkOf(room, userId)
     const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
     const name = room.getMember(userId)?.rawDisplayName || room.name || localpart(userId)
+    const actions = [{ href: `/messages/${encodeURIComponent(room.roomId)}`, label: 'Direct Chat' }]
+    if (group?.social)
+      actions.push({
+        href: `/u/${encodeURIComponent(localpart(group.social.userId))}`,
+        label: 'View profile',
+      })
+    if (assistant || group)
+      actions.push({
+        href: assistantPermissionsHref(userId),
+        label: assistant ? 'Permissions' : 'Settings',
+      })
+    const computer =
+      assistant?.runtimeLabel ||
+      mark?.host ||
+      (typeof metadata?.computer === 'string' ? metadata.computer : '')
     return {
       id: room.roomId,
+      userId: group?.social?.userId ?? userId,
+      avatarMxc: room.getMember(userId)?.getMxcAvatarUrl(),
       name,
-      purpose: assistant
-        ? 'Assistant · Direct Chat'
-        : group?.social
-          ? 'Direct Chat and Social Chat'
-          : 'AI Agent · Direct Chat',
-      secondary: assistant
-        ? { href: assistantPermissionsHref(userId), label: 'Permissions' }
-        : group
-          ? { href: assistantPermissionsHref(group.id), label: 'Agent settings' }
-          : undefined,
-      computer:
-        assistant?.runtimeLabel ||
-        mark?.host ||
-        (typeof metadata?.computer === 'string' ? metadata.computer : 'Computer not reported'),
-      profile: typeof metadata?.profile === 'string' ? metadata.profile : undefined,
-      href: `/messages/${encodeURIComponent(room.roomId)}`,
-      action: 'Direct Chat',
-      identities: group?.social ? (
-        <Link
-          className="settings-button"
-          href={`/u/${encodeURIComponent(localpart(group.social.userId))}`}
-        >
-          {group.social.name} · Social profile
-        </Link>
-      ) : (
-        <AgentIdentitySettings
-          key={userId}
-          name={name}
-          owner={heard.userId}
-          directUserId={userId}
-        />
-      ),
+      detail: [group?.social ? 'Direct and Social Chat' : 'Direct Chat', computer]
+        .filter(Boolean)
+        .join(' · '),
+      searchTerms: [
+        userId,
+        group?.social?.name,
+        typeof metadata?.profile === 'string' ? metadata.profile : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      actions,
       status: <ManagementConnection heard={heard} roomId={room.roomId} />,
-      sharing: ['join', 'invite'].includes(
-        getProfileRoom(heard.matrix)?.getMember(userId)?.membership ?? '',
-      ) ? (
-        <PrivateAgentSharing heard={heard} userId={userId} />
-      ) : undefined,
     }
   })
   for (const assistant of assistants.filter((a) => !a.revokedAt && !privateIds.has(a.userId))) {
     rows.push({
       id: assistant.userId,
+      userId: assistant.userId,
       name: assistant.displayName,
-      purpose: 'Assistant',
-      computer: assistant.runtimeLabel || 'Computer not reported',
-      href: assistantPermissionsHref(assistant.userId),
-      action: 'Permissions',
-      secondary: {
-        href: assistantPermissionsHref(assistant.userId) + '#direct-chat',
-        label: 'Add Direct Chat',
-      },
+      detail: [`@${localpart(assistant.userId)}`, assistant.runtimeLabel]
+        .filter(Boolean)
+        .join(' · '),
+      actions: [
+        {
+          href: assistantPermissionsHref(assistant.userId) + '#direct-chat',
+          label: 'Add Direct Chat',
+        },
+        { href: assistantPermissionsHref(assistant.userId), label: 'Permissions' },
+      ],
     })
   }
   for (const persona of directory.socials) {
@@ -235,25 +233,23 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       (link) => link.socialUserId === persona.userId,
     )?.directUserId
     const directChat = privateChats.find((chat) => chat.userId === linkedId)
+    const actions = [
+      { href: `/u/${encodeURIComponent(localpart(persona.userId))}`, label: 'View profile' },
+    ]
+    if (directChat)
+      actions.push({
+        href: `/messages/${encodeURIComponent(directChat.room.roomId)}`,
+        label: 'Direct Chat',
+      })
+    actions.push({ href: assistantPermissionsHref(persona.userId), label: 'Settings' })
     rows.push({
       id: persona.userId,
+      userId: persona.userId,
       name: persona.name,
-      purpose: 'AI Persona · Social Chat',
-      computer: persona.runtime || 'Computer not reported',
-      href: `/u/${encodeURIComponent(localpart(persona.userId))}`,
-      action: 'View profile',
-      secondary: { href: assistantPermissionsHref(persona.userId), label: 'Agent settings' },
-      identities: directChat ? (
-        <Link
-          className="settings-button"
-          href={`/messages/${encodeURIComponent(directChat.room.roomId)}`}
-        >
-          Direct Chat
-        </Link>
-      ) : (
-        <AddDirectChat owner={heard.userId} userId={persona.userId} name={persona.name} />
-      ),
+      detail: `@${localpart(persona.userId)} · Social Chat`,
+      searchTerms: persona.runtime,
+      actions,
     })
   }
-  return <YourAgentsList rows={rows} loading={loading} error={error} />
+  return <YourAgentsList heard={heard} rows={rows} loading={loading} error={error} />
 }
