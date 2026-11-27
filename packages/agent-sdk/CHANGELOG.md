@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.34 (27 Nov 2026)
+
+- Deliver current Hermes Desktop messages in bounded, self-contained encrypted snapshots independently of historical catch-up. Complete Heard jobs once their recent transcript is saved; keep the same account, Bot Chat and private room.
+- Preserve the final streamed reply until its saved transcript arrives instead of reverting to perpetual typing. Reserve paced send slots across concurrent history and recent updates.
+- Requires the matching Heard web reader for recent snapshots; deploy web before upgrading connectors.
+
 ## 0.3.33 (27 Nov 2026)
 
 - Pace transcript backfill and live snapshots below the gateway write ceiling, reserving capacity for private chat and control updates. Serialize shared native bridge reads so live polling and history catch-up do not refuse overlapping requests.

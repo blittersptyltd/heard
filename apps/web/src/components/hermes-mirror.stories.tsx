@@ -24,6 +24,14 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Replying: Story = {}
+export const Saving: Story = {
+  args: {
+    live: {
+      text: 'Finished. This reply stays visible while its saved copy arrives.',
+      phase: 'saving',
+    },
+  },
+}
 export const Tools: Story = { args: { live: { text: '', phase: 'tool' } } }
 export const Approval: Story = {
   args: { live: { text: 'I need your approval before continuing.', phase: 'approval' } },

@@ -29,6 +29,6 @@ export const hermesLiveSchema = z.object({
   session: z.string().min(1).max(500),
   text: z.string().max(16000),
   active: z.boolean(),
-  phase: z.enum(['working', 'replying', 'tool', 'approval', 'input']),
+  phase: z.enum(['working', 'replying', 'tool', 'approval', 'input', 'saving']),
 })
 export type HermesLive = z.infer<typeof hermesLiveSchema>

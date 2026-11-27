@@ -11,6 +11,7 @@ export class HermesDesktopSync {
   private prefix: string
   private busy = false
   private streaming = false
+  private readingRecent = false
   private startedAt: number
   constructor(
     private store: LocalStore,
@@ -39,8 +40,127 @@ export class HermesDesktopSync {
     }
   }
 
+  /** Current turns must never wait behind a potentially large historical import. */
+  async recentTick() {
+    if (this.readingRecent || !this.hermes.recent || !this.room.mirror) return
+    this.readingRecent = true
+    try {
+      if (!(await this.room.authorised())) return
+      const session = this.config.sessionId
+      if ((await this.hermes.botSession()) !== session) return
+      const observedAt = this.now()
+      const page = await this.hermes.recent(session)
+      if (page.session !== session) throw new Error('Unexpected recent transcript session.')
+      const candidates: Record<string, unknown>[] = []
+      let sources: string[] = []
+      for (const row of page.rows) {
+        if (row.kind) continue
+        if (row.role === 'user')
+          sources = row.submissionId
+            ? (this.store.get<string[]>(`hermes_submission:${row.submissionId}`) ?? [])
+            : []
+        let body = row.text
+        const images: import('./media.js').HeardAttachment[] = []
+        for (const reference of row.images ?? []) {
+          if (!this.hermes.displayImage || !this.room.mirrorImage) break
+          if (!(await this.room.authorised()) || this.config.sessionId !== session) return
+          const cacheKey = this.prefix + 'image:' + reference.id
+          let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
+          if (!image) {
+            const source = await this.hermes.displayImage(session, reference.id)
+            if (!source) continue
+            image = await this.room.mirrorImage(source.data, source.mimetype, reference.id)
+            this.store.set(cacheKey, image)
+          }
+          images.push(image)
+          body = body
+            .replace(reference.reference, '')
+            .replace(/!?\[([^\]]*)\]\(\)/g, '$1')
+            .trim()
+        }
+        candidates.push({
+          rowId: row.id,
+          role: row.role,
+          timestamp: row.timestamp * 1000,
+          text: body,
+          ...(images.length ? { images } : {}),
+          sourceEventIds: sources,
+        })
+      }
+      // One self-contained encrypted event: fresh clients must not need older row
+      // events which a busy historical import can push out of their loaded timeline.
+      const snapshot: Record<string, unknown>[] = []
+      const envelope = {
+        version: 1,
+        recent: true,
+        commit: true,
+        session,
+        epoch: observedAt,
+        startedAt: this.startedAt,
+        total: 100,
+      }
+      const bytes = (rows: Record<string, unknown>[]) =>
+        Buffer.byteLength(JSON.stringify({ ...envelope, rows }))
+      for (const candidate of candidates.reverse()) {
+        if (bytes([candidate, ...snapshot]) > 36_000) {
+          if (snapshot.length) break
+          const points = Array.from(String(candidate.text))
+          const suffix =
+            '\n\n[Long reply: full text is available in Hermes Desktop while history sync finishes.]'
+          let low = 0,
+            high = points.length
+          while (low < high) {
+            const middle = Math.ceil((low + high) / 2)
+            if (
+              bytes([{ ...candidate, text: points.slice(0, middle).join('') + suffix }]) <= 36_000
+            )
+              low = middle
+            else high = middle - 1
+          }
+          candidate.text = points.slice(0, low).join('') + suffix
+          if (bytes([candidate]) > 36_000)
+            throw new Error('Recent transcript metadata is too large.')
+        }
+        snapshot.unshift(candidate)
+      }
+      const fingerprint = hash(JSON.stringify([session, snapshot]))
+      const previous = this.store.get<{ fingerprint: string; epoch: number }>(
+        this.prefix + 'recent-commit',
+      )
+      if (previous?.fingerprint !== fingerprint || observedAt - previous.epoch >= 20_000) {
+        const pendingKey = this.prefix + 'recent-pending'
+        const pending = this.store.get<{ fingerprint: string; epoch: number }>(pendingKey)
+        const epoch =
+          pending?.fingerprint === fingerprint
+            ? pending.epoch
+            : Math.max(observedAt, (previous?.epoch ?? 0) + 1)
+        this.store.set(pendingKey, { fingerprint, epoch })
+        if (!(await this.room.authorised()) || this.config.sessionId !== session) return
+        await this.room.mirror(
+          {
+            version: 1,
+            recent: true,
+            commit: true,
+            session,
+            epoch,
+            startedAt: this.startedAt,
+            total: snapshot.length,
+            rows: snapshot,
+          },
+          `${this.prefix}recent-commit:${epoch}:${fingerprint}`,
+        )
+        this.store.set(this.prefix + 'recent-commit', { fingerprint, epoch })
+        this.store.set(pendingKey, null)
+      }
+      if (this.config.sessionId === session)
+        this.store.set(this.prefix + 'recent-observed-at', observedAt)
+    } finally {
+      this.readingRecent = false
+    }
+  }
+
   async tick() {
-    if (this.busy || !this.hermes.transcript || !this.room.mirror) return
+    if (this.busy || this.readingRecent || !this.hermes.transcript || !this.room.mirror) return
     this.busy = true
     try {
       this.store.set(this.prefix + 'healthy', false)

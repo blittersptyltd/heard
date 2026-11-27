@@ -75,6 +75,7 @@ type NativeRequest = {
     | 'social-session'
     | 'social-check'
     | 'transcript'
+    | 'recent'
     | 'live'
     | 'display-image'
     | 'reset-context'
@@ -190,8 +191,13 @@ async def run():
                         view.update(text=(view['text'] + text)[:16000], active=True, phase='replying')
                     elif text is None:
                         view.update(text='', phase='working')
-                elif kind in ('message.interim', 'message.complete'):
-                    view.update(text='', active=kind != 'message.complete', phase='working')
+                elif kind == 'message.interim':
+                    view.update(text='', active=True, phase='working')
+                elif kind == 'message.complete':
+                    # Keep the final streamed text until its durable transcript arrives.
+                    if isinstance(payload.get('text'), str) and payload['text']:
+                        view['text'] = payload['text'][:16000]
+                    view.update(active=False, phase='saving')
                 elif kind in ('tool.start', 'tool.started'):
                     view.update(active=True, phase='tool')
                 elif kind in ('tool.complete', 'tool.completed'):
@@ -305,8 +311,8 @@ async def run():
                         return {'data': base64.b64encode(data).decode(), 'mimetype': mime} if mime else None
                     except (OSError, ValueError, HTTPException):
                         return None
-                if op == 'transcript':
-                    params = {'session_id': request['session'], 'order': 'oldest', 'limit': 25, 'inline_images': False}
+                if op in ('transcript', 'recent'):
+                    params = {'session_id': request['session'], 'order': 'latest' if op == 'recent' else 'oldest', 'limit': 100 if op == 'recent' else 25, 'inline_images': False}
                     if request.get('cursor'):
                         params['cursor'] = request['cursor']
                     page = await client.rpc('session.transcript', **params)
@@ -326,6 +332,8 @@ async def run():
                                 continue
                             role, text, activity = 'assistant', 'Used ' + name[:200], 'activity'
                         elif row.get('row_kind') != 'message' or role not in ('user', 'assistant'):
+                            continue
+                        if op == 'recent' and activity:
                             continue
                         if not isinstance(text, str) or not text.strip():
                             continue
@@ -585,7 +593,7 @@ export class HermesNativeClient implements HermesTransport {
             line.value.length >
             (request.operation === 'display-image'
               ? 8_000_000
-              : request.operation === 'transcript'
+              : request.operation === 'transcript' || request.operation === 'recent'
                 ? 4_000_000
                 : 1_000_000)
           )
@@ -739,6 +747,13 @@ export class HermesNativeClient implements HermesTransport {
       await this.rpc({ operation: 'transcript', session, ...(cursor ? { cursor } : {}) }),
     )
     if (page.session !== session) throw new Error('Hermes returned a different transcript.')
+    return page
+  }
+  async recent(session: string) {
+    const page = hermesTranscriptSchema
+      .pick({ session: true, rows: true })
+      .parse(await this.rpc({ operation: 'recent', session }))
+    if (page.session !== session) throw new Error('Hermes returned a different recent session.')
     return page
   }
   async controls(session: string) {

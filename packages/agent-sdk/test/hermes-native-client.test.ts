@@ -73,7 +73,10 @@ it('validates transcript pages and refuses a different session', async () => {
   const client = new HermesNativeClient(config, rpc)
   expect(await client.transcript('bot', 'previous')).toEqual(page)
   expect(rpc).toHaveBeenCalledWith({ operation: 'transcript', session: 'bot', cursor: 'previous' })
+  expect(await client.recent('bot')).toEqual({ session: 'bot', rows: [] })
+  expect(rpc).toHaveBeenLastCalledWith({ operation: 'recent', session: 'bot' })
   rpc.mockResolvedValue({ ...page, session: 'other' })
+  await expect(client.recent('bot')).rejects.toThrow()
   await expect(client.transcript('bot')).rejects.toThrow()
   rpc.mockResolvedValue({
     ...page,
@@ -95,7 +98,7 @@ base = {'row_kind': 'message', 'role': 'user', 'row_id': 1, 'text': 'Hello', 'ti
 class Client:
     async def rpc(self, name, **args):
         assert name == 'session.transcript'
-        assert args == {'session_id': 'bot', 'order': 'oldest', 'limit': 25, 'inline_images': False, 'cursor': 'previous'}
+        assert args == ({'session_id': 'bot', 'order': 'oldest', 'limit': 25, 'inline_images': False, 'cursor': 'previous'} if args['order'] == 'oldest' else {'session_id': 'bot', 'order': 'latest', 'limit': 100, 'inline_images': False})
         return self.page
 client = Client()
 client.page = {'session_id': 'bot', 'next_cursor': 'next', 'reset': False, 'rows': [
@@ -129,6 +132,9 @@ assert [r['text'] for r in activity] == ['Used read_file', 'Context compacted in
 assert all(r['id'].startswith('activity:') and r['kind'] == 'activity' for r in activity)
 assert activity[0]['id'] != activity[1]['id']
 assert run()['rows'] == activity
+client.page['rows'].append(dict(base, row_id=3, text='Latest Desktop message'))
+recent = asyncio.run(scope['dispatch']({'operation': 'recent', 'session': 'bot'}))
+assert [r['text'] for r in recent['rows']] == ['Latest Desktop message']
 client.page['session_id'] = 'other'
 try: run()
 except ValueError: pass
@@ -615,7 +621,7 @@ send(7,'message.interim',{'text':'Hi 😀 there'})
 assert scope['live_views']['bot']['text']==''
 send(8,'message.delta',{'text':'Final','offset':0})
 send(9,'message.complete',{'text':'Final','reasoning':'secret'})
-assert scope['live_views']['bot']=={'text':'','active':False,'phase':'working'}
+assert scope['live_views']['bot']=={'text':'Final','active':False,'phase':'saving'}
 send(10,'session.replay_gap')
 assert not scope['attached'] and not scope['live_views']
 print('verified')

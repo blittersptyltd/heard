@@ -301,8 +301,8 @@ async function main() {
             mirrorCaughtUp(after: number) {
               const prefix = `hermes_mirror:${connectedAgent.activity.store.get<string>('hermes_control_namespace')}:`
               return (
-                connectedAgent.activity.store.get<boolean>(prefix + 'healthy') === true &&
-                (connectedAgent.activity.store.get<number>(prefix + 'caught-up-at') ?? 0) > after
+                (connectedAgent.activity.store.get<number>(prefix + 'recent-observed-at') ?? 0) >
+                after
               )
             },
             async mirrorImage(data: string, mimetype: string, id: string) {
@@ -319,10 +319,11 @@ async function main() {
               // Stay below the gateway's 120 writes/minute while reserving capacity
               // for live replies, control updates and the owner's queued work.
               const spacing = Date.now() < liveUntil ? 1500 : 800
-              const wait = lastMirrorAt + spacing - Date.now()
+              const slot = Math.max(Date.now(), lastMirrorAt + spacing)
+              lastMirrorAt = slot
+              const wait = slot - Date.now()
               if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
               if (!(await controlRoom.authorised())) throw new Error('Management access changed')
-              lastMirrorAt = Date.now()
               return connectedAgent.sendManagementMirror(content, actionId)
             },
             async live(content: object) {
@@ -516,16 +517,17 @@ async function main() {
     // A separate native socket and loop keep Desktop streaming alive while reset/commands
     // are awaiting Hermes. Neither mirror delivery nor backfill blocks submitting a message.
     const mirrorWork = Promise.all(
-      ['history', 'live'].map(async (mode) => {
+      ['recent', 'history', 'live'].map(async (mode) => {
         while (!stopping && desktopSync) {
           try {
             if (mode === 'live') await desktopSync.streamTick()
+            else if (mode === 'recent') await desktopSync.recentTick()
             else await desktopSync.tick()
           } catch (error) {
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
             await new Promise((resolve) => setTimeout(resolve, 3000))
           }
-          await new Promise((resolve) => setTimeout(resolve, 750))
+          await new Promise((resolve) => setTimeout(resolve, mode === 'recent' ? 5000 : 750))
         }
       }),
     )

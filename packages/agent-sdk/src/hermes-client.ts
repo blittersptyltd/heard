@@ -119,6 +119,7 @@ export interface HermesTransport {
   displayImage?(session: string, id: string): Promise<{ data: string; mimetype: string } | null>
   live?(session: string): Promise<HermesLive>
   transcript?(session: string, cursor?: string): Promise<HermesTranscript>
+  recent?(session: string): Promise<Pick<HermesTranscript, 'session' | 'rows'>>
   /** Stop only this admission, never whichever turn happens to be running. */
   cancel?(runId: string): Promise<HermesRun>
   /** Compact and refresh the canonical Bot Chat in place; never create a session. */

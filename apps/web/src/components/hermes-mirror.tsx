@@ -29,6 +29,7 @@ export function HermesLiveReply({ live }: { live: Pick<HermesLive, 'text' | 'pha
     tool: 'Using a tool…',
     approval: 'Waiting for approval',
     input: 'Waiting for your answer',
+    saving: 'Saving reply…',
   }[live.phase]
   return (
     <div data-testid="hermes-live-reply">

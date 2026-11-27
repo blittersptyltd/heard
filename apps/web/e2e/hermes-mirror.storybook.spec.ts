@@ -28,3 +28,13 @@ test('shows tool and approval activity without exposing tool payloads', async ({
   await page.goto('/iframe.html?id=heard-hermes-mirror--approval&viewMode=story')
   await expect(page.getByRole('status')).toHaveText('Waiting for approval')
 })
+
+test('keeps a completed reply visible while saving', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/iframe.html?id=heard-hermes-mirror--saving&viewMode=story')
+  await expect(page.getByTestId('hermes-live-reply')).toContainText(
+    'Finished. This reply stays visible',
+  )
+  await expect(page.getByRole('status')).toHaveText('Saving reply…')
+  await page.screenshot({ path: '/tmp/heard-hermes-saving-390.png' })
+})

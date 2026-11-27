@@ -125,6 +125,8 @@ export interface CreateRoomOptions {
 export interface HeardMessage {
   /** Display projection from the bound private Hermes Bot Chat. */
   hermesMirror?: boolean
+  /** Stable display row identity; eventId remains the real Matrix receipt target. */
+  hermesMirrorId?: string
   hermesActivity?: boolean
   /** Preview units carried inside an encrypted AI reply; not a payment receipt. */
   aiReply?: { sourceEventId: string; units: number; mode: 'preview' }

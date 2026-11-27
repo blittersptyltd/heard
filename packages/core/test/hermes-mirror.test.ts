@@ -137,3 +137,64 @@ it('preserves encrypted mirror images but refuses plain public media', () => {
     )![0]!.images,
   ).toBeUndefined()
 })
+
+it('renders a self-contained recent snapshot on a fresh client before history catches up', () => {
+  const rows = [
+    {
+      rowId: 'recent-user',
+      role: 'user',
+      timestamp: 20000,
+      text: 'Desktop question',
+      sourceEventIds: ['$sent'],
+    },
+    {
+      rowId: 'recent-answer',
+      role: 'assistant',
+      timestamp: 21000,
+      text: 'Finished reply.',
+      sourceEventIds: ['$sent'],
+    },
+  ]
+  const snapshot = (epoch: number, body = rows) =>
+    event(
+      {
+        version: 1,
+        recent: true,
+        commit: true,
+        session: 'bot',
+        epoch,
+        startedAt: 10000,
+        total: body.length,
+        rows: body,
+      },
+      bot,
+      true,
+      '$snapshot',
+    )
+  const fresh = projectHermesMirror(room(), [snapshot(20)], [message('$sent', 20000)])!
+  expect(fresh.map((m) => [m.sender, m.body])).toEqual([
+    [owner, 'Desktop question'],
+    [bot, 'Finished reply.'],
+  ])
+  expect(fresh.map((m) => m.eventId)).toEqual(['$snapshot', '$snapshot'])
+  expect(new Set(fresh.map((m) => m.hermesMirrorId)).size).toBe(2)
+  const historyUser = event(
+    row(1, 'user', 'Desktop question', { rowId: 'recent-user', timestamp: 20000 }),
+  )
+  const merged = projectHermesMirror(
+    room(),
+    [
+      event(row(0, 'user', 'Older history')),
+      historyUser,
+      commit(),
+      snapshot(10, [{ ...rows[0]!, text: 'Outdated' }]),
+      snapshot(20),
+    ],
+    [],
+  )!
+  expect(merged.map((m) => m.body)).toEqual([
+    'Older history',
+    'Desktop question',
+    'Finished reply.',
+  ])
+})

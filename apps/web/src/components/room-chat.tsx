@@ -320,7 +320,16 @@ export function RoomChat({
     room?.currentState.getStateEvents('au.heard.management', '')?.getContent()?.owner === me
   const activity = useManagementActivity(heard, management ? roomId : null)
   const controls = useManagementControls(heard, management ? roomId : null)
-  const live = useHermesLive(heard, management ? roomId : null)
+  const stream = useHermesLive(heard, management ? roomId : null)
+  const savedStream =
+    stream?.text &&
+    messages.some(
+      (message) =>
+        message.hermesMirror &&
+        message.sender !== heard.userId &&
+        message.body.startsWith(stream.text),
+    )
+  const live = stream && (stream.active || !savedStream) ? stream : null
   const hasActivity = !!activity || !!live
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
@@ -728,14 +737,17 @@ export function RoomChat({
                       : null
           if (m.hermesActivity)
             return (
-              <li key={m.eventId} className="self-start px-4 py-1 text-xs text-muted-foreground">
+              <li
+                key={m.hermesMirrorId ?? m.eventId}
+                className="self-start px-4 py-1 text-xs text-muted-foreground"
+              >
                 {m.body}
               </li>
             )
           return (
             <ChatMessageRow
-              key={m.eventId}
-              id={`message-${m.eventId}`}
+              key={m.hermesMirrorId ?? m.eventId}
+              id={`message-${m.eventId}${m.hermesMirrorId ? `-${encodeURIComponent(m.hermesMirrorId)}` : ''}`}
               messageText={m.body}
               markdown={incoming && isAgentUserId(m.sender)}
               mine={m.sender === me}
@@ -841,6 +853,7 @@ export function RoomChat({
           </li>
         ) : null}
         {!live &&
+        stream?.phase !== 'saving' &&
         activity &&
         !(activity.phase === 'approval' && controls?.approvals.length) &&
         !(activity.phase === 'input' && controls?.questions?.length) ? (

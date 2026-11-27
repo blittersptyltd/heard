@@ -170,3 +170,59 @@ it('uploads explicit Desktop images once and reuses the encrypted attachment dur
   expect(displayImage).toHaveBeenCalledTimes(1)
   expect(mirrorImage).toHaveBeenCalledTimes(1)
 })
+
+it('delivers current Desktop and Heard turns before historical catch-up and deduplicates unchanged snapshots', async () => {
+  const x = setup()
+  x.store.set('hermes_submission:heard-current', ['$current'])
+  const recent = vi.fn(async () => ({
+    session: 'bot',
+    rows: [
+      row('desktop', 'user', 20),
+      row('current', 'user', 21, 'heard-current'),
+      row('answer', 'assistant', 22),
+    ],
+  }))
+  Object.assign(x.hermes, { recent })
+  await x.make(30000).recentTick()
+  expect(x.hermes.transcript).not.toHaveBeenCalled()
+  const sent = x.room.mirror.mock.calls.map(([content]) => content)
+  expect((sent[0]!.rows as { text: string }[]).map((row) => row.text)).toEqual([
+    'Text desktop',
+    'Text current',
+    'Text answer',
+  ])
+  expect(sent.at(-1)).toMatchObject({ recent: true, commit: true, total: 3 })
+  expect((sent[0]!.rows as { sourceEventIds: string[] }[])[2]?.sourceEventIds).toEqual(['$current'])
+  expect(sent).toHaveLength(1)
+  const before = x.room.mirror.mock.calls.length
+  await x.make(40000).recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(before)
+  expect(x.hermes.submit).not.toHaveBeenCalled()
+  const observed = x.store.db
+    .prepare("select value from local_state where key like 'hermes_mirror:%:recent-observed-at'")
+    .get()
+  expect(JSON.parse(String(observed?.value))).toBe(40000)
+})
+
+it('bounds a self-contained recent snapshot by encoded bytes and retries uncertain sends with the same ID', async () => {
+  const x = setup()
+  Object.assign(x.hermes, {
+    recent: vi.fn(async () => ({
+      session: 'bot',
+      rows: [
+        row('older', 'user', 1),
+        { ...row('long', 'assistant', 2), text: '😀\n"'.repeat(20000) },
+      ],
+    })),
+  })
+  x.room.mirror.mockRejectedValueOnce(new Error('uncertain'))
+  await expect(x.make(30000).recentTick()).rejects.toThrow('uncertain')
+  await x.make(40000).recentTick()
+  expect(x.room.mirror.mock.calls[0]).toEqual(x.room.mirror.mock.calls[1])
+  const content = x.room.mirror.mock.calls[1]![0]
+  expect(Buffer.byteLength(JSON.stringify(content))).toBeLessThanOrEqual(36000)
+  expect(content).toMatchObject({ total: 1, rows: [{ rowId: 'long' }] })
+  expect((content.rows as { text: string }[])[0]!.text).toContain('[Long reply:')
+  await x.make(60000).recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(3) // Refresh for newly opened clients during backfill.
+})
