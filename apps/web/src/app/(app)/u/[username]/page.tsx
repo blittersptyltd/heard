@@ -23,6 +23,7 @@ import {
 } from '@heard/core'
 import { HOMESERVER_URL } from '@/lib/client/heard'
 import { useHeard, useConnectionProgress } from '@/lib/client/use-heard'
+import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 import { useRoomPosts, useRoomPostState } from '@/lib/client/use-feed'
 import { ConnectionProgressStatus } from '@/components/connection-progress'
 import { ProfileFeedStatus } from '@/components/profile-feed-status'
@@ -133,6 +134,7 @@ export default function ProfilePage() {
   const { heard, error: startError } = useHeard()
   const connectionProgress = useConnectionProgress(heard)
   const userId = `@${params.username}:${SERVER_NAME}`
+  const agentSettingsHref = useProfileAgentSettingsHref(heard, userId)
   const [profile, setProfile] = useState<
     { displayName: string | null; avatarUrl: string | null } | null | undefined
   >(undefined)
@@ -384,6 +386,7 @@ export default function ProfilePage() {
         />
       )}
       <ProfileCardActions
+        agentSettingsHref={agentSettingsHref}
         relation={relation}
         blocked={blocked}
         blockedBy={blockedBy}

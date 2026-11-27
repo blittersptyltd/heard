@@ -1,8 +1,10 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import type { ProfileRelation } from '@heard/core'
 import { PrimaryButton, SecondaryButton } from '@/components/auth-form'
 
 export type ProfileCardActionsProps = {
+  agentSettingsHref?: string
   relation: ProfileRelation
   /** You blocked this person. */
   blocked: boolean
@@ -35,6 +37,7 @@ const QUIET_ACTION =
   'inline-flex min-h-11 items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current disabled:opacity-60'
 
 export function ProfileCardActions({
+  agentSettingsHref,
   relation,
   blocked,
   blockedBy,
@@ -85,11 +88,16 @@ export function ProfileCardActions({
       {!blockedBy && other && publicExists && !following ? (
         <SecondaryButton onClick={onFollow}>Follow public posts</SecondaryButton>
       ) : null}
-      {showDisconnect || showUnfollow || showSafety ? (
+      {agentSettingsHref || showDisconnect || showUnfollow || showSafety ? (
         <div
           data-testid="profile-quiet-actions"
           className="flex flex-wrap items-center gap-x-3 text-sm"
         >
+          {agentSettingsHref && (
+            <Link href={agentSettingsHref} className={QUIET_ACTION}>
+              Agent settings
+            </Link>
+          )}
           {showDisconnect ? (
             <button
               type="button"

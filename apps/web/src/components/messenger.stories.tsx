@@ -1,4 +1,3 @@
-import { LivenProfileChoice } from './liven-profile-choice'
 import { AgentAccessCard, AgentRoleLabel } from './agent-access-summary'
 import { AgentSessionCard, ManagementConnectionBadge } from './management-commands'
 import { CommandPicker, CommandApprovals, CommandQuestions } from './management-commands'
@@ -361,10 +360,6 @@ export const ConnectedAgentDetails: Story = {
           canStartFresh: true,
         }}
         onStart={async () => {}}
-      />
-      <LivenProfileChoice
-        heard={{ userId: '@alex:heard.test' }}
-        targetUserId="@ai.elon_management:heard.test"
       />
     </div>
   ),

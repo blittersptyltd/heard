@@ -13,7 +13,7 @@ const meta = {
         <div className="profile-tile !aspect-auto">
           <ProfileSummary
             name="Tilly Hargreaves"
-            userId="@tilly:heard.local"
+            userId={parameters['agentProfile'] ? '@ai.tilly:heard.local' : '@tilly:heard.local'}
             avatar={<div aria-hidden className="h-20 w-20 shrink-0 rounded-full bg-gray-300" />}
           />
           <Story />
@@ -44,6 +44,10 @@ type Story = StoryObj<typeof meta>
 
 /** Message is the only prominent button; Disconnect and Unfollow sit with Block and Report. */
 export const ConnectedAndFollowing: Story = {}
+export const ManagedPersona: Story = {
+  args: { agentSettingsHref: '/settings/agents/%40ai.tilly%3Aheard.local' },
+  parameters: { agentProfile: true },
+}
 export const ConnectedAndFollowingPhone: Story = {
   parameters: { viewport: { defaultViewport: 'phone' } },
 }

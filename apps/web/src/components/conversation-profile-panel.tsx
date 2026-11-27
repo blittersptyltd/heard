@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   contactDisplayName,
-  agentMarkOf,
   heardGroupState,
   isPersonaUserId,
   looksLikeProfileRoomOf,
@@ -13,7 +12,6 @@ import { ConversationAgentAccess } from './agent-access-summary'
 import { conversationAgentRole } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { AgentSessionSettings } from './management-commands'
-import { LivenProfileChoice } from './liven-profile-choice'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
@@ -214,21 +212,6 @@ export function ConversationProfilePanel({
       />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
-      <LivenProfileChoice
-        key={userId}
-        heard={heard}
-        managedByYou={heard.matrix
-          .getRooms()
-          .some((room) => agentMarkOf(room, userId)?.owner === heard.userId)}
-        targetUserId={userId}
-        targetName={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
-      />
-      {role && role.role !== 'social' && (
-        <p className="text-xs text-muted-foreground">
-          A linked Liven profile supplies a name, photo and bio. It does not change this agent’s
-          harness personality or make it public.
-        </p>
-      )}
       <AgentInterests interests={listing?.interests ?? []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />

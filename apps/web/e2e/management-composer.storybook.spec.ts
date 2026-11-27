@@ -235,20 +235,7 @@ test('draft grows, validation is dismissible and never lingers into a text send'
   expect((await field.boundingBox())!.height).toBe(48)
 })
 
-test('agent details keep model in conversation context and compact profile actions', async ({
-  page,
-}) => {
-  await page.route('**/api/liven/profile-link*', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        active: {
-          intentId: '4d96da49-4d12-4a72-9eac-417141eb0fe3',
-          editUrl: 'https://liven.example/#characters',
-        },
-      },
-    }),
-  )
+test('agent details show conversation context without Liven controls', async ({ page }) => {
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-messenger--connected-agent-details&viewMode=story')
@@ -265,8 +252,7 @@ test('agent details keep model in conversation context and compact profile actio
     )
     await expect(page.getByRole('meter')).toHaveAttribute('aria-valuemax', '256000')
     await expect(page.getByText('48% full')).toBeVisible()
-    await page.getByText('Manage', { exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Liven profile' })).toHaveCount(0)
     const fresh = await page.getByRole('button', { name: 'Reset', exact: true }).boundingBox()
     const heading = await page.getByRole('heading', { name: 'Conversation context' }).boundingBox()
     expect(
