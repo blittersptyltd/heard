@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { HermesLiveReply } from './hermes-mirror'
-import { ChatMessageRow } from './room-chat'
+import { ChatMessageRow, HermesLiveMessage } from './room-chat'
 const meta = {
   title: 'Heard/Hermes mirror',
-  component: HermesLiveReply,
+  component: HermesLiveMessage,
   args: {
     live: {
       text: 'I have the same conversation here. **The latest changes** are coming through as I work.',
@@ -14,13 +13,11 @@ const meta = {
     (Story) => (
       <ol className="chat-messages mx-auto w-full max-w-3xl p-4">
         <ChatMessageRow mine={true}>Can you continue where we left off on Desktop?</ChatMessageRow>
-        <ChatMessageRow mine={false}>
-          <Story />
-        </ChatMessageRow>
+        <Story />
       </ol>
     ),
   ],
-} satisfies Meta<typeof HermesLiveReply>
+} satisfies Meta<typeof HermesLiveMessage>
 export default meta
 type Story = StoryObj<typeof meta>
 export const Replying: Story = {}

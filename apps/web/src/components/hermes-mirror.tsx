@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { hermesLive, watchRoom, type HeardClient, type HermesLive } from '@heard/core'
-import { TypingChip, useControlChannel } from './management-activity'
+import { useControlChannel } from './management-activity'
 import { MessageMarkdown } from './message-markdown'
 
 export function useHermesLive(heard: HeardClient, roomId: string | null) {
@@ -34,9 +34,11 @@ export function HermesLiveReply({ live }: { live: Pick<HermesLive, 'text' | 'pha
   return (
     <div data-testid="hermes-live-reply">
       {live.text ? <MessageMarkdown text={live.text} /> : null}
-      <div role="status" className="mt-1 text-xs text-muted-foreground">
-        {label ?? <TypingChip />}
-      </div>
+      {label ? (
+        <div role="status" className="mt-1 text-xs text-muted-foreground">
+          {label}
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -45,6 +45,7 @@ import {
   chatLinkPreviews,
   type HeardClient,
   type HeardMessage,
+  type HermesLive,
   type Attachment,
 } from '@heard/core'
 import { MessageActions, MessageMarkdown, MessagePresentation } from '@/components/message-markdown'
@@ -822,20 +823,7 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
-        {!originalHistory && live ? (
-          !liveText && ['working', 'replying', 'tool'].includes(live.phase) ? (
-            <ManagementTyping phase={live.phase as 'working' | 'replying' | 'tool'} />
-          ) : (
-            <ChatMessageRow mine={false}>
-              <HermesLiveReply
-                live={{
-                  ...live,
-                  text: liveText,
-                }}
-              />
-            </ChatMessageRow>
-          )
-        ) : null}
+        {!originalHistory && live ? <HermesLiveMessage live={{ ...live, text: liveText }} /> : null}
         {management && controls?.approvals.length ? (
           <li>
             <CommandApprovals
@@ -1174,6 +1162,21 @@ export function ChatComposer({
         {sending ? (hasAttachments ? 'Sending images…' : 'Sending…') : ''}
       </span>
     </form>
+  )
+}
+
+/** Keep transient typing activity outside the streamed message bubble. */
+export function HermesLiveMessage({ live }: { live: Pick<HermesLive, 'text' | 'phase'> }) {
+  const typing = live.phase === 'working' || live.phase === 'replying' || live.phase === 'tool'
+  return (
+    <>
+      {live.text || !typing ? (
+        <ChatMessageRow mine={false}>
+          <HermesLiveReply live={live} />
+        </ChatMessageRow>
+      ) : null}
+      {typing ? <ManagementTyping phase={live.phase as 'working' | 'replying' | 'tool'} /> : null}
+    </>
   )
 }
 
