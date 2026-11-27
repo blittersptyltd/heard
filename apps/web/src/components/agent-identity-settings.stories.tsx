@@ -2,8 +2,6 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient } from '@heard/core'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { YourAgentsList } from './your-agents'
-import { AgentsViews, type AgentsView } from './agents-views'
-import { AgentSetup } from './agent-setup'
 import { ConversationList } from './conversation-list'
 import { DmParticipantHeading } from './dm-participant-heading'
 import { ManagementConnectionBadge } from './management-commands'
@@ -36,48 +34,34 @@ const heard = {
     getAccountData: () => undefined,
   },
 } as unknown as HeardClient
-function IdentitiesFixture({ view = 'agents' }: { view?: AgentsView }) {
+function IdentitiesFixture({ connect = false }: { connect?: boolean }) {
   return (
     <div className="mx-auto max-w-3xl p-4">
-      <AgentsViews
-        view={view}
-        agents={
-          <YourAgentsList
-            rows={[
-              {
-                id: direct,
-                name: 'Nova Cane',
-                userId: direct,
-                detail: 'Direct Chat · Office Mac Studio',
-                actions: [
-                  { href: '/messages/%21direct%3Aheard.test', label: 'Direct Chat' },
-                  { href: `/settings/agents/${encodeURIComponent(direct)}`, label: 'Settings' },
-                ],
-                status: <ManagementConnectionBadge status="online" />,
-              },
-              {
-                id: social,
-                name: 'Nova Cane',
-                userId: social,
-                detail: '@ai.nova · Social Chat',
-                actions: [
-                  { href: '/u/ai.nova', label: 'View profile' },
-                  { href: `/settings/agents/${encodeURIComponent(social)}`, label: 'Settings' },
-                ],
-              },
-            ]}
-          />
-        }
-        connect={
-          <AgentSetup
-            kind="chat"
-            prompt="Connect this harness to Direct Chat."
-            copied={false}
-            signedIn
-            onKindChange={() => {}}
-            onCopy={() => {}}
-          />
-        }
+      <YourAgentsList
+        connect={connect}
+        rows={[
+          {
+            id: direct,
+            name: 'Nova Cane',
+            userId: direct,
+            detail: 'Direct Chat · Office Mac Studio',
+            actions: [
+              { href: '/messages/%21direct%3Aheard.test', label: 'Direct Chat' },
+              { href: `/settings/agents/${encodeURIComponent(direct)}`, label: 'Settings' },
+            ],
+            status: <ManagementConnectionBadge status="online" />,
+          },
+          {
+            id: social,
+            name: 'Nova Cane',
+            userId: social,
+            detail: '@ai.nova · Social Chat',
+            actions: [
+              { href: '/u/ai.nova', label: 'View profile' },
+              { href: `/settings/agents/${encodeURIComponent(social)}`, label: 'Settings' },
+            ],
+          },
+        ]}
       />
     </div>
   )
@@ -91,7 +75,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const PublicPersonaSetup: Story = {}
 export const List: Story = { render: () => <IdentitiesFixture /> }
-export const Connect: Story = { render: () => <IdentitiesFixture view="connect" /> }
+export const Connect: Story = { render: () => <IdentitiesFixture connect /> }
 export const Chats: Story = {
   render: () => (
     <div className="max-w-sm p-4">

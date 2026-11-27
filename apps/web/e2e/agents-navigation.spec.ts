@@ -1,32 +1,33 @@
 import { test, expect } from '@playwright/test'
+import { mockSignedInAgent } from './fixtures/signed-in-agent'
 
-// Navigation and setup remain available without a Matrix session.
-for (const width of [390, 820, 1180, 1440]) {
-  test(`agent settings tabs preserve their route at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 1000 })
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`agent connection opens over the directory at ${width}px`, async ({ page }) => {
+    await mockSignedInAgent(page)
+    await page.setViewportSize({ width, height: 850 })
     await page.goto('/agents')
-    const nav = page.getByRole('navigation', { name: 'Agent settings' })
-    await expect(nav.getByRole('link', { name: 'Your agents' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    await expect(page.getByRole('heading', { name: 'Connect your agent' })).toHaveCount(0)
-    await nav.getByRole('link', { name: 'Connect an agent' }).click()
-    await expect(page).toHaveURL(/\/agents\/connect$/)
-    await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Your agents' })).toHaveCount(0)
-    await page.reload()
-    await expect(nav.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    )
-    await page.screenshot({ path: `/tmp/heard-agent-connect-route-${width}.png`, fullPage: true })
-    await page.goBack()
+    const trigger = page.getByRole('button', { name: 'Connect an agent' })
+    const dialog = page.getByRole('dialog', { name: 'Connect an agent' })
+    const search = page.getByRole('searchbox')
+    await search.fill('summer')
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
     await expect(page).toHaveURL(/\/agents$/)
-    await expect(page.getByRole('heading', { name: 'Your agents' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Connect your agent' })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-connect-modal-${width}.png` })
+    await dialog.getByRole('button', { name: /Create an AI persona/ }).click()
+    await expect(dialog.getByLabel('Agent setup prompt')).toHaveValue(/heard-setup/)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(search).toHaveValue('summer')
+    await expect(trigger).toBeFocused()
+
+    await page.goto('/agents/connect')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(page).toHaveURL(/\/agents$/)
+    await expect(trigger).toBeVisible()
   })
 }

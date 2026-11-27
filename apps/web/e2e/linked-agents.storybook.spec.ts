@@ -5,15 +5,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
   test(`separate agent list, setup and chats at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto(url('list') + `&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
-    const nav = page.getByRole('navigation', { name: 'Agent settings' })
-    await expect(nav.getByRole('link', { name: 'Your agents' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    await expect(nav.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute(
-      'href',
-      '/agents/connect',
-    )
+    const connect = page.getByRole('button', { name: 'Connect an agent' })
+    await expect(connect).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Nova Cane', exact: true })).toHaveCount(2)
     await expect(page.getByText('1. What would you like to do?')).toHaveCount(0)
     const table = page.getByRole('table', { name: 'Connected agents' })
@@ -39,14 +32,11 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       width,
     )
     await page.screenshot({ path: `/tmp/heard-agents-separate-${width}.png`, fullPage: true })
-    await page.goto(url('connect'))
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Agent settings' })
-        .getByRole('link', { name: 'Connect an agent' }),
-    ).toHaveAttribute('aria-current', 'page')
-    await expect(page.getByText('1. What would you like to do?')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Nova Cane', exact: true })).toHaveCount(0)
+    await connect.click()
+    const dialog = page.getByRole('dialog', { name: 'Connect an agent' })
+    await expect(dialog.getByText('1. What would you like to do?')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(connect).toBeFocused()
     await page.goto(url('chats'))
     await expect(page.getByTestId('conversation-agent-role')).toHaveText([
       'AI Agent · Direct Chat',

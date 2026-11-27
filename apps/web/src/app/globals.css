@@ -3384,6 +3384,15 @@ dialog[data-pointer-focus] :focus {
   color: var(--foreground);
   padding: 1.5rem;
 }
+.connect-agent-dialog {
+  width: min(52rem, calc(100% - 1rem));
+  padding: 0;
+  overflow: hidden;
+}
+.connect-agent-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .invite-dialog::backdrop {
   background: #0008;
 }

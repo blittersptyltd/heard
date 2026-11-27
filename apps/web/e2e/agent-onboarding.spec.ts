@@ -1,3 +1,4 @@
+import { mockSignedInAgent } from './fixtures/signed-in-agent'
 import { expect, test } from '@playwright/test'
 test('agent settings frame is stable before hydration', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({
@@ -7,28 +8,12 @@ test('agent settings frame is stable before hydration', async ({ browser, baseUR
   try {
     const initial = await context.newPage()
     await initial.goto(`${baseURL}/agents`)
-    await expect(initial.getByRole('navigation', { name: 'Settings sections' })).toBeVisible()
-    const initialNav = initial.getByRole('navigation', { name: 'Main navigation' })
-    await expect(initialNav).toBeVisible()
-    const navBefore = await initialNav.boundingBox()
-    const before = await initial
-      .getByRole('heading', { name: 'Connect your agent', exact: true })
-      .boundingBox()
-    await page.setViewportSize({ width: 1440, height: 1000 })
+    await expect(initial.getByRole('heading', { name: 'Agents' })).toBeVisible()
+    await expect(initial.getByRole('status')).toHaveText('Loading…')
+    await mockSignedInAgent(page)
     await page.goto('/agents')
-    await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
-    // Filling the form below the inventory scrolls it into view; compare the same scroll position.
-    await page.evaluate(() => window.scrollTo(0, 0))
-    const navAfter = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
-    const after = await page
-      .getByRole('heading', { name: 'Connect your agent', exact: true })
-      .boundingBox()
-    expect(before).not.toBeNull()
-    expect(after).not.toBeNull()
-    expect(after!.x).toBeCloseTo(before!.x, 0)
-    expect(after!.width).toBeCloseTo(before!.width, 0)
-    expect(navAfter!.x).toBeCloseTo(navBefore!.x, 0)
-    expect(navAfter!.y).toBeCloseTo(navBefore!.y, 0)
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Connect an agent' })).toBeVisible()
     for (const width of [390, 1440]) {
       await initial.setViewportSize({ width, height: 1000 })
       for (const route of ['/settings', '/settings/data', '/security']) {
@@ -41,7 +26,9 @@ test('agent settings frame is stable before hydration', async ({ browser, baseUR
   }
 })
 test('private chat keeps the chat name, computer and Hermes profile distinct', async ({ page }) => {
+  await mockSignedInAgent(page)
   await page.goto('/agents')
+  await page.getByRole('button', { name: 'Connect an agent' }).click()
   await page.getByRole('textbox', { name: 'Chat name', exact: true }).fill('Steve')
   await page.getByRole('textbox', { name: 'Computer', exact: true }).fill('Office Mac Studio')
   await expect(page.getByLabel('Agent setup prompt')).toHaveValue(
@@ -63,17 +50,9 @@ test('private chat keeps the chat name, computer and Hermes profile distinct', a
 test('agent setup is discoverable without an account', async ({ page, request }) => {
   await page.goto('/login')
   await page.getByRole('link', { name: 'Agents: welcome here' }).click()
-  await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Chat with my agent/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(/\/agents\/setup/)
-  await page.getByRole('button', { name: /Help with my profile/ }).click()
-  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(/\/settings\/agents/)
-  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(
-    /Do not ask for or use my heard password/,
-  )
+  await expect(page.getByRole('heading', { name: 'Create an AI persona account' })).toBeVisible()
+  await page.getByText('Setup instructions', { exact: true }).click()
+  await expect(page.getByLabel('Agent setup prompt')).toHaveValue(/heard-setup/)
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

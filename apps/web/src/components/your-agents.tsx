@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ConnectAgentDialog } from './connect-agent-dialog'
 import { Avatar } from './person'
 import { personaSettingsDirectory } from '@/lib/client/persona-settings'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -27,11 +28,15 @@ export function YourAgentsList({
   heard = null,
   loading,
   error,
+  connect = false,
+  onDismiss,
 }: {
   rows: ConnectedAgentRow[]
   heard?: HeardClient | null
   loading?: boolean
   error?: string
+  connect?: boolean
+  onDismiss?: () => void
 }) {
   const [query, setQuery] = useState('')
   const filtered = rows.filter((row) =>
@@ -40,7 +45,12 @@ export function YourAgentsList({
       .includes(query.trim().toLowerCase()),
   )
   return (
-    <SettingsSection title={`Connected agents (${rows.length})`}>
+    <SettingsSection
+      title={`Connected agents (${rows.length})`}
+      action={
+        <ConnectAgentDialog ownerId={heard?.userId} initiallyOpen={connect} onDismiss={onDismiss} />
+      }
+    >
       {loading && (
         <p role="status" className="text-sm text-muted-foreground">
           Loading your agents…
@@ -129,7 +139,15 @@ export function YourAgentsList({
   )
 }
 
-export function YourAgents({ heard }: { heard: HeardClient | null }) {
+export function YourAgents({
+  heard,
+  connect,
+  onDismiss,
+}: {
+  heard: HeardClient | null
+  connect?: boolean
+  onDismiss?: () => void
+}) {
   useRoomsVersion(heard)
   const [assistants, setAssistants] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -251,5 +269,14 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       actions,
     })
   }
-  return <YourAgentsList heard={heard} rows={rows} loading={loading} error={error} />
+  return (
+    <YourAgentsList
+      heard={heard}
+      rows={rows}
+      loading={loading}
+      error={error}
+      connect={connect}
+      onDismiss={onDismiss}
+    />
+  )
 }
