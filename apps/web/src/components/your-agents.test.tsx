@@ -2,6 +2,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, it, expect, vi } from 'vitest'
 import type { HeardClient } from '@heard/core'
+import { personaSettingsDirectory } from '@/lib/client/persona-settings'
+import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { YourAgents } from './your-agents'
 import { conversationAgentRole } from '@/lib/client/agent-role'
 import { existingAgentSetupPrompt } from '@/lib/existing-agent-setup'
@@ -11,7 +13,7 @@ vi.mock('./management-commands', () => ({ ManagementConnection: () => null }))
 const owner = '@owner:test',
   direct = '@ai.hm_cddafebcbabb0f8c0614:test',
   social = '@ai.nova:test'
-function fixture(linked: boolean) {
+function fixture(linked: boolean, sameName = false) {
   const member = (id: string, name: string) => ({
     userId: id,
     rawDisplayName: name,
@@ -19,7 +21,7 @@ function fixture(linked: boolean) {
     events: { member: { getContent: () => ({ 'au.heard.agent': { owner, runtime: 'Hermes' } }) } },
   })
   const dmMember = member(direct, 'Nova Cane'),
-    socialMember = member(social, 'Nova Public')
+    socialMember = member(social, sameName ? 'Nova Cane' : 'Nova Public')
   const directRoom = {
     roomId: '!direct:test',
     name: 'Nova Cane',
@@ -62,8 +64,10 @@ function fixture(linked: boolean) {
   } as unknown as HeardClient
 }
 describe('linked agent presentation', () => {
-  it('keeps direct and public entries separate even with a legacy identity link', () => {
+  it('shows one settings entry with separate chat and profile destinations for an explicit pair', () => {
     const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
+    expect(linked).toContain('Connected agents (1)')
+    expect(linked).toContain(assistantPermissionsHref(direct))
     expect(linked).toContain('Nova Cane')
     expect(linked).toContain('Nova Public')
     expect(linked).not.toContain('Choose a persona')
@@ -74,6 +78,29 @@ describe('linked agent presentation', () => {
     expect(linked).toContain('/u/ai.nova')
     const separate = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(false) }))
     expect(separate).toContain('Nova Public')
+  })
+  it('resolves either linked account to the same settings and keeps same-name accounts separate by default', () => {
+    const paired = personaSettingsDirectory(fixture(true))
+    expect(paired.find(social)).toEqual(paired.find(direct))
+    expect(paired.find(social)?.rooms.map((room) => room.roomId)).toEqual(['!direct:test'])
+    const separate = personaSettingsDirectory(fixture(false, true))
+    expect(separate.find(social)?.rooms).toEqual([])
+    expect(separate.find(direct)?.social).toBeUndefined()
+    expect(separate.find('@ai.other:test')).toBeNull()
+    expect(separate.groupingCandidates(separate.find(direct)!).map((item) => item.userId)).toEqual([
+      social,
+    ])
+    expect(separate.groupingCandidates(separate.find(social)!).map((item) => item.userId)).toEqual([
+      direct,
+    ])
+    expect(paired.groupingCandidates(paired.find(social)!)).toEqual([])
+  })
+  it('drops a stale pairing when the private room loses verification', () => {
+    const heard = fixture(true)
+    heard.matrix.getRooms()[0].hasEncryptionStateEvent = () => false
+    const directory = personaSettingsDirectory(heard)
+    expect(directory.find(social)?.rooms).toEqual([])
+    expect(directory.find(direct)).toBeNull()
   })
   it('never upgrades the owner’s social conversation to Direct Chat because of the link', () => {
     const heard = fixture(true)

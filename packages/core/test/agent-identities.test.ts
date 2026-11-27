@@ -119,6 +119,17 @@ describe('owner identity links', () => {
     setStored({ version: 1, links: [{ ...other, socialUserId: social }] })
     await expect(setAgentIdentityLink(client, direct, social)).rejects.toThrow('already linked')
   })
+  it('keeps ambiguous accounts separate regardless of stored order', () => {
+    const { client, setStored } = setup()
+    const links = [
+      { directUserId: direct, socialUserId: social },
+      { directUserId: direct, socialUserId: '@ai.other:test' },
+    ]
+    for (const order of [links, [...links].reverse()]) {
+      setStored({ version: 1, links: order })
+      expect(agentIdentityLinks(client)).toEqual([])
+    }
+  })
   it('fails closed on malformed stored links', async () => {
     const { client, setStored, setAccountData } = setup()
     setStored({ version: 2, links: [] })

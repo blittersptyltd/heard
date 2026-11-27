@@ -2,19 +2,11 @@
 
 import Link from 'next/link'
 import { AddDirectChat } from './add-direct-chat'
-import { LivenProfileChoice } from './liven-profile-choice'
+import { personaSettingsDirectory } from '@/lib/client/persona-settings'
+import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { useEffect, useState, type ReactNode } from 'react'
-import {
-  agentMarkOf,
-  agentIdentityLinks,
-  isPersonaUserId,
-  localpart,
-  privateAgentChats,
-  getProfileRoom,
-  stopPrivateAgentFeedSharing,
-  type HeardClient,
-} from '@heard/core'
+import { agentMarkOf, localpart, getProfileRoom, type HeardClient } from '@heard/core'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useRoomsVersion } from '@/lib/client/use-heard'
@@ -25,7 +17,11 @@ export interface ConnectedAgentRow {
   id: string
   name: string
   purpose:
-    'AI Agent · Direct Chat' | 'Assistant' | 'Assistant · Direct Chat' | 'AI Persona · Social Chat'
+    | 'AI Agent · Direct Chat'
+    | 'Direct Chat and Social Chat'
+    | 'Assistant'
+    | 'Assistant · Direct Chat'
+    | 'AI Persona · Social Chat'
   computer: string
   profile?: string
   href: string
@@ -166,9 +162,11 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
         </p>
       </SettingsSection>
     )
-  const privateChats = privateAgentChats(heard.matrix)
+  const directory = personaSettingsDirectory(heard)
+  const privateChats = directory.chats
   const privateIds = new Set(privateChats.map((chat) => chat.userId))
   const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
+    const group = directory.find(userId)
     const assistant = assistants.find((a) => a.userId === userId && !a.revokedAt)
     const mark = agentMarkOf(room, userId)
     const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
@@ -176,10 +174,16 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
     return {
       id: room.roomId,
       name,
-      purpose: assistant ? 'Assistant · Direct Chat' : 'AI Agent · Direct Chat',
+      purpose: assistant
+        ? 'Assistant · Direct Chat'
+        : group?.social
+          ? 'Direct Chat and Social Chat'
+          : 'AI Agent · Direct Chat',
       secondary: assistant
         ? { href: assistantPermissionsHref(userId), label: 'Permissions' }
-        : undefined,
+        : group
+          ? { href: assistantPermissionsHref(group.id), label: 'Agent settings' }
+          : undefined,
       computer:
         assistant?.runtimeLabel ||
         mark?.host ||
@@ -187,7 +191,14 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       profile: typeof metadata?.profile === 'string' ? metadata.profile : undefined,
       href: `/messages/${encodeURIComponent(room.roomId)}`,
       action: 'Direct Chat',
-      identities: (
+      identities: group?.social ? (
+        <Link
+          className="settings-button"
+          href={`/u/${encodeURIComponent(localpart(group.social.userId))}`}
+        >
+          {group.social.name} · Social profile
+        </Link>
+      ) : (
         <AgentIdentitySettings
           key={userId}
           name={name}
@@ -217,86 +228,32 @@ export function YourAgents({ heard }: { heard: HeardClient | null }) {
       },
     })
   }
-  const seen = new Set([...privateIds, ...assistants.map((a) => a.userId)])
-  for (const room of heard.matrix.getRooms().filter((r) => r.getMyMembership() === 'join')) {
-    for (const member of room.getJoinedMembers()) {
-      if (seen.has(member.userId) || !isPersonaUserId(member.userId)) continue
-      const mark = agentMarkOf(room, member.userId)
-      if (mark?.owner !== heard.userId) continue
-      seen.add(member.userId)
-      rows.push({
-        id: member.userId,
-        name: member.rawDisplayName || localpart(member.userId),
-        purpose: 'AI Persona · Social Chat',
-        computer: mark.host || mark.runtime || 'Computer not reported',
-        href: `/u/${encodeURIComponent(localpart(member.userId))}`,
-        action: 'View profile',
-        identities: (
-          <div className="w-full min-w-0 space-y-3">
-            {(() => {
-              const directId = agentIdentityLinks(heard.matrix).find(
-                (link) => link.socialUserId === member.userId,
-              )?.directUserId
-              const directChat = privateChats.find((chat) => chat.userId === directId)
-              return directChat ? (
-                <Link
-                  className="settings-button"
-                  href={`/messages/${encodeURIComponent(directChat.room.roomId)}`}
-                >
-                  Direct Chat
-                </Link>
-              ) : (
-                <AddDirectChat
-                  owner={heard.userId}
-                  userId={member.userId}
-                  name={member.rawDisplayName || localpart(member.userId)}
-                />
-              )
-            })()}
-            <LivenProfileChoice
-              heard={heard}
-              targetUserId={member.userId}
-              targetName={member.rawDisplayName || localpart(member.userId)}
-              managedByYou
-            />
-          </div>
-        ),
-      })
-    }
+  for (const persona of directory.socials) {
+    const group = directory.find(persona.userId)
+    if (group?.rooms.length) continue
+    const linkedId = directory.links.find(
+      (link) => link.socialUserId === persona.userId,
+    )?.directUserId
+    const directChat = privateChats.find((chat) => chat.userId === linkedId)
+    rows.push({
+      id: persona.userId,
+      name: persona.name,
+      purpose: 'AI Persona · Social Chat',
+      computer: persona.runtime || 'Computer not reported',
+      href: `/u/${encodeURIComponent(localpart(persona.userId))}`,
+      action: 'View profile',
+      secondary: { href: assistantPermissionsHref(persona.userId), label: 'Agent settings' },
+      identities: directChat ? (
+        <Link
+          className="settings-button"
+          href={`/messages/${encodeURIComponent(directChat.room.roomId)}`}
+        >
+          Direct Chat
+        </Link>
+      ) : (
+        <AddDirectChat owner={heard.userId} userId={persona.userId} name={persona.name} />
+      ),
+    })
   }
   return <YourAgentsList rows={rows} loading={loading} error={error} />
-}
-
-function PrivateAgentSharing({ heard, userId }: { heard: HeardClient; userId: string }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  return (
-    <div className="mt-2 text-sm">
-      <p>Private posts are also shared with this agent.</p>
-      <button
-        disabled={busy}
-        className="min-h-11 underline"
-        onClick={async () => {
-          if (
-            !window.confirm(
-              'Stop sharing your private posts with this agent? Its private chat will stay connected.',
-            )
-          )
-            return
-          setBusy(true)
-          setError('')
-          try {
-            await stopPrivateAgentFeedSharing(heard.matrix, userId)
-          } catch {
-            setError('Could not remove feed access. Please try again.')
-          } finally {
-            setBusy(false)
-          }
-        }}
-      >
-        {busy ? 'Removing access…' : 'Remove feed access'}
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  )
 }

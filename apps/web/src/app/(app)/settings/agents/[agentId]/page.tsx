@@ -1,8 +1,7 @@
-import { AssistantSettings } from '@/components/assistant-settings'
+import { AgentSettings } from '@/components/persona-agent-settings'
 
-export default async function AssistantPage({ params }: { params: Promise<{ agentId: string }> }) {
+export default async function AgentPage({ params }: { params: Promise<{ agentId: string }> }) {
   const { agentId: encodedAgentId } = await params
-  // Route params retain URL escaping; the account API returns the literal Matrix user ID.
   const agentId = decodeURIComponent(encodedAgentId)
-  return <AssistantSettings key={agentId} agentId={agentId} />
+  return <AgentSettings key={agentId} agentId={agentId} />
 }

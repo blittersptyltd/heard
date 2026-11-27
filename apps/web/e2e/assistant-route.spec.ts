@@ -31,3 +31,24 @@ test('assistant links and reloads deliver the literal account ID to the permissi
     await context.close()
   }
 })
+
+test('persona settings route opens for either Summer identity and returns to Your agents', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL })
+  try {
+    const page = await context.newPage()
+    for (const [i, width] of [390, 820, 1180, 1440].entries()) {
+      await page.setViewportSize({ width, height: 950 })
+      const id = i % 2 ? '@ai.summer:heard.test' : '@ai.hm_0123456789abcdef0123:heard.test'
+      await page.goto(assistantPermissionsHref(id))
+      await expect(page.getByRole('heading', { name: 'Agent settings', exact: true })).toBeVisible()
+      await expect(page.getByText('Loading agent settings…')).toBeVisible()
+      await page.getByRole('link', { name: 'Your agents', exact: true }).click()
+      await expect(page).toHaveURL(/\/agents$/)
+    }
+  } finally {
+    await context.close()
+  }
+})

@@ -16,18 +16,13 @@ export type AgentIdentityLink = z.infer<typeof linkSchema>
 export function agentIdentityLinks(client: MatrixClient): AgentIdentityLink[] {
   const parsed = linksSchema.safeParse(client.getAccountData(AGENT_IDENTITY_LINKS)?.getContent())
   if (!parsed.success) return []
-  const seen = new Set<string>()
-  return parsed.data.links.filter((link) => {
-    if (
-      link.directUserId === link.socialUserId ||
-      seen.has(link.directUserId) ||
-      seen.has(link.socialUserId)
-    )
-      return false
-    seen.add(link.directUserId)
-    seen.add(link.socialUserId)
-    return true
-  })
+  const counts = new Map<string, number>()
+  for (const { directUserId, socialUserId } of parsed.data.links) {
+    for (const id of [directUserId, socialUserId]) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return parsed.data.links.filter(
+    (link) => counts.get(link.directUserId) === 1 && counts.get(link.socialUserId) === 1,
+  )
 }
 
 /** Discovery hints from joined rooms, not proof of management authority. Linking grants no access. */
