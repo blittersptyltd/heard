@@ -80,7 +80,9 @@ test('the profile card links its manager to agent settings and hides the link fr
   let managed = [id]
   await page.route('**/api/agents/social', (route) => route.fulfill({ json: { userIds: managed } }))
   await page.goto('/u/ai.summerhamilton')
-  const link = page.getByTestId('profile-actions').getByRole('link', { name: 'Agent settings' })
+  const link = page
+    .getByTestId('profile-actions')
+    .getByRole('link', { name: 'Settings', exact: true })
   await expect(link).toHaveAttribute('href', '/settings/agents/' + encodeURIComponent(id))
   await link.click()
   await expect(page.getByRole('link', { name: 'View social profile' })).toBeVisible()

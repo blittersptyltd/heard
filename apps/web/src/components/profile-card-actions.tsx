@@ -95,7 +95,7 @@ export function ProfileCardActions({
         >
           {agentSettingsHref && (
             <Link href={agentSettingsHref} className={QUIET_ACTION}>
-              Agent settings
+              Settings
             </Link>
           )}
           {showDisconnect ? (
