@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.32 (27 Nov 2026)
+
+- Mirror Hermes tool and compaction display rows that have no stored message ID. Derive stable activity IDs from their canonical page position so catch-up continues without exposing tool results or summaries.
+
 ## 0.3.31 (27 Nov 2026)
 
 - Replace copy-and-repost Desktop sync with an encrypted canonical transcript projection: original authors/times/order, complete available history, durable replay, generation commits after compaction, and Heard submission reconciliation. Keep the original room archive accessible.

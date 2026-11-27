@@ -313,7 +313,7 @@ async def run():
                     if page.get('session_id') != request['session']:
                         raise ValueError('request_failed')
                     rows = []
-                    for row in page.get('rows', []):
+                    for position, row in enumerate(page.get('rows', [])):
                         if row.get('display_kind') == 'hidden':
                             continue
                         role, text = row.get('role'), row.get('text')
@@ -332,8 +332,18 @@ async def run():
                         timestamp, row_id = row.get('timestamp', 0), row.get('row_id')
                         if timestamp is None:
                             timestamp = 0
-                        if type(timestamp) not in (int, float) or timestamp < 0 or type(row_id) is not int:
+                        if type(timestamp) not in (int, float) or timestamp < 0:
                             raise ValueError('request_failed')
+                        if type(row_id) is not int:
+                            if not activity or row_id is not None:
+                                raise ValueError('request_failed')
+                            # Hermes display-only tool/compaction rows need not have a stored
+                            # message ID. The page cursor and position identify them on retry.
+                            import hashlib
+                            row_id = 'activity:' + hashlib.sha256(json.dumps([
+                                request['session'], request.get('cursor'), position,
+                                row.get('row_kind'), timestamp, row.get('tool_call_id'), text,
+                            ], separators=(',', ':')).encode()).hexdigest()
                         if row.get('truncated') or len(text) > 500000:
                             text = text[:499800] + '\n\n[Long message truncated. Open Hermes Desktop for the full message.]'
                         item = {'id': str(row_id), 'role': role, 'text': text, 'timestamp': timestamp}

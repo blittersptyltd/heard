@@ -65,7 +65,7 @@ it('projects native display text without tool results, reasoning or arbitrary me
     [
       '-c',
       String.raw`
-import ast, asyncio, pathlib, sys
+import ast, asyncio, pathlib, sys, json
 source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60', 1)[1].split('\x60', 1)[0]
 node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == 'dispatch')
 base = {'row_kind': 'message', 'role': 'user', 'row_id': 1, 'text': 'Hello', 'timestamp': 123}
@@ -81,7 +81,7 @@ client.page = {'session_id': 'bot', 'next_cursor': 'next', 'reset': False, 'rows
     dict(base, role='tool', text='secret'), dict(base, role='system', text='secret'),
     dict(base, text=''),
 ]}
-scope = {'client': client}
+scope = {'client': client, 'json': json}
 exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
 def run(): return asyncio.run(scope['dispatch']({'operation': 'transcript', 'session': 'bot', 'cursor': 'previous'}))
 assert run() == {'session': 'bot', 'cursor': 'next', 'reset': False, 'caughtUp': False, 'rows': [
@@ -97,6 +97,15 @@ for bad in [dict(base, timestamp=True)]:
     else: raise AssertionError('Unsafe row accepted')
 client.page['rows'] = [dict(base, display_kind='hidden')]
 assert run()['rows'] == []
+client.page['rows'] = [
+    dict(base, row_id=None, role='tool', name='read_file', tool_call_id='tool-1', text='private result'),
+    dict(base, row_id=None, row_kind='compaction', text='private summary'),
+]
+activity = run()['rows']
+assert [r['text'] for r in activity] == ['Used read_file', 'Context compacted in Hermes.']
+assert all(r['id'].startswith('activity:') and r['kind'] == 'activity' for r in activity)
+assert activity[0]['id'] != activity[1]['id']
+assert run()['rows'] == activity
 client.page['session_id'] = 'other'
 try: run()
 except ValueError: pass
