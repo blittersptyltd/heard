@@ -57,6 +57,7 @@ const meta = {
     (Story) => (
       <WorkspaceLayout
         title="Agents"
+        intro="Connect your agents, open their chats, and manage their permissions."
         active="/agents"
         header={<AppHeader heard={null} profile={null} operator={false} />}
       >

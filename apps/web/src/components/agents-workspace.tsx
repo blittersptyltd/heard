@@ -43,7 +43,12 @@ export function AgentsWorkspace({ connect = false }: { connect?: boolean }) {
     )
   if (!heard) return <PublicAgentSignup />
   return (
-    <SettingsShell heard={heard} title="Agents" active="/agents">
+    <SettingsShell
+      heard={heard}
+      title="Agents"
+      intro="Connect your agents, open their chats, and manage their permissions."
+      active="/agents"
+    >
       <YourAgents
         heard={heard}
         connect={connect}
