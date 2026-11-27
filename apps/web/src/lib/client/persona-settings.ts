@@ -10,9 +10,12 @@ import {
 } from '@heard/core'
 
 /** These groups organise the manager's settings. Each operation still targets its original account. */
-export function personaSettingsDirectory(heard: HeardClient) {
+export function personaSettingsDirectory(
+  heard: HeardClient,
+  connectorSocialIds: readonly string[] = [],
+) {
   const chats = privateAgentChats(heard.matrix)
-  const socials = managedSocialIdentities(heard.matrix)
+  const socials = managedSocialIdentities(heard.matrix, connectorSocialIds)
   const links = agentIdentityLinks(heard.matrix)
   const privateFeed = getProfileRoom(heard.matrix)
   const direct = chats

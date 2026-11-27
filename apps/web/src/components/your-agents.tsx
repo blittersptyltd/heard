@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { agentMarkOf, localpart, type HeardClient } from '@heard/core'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
+import { useSocialPersonas } from '@/lib/client/use-social-personas'
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { ManagementConnection } from './management-commands'
 import { SettingsSection } from './workspace-layout'
@@ -58,10 +59,7 @@ export function YourAgentsList({
       )}
       {error && (
         <p role="alert" className="text-sm">
-          {error}{' '}
-          <Link className="underline" href="/settings/agents">
-            Assistant permissions
-          </Link>
+          {error}
         </p>
       )}
       {!loading && !error && !rows.length && (
@@ -149,6 +147,7 @@ export function YourAgents({
   onDismiss?: () => void
 }) {
   useRoomsVersion(heard)
+  const social = useSocialPersonas(heard)
   const [assistants, setAssistants] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -184,7 +183,7 @@ export function YourAgents({
         </p>
       </SettingsSection>
     )
-  const directory = personaSettingsDirectory(heard)
+  const directory = personaSettingsDirectory(heard, social?.ids)
   const privateChats = directory.chats
   const privateIds = new Set(privateChats.map((chat) => chat.userId))
   const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
@@ -211,14 +210,15 @@ export function YourAgents({
     return {
       id: room.roomId,
       userId: group?.social?.userId ?? userId,
-      avatarMxc: room.getMember(userId)?.getMxcAvatarUrl(),
-      name,
+      avatarMxc: group?.social ? null : room.getMember(userId)?.getMxcAvatarUrl(),
+      name: group?.social?.name ?? name,
       detail: [group?.social ? 'Direct and Social Chat' : 'Direct Chat', computer]
         .filter(Boolean)
         .join(' · '),
       searchTerms: [
         userId,
-        group?.social?.name,
+        name,
+        group?.social?.userId,
         typeof metadata?.profile === 'string' ? metadata.profile : '',
       ]
         .filter(Boolean)
@@ -273,8 +273,8 @@ export function YourAgents({
     <YourAgentsList
       heard={heard}
       rows={rows}
-      loading={loading}
-      error={error}
+      loading={loading || !social}
+      error={[error, social?.error].filter(Boolean).join(' ')}
       connect={connect}
       onDismiss={onDismiss}
     />

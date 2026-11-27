@@ -30,6 +30,7 @@ async function call<T>(heard: HeardClient, path: string, init: RequestInit = {})
 }
 
 export const agentsApi = {
+  social: (heard: HeardClient) => call<{ userIds: string[] }>(heard, '/api/agents/social'),
   list: (heard: HeardClient) => call<{ agents: AgentInfo[] }>(heard, '/api/agents'),
   create: (
     heard: HeardClient,

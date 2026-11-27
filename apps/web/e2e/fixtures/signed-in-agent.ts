@@ -32,6 +32,9 @@ export async function mockSignedInAgent(page: Page) {
     })
   })
   const id = '@agent.admin.summer:heard.test'
+  await page.route('**/api/agents/social', (route) =>
+    route.fulfill({ json: { userIds: ['@ai.summer:heard.test'] } }),
+  )
   await page.route('**/api/agents', (route) =>
     route.fulfill({
       json: {

@@ -69,7 +69,7 @@ describe('linked agent presentation', () => {
     const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
     expect(linked).toContain('Connected agents (1)')
     expect(linked).toContain(assistantPermissionsHref(direct))
-    expect(linked).toContain('Nova Cane')
+    expect(linked).toContain('Nova Public')
     expect(linked).toContain('<table')
     expect(linked).not.toContain('<details')
     expect(linked).not.toContain('Choose a persona')

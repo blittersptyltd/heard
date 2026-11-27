@@ -99,6 +99,16 @@ describe('owner identity links', () => {
     )
     expect(setAccountData).not.toHaveBeenCalled()
   })
+  it('includes the manager’s connector when room membership has no ownership mark', async () => {
+    const { client, socialRoom } = setup()
+    vi.spyOn(socialRoom.getMember().events.member, 'getContent').mockReturnValue({} as never)
+    expect(managedSocialIdentities(client)).toEqual([])
+    expect(managedSocialIdentities(client, [social, direct])).toEqual([
+      { userId: social, name: 'Nova', runtime: '' },
+    ])
+    await setAgentIdentityLink(client, direct, social, [social])
+    expect(agentIdentityLinks(client)).toEqual([{ directUserId: direct, socialUserId: social }])
+  })
   it('requires a still-valid owner-only direct room', async () => {
     const { client, directRoom, setAccountData } = setup()
     directRoom.hasEncryptionStateEvent = () => false

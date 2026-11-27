@@ -28,26 +28,29 @@ export function agentIdentityLinks(client: MatrixClient): AgentIdentityLink[] {
 /** Discovery hints from joined rooms, not proof of management authority. Linking grants no access. */
 export function managedSocialIdentities(
   client: MatrixClient,
+  connectorSocialIds: readonly string[] = [],
 ): { userId: string; name: string; runtime: string }[] {
   const owner = client.getUserId()
   if (!owner) return []
   const privateIds = new Set(privateAgentChats(client).map((chat) => chat.userId))
   const found = new Map<string, { userId: string; name: string; runtime: string }>()
+  const eligible = (id: string) =>
+    isPersonaUserId(id) && !/^@ai\.hm_[a-f0-9]{20}:/.test(id) && !privateIds.has(id)
+  const connectorIds = new Set(connectorSocialIds.filter(eligible))
+  for (const id of connectorIds) {
+    found.set(id, { userId: id, name: id, runtime: '' })
+  }
   for (const room of client.getRooms()) {
     if (room.getMyMembership() !== 'join') continue
     for (const member of room.getJoinedMembers()) {
-      if (
-        !isPersonaUserId(member.userId) ||
-        /^@ai\.hm_[a-f0-9]{20}:/.test(member.userId) ||
-        privateIds.has(member.userId)
-      )
-        continue
+      if (!eligible(member.userId)) continue
       const mark = agentMarkOf(room, member.userId)
-      if (mark?.owner !== owner) continue
+      if (mark?.owner !== owner && !connectorIds.has(member.userId)) continue
+      const previous = found.get(member.userId)
       found.set(member.userId, {
         userId: member.userId,
-        name: member.rawDisplayName || member.userId,
-        runtime: mark.host || mark.runtime || '',
+        name: member.rawDisplayName || previous?.name || member.userId,
+        runtime: mark?.host || mark?.runtime || previous?.runtime || '',
       })
     }
   }
@@ -58,6 +61,7 @@ export async function setAgentIdentityLink(
   client: MatrixClient,
   directUserId: string,
   socialUserId: string | null,
+  connectorSocialIds: readonly string[] = [],
 ): Promise<void> {
   userId.parse(directUserId)
   if (
@@ -69,7 +73,9 @@ export async function setAgentIdentityLink(
     userId.parse(socialUserId)
     if (
       directUserId === socialUserId ||
-      !managedSocialIdentities(client).some((identity) => identity.userId === socialUserId)
+      !managedSocialIdentities(client, connectorSocialIds).some(
+        (identity) => identity.userId === socialUserId,
+      )
     )
       throw new Error('Choose a separate AI persona from your managed identities.')
   }

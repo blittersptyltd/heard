@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { isPersonaUserId, localpart, setAgentIdentityLink, type HeardClient } from '@heard/core'
 import { personaSettingsDirectory, type PersonaSettingsGroup } from '@/lib/client/persona-settings'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { useSocialPersonas } from '@/lib/client/use-social-personas'
 import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
@@ -127,11 +128,13 @@ function PersonaGrouping({
   group,
   candidates,
   linked,
+  connectorSocialIds,
 }: {
   heard: HeardClient
   group: PersonaSettingsGroup
   candidates: { userId: string; name: string }[]
   linked: boolean
+  connectorSocialIds: readonly string[]
 }) {
   const [choice, setChoice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -145,7 +148,12 @@ function PersonaGrouping({
     try {
       const directId = hasDirect ? group.id : choice
       const socialId = hasDirect ? choice : group.id
-      await setAgentIdentityLink(heard.matrix, directId, linked ? null : socialId)
+      await setAgentIdentityLink(
+        heard.matrix,
+        directId,
+        linked ? null : socialId,
+        connectorSocialIds,
+      )
       setChoice('')
       setMessage(linked ? 'Settings separated.' : 'Settings grouped.')
     } catch (err) {
@@ -195,7 +203,8 @@ function PersonaGrouping({
 function PersonaAgentSettings({ agentId }: { agentId: string }) {
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
-  const directory = heard && personaSettingsDirectory(heard)
+  const social = useSocialPersonas(heard)
+  const directory = heard && personaSettingsDirectory(heard, social?.ids)
   const group = directory?.find(agentId)
   return (
     <SettingsShell
@@ -204,6 +213,7 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
       title={group ? `${group.name} settings` : 'Agent settings'}
       closeHref="/agents"
     >
+      {social?.error && <p role="alert">{social.error}</p>}
       {heard && directory && group ? (
         <PersonaSettingsOverview
           key={group.id}
@@ -217,6 +227,7 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
               <PersonaGrouping
                 heard={heard}
                 group={group}
+                connectorSocialIds={social?.ids ?? []}
                 candidates={directory.groupingCandidates(group)}
                 linked={directory.links.some((link) => link.directUserId === group.id)}
               />
@@ -241,7 +252,7 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
       ) : (
         <p role={error ? 'alert' : 'status'}>
           {error ??
-            (heard
+            (heard && social
               ? 'This account has no visible connection to that agent.'
               : 'Loading agent settings…')}
         </p>

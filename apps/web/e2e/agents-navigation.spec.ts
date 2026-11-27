@@ -40,3 +40,18 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(trigger).toBeVisible()
   })
 }
+
+test('opens settings for a managed social connector without room ownership metadata', async ({
+  page,
+}) => {
+  await mockSignedInAgent(page)
+  await page.goto('/agents')
+  const row = page.getByRole('row').filter({ hasText: '@ai.summer' })
+  await expect(row.getByRole('link', { name: 'View profile' })).toHaveAttribute(
+    'href',
+    '/u/ai.summer',
+  )
+  await row.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('link', { name: 'View social profile' })).toBeVisible()
+  await expect(page.getByText('No verified Direct Chat linked.')).toBeVisible()
+})
