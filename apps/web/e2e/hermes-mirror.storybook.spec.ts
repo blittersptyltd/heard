@@ -7,7 +7,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       `/iframe.html?id=heard-hermes-mirror--replying&viewMode=story&globals=theme:${width >= 820 ? 'dark' : 'light'}`,
     )
     await expect(page.getByTestId('hermes-live-reply')).toContainText('The latest changes')
-    await expect(page.getByRole('status')).toHaveText('Replying…')
+    await expect(page.getByRole('status')).toHaveText('Typing')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-hermes-mirror-${width}.png` })
     if (width === 820) {
@@ -24,7 +24,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
 }
 test('shows tool and approval activity without exposing tool payloads', async ({ page }) => {
   await page.goto('/iframe.html?id=heard-hermes-mirror--tools&viewMode=story')
-  await expect(page.getByRole('status')).toHaveText('Using a tool…')
+  await expect(page.getByRole('status')).toHaveText('Typing')
   await page.goto('/iframe.html?id=heard-hermes-mirror--approval&viewMode=story')
   await expect(page.getByRole('status')).toHaveText('Waiting for approval')
 })

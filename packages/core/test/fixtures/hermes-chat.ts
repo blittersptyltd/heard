@@ -142,6 +142,16 @@ export function fixture() {
   }
   return {
     heard,
+    working() {
+      push(channelId, 'au.heard.hermes.live', {
+        version: 1,
+        session: 'bot',
+        text: '',
+        active: true,
+        phase: 'working',
+        expiresAt: Date.now() + 15000,
+      })
+    },
     finish() {
       push(roomId, 'au.heard.hermes.mirror', snapshot())
       push(channelId, 'au.heard.hermes.live', {

@@ -10,6 +10,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     )
     await expect(page.getByText('Stored before this reply')).toBeVisible()
     await expect(page.getByTestId('hermes-live-reply')).toContainText('The complete saved reply')
+    await page.getByRole('button', { name: 'Show typing' }).click()
+    await expect(page.getByTestId('management-typing')).toContainText('Typing')
+    await expect(page.getByText('Working…', { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: `/tmp/heard-hermes-typing-${width}.png` })
     await page.getByRole('button', { name: 'Finish streaming reply' }).click()
     await expect(
       page

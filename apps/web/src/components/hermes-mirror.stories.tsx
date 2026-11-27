@@ -32,6 +32,7 @@ export const Saving: Story = {
     },
   },
 }
+export const Working: Story = { args: { live: { text: '', phase: 'working' } } }
 export const Tools: Story = { args: { live: { text: '', phase: 'tool' } } }
 export const Approval: Story = {
   args: { live: { text: 'I need your approval before continuing.', phase: 'approval' } },

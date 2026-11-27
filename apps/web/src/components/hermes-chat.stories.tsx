@@ -12,6 +12,9 @@ function ChatFixture() {
       <button className="min-h-11 border-b border-border" onClick={() => test.finish()}>
         Finish streaming reply
       </button>
+      <button className="min-h-11 border-b border-border" onClick={() => test.working()}>
+        Show typing
+      </button>
       <RoomChat
         heard={test.heard as unknown as HeardClient}
         roomId={roomId}

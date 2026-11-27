@@ -330,6 +330,8 @@ export function RoomChat({
         message.body.startsWith(stream.text),
     )
   const live = stream && (stream.active || !savedStream) ? stream : null
+  const liveText =
+    live && messages.findLast((m) => m.sender !== me)?.body !== live.text ? live.text : ''
   const hasActivity = !!activity || !!live
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
@@ -821,15 +823,18 @@ export function RoomChat({
           )
         })}
         {!originalHistory && live ? (
-          <ChatMessageRow mine={false}>
-            <HermesLiveReply
-              live={{
-                ...live,
-                text:
-                  messages.findLast((m) => m.sender !== me)?.body === live.text ? '' : live.text,
-              }}
-            />
-          </ChatMessageRow>
+          !liveText && ['working', 'replying', 'tool'].includes(live.phase) ? (
+            <ManagementTyping phase={live.phase as 'working' | 'replying' | 'tool'} />
+          ) : (
+            <ChatMessageRow mine={false}>
+              <HermesLiveReply
+                live={{
+                  ...live,
+                  text: liveText,
+                }}
+              />
+            </ChatMessageRow>
+          )
         ) : null}
         {management && controls?.approvals.length ? (
           <li>

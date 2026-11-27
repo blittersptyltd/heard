@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { hermesLive, watchRoom, type HeardClient, type HermesLive } from '@heard/core'
-import { useControlChannel } from './management-activity'
+import { TypingChip, useControlChannel } from './management-activity'
 import { MessageMarkdown } from './message-markdown'
 
 export function useHermesLive(heard: HeardClient, roomId: string | null) {
@@ -24,9 +24,9 @@ export function useHermesLive(heard: HeardClient, roomId: string | null) {
 /** The streaming text is provisional; committed transcript rows replace it. */
 export function HermesLiveReply({ live }: { live: Pick<HermesLive, 'text' | 'phase'> }) {
   const label = {
-    working: 'Working…',
-    replying: 'Replying…',
-    tool: 'Using a tool…',
+    working: null,
+    replying: null,
+    tool: null,
     approval: 'Waiting for approval',
     input: 'Waiting for your answer',
     saving: 'Saving reply…',
@@ -34,9 +34,9 @@ export function HermesLiveReply({ live }: { live: Pick<HermesLive, 'text' | 'pha
   return (
     <div data-testid="hermes-live-reply">
       {live.text ? <MessageMarkdown text={live.text} /> : null}
-      <p role="status" className="mt-1 text-xs text-muted-foreground">
-        {label}
-      </p>
+      <div role="status" className="mt-1 text-xs text-muted-foreground">
+        {label ?? <TypingChip />}
+      </div>
     </div>
   )
 }
