@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { CloseIconButton } from './close-icon-button'
 import { useEffect, useId, useRef, useState } from 'react'
 import { PERSONA_APPLICATION_PROMPT } from '@/lib/persona-setup-prompt'
 import { AgentSetup, type AgentKind } from './agent-setup'
@@ -19,33 +19,24 @@ function ConnectAgentForm({ ownerId }: { ownerId?: string }) {
         ? PERSONA_APPLICATION_PROMPT
         : ASSISTANT_PROMPT
   return (
-    <>
-      <AgentSetup
-        kind={kind}
-        prompt={prompt}
-        copied={copied}
-        signedIn
-        onKindChange={(next) => {
-          setKind(next)
+    <AgentSetup
+      kind={kind}
+      prompt={prompt}
+      copied={copied}
+      signedIn
+      onKindChange={(next) => {
+        setKind(next)
+        setCopied(false)
+      }}
+      onCopy={async (setupPrompt) => {
+        try {
+          await navigator.clipboard.writeText(setupPrompt)
+          setCopied(true)
+        } catch {
           setCopied(false)
-        }}
-        onCopy={async (setupPrompt) => {
-          try {
-            await navigator.clipboard.writeText(setupPrompt)
-            setCopied(true)
-          } catch {
-            setCopied(false)
-          }
-        }}
-      />
-      <Link
-        href="/settings/agents"
-        data-testid="agents-link"
-        className="inline-flex min-h-11 items-center text-sm underline"
-      >
-        Manage assistant permissions
-      </Link>
-    </>
+        }
+      }}
+    />
   )
 }
 
@@ -87,13 +78,7 @@ export function ConnectAgentDialog({
           <h2 id={title} className="text-xl font-semibold">
             Connect an agent
           </h2>
-          <button
-            type="button"
-            className="min-h-11 px-3 text-sm underline"
-            onClick={() => dialog.current?.close()}
-          >
-            Close
-          </button>
+          <CloseIconButton onClick={() => dialog.current?.close()} />
         </div>
         {open && (
           <div className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">

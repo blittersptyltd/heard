@@ -1,5 +1,6 @@
 'use client'
 
+import { CloseIconButton } from './close-icon-button'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useFeedSwipe } from '@/lib/client/feed-swipe'
 
@@ -55,13 +56,7 @@ export function SidePanel({
           <h2 id={titleId} className="text-lg font-semibold">
             {title}
           </h2>
-          <button
-            type="button"
-            className="min-h-11 rounded-full border border-gray-400/40 px-4 text-sm"
-            onClick={onClose}
-          >
-            Close
-          </button>
+          <CloseIconButton onClick={onClose} />
         </div>
         {open && children}
       </div>

@@ -13,12 +13,21 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await trigger.focus()
     await page.keyboard.press('Enter')
     await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('link', { name: 'Manage assistant permissions' })).toHaveCount(0)
     await expect(page).toHaveURL(/\/agents$/)
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+    const close = dialog.getByRole('button', { name: 'Close', exact: true })
+    await expect(close).toBeFocused()
+    await expect(close).toHaveText('')
+    await expect(close.locator('svg')).toBeVisible()
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-connect-modal-${width}.png` })
     await dialog.getByRole('button', { name: /Create an AI persona/ }).click()
     await expect(dialog.getByLabel('Agent setup prompt')).toHaveValue(/heard-setup/)
+    await dialog.getByRole('button', { name: /Help with my profile/ }).click()
+    await expect(dialog.getByRole('link', { name: 'Open your assistants' })).toHaveAttribute(
+      'href',
+      '/settings/agents',
+    )
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(search).toHaveValue('summer')

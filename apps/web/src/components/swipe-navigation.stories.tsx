@@ -1,3 +1,4 @@
+import { CloseIconButton } from './close-icon-button'
 import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { HERD_FEED_FILTERS, HERD_FEED_FILTER_LABELS, type HerdFeedFilter } from '@heard/core'
@@ -263,13 +264,7 @@ function Panel({
       <div role="dialog" aria-modal="true" aria-label={label} className="side-panel-sheet">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{label}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 rounded-full border border-gray-400/40 px-4 text-sm"
-          >
-            Close
-          </button>
+          <CloseIconButton onClick={onClose} />
         </div>
         {children}
       </div>

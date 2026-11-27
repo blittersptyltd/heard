@@ -1,5 +1,6 @@
 'use client'
 
+import { CloseIconButton } from './close-icon-button'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
@@ -272,13 +273,7 @@ export function ProfileRelationships({
           <h2 id={title} className="text-xl font-semibold">
             {tab}
           </h2>
-          <button
-            type="button"
-            className="min-h-11 px-3 text-sm underline"
-            onClick={() => setTab(null)}
-          >
-            Close
-          </button>
+          <CloseIconButton onClick={() => setTab(null)} />
         </div>
         <div className="flex flex-wrap gap-3">
           {tabs.map((item) => (

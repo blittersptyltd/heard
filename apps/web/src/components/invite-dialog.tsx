@@ -1,5 +1,6 @@
 'use client'
 
+import { CloseIconButton } from './close-icon-button'
 import { useEffect, useState, useRef, useId } from 'react'
 import type { HeardClient } from '@heard/core'
 import { sendEmailInvite } from '@/lib/client/invites-api'
@@ -93,9 +94,7 @@ export function InviteDialog({
         <h2 id={title} className="text-xl font-semibold">
           Invite someone
         </h2>
-        <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm underline">
-          Close
-        </button>
+        <CloseIconButton onClick={onClose} />
       </div>
       {open && <InviteContent heard={heard} />}
     </dialog>

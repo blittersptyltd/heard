@@ -1,5 +1,6 @@
 'use client'
 
+import { CloseIconButton } from './close-icon-button'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { dialogFocusIndicators } from './dialog-focus'
 
@@ -115,14 +116,7 @@ export function CreatePostDialog({
               {context}
             </p>
           </div>
-          <button
-            type="button"
-            className="min-h-11 shrink-0 rounded-full border px-4"
-            onClick={close}
-            disabled={closeDisabled}
-          >
-            Close
-          </button>
+          <CloseIconButton onClick={close} disabled={closeDisabled} />
         </div>
         {open && children(close)}
       </dialog>
