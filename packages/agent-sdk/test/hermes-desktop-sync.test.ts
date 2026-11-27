@@ -50,7 +50,7 @@ function setup() {
     authorised: vi.fn(async () => true),
     send: vi.fn(),
     mirror: vi
-      .fn<(content: Record<string, unknown>, id: string) => Promise<void>>()
+      .fn<(content: Record<string, unknown>, id: string, notify?: boolean) => Promise<void>>()
       .mockResolvedValue(),
     live: vi.fn(),
   }
@@ -225,4 +225,24 @@ it('bounds a self-contained recent snapshot by encoded bytes and retries uncerta
   expect((content.rows as { text: string }[])[0]!.text).toContain('[Long reply:')
   await x.make(60000).recentTick()
   expect(x.room.mirror).toHaveBeenCalledTimes(3) // Refresh for newly opened clients during backfill.
+})
+
+it('alerts once for a new assistant reply across refreshes and connector restarts', async () => {
+  const x = setup()
+  const rows = [row('old', 'assistant', 10)]
+  Object.assign(x.hermes, { recent: async () => ({ session: 'bot', rows }) })
+  const check = async (now: number, notify: boolean) => {
+    await x.make(now).recentTick()
+    expect(x.room.mirror.mock.lastCall?.[2]).toBe(notify)
+  }
+  await check(30000, false)
+  rows.push(row('question', 'user', 31))
+  await check(32000, false)
+  rows.push(row('reply', 'assistant', 20)) // Timestamp can precede the latest heartbeat.
+  await check(34000, true)
+  await check(55000, false)
+  rows.unshift(row('history', 'assistant', 5))
+  await check(56000, false)
+  rows.push(row('offline-replay', 'assistant', 60))
+  await check(660000, false)
 })

@@ -488,14 +488,17 @@ it('keeps private transcript backfill independent of social quotas without exemp
     agent.limits.configure({ dm: 0, post: 0, comment: 0, reaction: 0, upload: 0 })
     for (let i = 0; i < 12; i++) await agent.sendManagementMirror({ index: i }, `backfill-${i}`)
     expect(send).toHaveBeenCalledTimes(12)
+    expect(send.mock.lastCall?.[3]).toMatchObject({ 'au.heard.silent': true })
     await agent.sendManagementMirror({ index: 0 }, 'backfill-0')
     expect(send).toHaveBeenCalledTimes(12)
     await expect(agent.sendText('!social:test', 'Hello')).rejects.toThrow('agent_limit_reached')
+    await agent.sendManagementMirror({ recent: true }, 'new-reply', true)
+    expect(send.mock.lastCall?.[3]).toEqual({ ciphertext: 'test' })
     encrypted.mockResolvedValue(false)
     await expect(agent.sendManagementMirror({ index: 13 }, 'backfill-13')).rejects.toThrow(
       'encrypted private management',
     )
-    expect(send).toHaveBeenCalledTimes(12)
+    expect(send).toHaveBeenCalledTimes(13)
   } finally {
     await agent.close()
     agent.activity.store.db.close()

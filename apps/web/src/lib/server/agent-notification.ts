@@ -25,6 +25,7 @@ export const NOTIFICATION_REASONS = [
 export type NotificationReason = (typeof NOTIFICATION_REASONS)[number]
 
 export interface NotificationMetadata {
+  silent?: true
   relation?: { relType?: string; inReplyTo: boolean }
   mentions?: string[]
   /** m.room.member events only (never encrypted): the new membership, e.g. invite. */
@@ -53,6 +54,9 @@ export function notificationMetadata(
   const membership =
     type === 'm.room.member' ? z.string().max(32).safeParse(record.membership) : undefined
   return {
+    ...(type === 'm.room.encrypted' && record['au.heard.silent'] === true
+      ? { silent: true as const }
+      : {}),
     ...(membership?.success ? { membership: membership.data } : {}),
     ...(relates.success && (relates.data.rel_type || relates.data['m.in_reply_to'])
       ? {

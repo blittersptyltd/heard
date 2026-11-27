@@ -124,9 +124,12 @@ export class HermesDesktopSync {
         snapshot.unshift(candidate)
       }
       const fingerprint = hash(JSON.stringify([session, snapshot]))
-      const previous = this.store.get<{ fingerprint: string; epoch: number }>(
-        this.prefix + 'recent-commit',
-      )
+      const previous = this.store.get<{
+        fingerprint: string
+        epoch: number
+        session?: string
+        lastRowId?: string
+      }>(this.prefix + 'recent-commit')
       if (previous?.fingerprint !== fingerprint || observedAt - previous.epoch >= 20_000) {
         const pendingKey = this.prefix + 'recent-pending'
         const pending = this.store.get<{ fingerprint: string; epoch: number }>(pendingKey)
@@ -136,6 +139,20 @@ export class HermesDesktopSync {
             : Math.max(observedAt, (previous?.epoch ?? 0) + 1)
         this.store.set(pendingKey, { fingerprint, epoch })
         if (!(await this.room.authorised()) || this.config.sessionId !== session) return
+        // A slow turn may finish with its original timestamp. Compare transcript order
+        // while the last observed row is still visible. On a gap, only alert for a
+        // recent reply that arrived after our last successful snapshot.
+        const rows = page.rows.filter((row) => !row.kind)
+        const lastIndex = rows.findIndex((row) => row.id === previous?.lastRowId)
+        const notify =
+          previous?.session === session &&
+          rows.some(
+            (row, index) =>
+              row.role === 'assistant' &&
+              (lastIndex >= 0 && observedAt - previous.epoch <= 300_000
+                ? index > lastIndex
+                : row.timestamp * 1000 > Math.max(previous.epoch, observedAt - 300_000)),
+          )
         await this.room.mirror(
           {
             version: 1,
@@ -148,8 +165,14 @@ export class HermesDesktopSync {
             rows: snapshot,
           },
           `${this.prefix}recent-commit:${epoch}:${fingerprint}`,
+          notify,
         )
-        this.store.set(this.prefix + 'recent-commit', { fingerprint, epoch })
+        this.store.set(this.prefix + 'recent-commit', {
+          fingerprint,
+          epoch,
+          session,
+          lastRowId: rows.at(-1)?.id,
+        })
         this.store.set(pendingKey, null)
       }
       if (this.config.sessionId === session)

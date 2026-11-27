@@ -15,6 +15,7 @@ export interface MatrixNotification {
     counts?: { unread?: number; missed_calls?: number }
     /** Matrix event type: m.room.encrypted for private rooms. Not content. */
     type?: string
+    silent?: true
     user_is_target?: boolean
     /**
      * Routing metadata derived at ingress, then the content is discarded: the cleartext
@@ -85,7 +86,7 @@ export async function handleNotify(
   body: MatrixNotification,
 ): Promise<{ rejected: string[] }> {
   const devices = body.notification.devices.filter((d) => d.app_id === 'au.heard.web')
-  if (devices.length === 0) return { rejected: [] }
+  if (devices.length === 0 || body.notification.silent) return { rejected: [] }
   const subs = await deps.find(devices.map((d) => d.pushkey))
   const roomId = body.notification.room_id
   const eventId = body.notification.event_id

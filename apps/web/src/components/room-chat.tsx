@@ -649,16 +649,18 @@ export function RoomChat({
             : 'Hermes history sync is delayed. Your messages are retained.'}
         </p>
       ) : null}
-      {hasMirror ? (
-        <button
-          type="button"
-          className="min-h-11 text-sm text-muted-foreground underline"
-          onClick={() => setOriginalHistory((value) => !value)}
-        >
-          {originalHistory ? 'Return to Hermes Bot Chat' : 'View original Heard history'}
-        </button>
-      ) : null}
       <ol ref={timeline} data-testid="messages" className="chat-messages">
+        {hasMirror ? (
+          <li className="text-center">
+            <button
+              type="button"
+              className="min-h-11 text-sm text-muted-foreground underline"
+              onClick={() => setOriginalHistory((value) => !value)}
+            >
+              {originalHistory ? 'Return to Hermes Bot Chat' : 'View original Heard history'}
+            </button>
+          </li>
+        ) : null}
         <li>
           <ChatHistoryStatus
             {...history}

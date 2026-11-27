@@ -55,7 +55,7 @@ export interface ControlRoom {
     mimetype: string,
     id: string,
   ): Promise<import('./media.js').HeardAttachment>
-  mirror?(content: object, actionId: string): Promise<unknown>
+  mirror?(content: object, actionId: string, notify?: boolean): Promise<unknown>
   mirrorCaughtUp?(after: number): boolean
   live?(content: object): Promise<unknown>
   feedback?(phase: ControlPhase, sourceEventId: string): Promise<void>

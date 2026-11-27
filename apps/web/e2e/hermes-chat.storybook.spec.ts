@@ -40,7 +40,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(
       page.getByText('The complete saved reply stays here.', { exact: true }),
     ).toHaveCount(1)
-    await page.getByRole('button', { name: 'View original Heard history' }).click()
+    await page
+      .getByTestId('messages')
+      .getByRole('button', { name: 'View original Heard history' })
+      .click()
     await expect(page.getByText('Stored before this reply')).toBeVisible()
     await page.getByRole('button', { name: 'Return to Hermes Bot Chat' }).click()
     await expect(

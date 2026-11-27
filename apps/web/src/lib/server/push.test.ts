@@ -110,6 +110,14 @@ describe('classified push gateway', () => {
       href: '/u/alice?post=%24post&event=%24comment',
     })
   })
+  it('drops silent encrypted sync updates even when the DM rule requested a push', async () => {
+    const d = deps()
+    const body = notification()
+    body.notification.silent = true
+    await handleNotify(d, body)
+    expect(d.find).not.toHaveBeenCalled()
+    expect(d.send).not.toHaveBeenCalled()
+  })
   it('drops count-only updates and unclassified state, post and connection events', async () => {
     const d = deps()
     const body = notification()

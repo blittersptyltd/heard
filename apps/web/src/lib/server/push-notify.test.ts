@@ -65,6 +65,7 @@ describe('push ingress', () => {
         type: 'm.room.encrypted',
         content: {
           ciphertext: 'encrypted private bytes',
+          'au.heard.silent': true,
           'm.relates_to': { rel_type: 'm.thread', event_id: '$root' },
           'm.mentions': { user_ids: ['@ai.k:h'] },
         },
@@ -73,6 +74,7 @@ describe('push ingress', () => {
     )
     const notification = mocks.agents.mock.calls[0]?.[1].notification
     expect(notification.content).toBeUndefined()
+    expect(mocks.web.mock.calls[0]?.[1].notification.silent).toBe(true)
     expect(notification.relation).toEqual({ relType: 'm.thread', inReplyTo: false })
     expect(notification.mentions).toBeUndefined()
     expect(JSON.stringify(notification)).not.toContain('encrypted private bytes')

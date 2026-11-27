@@ -315,7 +315,7 @@ async function main() {
               if (!image.file || image.url) throw new Error('Mirror attachments must be encrypted')
               return image
             },
-            async mirror(content: object, actionId: string) {
+            async mirror(content: object, actionId: string, notify = false) {
               // Stay below the gateway's 120 writes/minute while reserving capacity
               // for live replies, control updates and the owner's queued work.
               const spacing = Date.now() < liveUntil ? 1500 : 800
@@ -324,7 +324,7 @@ async function main() {
               const wait = slot - Date.now()
               if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
               if (!(await controlRoom.authorised())) throw new Error('Management access changed')
-              return connectedAgent.sendManagementMirror(content, actionId)
+              return connectedAgent.sendManagementMirror(content, actionId, notify)
             },
             async live(content: object) {
               if (!controlChannel) return

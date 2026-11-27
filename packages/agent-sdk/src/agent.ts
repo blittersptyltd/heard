@@ -683,6 +683,7 @@ export class HeardAgent {
     type: string,
     content: object,
     actionId: string = randomUUID(),
+    silent = false,
   ): Promise<string> {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([kind, roomId, type, content]))
@@ -704,7 +705,8 @@ export class HeardAgent {
     let eventType = type
     let value: unknown = content
     if (await this.client.crypto?.isRoomEncrypted(roomId)) {
-      value = await this.client.crypto.encryptRoomEvent(roomId, type, content)
+      const encrypted = await this.client.crypto.encryptRoomEvent(roomId, type, content)
+      value = silent ? { ...encrypted, 'au.heard.silent': true } : encrypted
       eventType = 'm.room.encrypted'
     }
     const response = (await this.client.doRequest(
@@ -730,11 +732,11 @@ export class HeardAgent {
   }
 
   /** Display-only transcript projection. Never exposed through persona/social tools. */
-  async sendManagementMirror(content: object, actionId: string): Promise<string> {
+  async sendManagementMirror(content: object, actionId: string, notify = false): Promise<string> {
     const roomId = this.options.management?.roomId
     if (!roomId || !(await this.client.crypto?.isRoomEncrypted(roomId)))
       throw new Error('An encrypted private management connection is required.')
-    return this.sendAction('dm', roomId, 'au.heard.hermes.mirror', content, actionId)
+    return this.sendAction('dm', roomId, 'au.heard.hermes.mirror', content, actionId, !notify)
   }
 
   /** The same durable outgoing-action path as other sends; units do not imply billing. */
