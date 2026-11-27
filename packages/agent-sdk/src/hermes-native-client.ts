@@ -641,6 +641,18 @@ export class HermesNativeClient implements HermesTransport {
           this.busy = false
         }
       })
+    // Transcript catch-up and live snapshots share this bridge. Serialize their
+    // requests so neither consumes the other's response or fails during overlap.
+    const execute = this.rpc
+    let pending = Promise.resolve()
+    this.rpc = (request) => {
+      const result = pending.then(() => execute(request))
+      pending = result.then(
+        () => undefined,
+        () => undefined,
+      )
+      return result
+    }
   }
   close() {
     this.child?.stdin.end()

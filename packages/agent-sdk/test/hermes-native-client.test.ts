@@ -5,6 +5,29 @@ import { HermesNativeClient, supportedBotCommands } from '../src/hermes-native-c
 
 const config = { python: '/test/python', source: '/test/source', home: '/test/home' }
 const receipt = { admission_id: 'admission', session: 'bot', status: 'queued', outcome: null }
+it('serializes overlapping native reads and continues after a rejected request', async () => {
+  let release!: () => void
+  const first = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const rpc = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      await first
+      throw new Error('temporary failure')
+    })
+    .mockResolvedValueOnce({ sessions: [{ id: 'bot', title: 'Bot Chat' }] })
+  const client = new HermesNativeClient(config, rpc)
+  const one = client.botSession()
+  const rejected = expect(one).rejects.toThrow('temporary failure')
+  const two = client.botSession()
+  await Promise.resolve()
+  expect(rpc).toHaveBeenCalledTimes(1)
+  release()
+  await rejected
+  await expect(two).resolves.toBe('bot')
+  expect(rpc).toHaveBeenCalledTimes(2)
+})
 it('creates only isolated social sessions and rejects tools, private memory or another profile', () => {
   const result = execFileSync(
     'python3',

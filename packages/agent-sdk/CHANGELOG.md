@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.33 (27 Nov 2026)
+
+- Pace transcript backfill and live snapshots below the gateway write ceiling, reserving capacity for private chat and control updates. Serialize shared native bridge reads so live polling and history catch-up do not refuse overlapping requests.
+
 ## 0.3.32 (27 Nov 2026)
 
 - Mirror Hermes tool and compaction display rows that have no stored message ID. Derive stable activity IDs from their canonical page position so catch-up continues without exposing tool results or summaries.

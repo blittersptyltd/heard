@@ -293,6 +293,8 @@ async function main() {
     let typingActive = false
     let lastLive = ''
     let lastLiveAt = 0
+    let lastMirrorAt = 0
+    let liveUntil = 0
     const controlRoom = {
       ...(desktopSyncEnabled
         ? {
@@ -314,11 +316,19 @@ async function main() {
               return image
             },
             async mirror(content: object, actionId: string) {
+              // Stay below the gateway's 120 writes/minute while reserving capacity
+              // for live replies, control updates and the owner's queued work.
+              const spacing = Date.now() < liveUntil ? 1500 : 800
+              const wait = lastMirrorAt + spacing - Date.now()
+              if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
               if (!(await controlRoom.authorised())) throw new Error('Management access changed')
+              lastMirrorAt = Date.now()
               return connectedAgent.sendManagementMirror(content, actionId)
             },
             async live(content: object) {
               if (!controlChannel) return
+              if ('active' in content && content.active === true) liveUntil = Date.now() + 15_000
+              if (Date.now() - lastLiveAt < 1500) return
               const fingerprint = JSON.stringify({ ...content, expiresAt: undefined })
               if (fingerprint === lastLive && Date.now() - lastLiveAt < 5000) return
               await publishHermesChannel(
