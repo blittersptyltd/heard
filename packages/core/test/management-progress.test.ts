@@ -1,5 +1,6 @@
 import {
   managementControls,
+  managementAgentOnline,
   startManagementSession,
   sendManagementAnswer,
 } from '../src/management-controls.js'
@@ -374,4 +375,32 @@ it('sends answers only for a fresh encrypted question in the bound session', asy
   } finally {
     clock.mockRestore()
   }
+})
+
+describe('management connection badge', () => {
+  const bot = '@bot:test',
+    owner = '@owner:test'
+  const snapshot = { version: 1, recent: true, commit: true, epoch: now - 1500 }
+  it('recognises a current mirror even when commands expire and the last chat row is old', () => {
+    const current = room([event('au.heard.hermes.mirror', bot, { ...snapshot, rows: [] })])
+    expect(managementControls(current, owner, now)).toBeNull()
+    expect(managementAgentOnline(current, owner, now)).toBe(true)
+    expect(managementAgentOnline(current, owner, now + 60_000)).toBe(false)
+  })
+  it('counts an encrypted agent reply and rejects outgoing, untrusted or replayed activity', () => {
+    const reply = event('m.room.message', bot, { msgtype: 'm.text', body: 'OK' })
+    expect(managementAgentOnline(room([reply]), owner, now)).toBe(true)
+    for (const invalid of [
+      source,
+      event('m.room.message', '@other:test', { msgtype: 'm.text' }),
+      { ...reply, isEncrypted: () => false },
+      { ...reply, isRedacted: () => true },
+      { ...reply, isDecryptionFailure: () => true },
+      { ...reply, getTs: () => now + 15_000 },
+      event('au.heard.hermes.mirror', bot, { ...snapshot, epoch: now - 70_000 }),
+      event('au.heard.hermes.mirror', bot, { ...snapshot, recent: false }),
+    ])
+      expect(managementAgentOnline(room([invalid]), owner, now)).toBe(false)
+    expect(managementAgentOnline(room([reply], owner, true), owner, now)).toBe(false)
+  })
 })

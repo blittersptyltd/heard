@@ -1,3 +1,4 @@
+import { hermesLive, hermesMirrorPartner } from './hermes-mirror.js'
 import { managementChannel } from './management-channel.js'
 import { z } from 'zod'
 import type { Room, MatrixClient } from 'matrix-js-sdk'
@@ -97,6 +98,49 @@ export function managementControls(
   return parsed.success && parsed.data.expiresAt > now && parsed.data.expiresAt <= now + 70_000
     ? parsed.data
     : null
+}
+
+/** A live connector can deliver chat while Hermes is still refreshing its command catalog. */
+export function managementAgentOnline(
+  room: Room,
+  owner: string,
+  now: number,
+  channel?: Room | null,
+) {
+  const pair = hermesMirrorPartner(room)
+  if (!pair || pair.owner !== owner) return false
+  if (managementControls(room, owner, now, channel) || (channel && hermesLive(room, channel, now)))
+    return true
+
+  const events = room.getLiveTimeline().getEvents()
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]!
+    const age = now - event.getTs()
+    if (
+      age < -10_000 ||
+      age >= 60_000 ||
+      event.getSender() !== pair.bot ||
+      !event.isEncrypted() ||
+      event.isRedacted() ||
+      event.isDecryptionFailure()
+    )
+      continue
+    const content = event.getContent()
+    if (event.getType() === 'm.room.message' && content.msgtype === 'm.text') return true
+    // Recent snapshots are published after a successful read of the current Bot Chat.
+    // The observation time excludes delayed replays and ordinary historical backfill.
+    if (
+      event.getType() === 'au.heard.hermes.mirror' &&
+      content.version === 1 &&
+      content.recent === true &&
+      content.commit === true &&
+      typeof content.epoch === 'number' &&
+      content.epoch > now - 60_000 &&
+      content.epoch <= now + 10_000
+    )
+      return true
+  }
+  return false
 }
 
 export const managementApprovalSchema = z.object({

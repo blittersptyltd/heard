@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useControlChannel } from './management-activity'
 import {
+  managementAgentOnline,
   managementControls,
   startManagementSession,
   watchRoom,
@@ -10,7 +11,7 @@ import {
   type ManagementControls,
 } from '@heard/core'
 
-export function useManagementControls(heard: HeardClient, roomId: string | null) {
+function useManagementRoom(heard: HeardClient, roomId: string | null) {
   const channel = useControlChannel(heard, roomId)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -26,6 +27,11 @@ export function useManagementControls(heard: HeardClient, roomId: string | null)
     }
   }, [heard, roomId, channel])
   const room = roomId ? heard.matrix.getRoom(roomId) : null
+  return { room, channel, now }
+}
+
+export function useManagementControls(heard: HeardClient, roomId: string | null) {
+  const { room, channel, now } = useManagementRoom(heard, roomId)
   return room ? managementControls(room, heard.userId, now, channel) : null
 }
 
@@ -51,11 +57,19 @@ export function ManagementConnectionBadge({ status }: { status: keyof typeof con
 }
 
 export function ManagementConnection({ heard, roomId }: { heard: HeardClient; roomId: string }) {
-  const controls = useManagementControls(heard, roomId)
+  const { room, channel, now } = useManagementRoom(heard, roomId)
   const sync = heard.matrix.getSyncState()
   const synced = sync === 'SYNCING' || sync === 'PREPARED'
   return (
-    <ManagementConnectionBadge status={!synced ? 'unknown' : controls ? 'online' : 'offline'} />
+    <ManagementConnectionBadge
+      status={
+        !synced || !room
+          ? 'unknown'
+          : managementAgentOnline(room, heard.userId, now, channel)
+            ? 'online'
+            : 'offline'
+      }
+    />
   )
 }
 
