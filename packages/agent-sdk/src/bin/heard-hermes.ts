@@ -23,12 +23,34 @@ import {
   readHermesConnection,
 } from '../hermes-pairing.js'
 import { parseArgs } from 'node:util'
+import { ensureDirectChat } from '../hermes-ensure.js'
+import { PrivateSetupError } from '../hermes-registration.js'
 
 let startupStage = 'local configuration'
 
 async function main() {
   process.umask(0o077)
   const command = process.argv[2]
+  if (command === 'ensure') {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: {
+        'social-user-id': { type: 'string' },
+        owner: { type: 'string' },
+        name: { type: 'string' },
+      },
+    })
+    console.log(
+      JSON.stringify(
+        await ensureDirectChat({
+          socialUserId: values['social-user-id'],
+          owner: values.owner,
+          name: values.name,
+        }),
+      ),
+    )
+    return
+  }
   if (command === 'profiles') {
     const { values } = parseArgs({
       args: process.argv.slice(3),
@@ -52,7 +74,7 @@ async function main() {
   }
   if (!['configure', 'run', 'probe'].includes(command ?? '')) {
     console.log(
-      'heard-hermes profiles [--root <Hermes root>] | pair --profile <profile> --owner <Heard handle> --name <chat name> --computer <computer name> [--source <Hermes source>] [--python <Python executable>] [--home <profile home>] [--storage <private storage>] | run --connection <saved connection file> | configure | probe. See the agent SDK README.',
+      'heard-hermes ensure --social-user-id <existing public Matrix ID> --owner <manager Matrix ID> --name <private chat name> | profiles [--root <Hermes root>] | pair --profile <profile> --owner <Heard handle> --name <chat name> --computer <computer name> [--source <Hermes source>] [--python <Python executable>] [--home <profile home>] [--storage <private storage>] | run --connection <saved connection file> | configure | probe. See the agent SDK README.',
     )
     return
   }
@@ -459,6 +481,22 @@ async function main() {
   }
 }
 main().catch((error) => {
+  if (process.argv[2] === 'ensure') {
+    console.error(
+      JSON.stringify({
+        status: 'setup_needs_review',
+        blocker:
+          error instanceof PrivateSetupError || error instanceof HermesStartupError
+            ? error.message
+            : 'Saved configuration or Hermes readiness could not be verified.',
+        nextAction:
+          'Have the setup manager inspect this existing connection and retry the same ensure command. Do not register or pair again.',
+        safeToCreateAnotherConnection: false,
+      }),
+    )
+    process.exitCode = 1
+    return
+  }
   if (['pair', 'profiles'].includes(process.argv[2] ?? '')) {
     console.error(error instanceof Error ? error.message : 'Hermes pairing failed.')
     process.exitCode = 1

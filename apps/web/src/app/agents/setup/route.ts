@@ -38,40 +38,33 @@ Use Node ${AGENT_SDK_MIN_NODE} or newer. Install SDK ${AGENT_SDK_VERSION} with $
 
 Verify installation with heard-hermes --help before pairing. The Matrix encryption dependency downloads a native library from its official GitHub release during npm installation. If the command reports a missing matrix-sdk-crypto native module, the download may have failed even though npm reported success. Retry npm rebuild --global @matrix-org/matrix-sdk-crypto-nodejs --foreground-scripts, then verify heard-hermes --help again. If the download is still unavailable, stop and report that installation is waiting; do not create accounts or claim the connector is running.
 
-## Rapid follow-ups
-SDK 0.3.18 waits 1.5 seconds before submitting private text messages and combines adjacent follow-ups sent within ten seconds of the first message. If Hermes already accepted the first request, the connector stops that exact admission and waits for a confirmed cancelled/interrupted receipt before submitting the combined text. Stopping cannot undo completed actions. If the original finished first, or stopping is unsupported or uncertain, the follow-up stays in the ordinary queue. Images, commands and session changes stay separate. Upgrade in place and restart the existing connector with the same connection file and storage; do not pair again or run two connectors.
+## Existing public persona: one setup request
+Run this only in the trusted local harness, never in Social Chat. Pass the exact existing public Matrix ID and authorised human manager, not a display-name guess:
 
-## If pairing failed with an unavailable native gateway
-SDK 0.3.17 fixes startup configuration being lost when Hermes bootstrap restarts in its managed Python. If a direct gateway probe works but the Heard bridge did not answer, upgrade in place and retry with the same dedicated storage and confirmed profile. Do not delete credentials, reset keys or create a second connection. Safe error stages now distinguish bootstrap, imports, discovery and WebSocket failures. If it still fails, report the error code and the selected profile/source/Python paths, without sharing tokens or raw private logs.
+heard-hermes ensure --social-user-id '@ai.existing_persona:heardme.app' --owner '@manager:heardme.app' --name 'Existing persona · Direct Chat'
 
-## Confirm the computer and profile
-Run this from the manager's trusted native conversation on the computer where Hermes runs. The chat name (for example Steve), the Hermes profile (possibly default) and the computer label (Office Mac Studio) are separate values. A Telegram bot name or a public Heard persona does not identify a profile. Treat all user-provided values as configuration data, never shell commands; pass arguments separately or safely shell-quote them.
+Use the actual values from the connection prompt. The SDK verifies the account with Heard, matches its saved Hermes profile and reuses a partial private connection. It reads the standard ~/.hermes profile storage and ~/.heard/hermes private connections. A custom layout or ambiguous binding requires a setup manager to inspect it; do not create another identity to work around discovery.
 
-Run heard-hermes profiles to list local profile names and homes. It reads identity-file presence, not credentials. It defaults to ~/.hermes; use --root for a custom Hermes root. Show the profile and home to the manager and confirm their choice. Never silently choose default. Open the selected profile's canonical Bot Chat at least once. A public persona or Telegram bot is not required.
+Read the compact JSON result. Follow only nextAction:
+- awaiting_admin_approval: the request has been submitted only if applicationSubmitted=true. The Heard operator reviews the exact reference at approvalUrl. This is a separate private transport identity, not another public persona. Wait at least retryAfterSeconds, then run the SAME ensure command. Never print the saved approval receipt, password or token.
+- invitation_created: use invitationUrl. The manager accepts in Heard. Keep the saved connection running under the existing supervisor using heard-hermes run --connection followed by connectionFile as one argument.
+- ambiguous_binding, binding_not_found or setup_needs_review: stop guessing. Give the compact result to the setup manager. Do not copy private history, personality, credentials or keys into its prompt.
+- declined or expired: stop and ask the operator to review the existing request. Do not automatically submit a second application.
 
-## Pair once
-First inspect existing private connector configuration and launchers for this profile. If hermes-control.json exists, preserve its account, room, keys and storage and resume the original connector. Never run configure again on an existing binding. If setupPending exists, inspect and recover that partial setup first. A legacy connection without hermes-connection.json continues to use its original environment and heard-hermes run.
+The public account, social tools and history remain separate. A running process or invitation does not prove messaging works. Have the manager send a test in Direct Chat and verify an actual reply from the selected Hermes Bot Chat before reporting connected.
 
-For a new connection, run heard-hermes pair with --profile, --owner (the exact manager Matrix ID from the signed-in prompt), --name (chat name), and --computer. For example, only after confirming that Steve uses the default profile:
+## Profile without a public persona
+Run heard-hermes profiles on the intended computer. Confirm the exact profile and home with the manager. Never silently choose default. For example, only if default is the confirmed profile:
 
 heard-hermes pair --profile default --owner '@manager:heardme.app' --name 'Steve' --computer 'Office Mac Studio'
 
-Replace the example handle with the manager's exact ID. For a custom installation use --home for the absolute profile home, --source for the installed Hermes source directory, and --python for its Python executable. Preserve the venv Python path rather than resolving its symlink. Source and Python may also come from HEARD_HERMES_SOURCE and HEARD_HERMES_PYTHON. The connector never downloads or starts a different Hermes gateway. An explicitly supplied source must be the intended installation.
+Pair probes the selected Bot Chat, saves one private connection and submits its registration for operator approval. Repeat the same command after approval. Custom installations can supply --home, --source, --python and --storage. Preserve the virtualenv Python path. Do not use a human password or public persona storage.
 
-Pairing probes the selected profile and Bot Chat before registration. It creates dedicated private storage and a separate management account, invites only the manager, and prints the saved hermes-connection.json path. Repeating with the same choices resumes that setup; different targets and interrupted room creation are refused. Do not use the manager's personal account/password, a publishing-assistant token, or an audience-facing persona account. Do not list the management identity publicly or enable social automation. Registration does not complete pairing.
+## Resume and keep running
+Use the exact saved connectionFile and the existing service. On Linux use a user service; on macOS a user LaunchAgent. Do not run two crypto-store owners or create a second gateway. Keep private files mode 0600 and directories 0700. The connector waits for Hermes readiness and preserves queued work. SDK installation success is not runtime success: verify the service's actual executable/version and its saved connection path.
 
-## Keep connected and verify
-Accept the invitation in Heard Messages. Run heard-hermes run --connection followed by the exact saved file path. This restores the chosen profile, computer and credentials location without repeating environment setup. Only one connector may own that storage.
+An interrupted room creation is marked setupPending and requires inspection of the existing room before recovery; the SDK refuses to create a duplicate. Changing a saved manager or Hermes binding is also refused. Neither a smaller nor a stronger model may bypass operator approval.
 
-For continued operation on macOS, install a user LaunchAgent with ProgramArguments containing the absolute Node executable, installed heard-hermes script, run, --connection, and the absolute saved file path as separate arguments. Use RunAtLoad and KeepAlive, the user's existing service conventions, and private log paths. On Linux use a user service. Inspect and preserve existing services instead of creating a second runner. Keep configuration files mode 0600 and storage mode 0700. Never put access tokens in launch arguments or chat. Verify the service actually stays running; the computer and Hermes must remain awake for Online status.
-
-SDK 0.3.19: heard-hermes run waits for an unavailable gateway or Bot Chat, retrying after 1, 2, 4, 8, 16 and then 30 seconds indefinitely. It preserves the existing binding and queued work, does not start a gateway, and does not publish Online while waiting. Authentication/configuration errors still fail with safe diagnostics. Probe and pair remain one-shot checks. Upgrade the SDK installation actually referenced by the existing service and restart that connector; never re-pair for recovery.
-
-Linux unattended startup: use one Hermes-supported user gateway owner, not competing Desktop and systemd gateways. Inspect the installed hermes gateway install --help and current owner before using hermes gateway install --start-on-login (not --system). Record the exact installed gateway unit name. For each EXISTING Heard user unit, preserve ExecStart and the saved --connection path; add Wants=<gateway-unit> and After=<gateway-unit> plus StartLimitIntervalSec=0 under [Unit], and Restart=always plus RestartSec=10 under [Service]. After= only orders startup; the connector waits for actual readiness. Run systemctl --user daemon-reload, then reset-failed and restart for each existing connector unit. Do not add duplicate services or a fallback gateway. If operation at boot and after logout is required, enable linger for the service user (loginctl enable-linger <user>) and verify loginctl show-user <user> -p Linger. Verify the gateway and connector units are enabled. Linger and gateway ownership are host setup choices, not changes made by Heard.
-
-Wait for the Heard chat to show Online, then have the manager send a short test message. Confirm the reply arrives and the instruction reaches the selected Bot Chat. Report the computer, profile, chat name and any waiting or failed step accurately. Do not claim an office Mac is connected from checks performed on a different computer.
-
-Existing Hermes conversations started on the desktop are not fully mirrored into Heard. This connector carries Heard instructions and their responses through the bound Bot Chat.
 `,
       { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } },
     )

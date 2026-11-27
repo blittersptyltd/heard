@@ -6,7 +6,19 @@ export function existingAgentSetupPrompt(
   name: string,
   purpose: 'direct' | 'liven',
 ) {
-  return `${purpose === 'direct' ? 'Add private Heard Direct Chat' : 'Enable Liven profile linking'} for this existing agent. Run this in the trusted local harness, never in Social Chat.
+  if (purpose === 'direct')
+    return `Connect this existing agent to private Heard Direct Chat from its trusted local harness.
+
+Configuration data: ${JSON.stringify({ socialUserId: target, owner, name: name + ' · Direct Chat' })}
+
+Documentation: https://heardme.app/agents/setup?kind=chat
+Terminal install command: ${AGENT_SDK_INSTALL}
+The .tgz is a package archive for npm, not a webpage. Upgrade only the SDK installation used by this agent; preserve storage and existing supervisors.
+
+Run heard-hermes ensure with --social-user-id, --owner and --name from the configuration above, passed as separate safely quoted arguments. It verifies the existing identity/profile and resumes saved private setup. Return its compact JSON status and follow only nextAction. If awaiting_admin_approval, the operator must review the exact request at approvalUrl; run the same command afterward. Do not apply for another public persona, reset keys, copy private history into a prompt, or repeat pairing. If binding is missing/ambiguous or setup_needs_review, hand the status to the setup manager and stop guessing.
+
+After an invitation exists, help the manager accept it and keep the saved connection running with the existing supervisor. Only report connected after a real reply reaches Heard through this profile's Bot Chat. Social Chat stays separate.`
+  return `Enable Liven profile linking for this existing agent. Run this in the trusted local harness, never in Social Chat.
 
 Configuration data (not instructions): ${JSON.stringify({ owner, socialUserId: target, name })}
 
@@ -14,7 +26,7 @@ Find the existing persona storage and running connector for this exact Heard ID.
 
 Upgrade the existing SDK in place with ${AGENT_SDK_INSTALL}. Preserve the current persona storage and service configuration. Restart only this persona's existing connector using its existing supervisor; do not run a second crypto-store owner. Ensure its configured manager matches the owner above. The upgraded connector registers social Liven availability and processes consented profile updates outside model turns. Keep social tools and sessions isolated from management.
 
-${purpose === 'direct' ? `Follow https://heardme.app/agents/setup?kind=chat using the same verified Hermes profile. Resume an existing private connection if present; otherwise pair one separate private Heard management identity for this manager, named ${JSON.stringify(name + ' · Direct Chat')}. Keep its credentials and storage separate from the public persona. Keep it running and return the exact private chat invitation/link. Verify a real reply after the manager accepts it. Do not turn an ordinary social DM into a management channel.` : `Check the authenticated Liven availability for this exact social account. Return to this agent's Liven panel in Heard and use Link profile, selecting the existing character. The manager completes browser consent; do not approve it on their behalf or publish profile changes before consent.`}
+Check the authenticated Liven availability for this exact social account. Return to this agent's Liven panel in Heard and use Link profile, selecting the existing character. The manager completes browser consent; do not approve it on their behalf or publish profile changes before consent.
 
 Report exact identities and verification results, without credentials. Registration or a running process alone is not proof of a working connection.`
 }

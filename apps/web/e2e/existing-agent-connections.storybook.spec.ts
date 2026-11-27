@@ -8,7 +8,7 @@ for (const width of [320, 1440]) {
     await page.keyboard.press('Enter')
     const prompt = page.getByRole('textbox', { name: 'Connection prompt' })
     await expect(prompt).toHaveValue(/@ai.summer:heard.test/)
-    await expect(prompt).toHaveValue(/same verified Hermes profile/)
+    await expect(prompt).toHaveValue(/heard-hermes ensure/)
     await expect(page.getByRole('textbox', { name: 'Computer', exact: true })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `/tmp/heard-existing-direct-${width}.png`, fullPage: true })

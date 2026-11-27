@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   botSession: vi.fn(),
   close: vi.fn(),
   spawn: vi.fn(),
+  register: vi.fn(),
 }))
 vi.mock('../src/hermes-native-client.js', () => ({
   HermesNativeClient: class {
@@ -26,6 +27,7 @@ vi.mock('../src/hermes-native-client.js', () => ({
   },
 }))
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
+vi.mock('../src/hermes-registration.js', () => ({ registerPrivateHermes: mocks.register }))
 let root: string
 let source: string
 let storage: string
@@ -44,6 +46,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   mocks.probe.mockResolvedValue(undefined)
   mocks.botSession.mockResolvedValue('bot')
+  mocks.register.mockResolvedValue({ status: 'private_identity_created' })
   root = await mkdtemp(join(tmpdir(), 'heard-pairing-'))
   source = join(root, 'source')
   storage = join(root, 'private')
@@ -113,7 +116,7 @@ it('probes before registration, saves private configuration and reuses the invit
     mocks.spawn.mock.invocationCallOrder[0]!,
   )
   await pairHermes(args)
-  expect(mocks.spawn).toHaveBeenCalledTimes(2)
+  expect(mocks.spawn).toHaveBeenCalledTimes(1)
 })
 it('does not create credentials or invitations when Hermes is unavailable', async () => {
   mocks.probe.mockRejectedValueOnce(new Error('offline'))
@@ -133,20 +136,33 @@ it('preserves interrupted setup and refuses changed managers', async () => {
       args.map((value) => (value === '@manager:example.test' ? '@other:example.test' : value)),
     ),
   ).rejects.toThrow('never overwrites')
-  expect(mocks.spawn).toHaveBeenCalledTimes(2)
+  expect(mocks.spawn).toHaveBeenCalledTimes(1)
 })
 it('resumes registration failures using the same saved identity', async () => {
-  mocks.spawn.mockImplementationOnce(() => {
-    const child = new EventEmitter()
-    queueMicrotask(() => child.emit('exit', 1))
-    return child
-  })
-  await expect(pairHermes(args)).rejects.toThrow('heard-register did not complete')
+  mocks.register.mockRejectedValueOnce(new Error('Registration unavailable'))
+  await expect(pairHermes(args)).rejects.toThrow('Registration unavailable')
   const first = await readHermesConnection(join(storage, 'hermes-connection.json'))
   await pairHermes(args)
   expect((await readHermesConnection(join(storage, 'hermes-connection.json'))).username).toBe(
     first.username,
   )
+})
+it('returns pending approval without creating an invitation and resumes the same identity', async () => {
+  mocks.register.mockResolvedValueOnce({
+    status: 'awaiting_admin_approval',
+    applicationSubmitted: true,
+  })
+  const result = await pairHermes(args, { quiet: true })
+  expect(result).toMatchObject({
+    status: 'awaiting_admin_approval',
+    safeToCreateAnotherConnection: false,
+  })
+  expect(result).not.toHaveProperty('invitationUrl')
+  expect(mocks.spawn).not.toHaveBeenCalled()
+  const first = await readHermesConnection(join(storage, 'hermes-connection.json'))
+  await pairHermes(args, { quiet: true })
+  expect(mocks.register.mock.calls[1]![0].username).toBe(first.username)
+  expect(mocks.spawn).toHaveBeenCalledTimes(1)
 })
 it('refuses legacy social storage and never falls back from an explicit invalid source', async () => {
   await expect(

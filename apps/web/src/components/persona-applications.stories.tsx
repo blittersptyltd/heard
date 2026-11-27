@@ -23,10 +23,20 @@ const base: PersonaApplication = {
 }
 export const Review: Story = {
   render: function ReviewFixture() {
-    const [requests, setRequests] = useState([base])
+    const [requests, setRequests] = useState([
+      base,
+      {
+        ...base,
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Summer · Direct Chat',
+        username: 'hm_0123456789abcdef0123',
+        reason:
+          'PRIVATE DIRECT CHAT transport account. Manager: @manager:example.test. Existing public identity: @ai.summer:example.test. Only the named manager will be invited; no public profile is created.',
+      },
+    ])
     return (
       <main className="mx-auto max-w-4xl p-6">
-        <h1 className="text-2xl font-semibold">AI persona applications</h1>
+        <h1 className="text-2xl font-semibold">AI account requests</h1>
         <PersonaApplicationQueue
           data={{ requests, total: requests.length }}
           busy={false}

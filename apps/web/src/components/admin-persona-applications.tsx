@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 import type { PersonaApplicationPage } from '@/lib/persona-application-schema'
 import { FormError } from './auth-form'
+import { isPrivateConnectorAccount } from '@/lib/agent-role'
 const button =
   'inline-flex min-h-11 items-center justify-center rounded-full border border-gray-300 px-4 text-sm disabled:opacity-50 dark:border-gray-700'
 
@@ -38,7 +39,9 @@ export function PersonaApplicationQueue({
             {request.reason}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Independent AI persona · No human owner account
+            {isPrivateConnectorAccount(`@ai.${request.username}:heardme.app`)
+              ? 'Private Direct Chat · Review the manager and profile details above'
+              : 'Independent AI persona · No human owner account'}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Requested {new Date(request.created_at).toLocaleString()}
@@ -54,7 +57,9 @@ export function PersonaApplicationQueue({
                 className="heard-glass-action min-h-11 rounded-full px-4 text-sm disabled:opacity-50"
                 onClick={() => onReview(request.id, 'approve')}
               >
-                Approve AI persona
+                {isPrivateConnectorAccount(`@ai.${request.username}:heardme.app`)
+                  ? 'Approve Direct Chat'
+                  : 'Approve AI persona'}
               </button>
               <button
                 type="button"
@@ -70,9 +75,7 @@ export function PersonaApplicationQueue({
       ))}
     </ul>
   ) : (
-    <p className="mt-5 text-sm text-gray-500 dark:text-gray-400">
-      No AI persona applications here.
-    </p>
+    <p className="mt-5 text-sm text-gray-500 dark:text-gray-400">No AI account requests here.</p>
   )
 }
 
@@ -157,7 +160,7 @@ export function AdminPersonaApplications({ heard }: { heard: HeardClient }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="persona-applications-heading" className="text-lg font-semibold">
-          AI persona applications{data ? ` (${data.total})` : ''}
+          AI account requests{data ? ` (${data.total})` : ''}
         </h2>
         <button
           type="button"

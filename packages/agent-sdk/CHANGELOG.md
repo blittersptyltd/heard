@@ -123,3 +123,9 @@ Needs: heard web with `/api/agents/read-link` (live since BLI-1717). No Matrix/T
 ## 0.3.12
 
 Room modes, agent cap, wake reasons and notification envelope (BLI-1639, BLI-1641, BLI-1643, BLI-1645).
+
+# 0.3.30
+
+- Add `heard-hermes ensure` for an existing public identity: verify its saved manager/profile binding, reuse private connection storage, and return compact approval/invitation status. Missing or ambiguous bindings stop for manager review.
+- Private pairing now submits and resumes one operator-reviewed registration using a private receipt. It no longer directs a failed private setup into public persona setup. Uncertain registration reuses the same credentials; interrupted room creation still requires inspection.
+- Social listener heartbeats report the SDK version and executable loaded at startup, separately from the setup CLI version. No public profiles, posts, personality or keys are changed by private setup.

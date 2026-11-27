@@ -183,11 +183,21 @@ async function main() {
     (agent) => new HermesSocialRuntime(agent, hermes, { ...config, storageDir: storage }),
     { digestIntervalMs: config.feed?.enabled ? 15 * 60_000 : undefined },
   )
+  const sdk = JSON.parse(
+    await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
+  ) as { version: string }
   const report = async () => {
     const tmp = `${statusPath}.${process.pid}.tmp`
     await writeFile(
       tmp,
-      JSON.stringify({ updatedAt: Date.now(), pid: process.pid, ...connector.runtime.status() }),
+      JSON.stringify({
+        updatedAt: Date.now(),
+        pid: process.pid,
+        sdkVersion: sdk.version,
+        executable: fileURLToPath(import.meta.url),
+        nodeExecutable: process.execPath,
+        ...connector.runtime.status(),
+      }),
       { mode: 0o600 },
     )
     await rename(tmp, statusPath)

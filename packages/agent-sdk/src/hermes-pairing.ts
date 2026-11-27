@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   stat,
   writeFile,
 } from 'node:fs/promises'
@@ -18,6 +19,7 @@ import { z } from 'zod'
 import { HermesNativeClient } from './hermes-native-client.js'
 import { controlConfigSchema } from './hermes-control.js'
 import { acquireConnectorLock } from './connector-lock.js'
+import { registerPrivateHermes } from './hermes-registration.js'
 
 const identityFiles = ['config.yaml', '.env', 'SOUL.md', 'profile.yaml', 'auth.json', 'state.db']
 async function exists(path: string) {
@@ -61,6 +63,10 @@ const connectionSchema = z.object({
   computer: z.string().trim().min(1).max(120),
   username: z.string().regex(/^[a-z0-9_]{3,32}$/),
   appUrl: z.string().url(),
+  socialUserId: z
+    .string()
+    .regex(/^@ai\.(?!hm_)[^:]+:.+$/)
+    .optional(),
   syncDesktopMessages: z.boolean().optional(),
 })
 export type HermesConnection = z.infer<typeof connectionSchema>
@@ -85,6 +91,7 @@ export function connectionEnvironment(connection: HermesConnection, base = proce
     HEARD_HERMES_SOURCE: connection.source,
     HEARD_HERMES_PYTHON: connection.python,
     HEARD_HERMES_LABEL: connection.name,
+    ...(connection.socialUserId ? { HEARD_SOCIAL_USER_ID: connection.socialUserId } : {}),
     ...(connection.syncDesktopMessages ? { HEARD_HERMES_DESKTOP_SYNC: '1' } : {}),
   }
 }
@@ -110,12 +117,12 @@ export async function validateExistingBinding(connection: HermesConnection) {
   return true
 }
 
-function runBin(bin: string, args: string[], env: NodeJS.ProcessEnv) {
+function runBin(bin: string, args: string[], env: NodeJS.ProcessEnv, quiet = false) {
   return new Promise<void>((accept, reject) => {
     const child = spawn(
       process.execPath,
       [join(dirname(fileURLToPath(import.meta.url)), 'bin', bin + '.js'), ...args],
-      { env, stdio: 'inherit' },
+      { env, stdio: quiet ? 'ignore' : 'inherit' },
     )
     child.on('error', reject)
     child.on('exit', (code) =>
@@ -130,13 +137,22 @@ function runBin(bin: string, args: string[], env: NodeJS.ProcessEnv) {
   })
 }
 
-export async function pairHermes(args: string[]) {
+export async function pairHermes(args: string[], options: { quiet?: boolean } = {}) {
   const { values } = parseArgs({
     args,
     options: Object.fromEntries(
-      ['profile', 'root', 'home', 'source', 'python', 'owner', 'name', 'computer', 'storage'].map(
-        (key) => [key, { type: 'string' as const }],
-      ),
+      [
+        'profile',
+        'root',
+        'home',
+        'source',
+        'python',
+        'owner',
+        'name',
+        'computer',
+        'storage',
+        'social-user-id',
+      ].map((key) => [key, { type: 'string' as const }]),
     ),
   })
   for (const key of ['profile', 'owner', 'name', 'computer']) {
@@ -187,6 +203,9 @@ export async function pairHermes(args: string[]) {
         connection.storage !== storage ||
         connection.name !== values.name ||
         connection.computer !== values.computer ||
+        (values['social-user-id'] &&
+          connection.socialUserId &&
+          values['social-user-id'] !== connection.socialUserId) ||
         (values.source && (await realpath(values.source)) !== connection.source) ||
         (values.python && resolve(values.python) !== connection.python)
       ) {
@@ -238,14 +257,16 @@ export async function pairHermes(args: string[]) {
         computer: values.computer,
         username: 'hm_' + randomBytes(10).toString('hex'),
         appUrl: process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+        socialUserId: values['social-user-id'],
       })
     }
     if (!(await stat(connection.source)).isDirectory())
       throw new Error('Hermes source must be a directory.')
     const bound = await validateExistingBinding(connection)
-    console.log(
-      `Private chat: ${connection.name}\nComputer: ${connection.computer}\nHermes profile: ${connection.profile}\nProfile home: ${connection.home}`,
-    )
+    if (!options.quiet)
+      console.log(
+        `Private chat: ${connection.name}\nComputer: ${connection.computer}\nHermes profile: ${connection.profile}\nProfile home: ${connection.home}`,
+      )
     const client = new HermesNativeClient(connection)
     try {
       await client.probe()
@@ -260,15 +281,53 @@ export async function pairHermes(args: string[]) {
         flag: 'wx',
         mode: 0o600,
       })
+    if (!bound && values['social-user-id'] && !connection.socialUserId) {
+      connection = connectionSchema.parse({ ...connection, socialUserId: values['social-user-id'] })
+      await writeFile(`${configPath}.tmp`, JSON.stringify(connection, null, 2) + '\n', {
+        mode: 0o600,
+      })
+      await rename(`${configPath}.tmp`, configPath)
+    }
     if (!bound) {
+      const unlock = acquireConnectorLock(storage)
+      let registration
+      try {
+        registration = await registerPrivateHermes(connection)
+      } finally {
+        unlock()
+      }
+      if (registration.status !== 'private_identity_created') {
+        const result = {
+          ...registration,
+          connectionFile: configPath,
+          safeToResume: true,
+          safeToCreateAnotherConnection: false,
+        }
+        if (!options.quiet) console.log(JSON.stringify(result))
+        return result
+      }
       const env = connectionEnvironment(connection)
-      await runBin('heard-register', [], env)
-      await runBin('heard-hermes', ['configure'], env)
+      await runBin('heard-hermes', ['configure'], env, options.quiet)
     }
     const quotedPath = "'" + configPath.replaceAll("'", "'\\''") + "'"
-    console.log(
-      `Connection ${bound ? 'already paired' : 'prepared'}. Accept the invitation in Heard Messages, then keep this running on ${connection.computer}:\nheard-hermes run --connection ${quotedPath}\nPairing is verified only after the chat shows Online and a test reply arrives.`,
+    if (!options.quiet)
+      console.log(
+        `Connection ${bound ? 'already paired' : 'prepared'}. Accept the invitation in Heard Messages, then keep this running on ${connection.computer}:\nheard-hermes run --connection ${quotedPath}\nPairing is verified only after the chat shows Online and a test reply arrives.`,
+      )
+    const control = controlConfigSchema.parse(
+      JSON.parse(await readFile(join(storage, 'hermes-control.json'), 'utf8')),
     )
+    return {
+      status: 'invitation_created',
+      connectionFile: configPath,
+      roomId: control.roomId,
+      invitationUrl: new URL(`/messages/${encodeURIComponent(control.roomId)}`, connection.appUrl)
+        .href,
+      safeToResume: true,
+      safeToCreateAnotherConnection: false,
+      nextAction:
+        'Accept the invitation in Heard, run the saved connector, then verify a real Bot Chat reply. An invitation alone is not a connected chat.',
+    }
   } finally {
     release()
   }
