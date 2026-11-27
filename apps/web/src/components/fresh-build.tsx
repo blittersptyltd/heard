@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { bundledBuild, isStale, reloadAllowed } from '@/lib/build-id'
 
-/** Something unsaved is on screen: an open dialog or a focused field. Never reload then. */
+/** Preserve open dialogs and drafts while allowing an empty chat composer to update. */
 function busy(): boolean {
   if (document.querySelector('dialog[open], [role="dialog"]')) return true
   const active = document.activeElement
-  return Boolean(active && active.matches('input, textarea, select, [contenteditable="true"]'))
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+    return active.value.length > 0 || active.type === 'file'
+  return Boolean(active && active.matches('select, [contenteditable="true"]'))
 }
 
 const RELOADED_AT = 'heard.freshBuild.reloadedAt'
@@ -32,16 +34,20 @@ function reloadOnce(now = Date.now()): void {
  *   cache) and reload if this page is older, unless something unsaved is on screen.
  */
 export function FreshBuild() {
+  const [available, setAvailable] = useState(false)
   useEffect(() => {
     const bundled = bundledBuild()
     let checking = false
     async function check() {
-      if (!bundled || checking || busy()) return
+      if (!bundled || checking) return
       checking = true
       try {
         const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' })
         const { build } = (await res.json()) as { build?: string }
-        if (isStale(bundled, build) && !busy()) reloadOnce()
+        if (isStale(bundled, build)) {
+          setAvailable(true)
+          if (!busy()) reloadOnce()
+        }
       } catch {
         // Offline or mid-deploy: try again next time.
       } finally {
@@ -59,12 +65,34 @@ export function FreshBuild() {
     window.addEventListener('pageshow', onShow)
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void check()
+    }, 60_000)
     void check()
     return () => {
+      clearInterval(timer)
       window.removeEventListener('pageshow', onShow)
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
-  return null
+  return available ? <UpdateAvailable onReload={() => window.location.reload()} /> : null
+}
+
+export function UpdateAvailable({ onReload }: { onReload: () => void }) {
+  return (
+    <aside
+      role="status"
+      className="fixed left-3 right-3 top-3 z-[100] mx-auto flex max-w-md flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-background px-4 py-2 text-sm text-foreground shadow-lg"
+    >
+      <span className="min-w-32 flex-1">A Heard update is ready.</span>
+      <button
+        type="button"
+        className="min-h-11 shrink-0 rounded-full border border-border px-4 font-medium"
+        onClick={onReload}
+      >
+        Reload
+      </button>
+    </aside>
+  )
 }

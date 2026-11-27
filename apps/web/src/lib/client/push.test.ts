@@ -99,3 +99,45 @@ describe('restoring an enabled device subscription', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('notification rule retry pacing', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('backs off failures during busy room sync and recovers on a later retry', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    vi.stubGlobal('window', { setTimeout, setInterval })
+    vi.stubGlobal('document', { addEventListener: vi.fn(), visibilityState: 'visible' })
+    vi.stubGlobal('navigator', {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { watchRooms } = await import('@heard/core')
+    const { watchNotificationRooms } = await import('./push')
+    core.syncPushRules.mockReset().mockRejectedValue({ httpStatus: 403, errcode: 'M_FORBIDDEN' })
+    const heard = { matrix: {}, isStarted: true } as unknown as HeardClient
+    watchNotificationRooms(heard)
+    const schedule = vi.mocked(watchRooms).mock.calls.at(-1)![1] as () => void
+    await vi.advanceTimersByTimeAsync(500)
+    expect(core.syncPushRules).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 20; i++) {
+      schedule()
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(core.syncPushRules).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(core.syncPushRules).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(core.syncPushRules).toHaveBeenCalledTimes(2)
+    core.syncPushRules.mockResolvedValue(undefined)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(core.syncPushRules).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(2)
+    schedule()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(core.syncPushRules).toHaveBeenCalledTimes(4)
+    vi.clearAllTimers()
+  })
+})

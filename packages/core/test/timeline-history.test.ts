@@ -211,3 +211,11 @@ it('shares a history page request when background and manual loads overlap', asy
   await Promise.all([loadOlder(x.client, x.room), loadOlder(x.client, x.room)])
   expect(x.client.createMessagesRequest).toHaveBeenCalledTimes(1)
 })
+
+it('bounds the default hidden-event scan and lets the next click continue', async () => {
+  const x = fixture([...Array.from({ length: 12 }, () => [event()]), [event(true)]])
+  expect((await loadOlderMessages(x.client, x.room)).hasMore).toBe(true)
+  expect(x.client.scrollback).toHaveBeenCalledTimes(9)
+  expect((await loadOlderMessages(x.client, x.room)).hasMore).toBe(false)
+  expect(roomMessages(x.room)).toHaveLength(1)
+})

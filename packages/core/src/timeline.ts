@@ -186,7 +186,12 @@ export async function loadOlderMessages(
         } catch {
           /* Key recovery can retry later. */
         }
-        if (toHeardMessage(event)) ready?.()
+        if (
+          toHeardMessage(event) ||
+          (event.getType() === 'au.heard.hermes.mirror' &&
+            projectHermesMirror(room, [event], [])?.length)
+        )
+          ready?.()
       }),
     )
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -223,7 +228,7 @@ export async function loadOlderMessages(
   const count = options.count ?? (options.initial ? 1 : 30)
   const visitedTokens = new Map<string, number>()
   const decrypted = new Set<MatrixEvent>()
-  for (let page = 0; page < (options.maxPages ?? Number.POSITIVE_INFINITY); page++) {
+  for (let page = 0; page < (options.maxPages ?? 10); page++) {
     if (options.cancelled?.()) break
     const before = room.oldState.paginationToken
     const beforeCount = room.getLiveTimeline().getEvents().length

@@ -156,15 +156,23 @@ export function watchNotificationRooms(heard: HeardClient): void {
   watched.add(heard)
   let pending = false
   let running = false
+  let retryAfter = 0
+  let failures = 0
   const run = async () => {
-    if (running || !heard.isStarted) return
+    if (running || !heard.isStarted || Date.now() < retryAfter) return
     running = true
     try {
       // Refresh previously installed workers so existing devices stop generic alerts.
       await syncPushRules(heard.matrix)
       await restoreNotifications(heard)
-    } catch {
-      // Transient sync failures retry; the gateway drops unclassified events.
+      failures = 0
+      retryAfter = 0
+    } catch (error) {
+      // A busy room must not turn a rejected optional notification update into
+      // a request on every timeline event. Retry without interrupting chat sync.
+      failures += 1
+      retryAfter = Date.now() + Math.min(300_000, 30_000 * 2 ** Math.min(failures - 1, 4))
+      console.warn('Heard notification rules could not be updated; retry delayed.', error)
     } finally {
       running = false
     }
