@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Link from 'next/link'
 import {
   contactDisplayName,
   heardGroupState,
@@ -16,6 +17,7 @@ import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
 import { localpart } from '@/lib/client/profile'
+import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 
 /** The connected person's private profile room, when this viewer can read it. */
 export function privateProfileRoomId(heard: HeardClient, userId: string): string | null {
@@ -39,6 +41,7 @@ export function ProfilePanelFrame({
   onClose,
   onBack,
   backLabel = 'Back',
+  settingsHref,
   focusKey,
   children,
 }: {
@@ -46,6 +49,7 @@ export function ProfilePanelFrame({
   /** Shown when this profile was opened from another panel (a group's member list). */
   onBack?: () => void
   backLabel?: string
+  settingsHref?: string
   /** Focus moves to the heading again when this changes (another conversation). */
   focusKey: string
   children: ReactNode
@@ -83,6 +87,14 @@ export function ProfilePanelFrame({
         <h2 ref={heading} tabIndex={-1} className="mr-auto text-base font-semibold outline-none">
           Profile
         </h2>
+        {settingsHref && (
+          <Link
+            href={settingsHref}
+            className="inline-flex min-h-11 items-center rounded text-sm underline underline-offset-2 focus-visible:outline-2"
+          >
+            Settings
+          </Link>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -160,6 +172,7 @@ export function ConversationProfilePanel({
   onBack?: () => void
 }) {
   const role = conversationAgentRole(heard, roomId, userId)
+  const settingsHref = useProfileAgentSettingsHref(heard, userId)
   const [profileResult, setProfile] = useState<{
     userId: string
     displayname?: string
@@ -196,6 +209,7 @@ export function ConversationProfilePanel({
       onClose={onClose}
       onBack={onBack}
       backLabel="Back to group"
+      settingsHref={settingsHref}
       focusKey={userId}
     >
       <ProfileAbout

@@ -7,6 +7,12 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       `/iframe.html?id=heard-messenger--profile-panel-agent&viewMode=story&globals=theme:${width < 800 ? 'light' : 'dark'}`,
     )
     const summary = page.locator('summary').filter({ hasText: 'Role and access' })
+    const settings = page.getByRole('link', { name: 'Settings', exact: true })
+    await expect(settings).toBeVisible()
+    await expect(settings).toHaveAttribute(
+      'href',
+      '/settings/agents/%40ai.kirra_walsh%3Aheardme.app',
+    )
     const instructions = page.getByText('Speaks and participates as its own AI identity.', {
       exact: false,
     })

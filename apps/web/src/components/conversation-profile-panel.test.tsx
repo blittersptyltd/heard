@@ -77,6 +77,7 @@ describe('ConversationProfilePanel', () => {
     expect(html).toContain('data-testid="profile-name"')
     expect(html).toContain('@ann')
     expect(html).toContain('href="/u/ann"')
+    expect(html).not.toContain('>Settings</a>')
     expect(html).toContain('aria-label="View profile: Ann"')
     expect(html).toContain('data-testid="profile-link"')
     expect(html).not.toContain('>View profile<')
@@ -94,7 +95,12 @@ describe('ConversationProfilePanel', () => {
     expect(html).toContain('aria-label="AI persona"')
     // Only the AI label: no persona chip, and nothing about who manages it without a known mark.
     expect(html).toContain('AI Persona · Social Chat')
+    expect(html).not.toContain('>Settings</a>')
     expect(html).not.toMatch(/owned/i)
+  })
+
+  it('hides Settings for a private connector without a verified owner chat', () => {
+    expect(render('@ai.hm_d7a8443df668eb50cb9c:localhost', 'Summer')).not.toContain('>Settings</a>')
   })
 
   it('frames content with a focusable heading and lists interests', () => {

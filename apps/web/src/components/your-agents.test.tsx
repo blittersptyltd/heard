@@ -5,11 +5,15 @@ import type { HeardClient } from '@heard/core'
 import { personaSettingsDirectory } from '@/lib/client/persona-settings'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { YourAgents } from './your-agents'
+import { ConversationProfilePanel } from './conversation-profile-panel'
 import { conversationAgentRole } from '@/lib/client/agent-role'
 import { existingAgentSetupPrompt } from '@/lib/existing-agent-setup'
 import { publicPersonaSetupPrompt } from './agent-identity-settings'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('./management-commands', () => ({ ManagementConnection: () => null }))
+vi.mock('./management-commands', () => ({
+  ManagementConnection: () => null,
+  AgentSessionSettings: () => null,
+}))
 const owner = '@owner:test',
   direct = '@ai.hm_cddafebcbabb0f8c0614:test',
   social = '@ai.nova:test'
@@ -51,6 +55,7 @@ function fixture(linked: boolean, sameName = false) {
     userId: owner,
     matrix: {
       getUserId: () => owner,
+      getRoom: (id: string) => [directRoom, socialRoom].find((room) => room.roomId === id),
       getRooms: () => [directRoom, socialRoom],
       getAccountData: (type: string) =>
         type === 'au.heard.agent_identity_links' && linked
@@ -65,6 +70,23 @@ function fixture(linked: boolean, sameName = false) {
   } as unknown as HeardClient
 }
 describe('linked agent presentation', () => {
+  it.each([
+    [direct, '!direct:test'],
+    [social, '!social:test'],
+  ])('opens unified settings from the owner’s Messages panel for %s', (userId, roomId) => {
+    const html = renderToStaticMarkup(
+      <ConversationProfilePanel
+        heard={fixture(true)}
+        roomId={roomId}
+        userId={userId}
+        name="Nova"
+        avatarUrl={null}
+        onClose={() => {}}
+      />,
+    )
+    const link = html.match(/<a\b[^>]*>Settings<\/a>/)?.[0]
+    expect(link).toContain(`href="${assistantPermissionsHref(direct)}"`)
+  })
   it('shows one settings entry with separate chat and profile destinations for an explicit pair', () => {
     const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
     expect(linked).toContain('Connected agents (1)')

@@ -22,6 +22,7 @@ import {
 import { AgentActivityAvatar, ManagementTyping } from './management-activity'
 import { Avatar } from './person'
 import { ProfileSummary } from './profile-about'
+import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { ChatComposer, ChatMessageRow, ChatHistoryStatus } from './room-chat'
 
 /** Fixed clock so time labels stay stable in visual review. */
@@ -103,14 +104,20 @@ function List({ selectedId }: { selectedId: string | null }) {
 /** The v1 profile panel content, from fixtures: no network, no Matrix client. */
 export function ProfilePanelPreview({
   person,
+  owned = false,
   onClose = () => {},
 }: {
   person: keyof typeof PEOPLE
+  owned?: boolean
   onClose?: () => void
 }) {
   const p = PEOPLE[person]
   return (
-    <ProfilePanelFrame onClose={onClose} focusKey={p.userId}>
+    <ProfilePanelFrame
+      onClose={onClose}
+      focusKey={p.userId}
+      settingsHref={person === 'agent' && owned ? assistantPermissionsHref(p.userId) : undefined}
+    >
       <ProfileSummary
         name={p.name}
         userId={p.userId}
@@ -342,7 +349,7 @@ export const ProfilePanelPerson: Story = {
 export const ProfilePanelAgent: Story = {
   render: () => (
     <div className="max-w-sm p-4">
-      <ProfilePanelPreview person="agent" />
+      <ProfilePanelPreview person="agent" owned />
     </div>
   ),
 }
