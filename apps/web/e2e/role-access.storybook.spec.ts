@@ -8,7 +8,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     )
     const summary = page.locator('summary').filter({ hasText: 'Role and access' })
     const settings = page.getByRole('link', { name: 'Settings', exact: true })
-    await expect(settings).toBeVisible()
+    await expect(settings.locator('svg')).toBeVisible()
+    await expect(settings).toHaveText('')
+    expect((await settings.boundingBox())!.width).toBeGreaterThanOrEqual(44)
     await expect(settings).toHaveAttribute(
       'href',
       '/settings/agents/%40ai.kirra_walsh%3Aheardme.app',

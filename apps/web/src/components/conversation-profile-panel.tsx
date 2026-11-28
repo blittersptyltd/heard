@@ -13,6 +13,7 @@ import { ConversationAgentAccess } from './agent-access-summary'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { AgentSessionSettings } from './management-commands'
+import { SettingsIcon } from './settings-icon'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
@@ -90,9 +91,11 @@ export function ProfilePanelFrame({
         {settingsHref && (
           <Link
             href={settingsHref}
-            className="inline-flex min-h-11 items-center rounded text-sm underline underline-offset-2 focus-visible:outline-2"
+            aria-label="Settings"
+            title="Settings"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-500/10 focus-visible:outline-2"
           >
-            Settings
+            <SettingsIcon />
           </Link>
         )}
         <button
