@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
 import { LivenProfileWorker } from '../liven-profile-worker.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
@@ -212,6 +213,19 @@ async function main() {
       throw new Error(
         'Use a separate management account and storage, never the social persona or operator account.',
       )
+    if (native && command === 'run') {
+      const stopReport = startIdentityReport(async () =>
+        reportHarnessIdentity(
+          process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+          saved.accessToken,
+          owner,
+          'hermes',
+          await hermesIdentity(process.env['HEARD_HERMES_HOME']!),
+        ),
+      )
+      process.once('SIGTERM', stopReport)
+      process.once('SIGINT', stopReport)
+    }
     if (command === 'configure') {
       const label = z
         .string()

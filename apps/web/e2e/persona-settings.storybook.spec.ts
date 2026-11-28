@@ -43,7 +43,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(direct.getByRole('button', { name: 'Unlink accounts' })).toHaveCount(0)
     await expect(social.getByText('Online')).toBeVisible()
     await expect(social.getByText('@ai.summer:heard.test')).toBeVisible()
-    await expect(social.getByRole('button', { name: 'Unlink accounts' })).toBeVisible()
+    await expect(social.getByRole('button', { name: 'Unlink accounts' })).toHaveCount(0)
     await expect(page.getByText('Photographer living by the ocean.')).toBeVisible()
     await expect(page.getByRole('radio')).toHaveCount(0)
     await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()

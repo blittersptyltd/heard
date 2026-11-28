@@ -30,6 +30,8 @@ async function call<T>(heard: HeardClient, path: string, init: RequestInit = {})
 }
 
 export const agentsApi = {
+  harnessDirectory: (heard: HeardClient) =>
+    call<import('../harness-identity').HarnessDirectory>(heard, '/api/agents/harness-identity'),
   social: (heard: HeardClient) => call<{ userIds: string[] }>(heard, '/api/agents/social'),
   list: (heard: HeardClient) => call<{ agents: AgentInfo[] }>(heard, '/api/agents'),
   create: (

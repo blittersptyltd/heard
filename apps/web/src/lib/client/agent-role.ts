@@ -1,4 +1,5 @@
-import { agentIdentityLinks, privateAgentChats, type HeardClient } from '@heard/core'
+import { resolvedIdentityLinks, type HarnessDirectory } from './use-harness-directory'
+import { privateAgentChats, type HeardClient } from '@heard/core'
 import { isAssistantAccount, isPrivateConnectorAccount, type AgentRole } from '@/lib/agent-role'
 
 export function conversationAgentRole(
@@ -19,8 +20,10 @@ export function pairedPhotoSource(
   heard: HeardClient | null,
   userId: string,
   privateChat?: boolean,
+  reports?: HarnessDirectory,
 ) {
   return heard && privateChat
-    ? agentIdentityLinks(heard.matrix).find((link) => link.directUserId === userId)?.socialUserId
+    ? resolvedIdentityLinks(heard, reports).find((link) => link.directUserId === userId)
+        ?.socialUserId
     : undefined
 }

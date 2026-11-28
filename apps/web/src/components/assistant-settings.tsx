@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { getProfileRoom, groups, herdProfile, privateAgentChats } from '@heard/core'
 import type { AssistantPermissionsValue } from '@/components/assistant-permissions'
+import { assistantPermissionsHref } from '@/lib/assistant-links'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AssistantPrivateChat } from './assistant-private-chat'
@@ -25,6 +27,8 @@ export function AssistantSettings({
 }) {
   const { heard, error: connectionError } = useHeard()
   useRoomsVersion(heard)
+  const reports = useHarnessDirectory(heard)
+  const pairedSocial = reports?.links.find((link) => link.directUserId === agentId)?.socialUserId
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
   const [slug, setSlug] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -209,17 +213,26 @@ export function AssistantSettings({
                   roomId={chat?.room.roomId}
                   status={
                     heard && chat ? (
-                      <ManagementConnection heard={heard} roomId={chat.room.roomId} />
+                      <ManagementConnection heard={heard} roomId={chat.room.roomId} direct />
                     ) : undefined
                   }
                 />
                 {heard && chat && (
                   <>
-                    <AgentIdentitySettings
-                      owner={heard.userId}
-                      directUserId={selected.userId}
-                      name={selected.displayName}
-                    />
+                    {pairedSocial ? (
+                      <Link
+                        className="settings-button"
+                        href={assistantPermissionsHref(pairedSocial)}
+                      >
+                        Agent settings
+                      </Link>
+                    ) : (
+                      <AgentIdentitySettings
+                        owner={heard.userId}
+                        directUserId={selected.userId}
+                        name={selected.displayName}
+                      />
+                    )}
                     {['join', 'invite'].includes(
                       getProfileRoom(heard.matrix)?.getMember(selected.userId)?.membership ?? '',
                     ) && <PrivateAgentSharing heard={heard} userId={selected.userId} />}

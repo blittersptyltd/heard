@@ -9,6 +9,7 @@ import {
   AgentActivityAvatar,
   useManagementActivity,
 } from '@/components/management-activity'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { Avatar } from '@/components/person'
 import { GroupAvatar } from '@/components/group-avatar'
@@ -59,7 +60,8 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
   const managedChat = partner
     ? conversationAgentRole(heard, selectedId, partner)?.privateChat
     : false
-  const photoUserId = partner ? pairedPhotoSource(heard, partner, managedChat) : undefined
+  const reports = useHarnessDirectory(heard)
+  const photoUserId = partner ? pairedPhotoSource(heard, partner, managedChat, reports) : undefined
   const title = group
     ? room?.name || 'Group'
     : partner && heard

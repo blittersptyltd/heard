@@ -10,7 +10,9 @@ import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useSocialPersonas } from '@/lib/client/use-social-personas'
 import { useRoomsVersion } from '@/lib/client/use-heard'
-import { ManagementConnection } from './management-commands'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
+import { useAgentPresence } from '@/lib/client/use-agent-presence'
+import { ManagementConnection, ManagementConnectionBadge } from './management-commands'
 import { SettingsSection } from './workspace-layout'
 
 export interface ConnectedAgentRow {
@@ -139,6 +141,10 @@ export function YourAgentsList({
   )
 }
 
+function SocialStatus({ heard, userId }: { heard: HeardClient; userId: string }) {
+  return <ManagementConnectionBadge list status={useAgentPresence(heard, userId)} />
+}
+
 export function YourAgents({
   heard,
   connect,
@@ -149,6 +155,7 @@ export function YourAgents({
   onDismiss?: () => void
 }) {
   useRoomsVersion(heard)
+  const reports = useHarnessDirectory(heard)
   const social = useSocialPersonas(heard)
   const [assistants, setAssistants] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -185,7 +192,7 @@ export function YourAgents({
         </p>
       </SettingsSection>
     )
-  const directory = personaSettingsDirectory(heard, social?.ids)
+  const directory = personaSettingsDirectory(heard, social?.ids, reports)
   const privateChats = directory.chats
   const privateIds = new Set(privateChats.map((chat) => chat.userId))
   const rows: ConnectedAgentRow[] = privateChats.map(({ room, userId }) => {
@@ -204,6 +211,8 @@ export function YourAgents({
         href: assistantPermissionsHref(userId),
         label: assistant ? 'Permissions' : 'Settings',
       })
+    if (assistant && group?.social)
+      actions.push({ href: assistantPermissionsHref(group.social.userId), label: 'Settings' })
     const computer =
       assistant?.runtimeLabel ||
       mark?.host ||
@@ -217,7 +226,7 @@ export function YourAgents({
       detail: ['Direct Chat', computer].filter(Boolean).join(' · '),
       searchTerms: typeof metadata?.profile === 'string' ? metadata.profile : '',
       actions,
-      status: <ManagementConnection heard={heard} roomId={room.roomId} />,
+      status: <ManagementConnection heard={heard} roomId={room.roomId} list direct />,
     }
   })
   for (const assistant of assistants.filter((a) => !a.revokedAt && !privateIds.has(a.userId))) {
@@ -244,6 +253,7 @@ export function YourAgents({
       name: persona.name,
       detail: `@${localpart(persona.userId)} · Social Chat`,
       searchTerms: persona.runtime,
+      status: <SocialStatus heard={heard} userId={persona.userId} />,
       actions: [
         { href: `/u/${encodeURIComponent(localpart(persona.userId))}`, label: 'View profile' },
         { href: assistantPermissionsHref(persona.userId), label: 'Settings' },

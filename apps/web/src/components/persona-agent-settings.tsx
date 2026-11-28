@@ -2,9 +2,10 @@
 
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
-import { isPersonaUserId, localpart, setAgentIdentityLink, type HeardClient } from '@heard/core'
+import { isPersonaUserId, localpart, type HeardClient } from '@heard/core'
 import { personaSettingsDirectory, type PersonaSettingsGroup } from '@/lib/client/persona-settings'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { useSocialPersonas } from '@/lib/client/use-social-personas'
 import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
@@ -86,7 +87,6 @@ export function PersonaSettingsOverview({
   connection,
   socialPresence,
   renderProfile,
-  grouping,
   sharing,
   owner,
 }: {
@@ -94,7 +94,6 @@ export function PersonaSettingsOverview({
   socialPresence: ReturnType<typeof useAgentPresence>
   renderProfile: RenderProfile
   connection: (roomId: string) => ReactNode
-  grouping?: ReactNode
   sharing?: ReactNode
   owner: string
 }) {
@@ -128,7 +127,6 @@ export function PersonaSettingsOverview({
       ))}
       {!rooms.length && (
         <SettingsSection title="Direct Chat" description="No private chat linked to this agent.">
-          {grouping}
           {social && <AddDirectChat owner={owner} userId={social.userId} name={social.name} />}
         </SettingsSection>
       )}
@@ -153,18 +151,12 @@ export function PersonaSettingsOverview({
         }
       >
         {social ? (
-          <>
-            <dl className="space-y-2 text-sm">
-              <ConnectionField label="Account" value={social.userId} />
-              {social.runtime && <ConnectionField label="Runtime" value={social.runtime} />}
-            </dl>
-            {rooms.length > 0 && grouping}
-          </>
+          <dl className="space-y-2 text-sm">
+            <ConnectionField label="Account" value={social.userId} />
+            {social.runtime && <ConnectionField label="Runtime" value={social.runtime} />}
+          </dl>
         ) : (
-          <>
-            {grouping}
-            <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
-          </>
+          <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
         )}
       </SettingsSection>
       <SettingsSection title="Liven profile">
@@ -272,96 +264,12 @@ function PairedLivenProfile({
   )
 }
 
-function PersonaGrouping({
-  heard,
-  group,
-  candidates,
-  linked,
-  connectorSocialIds,
-}: {
-  heard: HeardClient
-  group: PersonaSettingsGroup
-  candidates: { userId: string; name: string }[]
-  linked: boolean
-  connectorSocialIds: readonly string[]
-}) {
-  const [choice, setChoice] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const hasDirect = group.rooms.length > 0
-  if (!linked && !candidates.length) return null
-  async function save() {
-    setBusy(true)
-    setMessage('')
-    setError('')
-    try {
-      const directId = hasDirect ? group.id : choice
-      const socialId = hasDirect ? choice : group.id
-      await setAgentIdentityLink(
-        heard.matrix,
-        directId,
-        linked ? null : socialId,
-        connectorSocialIds,
-      )
-      setChoice('')
-      setMessage(linked ? 'Accounts unlinked.' : 'Accounts linked.')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the grouping.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  const Container = linked ? 'div' : 'details'
-  return (
-    <Container className="min-w-0 text-sm">
-      {!linked && (
-        <summary className="min-h-11 cursor-pointer py-3 underline">
-          {hasDirect ? 'Link an existing persona' : 'Link an existing Direct Chat'}
-        </summary>
-      )}
-      <p className="my-3">
-        {linked
-          ? 'Unlinking gives each account its own settings page.'
-          : 'Choose the account you already use for this agent.'}{' '}
-        Each chat keeps its own history and permissions.
-      </p>
-      {!linked && (
-        <label className="block">
-          {hasDirect ? 'Existing social persona' : 'Existing Direct Chat'}
-          <select
-            value={choice}
-            onChange={(event) => setChoice(event.target.value)}
-            className="my-2 block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
-          >
-            <option value="">{hasDirect ? 'Choose a persona' : 'Choose a private account'}</option>
-            {candidates.map((item) => (
-              <option key={item.userId} value={item.userId}>
-                {item.name} · {item.userId}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button
-        type="button"
-        className="settings-button"
-        disabled={busy || (!linked && !candidates.some((item) => item.userId === choice))}
-        onClick={save}
-      >
-        {busy ? 'Saving…' : linked ? 'Unlink accounts' : 'Link accounts'}
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
-    </Container>
-  )
-}
-
 function PersonaAgentSettings({ agentId }: { agentId: string }) {
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
   const social = useSocialPersonas(heard)
-  const directory = heard && personaSettingsDirectory(heard, social?.ids)
+  const reports = useHarnessDirectory(heard)
+  const directory = heard && personaSettingsDirectory(heard, social?.ids, reports)
   const waitingForPair =
     !social &&
     directory?.links.some((link) => link.directUserId === agentId || link.socialUserId === agentId)
@@ -395,15 +303,6 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
             group.rooms.some((room) => room.feed === 'Shared' || room.feed === 'Invited') && (
               <PrivateAgentSharing heard={heard} userId={group.id} />
             )
-          }
-          grouping={
-            <PersonaGrouping
-              heard={heard}
-              group={group}
-              connectorSocialIds={social?.ids ?? []}
-              candidates={directory.groupingCandidates(group)}
-              linked={directory.links.some((link) => link.directUserId === group.id)}
-            />
           }
           owner={heard.userId}
         />

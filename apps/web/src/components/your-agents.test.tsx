@@ -12,6 +12,7 @@ import { publicPersonaSetupPrompt } from './agent-identity-settings'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('./management-commands', () => ({
   ManagementConnection: () => null,
+  ManagementConnectionBadge: () => null,
   AgentSessionSettings: () => null,
 }))
 const owner = '@owner:test',
@@ -115,13 +116,18 @@ describe('linked agent presentation', () => {
     expect(separate.find(social)?.rooms).toEqual([])
     expect(separate.find(direct)?.social).toBeUndefined()
     expect(separate.find('@ai.other:test')).toBeNull()
-    expect(separate.groupingCandidates(separate.find(direct)!).map((item) => item.userId)).toEqual([
-      social,
-    ])
-    expect(separate.groupingCandidates(separate.find(social)!).map((item) => item.userId)).toEqual([
-      direct,
-    ])
-    expect(paired.groupingCandidates(paired.find(social)!)).toEqual([])
+  })
+  it('groups the owner’s two existing chats after independent connector reports arrive', () => {
+    const reports = {
+      reportedIds: [direct, social],
+      links: [{ directUserId: direct, socialUserId: social }],
+    }
+    const directory = personaSettingsDirectory(fixture(false), [], reports)
+    expect(directory.find(direct)?.social?.userId).toBe(social)
+    expect(directory.find(social)?.rooms[0].userId).toBe(direct)
+    expect(
+      personaSettingsDirectory(fixture(true), [], { ...reports, links: [] }).find(direct)?.social,
+    ).toBeUndefined()
   })
   it('drops a stale pairing when the private room loses verification', () => {
     const heard = fixture(true)

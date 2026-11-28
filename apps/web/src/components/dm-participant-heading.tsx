@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { AiPersonaIcon } from './ai-persona-icon'
 import { AgentRoleLabel } from './agent-access-summary'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import type { ReactNode } from 'react'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
@@ -33,8 +34,9 @@ export function DmParticipantHeading({
   connectionStatus?: ReactNode
   roomId?: string | null
 }) {
+  const reports = useHarnessDirectory(heard)
   const role = conversationAgentRole(heard, roomId, userId)
-  const photoUserId = pairedPhotoSource(heard, userId, role?.privateChat)
+  const photoUserId = pairedPhotoSource(heard, userId, role?.privateChat, reports)
   const identity = (
     <>
       <Avatar

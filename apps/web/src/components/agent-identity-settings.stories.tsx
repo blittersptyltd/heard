@@ -53,13 +53,14 @@ function IdentitiesFixture({ connect = false }: { connect?: boolean }) {
               { href: '/messages/%21direct%3Aheard.test', label: 'Direct Chat' },
               { href: `/settings/agents/${encodeURIComponent(direct)}`, label: 'Settings' },
             ],
-            status: <ManagementConnectionBadge status="online" />,
+            status: <ManagementConnectionBadge status="online" list direct />,
           },
           {
             id: social,
             name: 'Nova Cane',
             userId: social,
             detail: '@ai.nova · Social Chat',
+            status: <ManagementConnectionBadge status="online" list />,
             actions: [
               { href: '/u/ai.nova', label: 'View profile' },
               { href: `/settings/agents/${encodeURIComponent(social)}`, label: 'Settings' },

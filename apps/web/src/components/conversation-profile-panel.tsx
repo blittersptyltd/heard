@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { contactDisplayName, isPersonaUserId, type HeardClient } from '@heard/core'
 import { ConversationAgentAccess } from './agent-access-summary'
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { AgentSessionSettings } from './management-commands'
@@ -156,7 +157,8 @@ export function ConversationProfilePanel({
   onBack?: () => void
 }) {
   const role = conversationAgentRole(heard, roomId, userId)
-  const displayId = pairedPhotoSource(heard, userId, role?.privateChat) ?? userId
+  const reports = useHarnessDirectory(heard)
+  const displayId = pairedPhotoSource(heard, userId, role?.privateChat, reports) ?? userId
   const useSocialProfile = role?.role === 'social' || displayId !== userId
   const settingsHref = useProfileAgentSettingsHref(heard, userId)
   const [profileResult, setProfile] = useState<{

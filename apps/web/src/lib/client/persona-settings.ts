@@ -1,5 +1,5 @@
+import { resolvedIdentityLinks, type HarnessDirectory } from './use-harness-directory'
 import {
-  agentIdentityLinks,
   agentMarkOf,
   getProfileRoom,
   isPersonaUserId,
@@ -13,13 +13,19 @@ import {
 export function personaSettingsDirectory(
   heard: HeardClient,
   connectorSocialIds: readonly string[] = [],
+  reports?: HarnessDirectory,
 ) {
   const chats = privateAgentChats(heard.matrix)
-  const socials = managedSocialIdentities(heard.matrix, connectorSocialIds)
-  const links = agentIdentityLinks(heard.matrix)
+  const socials = managedSocialIdentities(heard.matrix, [
+    ...connectorSocialIds,
+    ...(reports?.links.map((link) => link.socialUserId) ?? []),
+  ])
+  const links = resolvedIdentityLinks(heard, reports)
   const privateFeed = getProfileRoom(heard.matrix)
   const direct = chats
-    .filter(({ userId }) => isPersonaUserId(userId))
+    .filter(
+      ({ userId }) => isPersonaUserId(userId) || links.some((link) => link.directUserId === userId),
+    )
     .map(({ userId, room }) => {
       const mark = agentMarkOf(room, userId)
       const meta = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
@@ -57,18 +63,7 @@ export function personaSettingsDirectory(
       social,
     }
   }
-  function groupingCandidates(group: PersonaSettingsGroup) {
-    const hasDirect = group.rooms.length > 0
-    const candidates = hasDirect ? socials : direct
-    const reserved = new Set(links.flatMap((link) => [link.directUserId, link.socialUserId]))
-    if (reserved.has(group.id)) return []
-    return [
-      ...new Map(
-        candidates.filter((item) => !reserved.has(item.userId)).map((item) => [item.userId, item]),
-      ).values(),
-    ]
-  }
-  return { chats, socials, links, find, groupingCandidates }
+  return { chats, socials, links, find }
 }
 
 export interface PersonaSettingsGroup {

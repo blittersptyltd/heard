@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.35 (28 Nov 2026)
+
+- Hermes native connectors and Grok Bot connectors report their harness identity so Heard can show both chats in the same agent settings.
+
 ## 0.3.34 (27 Nov 2026)
 
 - Deliver current Hermes Desktop messages in bounded, self-contained encrypted snapshots independently of historical catch-up. Complete Heard jobs once their recent transcript is saved; keep the same account, Bot Chat and private room.

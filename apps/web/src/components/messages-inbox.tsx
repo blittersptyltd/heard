@@ -1,5 +1,6 @@
 'use client'
 
+import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { ConversationsSkeleton } from '@/components/feed-loading'
 
@@ -58,7 +59,10 @@ function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
  * from memory: no network. Conversations with people you have blocked leave the list, as their
  * invites already do.
  */
-export function dmConversationItems(heard: HeardClient): ConversationItem[] {
+export function dmConversationItems(
+  heard: HeardClient,
+  reports?: ReturnType<typeof useHarnessDirectory>,
+): ConversationItem[] {
   return sortConversations([
     ...groupChats(heard.matrix).map((room) => groupChatItem(heard, room)),
     ...heard.dms().flatMap((room) => {
@@ -67,7 +71,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       const member = room.getMember(partner)
       const last = roomMessages(room).at(-1)
       const agent = partner ? conversationAgentRole(heard, room.roomId, partner) : undefined
-      const photoUserId = pairedPhotoSource(heard, partner, agent?.privateChat)
+      const photoUserId = pairedPhotoSource(heard, partner, agent?.privateChat, reports)
       const item: ConversationItem = {
         id: room.roomId,
         unreadCount: unreadDmRoomCount(heard.matrix, room),
@@ -102,6 +106,7 @@ export function MessagesInbox({
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState('')
+  const reports = useHarnessDirectory(heard)
   const invites = conversationInvites(heard, true)
   const chatInvites = groupChatInvites(heard)
   async function accept(roomId: string, group = false) {
@@ -202,7 +207,7 @@ export function MessagesInbox({
           </h2>
           <ConversationList
             heard={heard}
-            items={dmConversationItems(heard)}
+            items={dmConversationItems(heard, reports)}
             selectedId={selectedId}
           />
         </section>

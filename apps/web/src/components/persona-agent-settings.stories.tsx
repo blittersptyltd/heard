@@ -49,9 +49,7 @@ const meta = {
 } satisfies Meta<typeof PersonaSettingsOverview>
 export default meta
 type Story = StoryObj<typeof meta>
-export const Linked: Story = {
-  args: { grouping: <button className="settings-button">Unlink accounts</button> },
-}
+export const Linked: Story = {}
 export const PrivateOnly: Story = {
   args: { group: { id: direct, name, rooms: [room], social: undefined } },
 }

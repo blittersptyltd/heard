@@ -44,11 +44,15 @@ const connectionBadges = {
 export function ManagementConnectionBadge({
   status,
   direct = false,
+  list = false,
 }: {
   status: keyof typeof connectionBadges
   direct?: boolean
+  list?: boolean
 }) {
   const { label, dot } = connectionBadges[status]
+  const showChatColor = status === 'online' || (list && status === 'unknown')
+  const color = showChatColor ? (direct ? 'bg-white shadow-sm' : 'bg-emerald-500') : dot
   return (
     <span
       role="status"
@@ -56,10 +60,7 @@ export function ManagementConnectionBadge({
       data-testid="agent-connection"
       className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground"
     >
-      <span
-        aria-hidden="true"
-        className={`size-2 shrink-0 rounded-full ${direct && status === 'online' ? 'bg-white shadow-sm' : dot}`}
-      />
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${color}`} />
       {label}
     </span>
   )
@@ -69,10 +70,12 @@ export function ManagementConnection({
   heard,
   roomId,
   direct = false,
+  list = false,
 }: {
   heard: HeardClient
   roomId: string
   direct?: boolean
+  list?: boolean
 }) {
   const { room, channel, now } = useManagementRoom(heard, roomId)
   const sync = heard.matrix.getSyncState()
@@ -80,6 +83,7 @@ export function ManagementConnection({
   return (
     <ManagementConnectionBadge
       direct={direct}
+      list={list}
       status={
         !synced || !room
           ? 'unknown'

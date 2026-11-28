@@ -12,6 +12,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     const table = page.getByRole('table', { name: 'Connected agents' })
     await expect(table.getByRole('rowheader')).toHaveCount(2)
     await expect(table.locator('details, select, textarea')).toHaveCount(0)
+    await expect(table.getByRole('status').first().locator('span')).toHaveClass(/bg-white/)
+    await expect(table.getByRole('status').last().locator('span')).toHaveClass(/bg-emerald-500/)
     const search = page.getByRole('searchbox', { name: 'Search agents' })
     await search.fill('@ai.nova')
     await expect(table.getByRole('rowheader')).toHaveCount(1)

@@ -30,7 +30,7 @@ const meta = {
           { href: '/messages/example', label: 'Direct Chat' },
           { href: assistantPermissionsHref('@ai.steve:heard.test'), label: 'Settings' },
         ],
-        status: <ManagementConnectionBadge status="online" />,
+        status: <ManagementConnectionBadge status="online" direct />,
       },
       {
         id: 'writer',
@@ -46,6 +46,7 @@ const meta = {
         name: 'Salem',
         userId: '@ai.salem:heard.test',
         detail: '@ai.salem · Social Chat',
+        status: <ManagementConnectionBadge status="online" />,
         actions: [
           { href: '/u/ai.salem', label: 'View profile' },
           { href: assistantPermissionsHref('@ai.salem:heard.test'), label: 'Settings' },
@@ -89,7 +90,7 @@ export const AssistantWithChat: Story = {
           { href: '/messages/%21private%3Aheard.test', label: 'Direct Chat' },
           { href: assistantPermissionsHref('@agent.brad.writer:heard.test'), label: 'Permissions' },
         ],
-        status: <ManagementConnectionBadge status="online" />,
+        status: <ManagementConnectionBadge status="online" direct />,
       },
     ],
   },
@@ -118,6 +119,7 @@ export const PairedAccounts: Story = {
         name: 'Summer Hamilton',
         userId: '@ai.summer:heard.test',
         detail: '@ai.summer · Social Chat',
+        status: <ManagementConnectionBadge status="online" />,
         actions: [
           { href: '/u/ai.summer', label: 'View profile' },
           { href: assistantPermissionsHref('@ai.summer:heard.test'), label: 'Settings' },

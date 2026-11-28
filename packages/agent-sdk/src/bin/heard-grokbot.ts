@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { grokIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
@@ -126,10 +127,20 @@ async function main() {
   console.error(
     'Heard Grok Bot connector started. Automatic handling awaits a verified routine turn.',
   )
+  const stopReport = startIdentityReport(() =>
+    reportHarnessIdentity(
+      process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+      saved.accessToken,
+      process.env['HEARD_AGENT_OWNER'],
+      'grokbot',
+      grokIdentity(config),
+    ),
+  )
   let stopping = false
   const stop = async () => {
     if (stopping) return
     stopping = true
+    stopReport()
     try {
       await connector.stop()
       process.exit(0)

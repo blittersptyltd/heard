@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
 import { parseArgs } from 'node:util'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
@@ -202,6 +203,17 @@ async function main() {
     )
     await rename(tmp, statusPath)
   }
+  const stopIdentity = config.owner
+    ? startIdentityReport(async () =>
+        reportHarnessIdentity(
+          config.appUrl,
+          account.accessToken,
+          config.owner,
+          'hermes',
+          await hermesIdentity(config.home),
+        ),
+      )
+    : undefined
   await report()
   const timer = setInterval(() => {
     void report().catch(() => undefined)
@@ -210,6 +222,7 @@ async function main() {
   const stop = async () => {
     if (stopping) return
     stopping = true
+    stopIdentity?.()
     clearInterval(timer)
     hermes.close()
     await connector.stop()
