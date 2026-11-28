@@ -11,7 +11,8 @@ import { SettingsIcon } from './settings-icon'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
-import { localpart, privateProfileRoomId } from '@/lib/client/profile'
+import { localpart } from '@/lib/client/profile'
+import { privateProfileRoomId } from '@/lib/client/private-profile-room'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 
 /**
