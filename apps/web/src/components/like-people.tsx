@@ -171,6 +171,7 @@ export function LikePeople({
                     >
                       <Avatar
                         heard={heard}
+                        userId={userId}
                         mxc={typeof avatar === 'string' ? avatar : null}
                         name={name}
                         size={32}

@@ -273,6 +273,7 @@ export function RoomChat({
   partnerId,
   partnerName,
   groupChat = false,
+  chatKind,
   onOpenProfile,
 }: {
   heard: HeardClient
@@ -280,6 +281,7 @@ export function RoomChat({
   partnerId?: string
   partnerName?: string
   /** A Messages group chat: always name senders and send read receipts for unread counts. */
+  chatKind?: 'social' | 'direct'
   groupChat?: boolean
   /** Opens a sender's column profile (group chats: tapping their portrait or name). */
   onOpenProfile?: (userId: string) => void
@@ -649,7 +651,7 @@ export function RoomChat({
             : 'Hermes history sync is delayed. Your messages are retained.'}
         </p>
       ) : null}
-      <ol ref={timeline} data-testid="messages" className="chat-messages">
+      <ol ref={timeline} data-chat-kind={chatKind} data-testid="messages" className="chat-messages">
         {hasMirror ? (
           <li className="text-center">
             <button

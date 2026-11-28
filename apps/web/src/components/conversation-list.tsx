@@ -16,6 +16,7 @@ export interface ConversationItem {
   unreadCount?: number
   /** The other person, for their profile picture. */
   userId?: string
+  photoUserId?: string
   avatarMxc?: string | null
   /** The other person is an AI persona or agent. */
   isAgent?: boolean
@@ -91,10 +92,13 @@ export function ConversationList({
         <li key={item.id}>
           <Link
             href={item.href}
+            data-chat-kind={
+              item.directChat ? 'direct' : item.agentRole === 'social' ? 'social' : undefined
+            }
             aria-current={item.id === selectedId ? 'page' : undefined}
             className="conversation-row flex min-h-20 items-center gap-3 rounded-xl px-3 py-3 hover:bg-gray-500/10 focus-visible:outline-2"
           >
-            <span aria-hidden="true" className="shrink-0">
+            <span className="shrink-0">
               {item.group ? (
                 <GroupAvatar
                   heard={heard}
@@ -109,6 +113,8 @@ export function ConversationList({
                   mxc={item.avatarMxc ?? null}
                   name={item.name}
                   userId={item.userId}
+                  managedChat={item.directChat}
+                  photoUserId={item.photoUserId ?? item.userId}
                   size={40}
                 />
               )}

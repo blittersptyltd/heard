@@ -9,6 +9,7 @@ import {
   AgentActivityAvatar,
   useManagementActivity,
 } from '@/components/management-activity'
+import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { Avatar } from '@/components/person'
 import { GroupAvatar } from '@/components/group-avatar'
 import { AppHeader } from '@/components/app-header'
@@ -55,6 +56,10 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
   const group = room ? isGroupChat(room) : false
   const partner = room && heard && !group ? heard.dmPartner(room) : null
   const member = partner ? room?.getMember(partner) : null
+  const managedChat = partner
+    ? conversationAgentRole(heard, selectedId, partner)?.privateChat
+    : false
+  const photoUserId = partner ? pairedPhotoSource(heard, partner, managedChat) : undefined
   const title = group
     ? room?.name || 'Group'
     : partner && heard
@@ -123,6 +128,8 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
                       <Avatar
                         heard={heard}
                         mxc={member?.getMxcAvatarUrl() ?? null}
+                        photoUserId={photoUserId ?? partner ?? undefined}
+                        managedChat={managedChat}
                         name={title}
                         userId={partner ?? undefined}
                         size={40}

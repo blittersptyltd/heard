@@ -32,6 +32,7 @@ export function ProfileAbout({
   profileHref,
   fallbackBio,
   compactBio = false,
+  managedChat = false,
 }: {
   heard: HeardClient
   roomId: string | null
@@ -46,6 +47,7 @@ export function ProfileAbout({
    */
   profileHref?: string
   fallbackBio?: string
+  managedChat?: boolean
   compactBio?: boolean
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
@@ -107,7 +109,15 @@ export function ProfileAbout({
       avatar={
         // Avatars are always a still photo. Inside the profile link it is a plain picture so
         // there is no button within the link; elsewhere it can be enlarged.
-        <Avatar heard={heard} mxc={avatarUrl} name={name} size={72} enlarge={!profileHref} />
+        <Avatar
+          heard={heard}
+          mxc={avatarUrl}
+          name={name}
+          size={72}
+          userId={userId}
+          managedChat={managedChat}
+          enlarge={!profileHref}
+        />
       }
     >
       {details.intro && (

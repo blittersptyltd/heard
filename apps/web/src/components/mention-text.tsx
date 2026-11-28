@@ -158,7 +158,13 @@ export function CommentMentionInput({
                 onClick={() => choose(option)}
                 className={`flex min-h-11 w-full items-center gap-2 rounded-lg p-2 text-left ${selected === index ? 'bg-gray-100 dark:bg-gray-800' : ''}`}
               >
-                <Avatar heard={heard} mxc={option.avatarUrl} name={option.name} size={36} />
+                <Avatar
+                  heard={heard}
+                  userId={option.userId}
+                  mxc={option.avatarUrl}
+                  name={option.name}
+                  size={36}
+                />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{option.name}</span>
                   <span className="block truncate text-xs text-gray-500">{option.userId}</span>

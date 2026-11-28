@@ -24,6 +24,7 @@ describe('ConversationList', () => {
           {
             id: '!b',
             name: 'Charles Farley',
+            userId: '@charles:heard.test',
             preview: 'Say hello',
             href: '/messages/b',
             unreadCount: 2,
@@ -32,8 +33,10 @@ describe('ConversationList', () => {
       }),
     )
     expect(html.match(/width:40px;height:40px/g)).toHaveLength(2)
-    // Until the picture loads (or when there is none) the initial shows, inside a decorative wrapper.
-    expect(html).toMatch(/aria-hidden="true"[^>]*><span style="width:40px;height:40px"[^>]*>T</)
+    // The agent exposes unknown presence; the human only has an avatar.
+    expect(html).toMatch(/>T<\/span>/)
+    expect(html.match(/agent-avatar-light/g)).toHaveLength(1)
+    expect(html).toContain('aria-label="Presence unavailable"')
     expect(html).toMatch(/>C<\/span>/)
     expect(html).toContain('Tilly Hargreaves')
     expect(html).toContain('2 unread messages')

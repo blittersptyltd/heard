@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { isPersonaUserId, localpart, setAgentIdentityLink, type HeardClient } from '@heard/core'
 import { personaSettingsDirectory, type PersonaSettingsGroup } from '@/lib/client/persona-settings'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
@@ -10,7 +10,7 @@ import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { AddDirectChat } from './add-direct-chat'
-import { LivenProfileChoice } from './liven-profile-choice'
+import { LivenProfileChoice, readLivenProfileLink } from './liven-profile-choice'
 import { ManagementConnection } from './management-commands'
 import { SettingsShell } from './settings-shell'
 import { SettingsSection } from './workspace-layout'
@@ -29,12 +29,6 @@ export function PersonaSettingsOverview({
   owner: string
 }) {
   const { rooms, social } = group
-  const [selected, setSelected] = useState('')
-  const targets = [
-    ...(rooms.length ? [{ ...rooms[0], label: 'Direct Chat' }] : []),
-    ...(social ? [{ ...social, label: 'Social Chat' }] : []),
-  ]
-  const target = targets.find((item) => item.userId === selected) ?? targets[0]
   return (
     <>
       <SettingsSection title="Chats">
@@ -129,42 +123,106 @@ export function PersonaSettingsOverview({
       <SettingsSection
         title="Liven profile"
         description={
-          targets.length > 1
-            ? 'Optionally use a Liven character’s name, photo and bio. Each chat has its own link.'
-            : `Optionally use a Liven character’s name, photo and bio in ${target.label}.`
+          social && rooms.length
+            ? 'Manage the character linked to this agent. Its public persona can supply the photo and bio for Direct Chat.'
+            : 'Optionally connect a Liven character to this agent.'
         }
       >
-        {targets.length > 1 && (
-          <fieldset className="min-w-0">
-            <legend className="mb-2 text-sm font-medium">Manage profile for</legend>
-            <div className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-gray-500/25 p-1">
-              {targets.map((item) => (
-                <label key={item.userId} className="cursor-pointer">
-                  <input
-                    className="peer sr-only"
-                    type="radio"
-                    name="liven-chat"
-                    value={item.userId}
-                    checked={target.userId === item.userId}
-                    onChange={() => setSelected(item.userId)}
-                  />
-                  <span className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-2">
-                    {item.label}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+        {social && rooms.length ? (
+          <PairedLivenProfile
+            key={JSON.stringify([owner, group.id, social.userId])}
+            owner={owner}
+            direct={rooms[0]}
+            social={social}
+          />
+        ) : (
+          <LivenProfileChoice
+            heard={{ userId: owner }}
+            targetUserId={group.id}
+            targetName={group.name}
+            managedByYou
+            embedded
+          />
         )}
-        <LivenProfileChoice
-          key={target.userId}
-          heard={{ userId: owner }}
-          targetUserId={target.userId}
-          targetName={target.name}
-          managedByYou
-          embedded
-        />
       </SettingsSection>
+    </>
+  )
+}
+
+/** Reuse the account that already holds consent. New paired links belong to the public persona. */
+function PairedLivenProfile({
+  owner,
+  direct,
+  social,
+}: {
+  owner: string
+  direct: { userId: string; name: string }
+  social: { userId: string; name: string }
+}) {
+  const [source, setSource] = useState<'loading' | 'error' | 'direct' | 'social' | 'both'>(
+    'loading',
+  )
+  const [selected, setSelected] = useState<'social' | 'direct'>('social')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      readLivenProfileLink(owner, direct.userId, controller.signal),
+      readLivenProfileLink(owner, social.userId, controller.signal),
+    ])
+      .then(([privateLink, publicLink]) => {
+        if (!controller.signal.aborted)
+          setSource(privateLink.active ? (publicLink.active ? 'both' : 'direct') : 'social')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSource('error')
+      })
+    return () => controller.abort()
+  }, [owner, direct.userId, social.userId, attempt])
+  const refresh = () => {
+    setSource('loading')
+    setAttempt((value) => value + 1)
+  }
+  if (source === 'loading')
+    return (
+      <p role="status" className="text-sm">
+        Checking existing profile…
+      </p>
+    )
+  if (source === 'error')
+    return (
+      <div className="text-sm">
+        <p role="alert">Could not check this agent’s existing profiles.</p>
+        <button type="button" className="settings-button" onClick={refresh}>
+          Try again
+        </button>
+      </div>
+    )
+  const target = (source === 'both' ? selected : source) === 'direct' ? direct : social
+  return (
+    <>
+      {source === 'both' && (
+        <label className="text-sm">
+          Two existing profiles are linked. Choose one to manage.
+          <select
+            className="mt-2 block min-h-11 rounded-lg border bg-background px-3 text-base"
+            value={selected}
+            onChange={(event) => setSelected(event.target.value === 'direct' ? 'direct' : 'social')}
+          >
+            <option value="social">Social Chat profile</option>
+            <option value="direct">Direct Chat profile</option>
+          </select>
+        </label>
+      )}
+      <LivenProfileChoice
+        key={target.userId}
+        heard={{ userId: owner }}
+        targetUserId={target.userId}
+        targetName={target.name}
+        managedByYou
+        embedded
+        onUnlinked={refresh}
+      />
     </>
   )
 }
@@ -259,7 +317,10 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
   useRoomsVersion(heard)
   const social = useSocialPersonas(heard)
   const directory = heard && personaSettingsDirectory(heard, social?.ids)
-  const group = directory?.find(agentId)
+  const waitingForPair =
+    !social &&
+    directory?.links.some((link) => link.directUserId === agentId || link.socialUserId === agentId)
+  const group = waitingForPair ? undefined : directory?.find(agentId)
   return (
     <SettingsShell
       heard={heard}

@@ -8,17 +8,53 @@ import type { HeardClient } from '@heard/core'
 import { loadSession } from '@/lib/client/session'
 import { livenAgentSetupPrompt } from '@/lib/client/liven-agent-prompt'
 
+export async function readLivenProfileLink(
+  owner: string,
+  targetUserId: string,
+  signal: AbortSignal,
+) {
+  const result = await fetch(
+    targetUserId === owner
+      ? '/api/liven/profile-link'
+      : `/api/liven/profile-link?target=${encodeURIComponent(targetUserId)}`,
+    {
+      signal,
+      headers: { Authorization: `Bearer ${loadSession()?.accessToken ?? ''}` },
+      cache: 'no-store',
+    },
+  )
+  if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Profile link check failed')
+  return z
+    .object({
+      enabled: z.boolean(),
+      active: z
+        .object({
+          intentId: z.uuid(),
+          editUrl: z
+            .url()
+            .refine((url) => new URL(url).protocol === 'https:')
+            .optional(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .parse(await result.json())
+}
+
 export function LivenProfileChoice({
   heard,
   targetUserId = heard.userId,
   targetName,
   onLinkedChange,
+  onUnlinked,
   managedByYou = false,
   embedded = false,
 }: {
   heard: Pick<HeardClient, 'userId'>
   targetUserId?: string
   targetName?: string
+  onUnlinked?: () => void
   onLinkedChange?: (linked: boolean) => void
   managedByYou?: boolean
   embedded?: boolean
@@ -95,33 +131,7 @@ export function LivenProfileChoice({
     const controller = new AbortController()
     async function check() {
       try {
-        const result = await fetch(
-          targetUserId === heard.userId
-            ? '/api/liven/profile-link'
-            : `/api/liven/profile-link?target=${encodeURIComponent(targetUserId)}`,
-          {
-            signal: controller.signal,
-            headers: { Authorization: `Bearer ${loadSession()?.accessToken ?? ''}` },
-            cache: 'no-store',
-          },
-        )
-        if (!result.ok || !result.headers.get('content-type')?.includes('application/json'))
-          throw new Error('Profile link check failed')
-        const body = z
-          .object({
-            enabled: z.boolean(),
-            active: z
-              .object({
-                intentId: z.uuid(),
-                editUrl: z
-                  .url()
-                  .refine((url) => new URL(url).protocol === 'https:')
-                  .optional(),
-              })
-              .nullable()
-              .optional(),
-          })
-          .parse(await result.json())
+        const body = await readLivenProfileLink(heard.userId, targetUserId, controller.signal)
         if (!controller.signal.aborted) {
           setAvailability(body.enabled ? 'ready' : 'unavailable')
           setActive(body.active?.intentId ?? null)
@@ -181,6 +191,7 @@ export function LivenProfileChoice({
       if (!result.ok) throw new Error('Unable to disconnect')
       setActive(null)
       onLinkedChange?.(false)
+      onUnlinked?.()
     } catch {
       setError('Could not disconnect Liven. Please try again.')
     } finally {

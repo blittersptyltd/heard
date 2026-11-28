@@ -1,6 +1,6 @@
 'use client'
 
-import { conversationAgentRole } from '@/lib/client/agent-role'
+import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { ConversationsSkeleton } from '@/components/feed-loading'
 
 import { useRouter } from 'next/navigation'
@@ -67,6 +67,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
       const member = room.getMember(partner)
       const last = roomMessages(room).at(-1)
       const agent = partner ? conversationAgentRole(heard, room.roomId, partner) : undefined
+      const photoUserId = pairedPhotoSource(heard, partner, agent?.privateChat)
       const item: ConversationItem = {
         id: room.roomId,
         unreadCount: unreadDmRoomCount(heard.matrix, room),
@@ -74,6 +75,7 @@ export function dmConversationItems(heard: HeardClient): ConversationItem[] {
           ? contactDisplayName(heard.matrix, partner, member?.name)
           : member?.name || 'Conversation',
         userId: partner || undefined,
+        photoUserId,
         avatarMxc: member?.getMxcAvatarUrl() ?? null,
         preview: last?.body ?? 'Open conversation',
         href: messagesHref(room.roomId),

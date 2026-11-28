@@ -1,4 +1,11 @@
-import { EventType, type MatrixClient, type Room, type RoomMember } from 'matrix-js-sdk'
+import {
+  ClientEvent,
+  EventType,
+  UserEvent,
+  type MatrixClient,
+  type Room,
+  type RoomMember,
+} from 'matrix-js-sdk'
 import { HEARD_GROUP_EVENT_TYPE } from './constants.js'
 import { heardGroupState } from './heard-rooms.js'
 import { localpart } from './connections.js'
@@ -16,6 +23,44 @@ export interface AgentMark {
 
 export function isPersonaUserId(userId: string): boolean {
   return localpart(userId).startsWith('ai.')
+}
+
+/** Matrix defaults a new User to offline even before receiving any presence event. */
+export function reportedAgentPresence(client: MatrixClient, userId: string) {
+  const sync = client.getSyncState?.()
+  if (sync !== 'SYNCING' && sync !== 'PREPARED') return 'unknown'
+  const presence = client.getUser(userId)?.events.presence?.getContent().presence
+  if (presence === 'online') return 'online'
+  if (presence === 'offline') return 'offline'
+  return 'unknown'
+}
+
+const presenceStores = new WeakMap<
+  MatrixClient,
+  { listeners: Set<() => void>; dispose: () => void }
+>()
+
+export function watchAgentPresence(client: MatrixClient, refresh: () => void) {
+  let store = presenceStores.get(client)
+  if (!store) {
+    const listeners = new Set<() => void>()
+    const notify = () => listeners.forEach((listener) => listener())
+    client.on(UserEvent.LastPresenceTs, notify)
+    client.on(ClientEvent.Sync, notify)
+    store = {
+      listeners,
+      dispose: () => {
+        client.off(UserEvent.LastPresenceTs, notify)
+        client.off(ClientEvent.Sync, notify)
+        presenceStores.delete(client)
+      },
+    }
+    presenceStores.set(client, store)
+  }
+  store.listeners.add(refresh)
+  return () => {
+    if (store.listeners.delete(refresh) && store.listeners.size === 0) store.dispose()
+  }
 }
 
 /** Agent accounts are named agent.<owner>.<slug>; the member event may carry owner and runtime. */

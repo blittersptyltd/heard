@@ -70,7 +70,13 @@ export function ProfileHoverLink({
       </Link>
       <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-2 hidden w-64 rounded-xl border border-gray-200 bg-white p-3 text-left text-gray-950 shadow-xl group-hover/profile-link:block group-focus-within/profile-link:block dark:border-gray-700 dark:bg-gray-900 dark:text-white">
         <span className="flex items-center gap-3">
-          <Avatar heard={heard} mxc={profile.avatarUrl} name={profile.name} size={40} />
+          <Avatar
+            heard={heard}
+            userId={userId}
+            mxc={profile.avatarUrl}
+            name={profile.name}
+            size={40}
+          />
           <span className="min-w-0">
             <span className="block truncate font-medium">{profile.name}</span>
             <span className="block truncate text-xs text-gray-500 dark:text-gray-400">

@@ -313,7 +313,13 @@ export function PostComposer({
                   })
                 }}
               >
-                <Avatar heard={heard} mxc={option.avatarUrl} name={option.name} size={36} />
+                <Avatar
+                  heard={heard}
+                  userId={option.userId}
+                  mxc={option.avatarUrl}
+                  name={option.name}
+                  size={36}
+                />
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{option.name}</span>
                   <span className="block truncate text-xs text-gray-500">{option.userId}</span>

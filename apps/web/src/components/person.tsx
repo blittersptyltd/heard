@@ -1,15 +1,57 @@
 'use client'
 
 import Link from 'next/link'
-import { isPersonaUserId, type HeardClient } from '@heard/core'
+import {
+  isAgentUserId,
+  isPersonaUserId,
+  reportedAgentPresence,
+  watchAgentPresence,
+  type HeardClient,
+} from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { PhotoViewerDialog } from '@/components/post-images'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
 import { AiAvatarIndicator } from './ai-persona-icon'
 import { AiTag } from '@/components/ai-tag'
+
+function AgentLight({
+  heard,
+  userId,
+  direct,
+}: {
+  heard: HeardClient | null
+  userId: string
+  direct: boolean
+}) {
+  const subscribe = useCallback(
+    (refresh: () => void) =>
+      heard && !direct ? watchAgentPresence(heard.matrix, refresh) : () => {},
+    [heard, direct],
+  )
+  const status = useSyncExternalStore(
+    subscribe,
+    () => (direct ? 'direct' : heard ? reportedAgentPresence(heard.matrix, userId) : 'unknown'),
+    () => (direct ? 'direct' : 'unknown'),
+  )
+  const label = {
+    direct: 'Direct management chat',
+    online: 'Online',
+    offline: 'Offline',
+    unknown: 'Presence unavailable',
+  }[status]
+  return (
+    <span
+      className="agent-avatar-light"
+      data-state={status}
+      role="img"
+      aria-label={label}
+      title={label}
+    />
+  )
+}
 
 export function Avatar({
   heard,
@@ -21,6 +63,8 @@ export function Avatar({
   userId,
   robotFallback = false,
   aiIndicator = false,
+  managedChat = false,
+  photoUserId = userId,
 }: {
   heard: HeardClient | null
   mxc: string | null
@@ -30,6 +74,8 @@ export function Avatar({
    * picture comes from their Matrix profile, looked up once per user and shared.
    */
   userId?: string
+  managedChat?: boolean
+  photoUserId?: string
   robotFallback?: boolean
   /** Show the AI identity badge over the photo instead of beside the name. */
   aiIndicator?: boolean
@@ -38,26 +84,29 @@ export function Avatar({
   /** A public media URL that does not need an authenticated Matrix request. */
   src?: string
 }) {
-  const [profileMxc, setProfileMxc] = useState<string | null>(null)
+  const [profileMxc, setProfileMxc] = useState<{ id: string; mxc?: string } | null>(null)
   useEffect(() => {
-    if (mxc || suppliedSrc || !userId || !heard) return
+    if ((mxc && photoUserId === userId) || suppliedSrc || !photoUserId || !heard) return
     let active = true
-    cachedProfileInfo(heard, userId)
+    cachedProfileInfo(heard, photoUserId)
       .then((info) => {
-        if (active) setProfileMxc(info.avatar_url ?? null)
+        if (active) setProfileMxc({ id: photoUserId, mxc: info.avatar_url })
       })
       .catch(() => undefined)
     return () => {
       active = false
     }
-  }, [heard, mxc, suppliedSrc, userId])
-  const effectiveMxc = mxc ?? (userId ? profileMxc : null)
+  }, [heard, mxc, suppliedSrc, photoUserId, userId])
+  const fetchedPhoto = profileMxc?.id === photoUserId ? profileMxc?.mxc : undefined
+  const effectiveMxc =
+    photoUserId !== userId ? (fetchedPhoto ?? mxc) : (mxc ?? fetchedPhoto ?? null)
   const mediaUrl = useMediaUrl(heard, effectiveMxc, size * 2, true)
   const url = suppliedSrc ?? mediaUrl
   const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'
   const picture = (
     <span
+      aria-hidden={robotFallback ? undefined : true}
       style={{ width: size, height: size }}
       className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
     >
@@ -87,11 +136,20 @@ export function Avatar({
       )}
     </span>
   )
-  const avatar =
+  const marked =
     aiIndicator && userId && isPersonaUserId(userId) ? (
       <AiAvatarIndicator small={size < 48}>{picture}</AiAvatarIndicator>
     ) : (
       picture
+    )
+  const avatar =
+    userId && isAgentUserId(userId) ? (
+      <span className="relative inline-flex shrink-0">
+        {marked}
+        <AgentLight heard={heard} userId={userId} direct={managedChat} />
+      </span>
+    ) : (
+      marked
     )
   if (!enlarge || (!effectiveMxc && !suppliedSrc)) return avatar
   return (

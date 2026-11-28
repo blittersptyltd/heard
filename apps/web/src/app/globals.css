@@ -1819,6 +1819,45 @@ dialog[data-pointer-focus] :focus {
   margin-inline: -0.5rem;
   padding-inline: 1.25rem;
 }
+.agent-avatar-light {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: 0 0 0 1px #808080;
+}
+.agent-avatar-light[data-state='direct'] {
+  background: white;
+}
+.agent-avatar-light[data-state='online'] {
+  background: #10b981;
+}
+.agent-avatar-light[data-state='offline'] {
+  background: #ef4444;
+}
+.agent-avatar-light[data-state='unknown'] {
+  background: #858b94;
+}
+.conversation-row[data-chat-kind='social'][aria-current='page'],
+.chat-messages[data-chat-kind='social'] [data-sender='them'] .chat-message {
+  background: #efeafa;
+}
+.conversation-row[data-chat-kind='direct'][aria-current='page'],
+.chat-messages[data-chat-kind='direct'] [data-sender='them'] .chat-message {
+  background: #e3eff9;
+}
+.dark .conversation-row[data-chat-kind='social'][aria-current='page'],
+.dark .chat-messages[data-chat-kind='social'] [data-sender='them'] .chat-message {
+  background: #302842;
+}
+.dark .conversation-row[data-chat-kind='direct'][aria-current='page'],
+.dark .chat-messages[data-chat-kind='direct'] [data-sender='them'] .chat-message {
+  background: #20374b;
+}
 .messenger-thread {
   display: flex;
   flex: 1;

@@ -29,6 +29,10 @@ const heard = {
   userId: owner,
   matrix: {
     getUserId: () => owner,
+    getSyncState: () => 'SYNCING',
+    getUser: () => ({ events: { presence: { getContent: () => ({ presence: 'online' }) } } }),
+    on: () => {},
+    off: () => {},
     getRooms: () => [directRoom],
     getProfileInfo: async () => ({ displayname: 'Nova Cane' }),
     getAccountData: () => undefined,
@@ -80,10 +84,11 @@ export const Chats: Story = {
   render: () => (
     <div className="max-w-sm p-4">
       <ConversationList
-        heard={null}
+        heard={heard}
         items={[
           {
             id: 'direct',
+            userId: direct,
             name: 'Nova Cane',
             agentRole: 'private',
             directChat: true,
@@ -92,6 +97,7 @@ export const Chats: Story = {
           },
           {
             id: 'social',
+            userId: social,
             name: 'Nova Cane',
             agentRole: 'social',
             directChat: false,

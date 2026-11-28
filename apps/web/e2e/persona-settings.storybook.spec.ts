@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test'
 
 for (const width of [320, 390, 820, 1180, 1440]) {
-  test(`Summer settings keep Liven consent scoped to each chat at ${width}px`, async ({ page }) => {
+  test(`Summer settings reuse the existing social Liven profile at ${width}px`, async ({
+    page,
+  }) => {
     const methods: string[] = []
     await page.route('**/api/liven/profile-link**', (route) => {
       methods.push(route.request().method())
@@ -28,10 +30,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       'href',
       '/u/ai.summer',
     )
-    await expect(page.getByRole('button', { name: 'Link Liven profile' })).toBeVisible()
-    const picker = page.getByRole('radio', { name: 'Direct Chat' })
-    await picker.focus()
-    await picker.press('ArrowDown')
+    await expect(page.getByRole('radio')).toHaveCount(0)
     await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Link Liven profile' })).toHaveCount(0)
     expect(methods.length).toBeGreaterThanOrEqual(2)
@@ -63,3 +62,32 @@ test('a Direct Chat owner can inspect the connection and prepare a public person
   await expect(prompt).toHaveValue(/@ai.hm_0123456789abcdef0123:heard.test/)
   await expect(page.getByRole('radio')).toHaveCount(0)
 })
+
+for (const legacy of ['direct', 'both']) {
+  test(`an existing ${legacy} Liven connection stays manageable`, async ({ page }) => {
+    const directIntent = '05563f27-14b1-43df-8033-ed54bb90706c'
+    const socialIntent = '15563f27-14b1-43df-8033-ed54bb90706c'
+    await page.route('**/api/liven/profile-link**', (route) => {
+      const social =
+        new URL(route.request().url()).searchParams.get('target') === '@ai.summer:heard.test'
+      return route.fulfill({
+        json: {
+          enabled: true,
+          active:
+            social && legacy === 'direct'
+              ? null
+              : { intentId: social ? socialIntent : directIntent },
+        },
+      })
+    })
+    await page.goto('/iframe.html?id=heard-persona-agent-settings--linked&viewMode=story')
+    const selector = page.getByRole('combobox')
+    if (legacy === 'both') await selector.selectOption('direct')
+    else await expect(selector).toHaveCount(0)
+    await page.getByText('Manage', { exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toHaveAttribute(
+      'href',
+      '/settings/profile/liven?intent=' + directIntent,
+    )
+  })
+}

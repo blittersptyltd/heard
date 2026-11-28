@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { AiPersonaIcon } from './ai-persona-icon'
 import { AgentRoleLabel } from './agent-access-summary'
-import { conversationAgentRole } from '@/lib/client/agent-role'
+import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import type { ReactNode } from 'react'
 import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { Avatar } from './person'
@@ -34,9 +34,18 @@ export function DmParticipantHeading({
   roomId?: string | null
 }) {
   const role = conversationAgentRole(heard, roomId, userId)
+  const photoUserId = pairedPhotoSource(heard, userId, role?.privateChat)
   const identity = (
     <>
-      <Avatar heard={heard} mxc={avatarUrl} name={name} size={40} userId={userId} />
+      <Avatar
+        heard={heard}
+        mxc={avatarUrl}
+        name={name}
+        size={40}
+        userId={userId}
+        photoUserId={photoUserId ?? userId}
+        managedChat={role?.privateChat}
+      />
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-2" data-testid="dm-name-line">
           <span className="truncate">{name}</span>

@@ -38,6 +38,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect(connect).toBeFocused()
     await page.goto(url('chats'))
+    await expect(
+      page.getByRole('img', { name: 'Direct management chat', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Online', exact: true })).toBeVisible()
     await expect(page.getByTestId('conversation-agent-role')).toHaveText([
       'AI Agent · Direct Chat',
       'AI Persona · Social Chat',

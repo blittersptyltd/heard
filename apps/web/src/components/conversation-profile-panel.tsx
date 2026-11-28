@@ -10,7 +10,7 @@ import {
   type HeardClient,
 } from '@heard/core'
 import { ConversationAgentAccess } from './agent-access-summary'
-import { conversationAgentRole } from '@/lib/client/agent-role'
+import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
 import { AgentSessionSettings } from './management-commands'
 import { ProfileAbout } from './profile-about'
@@ -172,6 +172,8 @@ export function ConversationProfilePanel({
   onBack?: () => void
 }) {
   const role = conversationAgentRole(heard, roomId, userId)
+  const displayId = pairedPhotoSource(heard, userId, role?.privateChat) ?? userId
+  const useSocialProfile = role?.role === 'social' || displayId !== userId
   const settingsHref = useProfileAgentSettingsHref(heard, userId)
   const [profileResult, setProfile] = useState<{
     userId: string
@@ -183,26 +185,26 @@ export function ConversationProfilePanel({
     summary: string
     interests: string[]
   } | null>(null)
-  const profile = profileResult?.userId === userId ? profileResult : null
-  const listing = listingResult?.userId === userId && role?.role === 'social' ? listingResult : null
+  const profile = profileResult?.userId === displayId ? profileResult : null
+  const listing = listingResult?.userId === displayId && useSocialProfile ? listingResult : null
   useEffect(() => {
     let active = true
-    cachedProfileInfo(heard, userId)
+    cachedProfileInfo(heard, displayId)
       .then((info) => {
-        if (active) setProfile({ ...info, userId })
+        if (active) setProfile({ ...info, userId: displayId })
       })
       .catch(() => undefined)
-    if (isPersonaUserId(userId) && role?.role === 'social')
-      cachedAiListing(heard, userId)
+    if (isPersonaUserId(displayId) && useSocialProfile)
+      cachedAiListing(heard, displayId)
         .then((entry) => {
           if (active && entry)
-            setListing({ userId, summary: entry.summary, interests: entry.interests })
+            setListing({ userId: displayId, summary: entry.summary, interests: entry.interests })
         })
         .catch(() => undefined)
     return () => {
       active = false
     }
-  }, [heard, userId, role?.role])
+  }, [heard, displayId, useSocialProfile])
   const profileRoomId = privateProfileRoomId(heard, userId)
   return (
     <ProfilePanelFrame
@@ -217,6 +219,7 @@ export function ConversationProfilePanel({
         roomId={profileRoomId}
         name={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
+        managedChat={role?.privateChat}
         userId={userId}
         profileHref={
           role && role.role !== 'social' ? undefined : `/u/${encodeURIComponent(localpart(userId))}`
@@ -226,7 +229,7 @@ export function ConversationProfilePanel({
       />
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
-      <AgentInterests interests={listing?.interests ?? []} />
+      <AgentInterests interests={role?.role === 'social' ? (listing?.interests ?? []) : []} />
       <div className="mt-auto pt-4 empty:hidden">
         <AgentProvenance heard={heard} roomId={roomId} userId={userId} />
       </div>
