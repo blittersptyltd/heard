@@ -87,22 +87,26 @@ describe('linked agent presentation', () => {
     const link = html.match(/<a\b[^>]*aria-label="Settings"[^>]*>/)?.[0]
     expect(link).toContain(`href="${assistantPermissionsHref(direct)}"`)
   })
-  it('shows one settings entry with separate chat and profile destinations for an explicit pair', () => {
-    const linked = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(true) }))
-    expect(linked).toContain('Connected agents (1)')
-    expect(linked).toContain(assistantPermissionsHref(direct))
-    expect(linked).toContain('Nova Public')
-    expect(linked).toContain('<table')
-    expect(linked).not.toContain('<details')
-    expect(linked).not.toContain('Choose a persona')
-    expect(linked).not.toContain('Link persona')
-    expect(linked).toContain('Direct Chat')
-    expect(linked).toContain('Social Chat')
-    expect(linked).toContain('/messages/!direct%3Atest')
-    expect(linked).toContain('/u/ai.nova')
-    const separate = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(false) }))
-    expect(separate).toContain('Nova Public')
-  })
+  it.each([true, false])(
+    'lists the direct and social identities separately (linked=%s)',
+    (linked) => {
+      const html = renderToStaticMarkup(createElement(YourAgents, { heard: fixture(linked, true) }))
+      expect(html).toContain('Connected agents (2)')
+      const rows = html.match(/<tr><th scope="row".*?<\/tr>/g) ?? []
+      expect(rows).toHaveLength(2)
+      const [privateRow, socialRow] = rows
+      expect(privateRow).toContain('Nova Cane')
+      expect(privateRow).toContain('/messages/!direct%3Atest')
+      expect(privateRow).toContain(assistantPermissionsHref(direct))
+      expect(privateRow).not.toContain('View profile')
+      expect(privateRow).not.toContain('Social Chat')
+      expect(socialRow).toContain('Nova Cane')
+      expect(socialRow).toContain('Social Chat')
+      expect(socialRow).toContain('/u/ai.nova')
+      expect(socialRow).toContain(assistantPermissionsHref(social))
+      expect(socialRow).not.toContain('Direct Chat')
+    },
+  )
   it('resolves either linked account to the same settings and keeps same-name accounts separate by default', () => {
     const paired = personaSettingsDirectory(fixture(true))
     expect(paired.find(social)).toEqual(paired.find(direct))

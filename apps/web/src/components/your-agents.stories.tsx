@@ -94,3 +94,35 @@ export const AssistantWithChat: Story = {
     ],
   },
 }
+
+export const PairedAccounts: Story = {
+  args: {
+    rows: [
+      {
+        id: '!summer:heard.test',
+        name: 'Summer Hamilton',
+        userId: '@ai.hm_0123456789abcdef0123:heard.test',
+        photoUserId: '@ai.summer:heard.test',
+        detail: 'Direct Chat · Home computer',
+        actions: [
+          { href: '/messages/example', label: 'Direct Chat' },
+          {
+            href: assistantPermissionsHref('@ai.hm_0123456789abcdef0123:heard.test'),
+            label: 'Settings',
+          },
+        ],
+        status: <ManagementConnectionBadge status="offline" />,
+      },
+      {
+        id: 'persona',
+        name: 'Summer Hamilton',
+        userId: '@ai.summer:heard.test',
+        detail: '@ai.summer · Social Chat',
+        actions: [
+          { href: '/u/ai.summer', label: 'View profile' },
+          { href: assistantPermissionsHref('@ai.summer:heard.test'), label: 'Settings' },
+        ],
+      },
+    ],
+  },
+}

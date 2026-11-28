@@ -17,6 +17,7 @@ export interface ConnectedAgentRow {
   id: string
   name: string
   userId: string
+  photoUserId?: string
   avatarMxc?: string | null
   detail: string
   searchTerms?: string
@@ -103,6 +104,7 @@ export function YourAgentsList({
                           key={row.userId}
                           heard={heard}
                           userId={row.userId}
+                          photoUserId={row.photoUserId}
                           mxc={row.avatarMxc ?? null}
                           name={row.name}
                         />
@@ -197,11 +199,6 @@ export function YourAgents({
       room.getMember(userId)?.rawDisplayName || room.name,
     )
     const actions = [{ href: `/messages/${encodeURIComponent(room.roomId)}`, label: 'Direct Chat' }]
-    if (group?.social)
-      actions.push({
-        href: `/u/${encodeURIComponent(localpart(group.social.userId))}`,
-        label: 'View profile',
-      })
     if (assistant || group)
       actions.push({
         href: assistantPermissionsHref(userId),
@@ -213,20 +210,12 @@ export function YourAgents({
       (typeof metadata?.computer === 'string' ? metadata.computer : '')
     return {
       id: room.roomId,
-      userId: group?.social?.userId ?? userId,
-      avatarMxc: group?.social ? null : room.getMember(userId)?.getMxcAvatarUrl(),
-      name: group?.social?.name ?? name,
-      detail: [group?.social ? 'Direct and Social Chat' : 'Direct Chat', computer]
-        .filter(Boolean)
-        .join(' · '),
-      searchTerms: [
-        userId,
-        name,
-        group?.social?.userId,
-        typeof metadata?.profile === 'string' ? metadata.profile : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
+      userId,
+      photoUserId: group?.social?.userId,
+      avatarMxc: room.getMember(userId)?.getMxcAvatarUrl(),
+      name,
+      detail: ['Direct Chat', computer].filter(Boolean).join(' · '),
+      searchTerms: typeof metadata?.profile === 'string' ? metadata.profile : '',
       actions,
       status: <ManagementConnection heard={heard} roomId={room.roomId} />,
     }
@@ -249,28 +238,16 @@ export function YourAgents({
     })
   }
   for (const persona of directory.socials) {
-    const group = directory.find(persona.userId)
-    if (group?.rooms.length) continue
-    const linkedId = directory.links.find(
-      (link) => link.socialUserId === persona.userId,
-    )?.directUserId
-    const directChat = privateChats.find((chat) => chat.userId === linkedId)
-    const actions = [
-      { href: `/u/${encodeURIComponent(localpart(persona.userId))}`, label: 'View profile' },
-    ]
-    if (directChat)
-      actions.push({
-        href: `/messages/${encodeURIComponent(directChat.room.roomId)}`,
-        label: 'Direct Chat',
-      })
-    actions.push({ href: assistantPermissionsHref(persona.userId), label: 'Settings' })
     rows.push({
       id: persona.userId,
       userId: persona.userId,
       name: persona.name,
       detail: `@${localpart(persona.userId)} · Social Chat`,
       searchTerms: persona.runtime,
-      actions,
+      actions: [
+        { href: `/u/${encodeURIComponent(localpart(persona.userId))}`, label: 'View profile' },
+        { href: assistantPermissionsHref(persona.userId), label: 'Settings' },
+      ],
     })
   }
   return (
