@@ -71,7 +71,7 @@ test('copy failure is recoverable, keyboard and zoom remain usable', async ({ pa
   await page.getByText('Add a public persona', { exact: true }).focus()
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Copy setup prompt' }).click()
-  await expect(page.getByRole('alert')).toContainText('Select and copy the setup prompt above')
+  await expect(page.getByRole('alert')).toContainText('Select and copy the setup prompt below')
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

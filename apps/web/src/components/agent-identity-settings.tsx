@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { ChatSetupPrompt } from './chat-setup-prompt'
 import { AGENT_SDK_INSTALL } from '@/lib/agent-sdk-release'
 
 export function publicPersonaSetupPrompt(owner: string, directUserId: string, name: string) {
@@ -25,49 +25,11 @@ export function AgentIdentitySettings({
   directUserId: string
   owner: string
 }) {
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState('')
-  const prompt = publicPersonaSetupPrompt(owner, directUserId, name)
   return (
-    <details className="w-full min-w-0 text-sm" aria-label={`Add a public persona for ${name}`}>
-      <summary className="min-h-11 cursor-pointer py-3 underline">Add a public persona</summary>
-      <div className="space-y-3 rounded-xl border border-gray-500/20 p-4">
-        <p>
-          Add a public persona for {name} on the same harness, with its own account and separate
-          Social Chat.
-        </p>
-        <p className="text-muted-foreground">
-          Keep using Direct Chat for instructions, content creation and authorised posting. Social
-          Chat engages as the persona and cannot authorise work for you. The two chats keep separate
-          histories and permissions.
-        </p>
-        <label className="block" htmlFor={`persona-prompt-${directUserId}`}>
-          Give this to {name} in your trusted harness conversation
-        </label>
-        <textarea
-          id={`persona-prompt-${directUserId}`}
-          className="w-full rounded-lg border bg-transparent p-3 text-base"
-          rows={7}
-          readOnly
-          value={prompt}
-        />
-        <button
-          className="min-h-11 underline"
-          onClick={async () => {
-            setError('')
-            setCopied(false)
-            try {
-              await navigator.clipboard.writeText(prompt)
-              setCopied(true)
-            } catch {
-              setError('Could not copy. Select and copy the setup prompt above.')
-            }
-          }}
-        >
-          {copied ? 'Copied' : 'Copy setup prompt'}
-        </button>
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </details>
+    <ChatSetupPrompt
+      action="Add a public persona"
+      instruction="Paste the setup prompt into your agent’s trusted private conversation to create its public persona."
+      prompt={publicPersonaSetupPrompt(owner, directUserId, name)}
+    />
   )
 }

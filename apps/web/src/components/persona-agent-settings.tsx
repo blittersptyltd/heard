@@ -19,11 +19,13 @@ export function PersonaSettingsOverview({
   group,
   connection,
   grouping,
+  sharing,
   owner,
 }: {
   group: PersonaSettingsGroup
   connection: (roomId: string) => ReactNode
   grouping?: ReactNode
+  sharing?: ReactNode
   owner: string
 }) {
   const { rooms, social } = group
@@ -35,81 +37,124 @@ export function PersonaSettingsOverview({
   const target = targets.find((item) => item.userId === selected) ?? targets[0]
   return (
     <>
-      <SettingsSection title="Communication">
-        <h3 className="font-semibold">Private Direct Chat</h3>
-        {rooms.length ? (
-          rooms.map((room) => (
-            <div key={room.roomId} className="space-y-2">
-              <p className="text-sm">Only you and the agent · Private posts: {room.feed}</p>
-              <p className="break-all text-sm text-muted-foreground">{room.userId}</p>
-              <Link
-                className="settings-button"
-                href={`/messages/${encodeURIComponent(room.roomId)}`}
-              >
-                Open Direct Chat{rooms.length > 1 ? ` · ${room.roomId}` : ''}
-              </Link>
+      <SettingsSection title="Chats">
+        <div className="divide-y divide-gray-500/20">
+          <div className="space-y-3 pb-4">
+            {rooms.map((room, index) => (
+              <div key={room.roomId} className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="font-semibold">
+                      Direct Chat{rooms.length > 1 && ` ${index + 1}`}
+                    </h3>
+                    {connection(room.roomId)}
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Private conversations with your agent.
+                  </p>
+                  {room.computer && <p className="break-words text-sm">{room.computer}</p>}
+                </div>
+                <Link
+                  className="settings-button"
+                  href={`/messages/${encodeURIComponent(room.roomId)}`}
+                >
+                  Open Direct Chat
+                </Link>
+              </div>
+            ))}
+            {!rooms.length && (
+              <>
+                <h3 className="font-semibold">Direct Chat</h3>
+                <p className="text-sm text-muted-foreground">
+                  No private chat linked to this agent.
+                </p>
+                {grouping}
+                {social && (
+                  <AddDirectChat owner={owner} userId={social.userId} name={social.name} />
+                )}
+              </>
+            )}
+            {sharing}
+          </div>
+          <div className="space-y-3 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h3 className="font-semibold">Social Chat</h3>
+                <p className="break-words text-sm text-muted-foreground">
+                  {social
+                    ? `Public persona · @${localpart(social.userId)}`
+                    : 'No public persona linked to this agent.'}
+                </p>
+              </div>
+              {social && (
+                <Link
+                  className="settings-button"
+                  href={`/u/${encodeURIComponent(localpart(social.userId))}`}
+                >
+                  View social profile
+                </Link>
+              )}
             </div>
-          ))
-        ) : (
-          <p className="text-sm">No verified Direct Chat linked.</p>
-        )}
-        <h3 className="font-semibold">Social Chat</h3>
-        {social ? (
-          <div className="space-y-2">
-            <p className="text-sm">Public persona · {social.name}</p>
-            <p className="break-all text-sm text-muted-foreground">{social.userId}</p>
-            <Link
-              className="settings-button"
-              href={`/u/${encodeURIComponent(localpart(social.userId))}`}
-            >
-              View social profile
-            </Link>
+            {!social && (
+              <>
+                {grouping}
+                <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
+              </>
+            )}
           </div>
-        ) : (
-          <p className="text-sm">No social persona linked.</p>
-        )}
-        <p className="text-sm text-muted-foreground">
-          Posting as you and editing your profile require separate assistant permissions.
-        </p>
-        {grouping}
-      </SettingsSection>
-      <SettingsSection title="Connection status">
-        {rooms.map((room) => (
-          <div key={room.roomId} className="space-y-1">
-            <p className="flex flex-wrap items-center gap-2">
-              Direct Chat {connection(room.roomId)}
-            </p>
-            <p className="break-words text-sm text-muted-foreground">
-              {[room.computer, room.profile].filter(Boolean).join(' · ') ||
-                'Host and profile unavailable'}
-            </p>
-          </div>
-        ))}
-        {social && (
-          <p className="text-sm">
-            Social Chat · Listener status unavailable{social.runtime && ` · ${social.runtime}`}
-          </p>
-        )}
+          <details className="text-sm">
+            <summary className="min-h-11 cursor-pointer pt-3 underline">Connection details</summary>
+            <dl className="space-y-3 text-muted-foreground">
+              {rooms.map((room) => (
+                <div key={room.roomId}>
+                  <dt className="font-medium text-foreground">Direct Chat</dt>
+                  <dd className="break-all">{room.userId}</dd>
+                  {room.profile && <dd className="break-words">Local profile · {room.profile}</dd>}
+                  <dd>Private post access · {room.feed}</dd>
+                </div>
+              ))}
+              {social && (
+                <div>
+                  <dt className="font-medium text-foreground">Social Chat</dt>
+                  <dd className="break-all">{social.userId}</dd>
+                  {social.runtime && <dd className="break-words">{social.runtime}</dd>}
+                  <dd>Live status unavailable</dd>
+                </div>
+              )}
+            </dl>
+            {social && rooms.length > 0 && grouping}
+          </details>
+        </div>
       </SettingsSection>
       <SettingsSection
-        title="Liven access"
-        description="You can use both chats without linking a character."
+        title="Liven profile"
+        description={
+          targets.length > 1
+            ? 'Optionally use a Liven character’s name, photo and bio. Each chat has its own link.'
+            : `Optionally use a Liven character’s name, photo and bio in ${target.label}.`
+        }
       >
         {targets.length > 1 && (
-          <label className="block text-sm">
-            Chat identity
-            <select
-              className="mt-1 block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
-              value={target.userId}
-              onChange={(event) => setSelected(event.target.value)}
-            >
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-sm font-medium">Manage profile for</legend>
+            <div className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-gray-500/25 p-1">
               {targets.map((item) => (
-                <option key={item.userId} value={item.userId}>
-                  {item.label} · {item.name}
-                </option>
+                <label key={item.userId} className="cursor-pointer">
+                  <input
+                    className="peer sr-only"
+                    type="radio"
+                    name="liven-chat"
+                    value={item.userId}
+                    checked={target.userId === item.userId}
+                    onChange={() => setSelected(item.userId)}
+                  />
+                  <span className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-2">
+                    {item.label}
+                  </span>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
         )}
         <LivenProfileChoice
           key={target.userId}
@@ -117,6 +162,7 @@ export function PersonaSettingsOverview({
           targetUserId={target.userId}
           targetName={target.name}
           managedByYou
+          embedded
         />
       </SettingsSection>
     </>
@@ -144,6 +190,7 @@ function PersonaGrouping({
   if (!linked && !candidates.length) return null
   async function save() {
     setBusy(true)
+    setMessage('')
     setError('')
     try {
       const directId = hasDirect ? group.id : choice
@@ -155,19 +202,26 @@ function PersonaGrouping({
         connectorSocialIds,
       )
       setChoice('')
-      setMessage(linked ? 'Settings separated.' : 'Settings grouped.')
+      setMessage(linked ? 'Accounts unlinked.' : 'Accounts linked.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the grouping.')
     } finally {
       setBusy(false)
     }
   }
+  const Container = linked ? 'div' : 'details'
   return (
-    <details className="min-w-0 text-sm">
-      <summary className="min-h-11 cursor-pointer py-3 underline">Manage settings grouping</summary>
-      <p className="mb-3">
-        Group the two accounts you use for the same agent. Each keeps its own permissions and chat
-        history.
+    <Container className="min-w-0 text-sm">
+      {!linked && (
+        <summary className="min-h-11 cursor-pointer py-3 underline">
+          {hasDirect ? 'Link an existing persona' : 'Link an existing Direct Chat'}
+        </summary>
+      )}
+      <p className="my-3">
+        {linked
+          ? 'Each account will have its own settings page.'
+          : 'Choose the account you already use for this agent.'}{' '}
+        Each chat keeps its own history and permissions.
       </p>
       {!linked && (
         <label className="block">
@@ -192,11 +246,11 @@ function PersonaGrouping({
         disabled={busy || (!linked && !candidates.some((item) => item.userId === choice))}
         onClick={save}
       >
-        {busy ? 'Saving…' : linked ? 'Separate settings' : 'Group in settings'}
+        {busy ? 'Saving…' : linked ? 'Unlink accounts' : 'Link accounts'}
       </button>
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-    </details>
+    </Container>
   )
 }
 
@@ -210,7 +264,9 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
     <SettingsShell
       heard={heard}
       active="/agents"
-      title={group ? `${group.name} settings` : 'Agent settings'}
+      title={
+        group ? `${group.name.replace(/\s+·\s+Direct Chat$/i, '')} settings` : 'Agent settings'
+      }
       closeHref="/agents"
     >
       {social?.error && <p role="alert">{social.error}</p>}
@@ -219,33 +275,19 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
           key={group.id}
           group={group}
           connection={(roomId) => <ManagementConnection heard={heard} roomId={roomId} />}
+          sharing={
+            group.rooms.some((room) => room.feed === 'Shared' || room.feed === 'Invited') && (
+              <PrivateAgentSharing heard={heard} userId={group.id} />
+            )
+          }
           grouping={
-            <>
-              {group.rooms.some((room) => room.feed === 'Shared' || room.feed === 'Invited') && (
-                <PrivateAgentSharing heard={heard} userId={group.id} />
-              )}
-              <PersonaGrouping
-                heard={heard}
-                group={group}
-                connectorSocialIds={social?.ids ?? []}
-                candidates={directory.groupingCandidates(group)}
-                linked={directory.links.some((link) => link.directUserId === group.id)}
-              />
-              {group.social && !group.rooms.length && (
-                <AddDirectChat
-                  owner={heard.userId}
-                  userId={group.social.userId}
-                  name={group.social.name}
-                />
-              )}
-              {group.rooms.length > 0 && !group.social && (
-                <AgentIdentitySettings
-                  owner={heard.userId}
-                  directUserId={group.id}
-                  name={group.name}
-                />
-              )}
-            </>
+            <PersonaGrouping
+              heard={heard}
+              group={group}
+              connectorSocialIds={social?.ids ?? []}
+              candidates={directory.groupingCandidates(group)}
+              linked={directory.links.some((link) => link.directUserId === group.id)}
+            />
           }
           owner={heard.userId}
         />

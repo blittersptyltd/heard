@@ -14,12 +14,14 @@ export function LivenProfileChoice({
   targetName,
   onLinkedChange,
   managedByYou = false,
+  embedded = false,
 }: {
   heard: Pick<HeardClient, 'userId'>
   targetUserId?: string
   targetName?: string
   onLinkedChange?: (linked: boolean) => void
   managedByYou?: boolean
+  embedded?: boolean
 }) {
   const headingId = useId()
   const [availability, setAvailability] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
@@ -189,7 +191,9 @@ export function LivenProfileChoice({
     if (!managedByYou) return null
     return (
       <section
-        className="mt-4 space-y-3 rounded-xl border border-gray-500/25 p-4"
+        className={
+          embedded ? 'space-y-3' : 'mt-4 space-y-3 rounded-xl border border-gray-500/25 p-4'
+        }
         aria-label="Liven connection"
       >
         <h3 className="font-semibold">Connect to Liven</h3>
@@ -234,20 +238,29 @@ export function LivenProfileChoice({
         <LivenProfileLoading compact label="Checking Liven connection…" />
       </div>
     )
+  const Container = embedded ? 'div' : 'section'
   return (
-    <section
-      className={`mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`}
-      aria-labelledby={headingId}
+    <Container
+      className={
+        embedded
+          ? 'min-w-0 space-y-2 break-words'
+          : `mt-4 min-w-0 max-w-full space-y-3 break-words ${active ? 'border-t border-gray-200 pt-2 dark:border-gray-700' : 'rounded-2xl border border-gray-200 p-4 dark:border-gray-700'}`
+      }
+      aria-labelledby={embedded ? undefined : headingId}
     >
-      <h2 id={headingId} className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}>
-        {!active && <Image src="/liven-logo.svg" alt="" width={24} height={24} />}
-        Liven profile
-      </h2>
-      {!active ? (
+      {!embedded && (
+        <h2 id={headingId} className={active ? 'sr-only' : 'flex items-center gap-2 font-semibold'}>
+          {!active && <Image src="/liven-logo.svg" alt="" width={24} height={24} />}
+          Liven profile
+        </h2>
+      )}
+      {!active && (!embedded || availability === 'ready') ? (
         <p className="text-sm text-muted-foreground">
-          {managed
-            ? 'Link an existing Liven character, or prepare one with your agent.'
-            : 'Use your Liven name, photo and description on Heard.'}
+          {embedded
+            ? 'No Liven profile linked.'
+            : managed
+              ? 'Link an existing Liven character, or prepare one with your agent.'
+              : 'Use your Liven name, photo and description on Heard.'}
         </p>
       ) : null}
       {availability === 'unavailable' ? (
@@ -353,7 +366,9 @@ export function LivenProfileChoice({
       )}
       {managed && !active ? (
         <div className="space-y-2 text-xs text-muted-foreground">
-          <p>Paste into your agent’s trusted private chat, such as its Hermes conversation.</p>
+          {(!embedded || copied || setupResource) && (
+            <p>Paste into your agent’s trusted private chat, such as its Hermes conversation.</p>
+          )}
           {copied ? <p role="status">Setup prompt copied.</p> : null}
           {copyFailed && setupResource ? (
             <p role="alert">Could not copy automatically. Select and copy the prompt below.</p>
@@ -379,6 +394,6 @@ export function LivenProfileChoice({
       ) : null}
       {busy ? <p role="status">Connecting to Liven…</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-    </section>
+    </Container>
   )
 }

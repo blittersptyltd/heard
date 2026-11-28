@@ -29,7 +29,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       '/u/ai.summer',
     )
     await expect(page.getByRole('button', { name: 'Link Liven profile' })).toBeVisible()
-    const picker = page.getByRole('combobox', { name: 'Chat identity' })
+    const picker = page.getByRole('radio', { name: 'Direct Chat' })
     await picker.focus()
     await picker.press('ArrowDown')
     await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()
@@ -43,3 +43,23 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.screenshot({ path: `/tmp/heard-summer-settings-${width}.png`, fullPage: true })
   })
 }
+
+test('a Direct Chat owner can inspect the connection and prepare a public persona', async ({
+  page,
+}) => {
+  await page.route('**/api/liven/profile-link**', (route) =>
+    route.fulfill({ json: { enabled: true, active: null } }),
+  )
+  await page.goto('/iframe.html?id=heard-persona-agent-settings--private-only&viewMode=story')
+  const account = page.getByText('@ai.hm_0123456789abcdef0123:heard.test', { exact: true })
+  await expect(account).toBeHidden()
+  await page.getByText('Connection details', { exact: true }).click()
+  await expect(account).toBeVisible()
+  await expect(page.getByText('Private post access · Off')).toBeVisible()
+  await page.getByText('Add a public persona', { exact: true }).click()
+  const prompt = page.getByRole('textbox', { name: 'Setup prompt' })
+  await expect(prompt).toHaveCount(0)
+  await page.getByRole('button', { name: 'View prompt' }).click()
+  await expect(prompt).toHaveValue(/@ai.hm_0123456789abcdef0123:heard.test/)
+  await expect(page.getByRole('radio')).toHaveCount(0)
+})

@@ -24,7 +24,12 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <SettingsShell heard={null} title="Summer Hamilton settings" active="/agents">
+      <SettingsShell
+        heard={null}
+        title="Summer Hamilton settings"
+        active="/agents"
+        closeHref="/agents"
+      >
         <Story />
       </SettingsShell>
     ),

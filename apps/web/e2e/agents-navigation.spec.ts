@@ -41,17 +41,28 @@ for (const width of [320, 390, 820, 1180, 1440]) {
   })
 }
 
-test('opens settings for a managed social connector without room ownership metadata', async ({
-  page,
-}) => {
-  await mockSignedInAgent(page)
-  await page.goto('/agents')
-  const row = page.getByRole('row').filter({ hasText: '@ai.summer' })
-  await expect(row.getByRole('link', { name: 'View profile' })).toHaveAttribute(
-    'href',
-    '/u/ai.summer',
-  )
-  await row.getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('link', { name: 'View social profile' })).toBeVisible()
-  await expect(page.getByText('No verified Direct Chat linked.')).toBeVisible()
-})
+for (const width of [390, 820, 1180, 1440]) {
+  test(`opens settings for a managed social connector at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await mockSignedInAgent(page)
+    await page.route('**/api/liven/profile-link**', (route) =>
+      route.fulfill({ json: { enabled: true, active: null } }),
+    )
+    await page.goto('/agents')
+    const row = page.getByRole('row').filter({ hasText: '@ai.summer' })
+    await expect(row.getByRole('link', { name: 'View profile' })).toHaveAttribute(
+      'href',
+      '/u/ai.summer',
+    )
+    await row.getByRole('link', { name: 'Settings' }).click()
+    await expect(page.getByRole('link', { name: 'View social profile' })).toBeVisible()
+    await expect(page.getByText('No private chat linked to this agent.')).toBeVisible()
+    await page.getByText('Set up a new Direct Chat', { exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Setup prompt' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'View prompt' }).click()
+    await expect(page.getByRole('textbox', { name: 'Setup prompt' })).toHaveValue(
+      /@ai.summer:heard.test/,
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
