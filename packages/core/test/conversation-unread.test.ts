@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { MatrixEvent, RoomEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { markConversationRead, unreadConversationMessages } from '../src/conversation-unread.js'
 import { markDmRead } from '../src/dm.js'
-import { watchRooms } from '../src/timeline.js'
+import { latestIncomingReceiptId, roomMessages, watchRooms } from '../src/timeline.js'
 
 const cache = vi.hoisted(() => new WeakMap<object, MatrixEvent[]>())
 vi.mock('../src/history-cache.js', async (original) => ({
@@ -118,4 +118,54 @@ describe('conversation unread state', () => {
     await markConversationRead(x.client, x.room, first)
     expect(unreadConversationMessages(x.client, x.room)).toBe(0)
   })
+})
+
+it('reads the latest displayed Hermes carrier even when the transcript has a different order', async () => {
+  const owner = '@me:test',
+    bot = '@other:test'
+  const snapshot = (id: string, ts: number, role: 'assistant' | 'user') => {
+    const event = message(id, ts)
+    event['setClearData']({
+      clearEvent: {
+        type: 'au.heard.hermes.mirror',
+        content: {
+          version: 1,
+          commit: true,
+          recent: true,
+          session: 'summer',
+          epoch: ts,
+          startedAt: 1,
+          total: 1,
+          rows: [{ rowId: 'answer', role, timestamp: 5, text: 'Hello', sourceEventIds: [] }],
+        },
+      },
+      senderCurve25519Key: null,
+      claimedEd25519Key: null,
+      forwardingCurve25519KeyChain: [],
+    })
+    return event
+  }
+  const x = fixture([message('$plain', 15), snapshot('$snapshot', 20, 'assistant')])
+  Object.assign(x.room, {
+    hasEncryptionStateEvent: () => true,
+    getMembers: () => [owner, bot].map((userId) => ({ userId, membership: 'join' })),
+    currentState: {
+      getStateEvents: (type: string) => ({
+        getContent: () =>
+          type === 'au.heard.management' ? { version: 1, owner } : { kind: 'dm', version: 1 },
+      }),
+    },
+  })
+  const displayed = roomMessages(x.room)
+  expect(displayed.at(-1)?.eventId).toBe('$plain')
+  expect(latestIncomingReceiptId(displayed, owner)).toBe('$snapshot')
+  expect(unreadConversationMessages(x.client, x.room)).toBe(2)
+  await markDmRead(x.client, x.room.roomId, '$snapshot')
+  expect(unreadConversationMessages(x.client, x.room)).toBe(0)
+  x.events.push(snapshot('$refresh', 30, 'assistant'))
+  expect(unreadConversationMessages(x.client, x.room)).toBe(0)
+  x.events.push(snapshot('$user-only', 40, 'user'))
+  await expect(markDmRead(x.client, x.room.roomId, '$user-only')).rejects.toThrow(
+    'incoming message',
+  )
 })

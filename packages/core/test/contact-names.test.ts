@@ -62,3 +62,14 @@ it('derives agent names while preserving profile names and private overrides', a
   await setContactName(client, id, '')
   expect(contactDisplayName(client, id)).toBe('Elon')
 })
+
+it('removes the legacy Direct Chat suffix from agent profile names while respecting personal aliases', () => {
+  const client = { getAccountData: () => undefined } as unknown as MatrixClient
+  const name = 'Summer Hamilton · Direct Chat'
+  expect(contactDisplayName(client, '@ai.hm_123:local', name)).toBe('Summer Hamilton')
+  expect(contactDisplayName(client, '@summer:local', name)).toBe(name)
+  const renamed = {
+    getAccountData: () => ({ getContent: () => ({ name }) }),
+  } as unknown as MatrixClient
+  expect(contactDisplayName(renamed, '@ai.hm_123:local', name)).toBe(name)
+})

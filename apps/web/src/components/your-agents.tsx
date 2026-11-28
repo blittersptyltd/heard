@@ -5,7 +5,7 @@ import { ConnectAgentDialog } from './connect-agent-dialog'
 import { Avatar } from './person'
 import { personaSettingsDirectory } from '@/lib/client/persona-settings'
 import { useEffect, useState, type ReactNode } from 'react'
-import { agentMarkOf, localpart, type HeardClient } from '@heard/core'
+import { agentMarkOf, contactDisplayName, localpart, type HeardClient } from '@heard/core'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useSocialPersonas } from '@/lib/client/use-social-personas'
@@ -191,7 +191,11 @@ export function YourAgents({
     const assistant = assistants.find((a) => a.userId === userId && !a.revokedAt)
     const mark = agentMarkOf(room, userId)
     const metadata = room.currentState.getStateEvents('au.heard.management', '')?.getContent()
-    const name = room.getMember(userId)?.rawDisplayName || room.name || localpart(userId)
+    const name = contactDisplayName(
+      heard.matrix,
+      userId,
+      room.getMember(userId)?.rawDisplayName || room.name,
+    )
     const actions = [{ href: `/messages/${encodeURIComponent(room.roomId)}`, label: 'Direct Chat' }]
     if (group?.social)
       actions.push({

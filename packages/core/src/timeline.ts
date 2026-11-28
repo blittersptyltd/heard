@@ -92,6 +92,17 @@ export function timelineWithPending(room: Room): MatrixEvent[] {
   ].sort((a, b) => a.getTs() - b.getTs())
 }
 
+/** Transcript order can differ from Matrix delivery order. Receipt the newest carrier on display. */
+export function latestIncomingReceiptId(messages: HeardMessage[], me: string): string | null {
+  let latest: HeardMessage | undefined
+  for (const message of messages) {
+    if (message.sender === me || !message.eventId || message.eventId.startsWith('~')) continue
+    if (!latest || (message.receiptTs ?? message.ts) >= (latest.receiptTs ?? latest.ts))
+      latest = message
+  }
+  return latest?.eventId ?? null
+}
+
 export function hasHermesMirror(room: Room): boolean {
   return projectHermesMirror(room, timelineWithPending(room), []) !== null
 }

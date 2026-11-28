@@ -254,16 +254,24 @@ function decryptedIncomingMessage(
   client: MatrixClient,
   roomId: string,
   eventId: string,
+  allowMirrorRead = false,
 ): MatrixEvent {
-  const event = timelineWithPending(joinedDm(client, roomId)).find(
-    (event) => event.getId() === eventId,
-  )
-  if (
-    !event ||
-    event.getType() !== EventType.RoomMessage ||
-    event.getSender() === client.getUserId()
-  )
+  const room = joinedDm(client, roomId)
+  const event = timelineWithPending(room).find((event) => event.getId() === eventId)
+  if (!event || event.getSender() === client.getUserId())
     throw new Error('Heard DM: event is not an incoming message')
+  if (event.getType() !== EventType.RoomMessage) {
+    const visibleReply =
+      allowMirrorRead &&
+      event.getType() === 'au.heard.hermes.mirror' &&
+      roomMessages(room).some(
+        (message) =>
+          message.hermesMirror &&
+          message.eventId === eventId &&
+          message.sender !== client.getUserId(),
+      )
+    if (!visibleReply) throw new Error('Heard DM: event is not an incoming message')
+  }
   if (
     !event.isEncrypted() ||
     event.isDecryptionFailure() ||
@@ -319,7 +327,7 @@ export async function markDmRead(
   roomId: string,
   eventId: string,
 ): Promise<void> {
-  const event = decryptedIncomingMessage(client, roomId, eventId)
+  const event = decryptedIncomingMessage(client, roomId, eventId, true)
   await markConversationRead(client, joinedDm(client, roomId), event)
 }
 

@@ -24,9 +24,19 @@ export function unreadConversationMessages(client: MatrixClient, room: Room): nu
   const remoteTs = receiptEvent?.getTs() ?? receipt?.data?.ts
   return roomMessages(room).filter((message) => {
     if (message.sender === me || message.eventId.startsWith('~')) return false
-    if (local && (message.eventId === local.id || message.ts <= local.ts)) return false
+    if (
+      local &&
+      (message.eventId === local.id ||
+        (message.receiptTs ?? message.ts) < local.ts ||
+        (message.hermesMirror && message.ts <= local.ts) ||
+        ((message.receiptTs ?? message.ts) === local.ts &&
+          (room.compareEventOrdering(message.eventId, local.id) ?? 0) < 0))
+    )
+      return false
     if (!receipt) return true
     if (message.eventId === receipt.eventId) return false
+    // A refreshed transcript snapshot can carry already-read replies under a new event ID.
+    if (message.hermesMirror && remoteTs !== undefined && message.ts <= remoteTs) return false
     const order = room.compareEventOrdering(message.eventId, receipt.eventId)
     if (order !== null) return order > 0
     return typeof remoteTs === 'number' && message.ts > remoteTs
@@ -54,12 +64,31 @@ async function sendConversationRead(
   event: MatrixEvent,
 ): Promise<void> {
   const previous = readThrough.get(client)?.get(room.roomId)
-  if (previous && previous.ts >= event.getTs()) return
+  if (
+    previous &&
+    (previous.id === event.getId() ||
+      previous.ts > event.getTs() ||
+      (previous.ts === event.getTs() &&
+        (room.compareEventOrdering(event.getId()!, previous.id) ?? 0) < 0))
+  )
+    return
+  const me = client.getUserId()
+  const remote = me && room.getReadReceiptForUserId(me, true, ReceiptType.Read)
+  if (
+    remote &&
+    (remote.eventId === event.getId() ||
+      (room.compareEventOrdering(event.getId()!, remote.eventId) ?? 0) < 0)
+  )
+    return
   await client.sendReadReceipt(event, ReceiptType.Read, true)
   const receipts = readThrough.get(client) ?? new Map()
   const latest = receipts.get(room.roomId)
   // A slower response for an earlier message cannot move the read position back.
-  if (!latest || latest.ts < event.getTs())
+  if (
+    !latest ||
+    latest.ts < event.getTs() ||
+    (latest.ts === event.getTs() && (room.compareEventOrdering(event.getId()!, latest.id) ?? 0) > 0)
+  )
     receipts.set(room.roomId, { id: event.getId()!, ts: event.getTs() })
   readThrough.set(client, receipts)
   // Emit the SDK's unread update after our local watermark is stored. New messages

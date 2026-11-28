@@ -84,7 +84,7 @@ describe('linked agent presentation', () => {
         onClose={() => {}}
       />,
     )
-    const link = html.match(/<a\b[^>]*>Settings<\/a>/)?.[0]
+    const link = html.match(/<a\b[^>]*aria-label="Settings"[^>]*>/)?.[0]
     expect(link).toContain(`href="${assistantPermissionsHref(direct)}"`)
   })
   it('shows one settings entry with separate chat and profile destinations for an explicit pair', () => {

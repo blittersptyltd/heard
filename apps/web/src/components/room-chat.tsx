@@ -37,6 +37,7 @@ import {
   dmLikes,
   toggleDmLike,
   roomMessages,
+  latestIncomingReceiptId,
   hasHermesMirror,
   sendImage,
   sendVideo,
@@ -454,20 +455,37 @@ export function RoomChat({
 
   const clearOwnTyping = useOwnTyping(heard, roomId, partnerId || groupChat ? text : '')
 
-  const latestIncomingId = useMemo(
-    () => messages.findLast((message) => message.sender !== me)?.eventId ?? null,
-    [messages, me],
-  )
+  const readOnEntry = useRef(true)
+  const latestIncomingId = useMemo(() => latestIncomingReceiptId(messages, me), [messages, me])
 
   useEffect(() => {
     if ((!partnerId && !groupChat) || !latestIncomingId || history.loading) return
+    let stopped = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let retryMs = 1000
+    let reading = false
     const markRead = async (): Promise<void> => {
-      if (document.visibilityState !== 'visible' || !followingRef.current) return
+      if (
+        stopped ||
+        reading ||
+        document.visibilityState !== 'visible' ||
+        (!readOnEntry.current && !followingRef.current)
+      )
+        return
+      reading = true
       try {
         if (partnerId) await heard.markDmRead(roomId, latestIncomingId)
         else await markGroupChatRead(heard.matrix, roomId, latestIncomingId)
+        readOnEntry.current = false
+        clearTimeout(retry)
       } catch {
-        // A later sync or visibility change retries this without interrupting the conversation.
+        reading = false
+        if (stopped || retry) return
+        retry = setTimeout(() => {
+          retry = undefined
+          void markRead()
+        }, retryMs)
+        retryMs = Math.min(30000, retryMs * 2)
       }
     }
     const markReadWhenVisible = (): void => void markRead()
@@ -477,6 +495,8 @@ export function RoomChat({
     document.addEventListener('visibilitychange', markReadWhenVisible)
     window.addEventListener('focus', markReadWhenVisible)
     return () => {
+      stopped = true
+      clearTimeout(retry)
       element?.removeEventListener('scroll', markReadWhenVisible)
       document.removeEventListener('visibilitychange', markReadWhenVisible)
       window.removeEventListener('focus', markReadWhenVisible)

@@ -66,7 +66,7 @@ export function projectHermesMirror(
 ): HeardMessage[] | null {
   const pair = hermesMirrorPartner(room)
   if (!pair) return null
-  const commits: (z.infer<typeof commitSchema> & { eventId: string })[] = []
+  const commits: (z.infer<typeof commitSchema> & { eventId: string; receiptTs: number })[] = []
   const valid = events.flatMap((event) => {
     if (
       event.getType() !== 'au.heard.hermes.mirror' ||
@@ -78,7 +78,7 @@ export function projectHermesMirror(
       return []
     const commit = commitSchema.safeParse(event.getContent())
     if (commit.success) {
-      commits.push({ ...commit.data, eventId: event.getId()! })
+      commits.push({ ...commit.data, eventId: event.getId()!, receiptTs: event.getTs() })
       return []
     }
     const parsed = hermesMirrorSchema.safeParse(event.getContent())
@@ -114,6 +114,7 @@ export function projectHermesMirror(
       message: {
         roomId: room.roomId,
         eventId: first.event.getId()!,
+        receiptTs: first.event.getTs(),
         sender: row.role === 'user' ? pair.owner : pair.bot,
         body: [...parts]
           .sort(([a], [b]) => a - b)
@@ -161,6 +162,7 @@ export function projectHermesMirror(
         message: {
           roomId: room.roomId,
           eventId: recentCommit.eventId,
+          receiptTs: recentCommit.receiptTs,
           hermesMirrorId: key,
           hermesMirror: true,
           wasEncrypted: true,

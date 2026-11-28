@@ -125,6 +125,8 @@ export interface CreateRoomOptions {
 export interface HeardMessage {
   /** Display projection from the bound private Hermes Bot Chat. */
   hermesMirror?: boolean
+  /** Matrix time of the event carrying a transcript row, used for read receipts. */
+  receiptTs?: number
   /** Stable display row identity; eventId remains the real Matrix receipt target. */
   hermesMirrorId?: string
   hermesActivity?: boolean

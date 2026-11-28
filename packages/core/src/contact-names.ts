@@ -26,7 +26,11 @@ export function contactDisplayName(
   if (saved) return saved
   const handle = userId.replace(/^@/, '').split(':')[0] ?? userId
   const profile = profileName?.trim()
-  if (profile && profile !== userId && profile.replace(/^@/, '') !== handle) return profile
+  if (profile && profile !== userId && profile.replace(/^@/, '') !== handle) {
+    // Older setup prompts appended the chat type to private agents' profile names.
+    if (/^(ai|agent)\./.test(handle)) return profile.replace(/\s+·\s+Direct Chat$/i, '') || profile
+    return profile
+  }
   if (!/^(ai|agent)\./.test(handle)) return profile || userId
   const slug = handle.startsWith('agent.') ? handle.split('.').slice(2).join('.') : handle.slice(3)
   const friendly = slug

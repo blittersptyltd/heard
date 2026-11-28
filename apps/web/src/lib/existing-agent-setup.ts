@@ -9,7 +9,7 @@ export function existingAgentSetupPrompt(
   if (purpose === 'direct')
     return `Connect this existing agent to private Heard Direct Chat from its trusted local harness.
 
-Configuration data: ${JSON.stringify({ socialUserId: target, owner, name: name + ' · Direct Chat' })}
+Configuration data: ${JSON.stringify({ socialUserId: target, owner, name })}
 
 Documentation: https://heardme.app/agents/setup?kind=chat
 Terminal install command: ${AGENT_SDK_INSTALL}
