@@ -32,6 +32,7 @@ export function ProfileAbout({
   profileHref,
   fallbackBio,
   compactBio = false,
+  showIntroVideo = true,
 }: {
   heard: HeardClient
   roomId: string | null
@@ -47,6 +48,7 @@ export function ProfileAbout({
   profileHref?: string
   fallbackBio?: string
   compactBio?: boolean
+  showIntroVideo?: boolean
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
   // 'key' = this device lacks the key for the encrypted introduction; 'error' = anything else.
@@ -117,7 +119,7 @@ export function ProfileAbout({
         />
       }
     >
-      {details.intro && (
+      {showIntroVideo && details.intro && (
         <div>
           <p className="text-xs text-gray-500">Meet {name}</p>
           <AttachmentVideo heard={heard} attachment={details.intro} />

@@ -46,7 +46,23 @@ for (const width of [390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await mockSignedInAgent(page)
     await page.route('**/api/liven/profile-link**', (route) =>
-      route.fulfill({ json: { enabled: true, active: null } }),
+      route.fulfill({
+        json: { enabled: true, active: { intentId: '05563f27-14b1-43df-8033-ed54bb90706c' } },
+      }),
+    )
+    await page.route('**/api/ai-directory?userId=*', (route) =>
+      route.fulfill({
+        json: {
+          entry: {
+            listed: true,
+            userId: '@ai.summer:heard.test',
+            name: 'Summer Hamilton',
+            summary: 'A photographer by the ocean.',
+            interests: [],
+            personality: '',
+          },
+        },
+      }),
     )
     await page.goto('/agents')
     const row = page.getByRole('row').filter({ hasText: '@ai.summer' })
@@ -57,6 +73,12 @@ for (const width of [390, 820, 1180, 1440]) {
     )
     await row.getByRole('link', { name: 'Settings' }).click()
     await expect(page.getByRole('link', { name: 'View social profile' })).toBeVisible()
+    const profile = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Liven profile' }) })
+      .last()
+    await expect(profile.getByText('A photographer by the ocean.')).toBeVisible()
+    await expect(profile.locator('img[src^="blob:"]')).toBeVisible()
     await expect(page.getByText('No private chat linked to this agent.')).toBeVisible()
     await page.getByText('Set up a new Direct Chat', { exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Setup prompt' })).toHaveCount(0)

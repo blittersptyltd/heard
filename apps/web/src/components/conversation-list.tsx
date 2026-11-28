@@ -1,13 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useSyncExternalStore, type KeyboardEvent } from 'react'
-import {
-  isAgentUserId,
-  reportedAgentPresence,
-  watchAgentPresence,
-  type HeardClient,
-} from '@heard/core'
+import { type KeyboardEvent } from 'react'
+import { isAgentUserId, type HeardClient } from '@heard/core'
+import { useAgentPresence } from '@/lib/client/use-agent-presence'
 import { Avatar } from './person'
 import { AGENT_ROLE_LABELS, type AgentRole } from '@/lib/agent-role'
 import { AiTag } from './ai-tag'
@@ -22,16 +18,8 @@ function AgentLight({
   userId: string
   direct: boolean
 }) {
-  const subscribe = useCallback(
-    (refresh: () => void) =>
-      heard && !direct ? watchAgentPresence(heard.matrix, refresh) : () => {},
-    [heard, direct],
-  )
-  const status = useSyncExternalStore(
-    subscribe,
-    () => (direct ? 'direct' : heard ? reportedAgentPresence(heard.matrix, userId) : 'unknown'),
-    () => (direct ? 'direct' : 'unknown'),
-  )
+  const presence = useAgentPresence(direct ? null : heard, userId)
+  const status = direct ? 'direct' : presence
   const label = {
     direct: 'Direct management chat',
     online: 'Online',

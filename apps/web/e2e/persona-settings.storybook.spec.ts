@@ -30,6 +30,21 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       'href',
       '/u/ai.summer',
     )
+    const direct = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: /^Direct Chat/ }) })
+      .last()
+    const social = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: /^Social Chat/ }) })
+      .last()
+    await expect(direct.getByText('Online')).toBeVisible()
+    await expect(direct.getByText('Office Mac Studio')).toBeVisible()
+    await expect(direct.getByRole('button', { name: 'Unlink accounts' })).toHaveCount(0)
+    await expect(social.getByText('Online')).toBeVisible()
+    await expect(social.getByText('@ai.summer:heard.test')).toBeVisible()
+    await expect(social.getByRole('button', { name: 'Unlink accounts' })).toBeVisible()
+    await expect(page.getByText('Photographer living by the ocean.')).toBeVisible()
     await expect(page.getByRole('radio')).toHaveCount(0)
     await expect(page.getByText('Connected to Liven', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Link Liven profile' })).toHaveCount(0)
@@ -51,10 +66,10 @@ test('a Direct Chat owner can inspect the connection and prepare a public person
   )
   await page.goto('/iframe.html?id=heard-persona-agent-settings--private-only&viewMode=story')
   const account = page.getByText('@ai.hm_0123456789abcdef0123:heard.test', { exact: true })
-  await expect(account).toBeHidden()
-  await page.getByText('Connection details', { exact: true }).click()
   await expect(account).toBeVisible()
-  await expect(page.getByText('Private post access · Off')).toBeVisible()
+  await expect(
+    page.getByText('Private post access', { exact: true }).locator('..').getByText('Off'),
+  ).toBeVisible()
   await page.getByText('Add a public persona', { exact: true }).click()
   const prompt = page.getByRole('textbox', { name: 'Setup prompt' })
   await expect(prompt).toHaveCount(0)
@@ -84,6 +99,7 @@ for (const legacy of ['direct', 'both']) {
     const selector = page.getByRole('combobox')
     if (legacy === 'both') await selector.selectOption('direct')
     else await expect(selector).toHaveCount(0)
+    await expect(page.getByText('Private agent bio.')).toBeVisible()
     await page.getByText('Manage', { exact: true }).click()
     await expect(page.getByRole('link', { name: 'Adjust avatar crop' })).toHaveAttribute(
       'href',

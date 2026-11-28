@@ -21,7 +21,7 @@ export async function mockSignedInAgent(page: Page) {
           getRooms: () => [],
           getAccountData: () => null,
           getProfileInfo: async (id: string) =>
-            id === '@agent.admin.summer:heard.test'
+            id === '@agent.admin.summer:heard.test' || id === '@ai.summer:heard.test'
               ? { displayname: 'Summer Hamilton', avatar_url: 'mxc://heard.test/summer' }
               : { displayname: 'Admin' },
           mxcUrlToHttp: () => '/icon-192.png',

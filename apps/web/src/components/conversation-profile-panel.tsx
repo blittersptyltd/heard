@@ -2,13 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import {
-  contactDisplayName,
-  heardGroupState,
-  isPersonaUserId,
-  looksLikeProfileRoomOf,
-  type HeardClient,
-} from '@heard/core'
+import { contactDisplayName, isPersonaUserId, type HeardClient } from '@heard/core'
 import { ConversationAgentAccess } from './agent-access-summary'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
 import { AgentProvenance, ConversationAgentDetails } from './agent-badge'
@@ -17,22 +11,8 @@ import { SettingsIcon } from './settings-icon'
 import { ProfileAbout } from './profile-about'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
-import { localpart } from '@/lib/client/profile'
+import { localpart, privateProfileRoomId } from '@/lib/client/profile'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
-
-/** The connected person's private profile room, when this viewer can read it. */
-export function privateProfileRoomId(heard: HeardClient, userId: string): string | null {
-  return (
-    heard.matrix
-      .getRooms()
-      .find(
-        (room) =>
-          room.getMyMembership() === 'join' &&
-          heardGroupState(room)?.audience !== 'everyone' &&
-          looksLikeProfileRoomOf(room, userId),
-      )?.roomId ?? null
-  )
-}
 
 /**
  * Frame shared by the desktop column, tablet drawer and phone panel: a "Profile" heading that

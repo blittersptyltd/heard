@@ -2,7 +2,7 @@
 import Image from 'next/image'
 import { existingAgentSetupPrompt } from '@/lib/existing-agent-setup'
 import { LivenProfileLoading } from './liven-profile-loading'
-import { useEffect, useState, useRef, useId } from 'react'
+import { useEffect, useState, useRef, useId, type ReactNode } from 'react'
 import { z } from 'zod'
 import type { HeardClient } from '@heard/core'
 import { loadSession } from '@/lib/client/session'
@@ -50,6 +50,7 @@ export function LivenProfileChoice({
   onUnlinked,
   managedByYou = false,
   embedded = false,
+  connectedProfile,
 }: {
   heard: Pick<HeardClient, 'userId'>
   targetUserId?: string
@@ -57,6 +58,7 @@ export function LivenProfileChoice({
   onUnlinked?: () => void
   onLinkedChange?: (linked: boolean) => void
   managedByYou?: boolean
+  connectedProfile?: ReactNode
   embedded?: boolean
 }) {
   const headingId = useId()
@@ -298,6 +300,7 @@ export function LivenProfileChoice({
       ) : null}
       {active ? (
         <div className="space-y-3">
+          {connectedProfile}
           <details>
             <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">

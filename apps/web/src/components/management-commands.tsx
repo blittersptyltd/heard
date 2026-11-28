@@ -41,7 +41,13 @@ const connectionBadges = {
   unknown: { label: 'Status unavailable', dot: 'bg-current' },
 }
 
-export function ManagementConnectionBadge({ status }: { status: keyof typeof connectionBadges }) {
+export function ManagementConnectionBadge({
+  status,
+  direct = false,
+}: {
+  status: keyof typeof connectionBadges
+  direct?: boolean
+}) {
   const { label, dot } = connectionBadges[status]
   return (
     <span
@@ -50,18 +56,30 @@ export function ManagementConnectionBadge({ status }: { status: keyof typeof con
       data-testid="agent-connection"
       className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground"
     >
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot}`} />
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${direct && status === 'online' ? 'bg-white shadow-sm' : dot}`}
+      />
       {label}
     </span>
   )
 }
 
-export function ManagementConnection({ heard, roomId }: { heard: HeardClient; roomId: string }) {
+export function ManagementConnection({
+  heard,
+  roomId,
+  direct = false,
+}: {
+  heard: HeardClient
+  roomId: string
+  direct?: boolean
+}) {
   const { room, channel, now } = useManagementRoom(heard, roomId)
   const sync = heard.matrix.getSyncState()
   const synced = sync === 'SYNCING' || sync === 'PREPARED'
   return (
     <ManagementConnectionBadge
+      direct={direct}
       status={
         !synced || !room
           ? 'unknown'
