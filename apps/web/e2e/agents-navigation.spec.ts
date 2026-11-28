@@ -50,6 +50,7 @@ for (const width of [390, 820, 1180, 1440]) {
     )
     await page.goto('/agents')
     const row = page.getByRole('row').filter({ hasText: '@ai.summer' })
+    await expect(row.locator('.agent-avatar-light')).toHaveCount(0)
     await expect(row.getByRole('link', { name: 'View profile' })).toHaveAttribute(
       'href',
       '/u/ai.summer',

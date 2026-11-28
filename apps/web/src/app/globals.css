@@ -1821,14 +1821,11 @@ dialog[data-pointer-focus] :focus {
 }
 .agent-avatar-light {
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 0.7rem;
-  height: 0.7rem;
-  border: 2px solid var(--background);
+  left: 2px;
+  bottom: 2px;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
-  background: var(--background);
-  box-shadow: 0 0 0 1px #808080;
 }
 .agent-avatar-light[data-state='direct'] {
   background: white;

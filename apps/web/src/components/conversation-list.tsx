@@ -1,12 +1,53 @@
 'use client'
 
 import Link from 'next/link'
-import type { KeyboardEvent } from 'react'
-import type { HeardClient } from '@heard/core'
+import { useCallback, useSyncExternalStore, type KeyboardEvent } from 'react'
+import {
+  isAgentUserId,
+  reportedAgentPresence,
+  watchAgentPresence,
+  type HeardClient,
+} from '@heard/core'
 import { Avatar } from './person'
 import { AGENT_ROLE_LABELS, type AgentRole } from '@/lib/agent-role'
 import { AiTag } from './ai-tag'
 import { GroupAvatar, type GroupAvatarMember } from './group-avatar'
+
+function AgentLight({
+  heard,
+  userId,
+  direct,
+}: {
+  heard: HeardClient | null
+  userId: string
+  direct: boolean
+}) {
+  const subscribe = useCallback(
+    (refresh: () => void) =>
+      heard && !direct ? watchAgentPresence(heard.matrix, refresh) : () => {},
+    [heard, direct],
+  )
+  const status = useSyncExternalStore(
+    subscribe,
+    () => (direct ? 'direct' : heard ? reportedAgentPresence(heard.matrix, userId) : 'unknown'),
+    () => (direct ? 'direct' : 'unknown'),
+  )
+  const label = {
+    direct: 'Direct management chat',
+    online: 'Online',
+    offline: 'Offline',
+    unknown: 'Presence unavailable',
+  }[status]
+  return (
+    <span
+      className="agent-avatar-light"
+      data-state={status}
+      role="img"
+      aria-label={label}
+      title={label}
+    />
+  )
+}
 
 export interface ConversationItem {
   id: string
@@ -98,7 +139,7 @@ export function ConversationList({
             aria-current={item.id === selectedId ? 'page' : undefined}
             className="conversation-row flex min-h-20 items-center gap-3 rounded-xl px-3 py-3 hover:bg-gray-500/10 focus-visible:outline-2"
           >
-            <span className="shrink-0">
+            <span className="relative inline-flex shrink-0">
               {item.group ? (
                 <GroupAvatar
                   heard={heard}
@@ -113,10 +154,12 @@ export function ConversationList({
                   mxc={item.avatarMxc ?? null}
                   name={item.name}
                   userId={item.userId}
-                  managedChat={item.directChat}
                   photoUserId={item.photoUserId ?? item.userId}
                   size={40}
                 />
+              )}
+              {!item.group && item.userId && isAgentUserId(item.userId) && (
+                <AgentLight heard={heard} userId={item.userId} direct={!!item.directChat} />
               )}
             </span>
             <span className="min-w-0 flex-1">

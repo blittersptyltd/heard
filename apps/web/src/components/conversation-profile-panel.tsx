@@ -219,7 +219,6 @@ export function ConversationProfilePanel({
         roomId={profileRoomId}
         name={contactDisplayName(heard.matrix, userId, profile?.displayname || name)}
         avatarUrl={profile?.avatar_url ?? avatarUrl}
-        managedChat={role?.privateChat}
         userId={userId}
         profileHref={
           role && role.role !== 'social' ? undefined : `/u/${encodeURIComponent(localpart(userId))}`

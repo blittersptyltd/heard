@@ -32,7 +32,6 @@ export function ProfileAbout({
   profileHref,
   fallbackBio,
   compactBio = false,
-  managedChat = false,
 }: {
   heard: HeardClient
   roomId: string | null
@@ -47,7 +46,6 @@ export function ProfileAbout({
    */
   profileHref?: string
   fallbackBio?: string
-  managedChat?: boolean
   compactBio?: boolean
 }) {
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
@@ -115,7 +113,6 @@ export function ProfileAbout({
           name={name}
           size={72}
           userId={userId}
-          managedChat={managedChat}
           enlarge={!profileHref}
         />
       }

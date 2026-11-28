@@ -129,7 +129,6 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
                         heard={heard}
                         mxc={member?.getMxcAvatarUrl() ?? null}
                         photoUserId={photoUserId ?? partner ?? undefined}
-                        managedChat={managedChat}
                         name={title}
                         userId={partner ?? undefined}
                         size={40}

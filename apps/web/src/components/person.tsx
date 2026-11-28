@@ -1,57 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import {
-  isAgentUserId,
-  isPersonaUserId,
-  reportedAgentPresence,
-  watchAgentPresence,
-  type HeardClient,
-} from '@heard/core'
+import { isPersonaUserId, type HeardClient } from '@heard/core'
 import { useMediaUrl } from '@/lib/client/media'
 import { handleOf } from '@/lib/client/profile'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PhotoViewerDialog } from '@/components/post-images'
 import { cachedProfileInfo } from '@/lib/client/profile-cache'
 import { AiAvatarIndicator } from './ai-persona-icon'
 import { AiTag } from '@/components/ai-tag'
-
-function AgentLight({
-  heard,
-  userId,
-  direct,
-}: {
-  heard: HeardClient | null
-  userId: string
-  direct: boolean
-}) {
-  const subscribe = useCallback(
-    (refresh: () => void) =>
-      heard && !direct ? watchAgentPresence(heard.matrix, refresh) : () => {},
-    [heard, direct],
-  )
-  const status = useSyncExternalStore(
-    subscribe,
-    () => (direct ? 'direct' : heard ? reportedAgentPresence(heard.matrix, userId) : 'unknown'),
-    () => (direct ? 'direct' : 'unknown'),
-  )
-  const label = {
-    direct: 'Direct management chat',
-    online: 'Online',
-    offline: 'Offline',
-    unknown: 'Presence unavailable',
-  }[status]
-  return (
-    <span
-      className="agent-avatar-light"
-      data-state={status}
-      role="img"
-      aria-label={label}
-      title={label}
-    />
-  )
-}
 
 export function Avatar({
   heard,
@@ -63,7 +21,6 @@ export function Avatar({
   userId,
   robotFallback = false,
   aiIndicator = false,
-  managedChat = false,
   photoUserId = userId,
 }: {
   heard: HeardClient | null
@@ -74,7 +31,6 @@ export function Avatar({
    * picture comes from their Matrix profile, looked up once per user and shared.
    */
   userId?: string
-  managedChat?: boolean
   photoUserId?: string
   robotFallback?: boolean
   /** Show the AI identity badge over the photo instead of beside the name. */
@@ -136,20 +92,11 @@ export function Avatar({
       )}
     </span>
   )
-  const marked =
+  const avatar =
     aiIndicator && userId && isPersonaUserId(userId) ? (
       <AiAvatarIndicator small={size < 48}>{picture}</AiAvatarIndicator>
     ) : (
       picture
-    )
-  const avatar =
-    userId && isAgentUserId(userId) ? (
-      <span className="relative inline-flex shrink-0">
-        {marked}
-        <AgentLight heard={heard} userId={userId} direct={managedChat} />
-      </span>
-    ) : (
-      marked
     )
   if (!enlarge || (!effectiveMxc && !suppliedSrc)) return avatar
   return (

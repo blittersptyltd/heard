@@ -17,7 +17,6 @@ export interface ConnectedAgentRow {
   id: string
   name: string
   userId: string
-  managedChat?: boolean
   avatarMxc?: string | null
   detail: string
   searchTerms?: string
@@ -104,7 +103,6 @@ export function YourAgentsList({
                           key={row.userId}
                           heard={heard}
                           userId={row.userId}
-                          managedChat={row.managedChat}
                           mxc={row.avatarMxc ?? null}
                           name={row.name}
                         />
@@ -211,7 +209,6 @@ export function YourAgents({
       (typeof metadata?.computer === 'string' ? metadata.computer : '')
     return {
       id: room.roomId,
-      managedChat: true,
       userId: group?.social?.userId ?? userId,
       avatarMxc: group?.social ? null : room.getMember(userId)?.getMxcAvatarUrl(),
       name: group?.social?.name ?? name,

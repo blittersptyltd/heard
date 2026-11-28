@@ -38,9 +38,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect(connect).toBeFocused()
     await page.goto(url('chats'))
-    await expect(
-      page.getByRole('img', { name: 'Direct management chat', exact: true }),
-    ).toBeVisible()
+    const light = page.getByRole('img', { name: 'Direct management chat', exact: true })
+    await expect(light).toHaveCSS('border-width', '0px')
+    await expect(light).toHaveCSS('box-shadow', 'none')
+    await expect(light).toBeVisible()
     await expect(page.getByRole('img', { name: 'Online', exact: true })).toBeVisible()
     await expect(page.getByTestId('conversation-agent-role')).toHaveText([
       'AI Agent · Direct Chat',
@@ -92,6 +93,7 @@ test('online indicator aligns with the name, above the Direct Chat label', async
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 700 })
     await page.goto(url('heading') + `&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
+    await expect(page.locator('.agent-avatar-light')).toHaveCount(0)
     const line = page.getByTestId('dm-name-line')
     const status = line.getByRole('status')
     await expect(status).toHaveText('Online')

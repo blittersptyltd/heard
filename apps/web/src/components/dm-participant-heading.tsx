@@ -44,7 +44,6 @@ export function DmParticipantHeading({
         size={40}
         userId={userId}
         photoUserId={photoUserId ?? userId}
-        managedChat={role?.privateChat}
       />
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-2" data-testid="dm-name-line">
