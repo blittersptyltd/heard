@@ -11,8 +11,7 @@ import { agentsApi, type AgentInfo } from '@/lib/client/agents-api'
 import { useSocialPersonas } from '@/lib/client/use-social-personas'
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
-import { useAgentPresence } from '@/lib/client/use-agent-presence'
-import { ManagementConnection, ManagementConnectionBadge } from './management-commands'
+import { ManagementConnection, SocialConnection } from './management-commands'
 import { SettingsSection } from './workspace-layout'
 
 export interface ConnectedAgentRow {
@@ -141,10 +140,6 @@ export function YourAgentsList({
   )
 }
 
-function SocialStatus({ heard, userId }: { heard: HeardClient; userId: string }) {
-  return <ManagementConnectionBadge list status={useAgentPresence(heard, userId)} />
-}
-
 export function YourAgents({
   heard,
   connect,
@@ -253,7 +248,7 @@ export function YourAgents({
       name: persona.name,
       detail: `@${localpart(persona.userId)} · Social Chat`,
       searchTerms: persona.runtime,
-      status: <SocialStatus heard={heard} userId={persona.userId} />,
+      status: <SocialConnection list heard={heard} userId={persona.userId} />,
       actions: [
         { href: `/u/${encodeURIComponent(localpart(persona.userId))}`, label: 'View profile' },
         { href: assistantPermissionsHref(persona.userId), label: 'Settings' },

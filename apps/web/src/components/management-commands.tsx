@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useAgentPresence } from '@/lib/client/use-agent-presence'
 import { useControlChannel } from './management-activity'
 import {
   managementAgentOnline,
@@ -64,6 +65,18 @@ export function ManagementConnectionBadge({
       {label}
     </span>
   )
+}
+
+export function SocialConnection({
+  heard,
+  userId,
+  list = false,
+}: {
+  heard: HeardClient
+  userId: string
+  list?: boolean
+}) {
+  return <ManagementConnectionBadge status={useAgentPresence(heard, userId)} list={list} />
 }
 
 export function ManagementConnection({

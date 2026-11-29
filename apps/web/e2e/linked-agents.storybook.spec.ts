@@ -99,6 +99,7 @@ test('online indicator aligns with the name, above the Direct Chat label', async
     const line = page.getByTestId('dm-name-line')
     const status = line.getByRole('status')
     await expect(status).toHaveText('Online')
+    await expect(status.locator('span')).toHaveClass(/bg-white/)
     await expect(page.getByTestId('agent-role')).toHaveText('AI Agent · Direct Chat')
     const nameBox = (await line.getByText('Nova Cane', { exact: true }).boundingBox())!
     const statusBox = (await status.boundingBox())!
@@ -110,5 +111,11 @@ test('online indicator aligns with the name, above the Direct Chat label', async
       width,
     )
     await page.screenshot({ path: `/tmp/heard-name-status-${width}.png` })
+    await page.goto(url('social-heading') + `&globals=theme:${width === 1440 ? 'dark' : 'light'}`)
+    await expect(line.getByRole('status')).toHaveText('Online')
+    await expect(line.getByRole('status').locator('span')).toHaveClass(/bg-emerald-500/)
+    await expect(page.getByTestId('agent-role')).toHaveText('AI Persona · Social Chat')
+    await expect(page.getByRole('button', { name: 'About AI replies' })).toBeVisible()
+    await page.screenshot({ path: `/tmp/heard-social-header-${width}.png` })
   }
 })

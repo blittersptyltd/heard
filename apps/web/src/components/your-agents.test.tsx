@@ -12,7 +12,7 @@ import { publicPersonaSetupPrompt } from './agent-identity-settings'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('./management-commands', () => ({
   ManagementConnection: () => null,
-  ManagementConnectionBadge: () => null,
+  SocialConnection: () => null,
   AgentSessionSettings: () => null,
 }))
 const owner = '@owner:test',

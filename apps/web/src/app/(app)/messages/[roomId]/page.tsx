@@ -20,7 +20,7 @@ import { ConversationProfilePanel } from '@/components/conversation-profile-pane
 import { DmParticipantHeading } from '@/components/dm-participant-heading'
 import { GroupChatHeading } from '@/components/group-chat-heading'
 import { GroupChatPanel } from '@/components/group-chat-panel'
-import { ManagementConnection } from '@/components/management-commands'
+import { ManagementConnection, SocialConnection } from '@/components/management-commands'
 import {
   MessengerMobileSummary,
   MessengerPanel,
@@ -82,11 +82,6 @@ function Conversation() {
   const opener = useRef<HTMLElement | null>(null)
 
   const room = heard?.matrix.getRoom(roomId) ?? null
-  const management = room?.currentState.getStateEvents('au.heard.management', '')?.getContent()
-  const showAgentConnection =
-    management?.version === 1 &&
-    management.owner === heard?.userId &&
-    room?.hasEncryptionStateEvent()
   const chat = room ? isGroupChat(room) : false
   // Groups-area groups open under Groups; Messages group chats stay here.
   const shared = room ? heardGroupState(room)?.kind === 'shared' && !chat : false
@@ -95,6 +90,12 @@ function Conversation() {
   }, [shared, roomId, router])
   const partner = room && heard && !chat ? heard.dmPartner(room) : null
   const agentRole = partner ? conversationAgentRole(heard, roomId, partner) : null
+  const connectionStatus =
+    heard && agentRole?.privateChat ? (
+      <ManagementConnection key={roomId} heard={heard} roomId={roomId} direct />
+    ) : heard && partner && agentRole?.role === 'social' ? (
+      <SocialConnection heard={heard} userId={partner} />
+    ) : null
   const member = partner ? room?.getMember(partner) : null
   const title = chat
     ? room?.name || 'Group'
@@ -212,11 +213,7 @@ function Conversation() {
                   }}
                   profileOpen={open}
                   panelId={PANEL_ID}
-                  connectionStatus={
-                    tablet && heard && showAgentConnection ? (
-                      <ManagementConnection key={roomId} heard={heard} roomId={roomId} />
-                    ) : null
-                  }
+                  connectionStatus={tablet ? connectionStatus : null}
                 />
               ) : chat ? (
                 <GroupChatHeading
@@ -247,11 +244,7 @@ function Conversation() {
         {!tablet ? (
           <MessengerMobileSummary
             role={agentRole ? <AgentRoleLabel {...agentRole} /> : null}
-            connectionStatus={
-              heard && showAgentConnection ? (
-                <ManagementConnection key={roomId} heard={heard} roomId={roomId} />
-              ) : null
-            }
+            connectionStatus={connectionStatus}
           />
         ) : null}
         {heard &&

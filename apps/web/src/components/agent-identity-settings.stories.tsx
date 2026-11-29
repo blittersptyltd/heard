@@ -4,7 +4,7 @@ import { AgentIdentitySettings } from './agent-identity-settings'
 import { YourAgentsList } from './your-agents'
 import { ConversationList } from './conversation-list'
 import { DmParticipantHeading } from './dm-participant-heading'
-import { ManagementConnectionBadge } from './management-commands'
+import { ManagementConnectionBadge, SocialConnection } from './management-commands'
 const direct = '@ai.hm_cddafebcbabb0f8c0614:heard.test',
   social = '@ai.nova:heard.test'
 const owner = '@owner:heard.test'
@@ -122,8 +122,23 @@ export const Heading: Story = {
         avatarUrl={null}
         onShowAiNotice={() => {}}
         onOpenProfile={() => {}}
-        connectionStatus={<ManagementConnectionBadge status="online" />}
+        connectionStatus={<ManagementConnectionBadge status="online" direct />}
       />
     </div>
+  ),
+}
+
+export const SocialHeading: Story = {
+  render: () => (
+    <DmParticipantHeading
+      heard={heard}
+      roomId="!social:heard.test"
+      userId={social}
+      name="Nova Cane"
+      avatarUrl={null}
+      onShowAiNotice={() => {}}
+      onOpenProfile={() => {}}
+      connectionStatus={<SocialConnection heard={heard} userId={social} />}
+    />
   ),
 }
