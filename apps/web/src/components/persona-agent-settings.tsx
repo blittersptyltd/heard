@@ -109,7 +109,7 @@ export function PersonaSettingsOverview({
               {connection(room.roomId)}
             </span>
           }
-          description="Private conversations with your agent."
+          description="Your private chat for managing this agent."
           action={
             <Link className="settings-button" href={`/messages/${encodeURIComponent(room.roomId)}`}>
               Open Direct Chat
