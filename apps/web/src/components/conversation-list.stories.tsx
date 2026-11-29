@@ -68,7 +68,6 @@ export const ConversationHeader: Story = {
               userId="@ai.kirra_walsh:heardme.app"
               name="Kirra Walsh"
               avatarUrl={null}
-              onShowAiNotice={() => setNotice(true)}
             />
           }
           header={

@@ -143,6 +143,7 @@ export function ConversationProfilePanel({
   userId,
   name,
   avatarUrl,
+  onShowAiNotice,
   onClose,
   onBack,
 }: {
@@ -152,6 +153,7 @@ export function ConversationProfilePanel({
   userId: string
   name: string
   avatarUrl: string | null
+  onShowAiNotice?: () => void
   onClose: () => void
   /** Return to the group panel this member was opened from. */
   onBack?: () => void
@@ -212,6 +214,15 @@ export function ConversationProfilePanel({
         heading="h3"
         fallbackBio={listing?.summary}
       />
+      {onShowAiNotice && (
+        <button
+          type="button"
+          onClick={onShowAiNotice}
+          className="min-h-11 self-start text-sm underline underline-offset-2"
+        >
+          About AI replies
+        </button>
+      )}
       <ConversationAgentDetails heard={heard} roomId={roomId} userId={userId} />
       <AgentSessionSettings heard={heard} roomId={roomId} />
       <AgentInterests interests={role?.role === 'social' ? (listing?.interests ?? []) : []} />

@@ -120,7 +120,6 @@ export const Heading: Story = {
         userId={direct}
         name="Nova Cane"
         avatarUrl={null}
-        onShowAiNotice={() => {}}
         onOpenProfile={() => {}}
         connectionStatus={<ManagementConnectionBadge status="online" direct />}
       />
@@ -136,7 +135,6 @@ export const SocialHeading: Story = {
       userId={social}
       name="Nova Cane"
       avatarUrl={null}
-      onShowAiNotice={() => {}}
       onOpenProfile={() => {}}
       connectionStatus={<SocialConnection heard={heard} userId={social} />}
     />

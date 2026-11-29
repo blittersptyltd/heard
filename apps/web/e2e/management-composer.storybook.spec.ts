@@ -483,10 +483,9 @@ test('desktop chat uses contextual profile opening without a panel toggle or com
     await expect(page.locator('.messenger-panel-toggle')).toHaveCount(0)
     await expect(page.getByTestId('chat-composer')).toHaveCSS('border-top-width', '0px')
     const name = page.getByTestId('dm-participant')
-    const badge = page.getByRole('button', { name: 'About AI replies' })
-    const nameBox = (await name.boundingBox())!
-    const badgeBox = (await badge.boundingBox())!
-    expect(badgeBox.x - (nameBox.x + nameBox.width)).toBeLessThanOrEqual(1)
+    await expect(
+      page.locator('.messenger-thread-header').getByRole('button', { name: 'About AI replies' }),
+    ).toHaveCount(0)
     await name.click()
     await expect(page.getByTestId('profile-panel')).toBeVisible()
     if (width >= 1200) {

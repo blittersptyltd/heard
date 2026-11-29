@@ -66,8 +66,8 @@ function Conversation() {
   const router = useRouter()
   const { heard, error } = useHeard()
   useRoomsVersion(heard)
-  // Dismissal is account data, so it holds in every chat and on every device. The header's AI
-  // persona button reopens the notice for the current chat without undoing the dismissal.
+  // Dismissal is account data, so it holds in every chat and on every device. The chat
+  // profile reopens the notice for the current chat without undoing the dismissal.
   const [noticeChoice, setNoticeChoice] = useState<{ roomId: string; open: boolean } | null>(null)
   const tablet = useMediaQuery(TABLET_QUERY)
   const desktop = useMediaQuery(DESKTOP_QUERY)
@@ -175,6 +175,7 @@ function Conversation() {
     setMemberView(null)
     setOpen(false)
   }
+  const socialPersonaChat = !!partner && isPersonaUserId(partner) && agentRole?.role === 'social'
   const viewedMember = viewingMember ? members.find((m) => m.userId === viewingMember) : null
 
   return (
@@ -203,7 +204,6 @@ function Conversation() {
                 <DmParticipantHeading
                   roomId={roomId}
                   heard={heard}
-                  onShowAiNotice={() => setNoticeChoice({ roomId, open: true })}
                   userId={partner}
                   name={title}
                   avatarUrl={member?.getMxcAvatarUrl() ?? null}
@@ -249,8 +249,7 @@ function Conversation() {
         ) : null}
         {heard &&
           partner &&
-          isPersonaUserId(partner) &&
-          agentRole?.role === 'social' &&
+          socialPersonaChat &&
           (noticeChoice?.roomId === roomId
             ? noticeChoice.open
             : !aiNoticeDismissed(heard.matrix)) && (
@@ -341,6 +340,14 @@ function Conversation() {
               heard={heard}
               roomId={roomId}
               userId={partner}
+              onShowAiNotice={
+                socialPersonaChat
+                  ? () => {
+                      setNoticeChoice({ roomId, open: true })
+                      if (overlay) setOpen(false)
+                    }
+                  : undefined
+              }
               name={title}
               avatarUrl={member?.getMxcAvatarUrl() ?? null}
               onClose={() => setOpen(false)}

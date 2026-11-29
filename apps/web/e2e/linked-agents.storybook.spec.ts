@@ -115,7 +115,7 @@ test('online indicator aligns with the name, above the Direct Chat label', async
     await expect(line.getByRole('status')).toHaveText('Online')
     await expect(line.getByRole('status').locator('span')).toHaveClass(/bg-emerald-500/)
     await expect(page.getByTestId('agent-role')).toHaveText('AI Persona · Social Chat')
-    await expect(page.getByRole('button', { name: 'About AI replies' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'About AI replies' })).toHaveCount(0)
     await page.screenshot({ path: `/tmp/heard-social-header-${width}.png` })
   }
 })

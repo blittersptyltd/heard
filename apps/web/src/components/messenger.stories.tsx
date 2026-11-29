@@ -220,7 +220,6 @@ function Conversation({
                 userId={PEOPLE.agent.userId}
                 name={PEOPLE.agent.name}
                 avatarUrl={null}
-                onShowAiNotice={() => {}}
                 onOpenProfile={() => setOpen(true)}
                 profileOpen={open}
                 panelId="story-profile"

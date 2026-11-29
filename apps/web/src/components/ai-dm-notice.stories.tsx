@@ -21,8 +21,7 @@ people learn the price, and nothing is charged.
   captured per delivery, so later price changes never rewrite history.
 - **Dismiss permanently.** The X stores \`au.heard.ai_notice\` Matrix account data for the user, so
   the notice stays hidden in every AI chat and on every device. It is not per chat.
-- **Finding it again.** After dismissal, the AI persona (robot) button next to the name in the
-  chat header, labelled "About AI replies", shows the notice for the current chat. Dismissing it
+- **Finding it again.** After dismissal, "About AI replies" in the chat profile shows the notice for the current chat. Dismissing it
   again just hides it. The per-bubble unit lines stay visible throughout.
 `
 
@@ -81,7 +80,6 @@ function Chat({ initiallyDismissed }: { initiallyDismissed: boolean }) {
         userId="@ai.tilly_hargreaves:heardme.app"
         name="Tilly Hargreaves"
         avatarUrl={null}
-        onShowAiNotice={() => setOpen(true)}
       />
       {open && <AiDmNoticeBanner units={1} onDismiss={() => setOpen(false)} />}
       <Bubbles />
@@ -94,6 +92,6 @@ export const InChat: Story = { render: () => <Chat initiallyDismissed={false} />
 
 /**
  * After a permanent dismissal: no notice in any AI chat. Prices stay on each reply, and the
- * AI persona button ("About AI replies") in the header shows the notice again for this chat.
+ * "About AI replies" button in the profile shows the notice again for this chat.
  */
 export const Dismissed: Story = { render: () => <Chat initiallyDismissed /> }

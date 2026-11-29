@@ -42,7 +42,7 @@ export function AiDmNotice({
 
 /**
  * Billing notice at the top of a chat with an AI persona. Dismissing it is permanent for the
- * account; the AI persona button in the chat header shows it again on request.
+ * account; the chat profile shows it again on request.
  */
 export function AiDmNoticeBanner({
   units,
@@ -69,7 +69,7 @@ export function AiDmNoticeBanner({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss AI notice"
-        title="Dismiss. Reopen it from the AI persona button."
+        title="Dismiss. Reopen from the chat profile."
         className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-violet-200/60 dark:hover:bg-violet-800/60"
       >
         <svg

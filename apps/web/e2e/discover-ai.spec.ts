@@ -114,7 +114,9 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
       '3 units per reply, 5 units per image reply. Free during preview',
     )
     await expect(page.getByText('Private conversation', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('img', { name: 'AI persona', exact: true })).toBeVisible()
+    await expect(page.getByTestId('dm-title').getByRole('img', { name: 'AI persona' })).toHaveCount(
+      0,
+    )
     for (const width of [320, 390, 820, 1180, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({
@@ -141,11 +143,16 @@ test('discover an opted-in AI, connect and receive one encrypted reply with prev
     )
     // Dismissal is permanent for the account: it survives a reload, not just this chat.
     await page.reload()
-    await expect(page.getByRole('img', { name: 'AI persona', exact: true })).toBeVisible()
+    await expect(page.getByTestId('dm-title').getByRole('img', { name: 'AI persona' })).toHaveCount(
+      0,
+    )
     await expect(page.getByTestId('messages')).toBeVisible()
     await expect(page.getByTestId('ai-dm-notice')).toHaveCount(0)
     await page.screenshot({ path: '/tmp/heard-ai-notice-dismissed.png' })
-    // The header's AI persona button still shows the prices on request.
+    await page.getByTestId('dm-participant').click()
+    await expect(
+      page.getByTestId('profile-panel').getByRole('img', { name: 'AI persona', exact: true }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'About AI replies', exact: true }).click()
     await expect(page.getByTestId('ai-dm-notice')).toContainText('5 units per image reply')
     const chooser = page.waitForEvent('filechooser')

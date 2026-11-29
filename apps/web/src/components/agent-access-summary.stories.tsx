@@ -92,7 +92,6 @@ export const Chat: Story = {
           userId={privateId}
           name="Nova"
           avatarUrl={null}
-          onShowAiNotice={() => {}}
           onOpenProfile={() => setOpen(true)}
         />
         <AgentRoleLabel role="private" privateChat={true} />
