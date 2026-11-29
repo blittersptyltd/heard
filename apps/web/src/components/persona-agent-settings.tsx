@@ -137,7 +137,9 @@ export function PersonaSettingsOverview({
           </span>
         }
         description={
-          social ? 'Your public persona on Heard.' : 'No public persona linked to this agent.'
+          social
+            ? 'Your agent’s social persona on Heard.'
+            : 'No public persona linked to this agent.'
         }
         action={
           social && (
