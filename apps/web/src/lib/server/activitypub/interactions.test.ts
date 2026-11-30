@@ -56,3 +56,44 @@ describe('inbound public photo interactions', () => {
     ).toThrow()
   })
 })
+
+describe('Mastodon boosts', () => {
+  const boost = {
+    type: 'Announce',
+    id: author + '/statuses/20/activity',
+    actor: author,
+    object: post,
+    to: [context + '#Public'],
+    cc: [author + '/followers'],
+  }
+  it('counts a public boost against the canonical photo, including public CC addressing', () => {
+    expect(interaction(boost)).toMatchObject({
+      p_event: '$demo',
+      p_actor: author,
+      p_object: boost.id,
+      p_kind: 'repost',
+      p_withdrawn: false,
+    })
+    expect(
+      interaction({
+        ...boost,
+        object: { id: post },
+        to: author + '/followers',
+        cc: context + '#Public',
+      })?.p_kind,
+    ).toBe('repost')
+    expect(interaction({ ...boost, object: message.id })).toBeNull()
+    expect(interaction({ ...boost, to: author + '/followers' })).toBeNull()
+    expect(interaction({ ...boost, to: undefined, cc: undefined })).toBeNull()
+  })
+  it('withdraws the specific boost only for the original actor', () => {
+    const undo = { type: 'Undo', actor: author, id: boost.id + '/undo', object: boost }
+    expect(interaction(undo)).toMatchObject({
+      p_kind: 'repost',
+      p_actor: author,
+      p_object: boost.id,
+      p_withdrawn: true,
+    })
+    expect(() => interaction({ ...undo, object: { ...boost, actor: author + '/other' } })).toThrow()
+  })
+})

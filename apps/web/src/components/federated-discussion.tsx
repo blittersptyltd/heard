@@ -16,10 +16,11 @@ export interface RemoteReply {
 }
 export interface RemoteDiscussion {
   likes: number
+  reposts: number
   comments: number
   replies: RemoteReply[]
 }
-const empty: RemoteDiscussion = { likes: 0, comments: 0, replies: [] }
+const empty: RemoteDiscussion = { likes: 0, reposts: 0, comments: 0, replies: [] }
 export function useFederatedDiscussion(eventId: string | null) {
   const [result, setResult] = useState<{ eventId: string; data: RemoteDiscussion } | null>(null)
   useEffect(() => {
@@ -184,7 +185,9 @@ function ReplyModeration({
     if (action === 'report' && !reason) return
     if (
       action === 'block' &&
-      !window.confirm('Hide this account’s replies and likes on Summer’s federated photos?')
+      !window.confirm(
+        'Hide this account’s replies, likes and reposts on Summer’s federated photos?',
+      )
     )
       return
     try {
@@ -296,9 +299,17 @@ export function RemoteReplies({
     </div>
   )
 }
+export function RepostCount({ count }: { count: number }) {
+  return count > 0 ? (
+    <span className="whitespace-nowrap">
+      {count} {count === 1 ? 'repost' : 'reposts'}
+    </span>
+  ) : null
+}
+
 export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
   const discussion = useFederatedDiscussion(eventId)
-  if (!discussion.likes && !discussion.comments) return null
+  if (!discussion.likes && !discussion.comments && !discussion.reposts) return null
   return (
     <section aria-label="Fediverse activity" className="mt-3 space-y-3 text-sm">
       {discussion.likes > 0 && (
@@ -306,6 +317,7 @@ export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
           ❤️ {discussion.likes} {discussion.likes === 1 ? 'like' : 'likes'}
         </p>
       )}
+      <RepostCount count={discussion.reposts} />
       {discussion.comments > 0 && (
         <details>
           <summary className="cursor-pointer">

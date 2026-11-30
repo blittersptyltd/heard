@@ -61,15 +61,26 @@ export function interaction(value: unknown) {
     p_withdrawn: false,
     p_event: null as string | null,
   }
-  if (a.type === 'Like') {
+  if (a.type === 'Like' || a.type === 'Announce') {
+    if (a.type === 'Announce') {
+      const { to, cc } = z.object({ to: addresses, cc: addresses }).parse(value)
+      if (![to, cc].flat().includes(context + '#Public')) return null
+    }
     const event = target(reference.parse(a.object))
-    return event ? { ...base, p_kind: 'like', p_object: a.id, p_event: event } : null
+    return event
+      ? { ...base, p_kind: a.type === 'Like' ? 'like' : 'repost', p_object: a.id, p_event: event }
+      : null
   }
   if (a.type === 'Undo') {
-    const like = z
-      .object({ type: z.literal('Like'), id: z.string(), actor: z.literal(a.actor) })
+    const original = z
+      .object({ type: z.enum(['Like', 'Announce']), id: z.string(), actor: z.literal(a.actor) })
       .parse(a.object)
-    return { ...base, p_kind: 'like', p_object: sameOrigin(like.id, origin), p_withdrawn: true }
+    return {
+      ...base,
+      p_kind: original.type === 'Like' ? 'like' : 'repost',
+      p_object: sameOrigin(original.id, origin),
+      p_withdrawn: true,
+    }
   }
   if (a.type === 'Delete') {
     return {

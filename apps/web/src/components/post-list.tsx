@@ -71,6 +71,7 @@ import { MentionText, CommentMentionInput, activeMentionIds } from '@/components
 import {
   useFederatedDiscussion,
   RemoteReplies,
+  RepostCount,
   type RemoteDiscussion,
 } from './federated-discussion'
 import { LikePeople } from '@/components/like-people'
@@ -570,6 +571,7 @@ function PostTile({
                     userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
                   />
                 </span>
+                <RepostCount count={remote.reposts} />
                 <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
               </span>
             </div>
@@ -747,6 +749,7 @@ function FeedPost({
             />
             <PublicLikes room={room} post={post} />
           </span>
+          <RepostCount count={remote.reposts} />
           <button onClick={(e) => onOpen(e.currentTarget, 'comment')} aria-label="Open comments">
             {count === 1 ? '1 comment' : `${count} comments`}
           </button>
@@ -1254,6 +1257,7 @@ export function PostItem({
                     </span>
                   )
                 })}
+              <RepostCount count={remote.reposts} />
               {post.author !== heard.userId ? (
                 <button
                   type="button"

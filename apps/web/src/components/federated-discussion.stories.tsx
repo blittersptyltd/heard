@@ -1,6 +1,6 @@
 import type { HeardClient } from '@heard/core'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { RemoteReplies } from './federated-discussion'
+import { PublicFederatedDiscussion, RemoteReplies } from './federated-discussion'
 
 const reply = {
   actor: 'https://social.example/users/reader',
@@ -12,18 +12,21 @@ const reply = {
 const meta = {
   title: 'Heard/Post comments/Fediverse replies',
   component: RemoteReplies,
-  args: { discussion: { likes: 1, comments: 1, replies: [reply] } },
+  args: { discussion: { likes: 1, reposts: 0, comments: 1, replies: [reply] } },
 } satisfies Meta<typeof RemoteReplies>
 export default meta
 type Story = StoryObj<typeof meta>
 export const Phone: Story = { globals: { viewport: { value: 'phone', isRotated: false } } }
 export const WithWarning: Story = {
-  args: { discussion: { likes: 0, comments: 1, replies: [{ ...reply, warning: 'Spoilers' }] } },
+  args: {
+    discussion: { likes: 0, reposts: 0, comments: 1, replies: [{ ...reply, warning: 'Spoilers' }] },
+  },
 }
 export const AnswerFromSummer: Story = {
   args: {
     discussion: {
       likes: 1,
+      reposts: 0,
       comments: 2,
       replies: [
         {
@@ -55,4 +58,9 @@ export const ReplyAsSummer: Story = {
       },
     } as unknown as HeardClient,
   },
+}
+
+export const PublicPostEngagement: Story = {
+  render: () => <PublicFederatedDiscussion eventId="$summer-photo" />,
+  parameters: { layout: 'padded' },
 }

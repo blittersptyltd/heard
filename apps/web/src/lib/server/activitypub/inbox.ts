@@ -43,8 +43,8 @@ export async function receive(req: Request) {
   const value = JSON.parse(bytes.toString())
   const ambiguousUndo = value?.type === 'Undo' && typeof value.object === 'string'
   if (
-    ['Create', 'Update', 'Like', 'Delete'].includes(value?.type) ||
-    (value?.type === 'Undo' && value.object?.type === 'Like')
+    ['Create', 'Update', 'Like', 'Announce', 'Delete'].includes(value?.type) ||
+    (value?.type === 'Undo' && ['Like', 'Announce'].includes(value.object?.type))
   ) {
     let change
     try {
@@ -63,12 +63,13 @@ export async function receive(req: Request) {
     return new Response(null, { status: 404 })
   const inbox = await authenticate(req, bytes, actorId, await signingKey(p))
   if (ambiguousUndo) {
-    // An ID-only Undo may refer to a Follow or a Like. Record both actor-scoped
-    // tombstones, including when the Undo arrives before the original activity.
-    await saveInteraction(
-      interaction({ ...value, object: { type: 'Like', id: followId, actor: actorId } })!,
-      p,
-    )
+    // Record actor-scoped tombstones even when an ID-only Undo arrives first.
+    for (const type of ['Like', 'Announce']) {
+      await saveInteraction(
+        interaction({ ...value, object: { type, id: followId, actor: actorId } })!,
+        p,
+      )
+    }
   }
   // The backwards page ends at the latest real event. Its start can be a synthetic
   // end-of-time token on Tuwunel and is unsuitable for subsequent forward polling.
