@@ -71,7 +71,7 @@ import { MentionText, CommentMentionInput, activeMentionIds } from '@/components
 import {
   useFederatedDiscussion,
   RemoteReplies,
-  RepostCount,
+  RepostAction,
   type RemoteDiscussion,
 } from './federated-discussion'
 import { LikePeople } from '@/components/like-people'
@@ -561,7 +561,7 @@ function PostTile({
               >
                 <FormattedMessage text={previewText(post.body, 800)} />
               </div>
-              <span className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
+              <div className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
                 <span className="pointer-events-auto relative inline-flex items-center">
                   ❤️
                   <LikePeople
@@ -571,9 +571,9 @@ function PostTile({
                     userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
                   />
                 </span>
-                <RepostCount count={remote.reposts} />
+                <RepostAction discussion={remote} />
                 <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
-              </span>
+              </div>
             </div>
           )}
         </div>
@@ -629,7 +629,7 @@ function FeedPost({
         onClickCapture={(event) => {
           if (
             (event.target as HTMLElement).closest(
-              'a, button, input, textarea, select, summary, video',
+              'a, button, input, textarea, select, summary, video, dialog',
             )
           )
             return
@@ -749,7 +749,7 @@ function FeedPost({
             />
             <PublicLikes room={room} post={post} />
           </span>
-          <RepostCount count={remote.reposts} />
+          <RepostAction discussion={remote} />
           <button onClick={(e) => onOpen(e.currentTarget, 'comment')} aria-label="Open comments">
             {count === 1 ? '1 comment' : `${count} comments`}
           </button>
@@ -1257,7 +1257,7 @@ export function PostItem({
                     </span>
                   )
                 })}
-              <RepostCount count={remote.reposts} />
+              <RepostAction discussion={remote} />
               {post.author !== heard.userId ? (
                 <button
                   type="button"

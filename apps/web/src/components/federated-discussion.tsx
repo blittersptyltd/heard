@@ -1,7 +1,9 @@
 'use client'
 import type { HeardClient } from '@heard/core'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+
+import { CloseIconButton } from './close-icon-button'
 
 const summer = '@ai.summerhamilton:heardme.app'
 const discussionChanged = 'heard:federated-discussion-updated'
@@ -15,6 +17,7 @@ export interface RemoteReply {
   created_at: string
 }
 export interface RemoteDiscussion {
+  objectUrl?: string
   likes: number
   reposts: number
   comments: number
@@ -299,17 +302,99 @@ export function RemoteReplies({
     </div>
   )
 }
-export function RepostCount({ count }: { count: number }) {
-  return count > 0 ? (
-    <span className="whitespace-nowrap">
-      {count} {count === 1 ? 'repost' : 'reposts'}
-    </span>
-  ) : null
+export function RepostAction({ discussion }: { discussion: RemoteDiscussion }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [server, setServer] = useState('mastodon.social')
+  const { objectUrl, reposts } = discussion
+  if (!objectUrl) return null
+
+  // Only a server name is accepted. The browser opens Mastodon directly.
+  const host = server
+    .trim()
+    .replace(/^https:\/\//i, '')
+    .replace(/\/$/, '')
+  const validHost =
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host)
+  const href = validHost
+    ? 'https://' + host + '/authorize_interaction?' + new URLSearchParams({ uri: objectUrl })
+    : undefined
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        className="pointer-events-auto inline-flex min-h-11 items-center gap-1 whitespace-nowrap text-sm"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m2 8 4-4 4 4M6 5v10a3 3 0 0 0 3 3h3m10-2-4 4-4-4m4 3V9a3 3 0 0 0-3-3h-3" />
+        </svg>
+        Repost
+        {reposts > 0 && (
+          <span aria-label={reposts + (reposts === 1 ? ' repost' : ' reposts')}>{reposts}</span>
+        )}
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby={title}
+        className="invite-dialog pointer-events-auto text-start text-sm"
+      >
+        <div className="flex items-center justify-between gap-4 border-b border-gray-500/20 px-5 py-2">
+          <h2 id={title} className="text-lg font-semibold">
+            Repost on Mastodon
+          </h2>
+          <CloseIconButton onClick={() => dialog.current?.close()} />
+        </div>
+        <div className="space-y-4 p-5">
+          <p>
+            Open the original post on your server and select Boost to share it with your followers.
+          </p>
+          <label className="block">
+            Your Mastodon server
+            <input
+              className="mt-1 block min-h-11 w-full rounded-lg border px-3 text-base"
+              value={server}
+              type="text"
+              inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => setServer(event.target.value)}
+            />
+          </label>
+          {href ? (
+            <a
+              className="heard-glass-action inline-flex min-h-11 items-center px-4"
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => dialog.current?.close()}
+            >
+              Open on Mastodon
+            </a>
+          ) : (
+            <p role="status">Enter a server name such as mastodon.social.</p>
+          )}
+        </div>
+      </dialog>
+    </>
+  )
 }
 
 export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
   const discussion = useFederatedDiscussion(eventId)
-  if (!discussion.likes && !discussion.comments && !discussion.reposts) return null
+  if (!discussion.objectUrl && !discussion.likes && !discussion.comments && !discussion.reposts)
+    return null
   return (
     <section aria-label="Fediverse activity" className="mt-3 space-y-3 text-sm">
       {discussion.likes > 0 && (
@@ -317,7 +402,7 @@ export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
           ❤️ {discussion.likes} {discussion.likes === 1 ? 'like' : 'likes'}
         </p>
       )}
-      <RepostCount count={discussion.reposts} />
+      <RepostAction discussion={discussion} />
       {discussion.comments > 0 && (
         <details>
           <summary className="cursor-pointer">

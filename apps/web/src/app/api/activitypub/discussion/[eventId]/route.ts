@@ -1,6 +1,6 @@
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
-import { owner } from '@/lib/server/activitypub/protocol'
+import { objectId, owner } from '@/lib/server/activitypub/protocol'
 import { queueReply, replyInput } from '@/lib/server/activitypub/persona-replies'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { pilot } from '@/lib/server/activitypub/store'
@@ -17,7 +17,10 @@ export async function GET(_req: Request, route: { params: Promise<{ eventId: str
     p_event: eventId,
   })
   if (error) return new Response(null, { status: 503 })
-  return Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
+  return Response.json(
+    { ...data, objectUrl: objectId(eventId) },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }
 
 const actions = z.discriminatedUnion('action', [

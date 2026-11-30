@@ -37,14 +37,15 @@ for (const width of [320, 390, 820, 1180, 1440]) {
 test('a public boost appears on the photo by itself and disappears after undo', async ({
   page,
 }) => {
+  const objectUrl = 'https://heardme.app/ap/ai.summerhamilton/posts/%24summer-photo'
   let reposts = 1
   await page.route('**/api/activitypub/discussion/**', (route) =>
-    route.fulfill({ json: { reposts, likes: 0, comments: 0, replies: [] } }),
+    route.fulfill({ json: { objectUrl, reposts, likes: 0, comments: 0, replies: [] } }),
   )
   await page.goto(
     '/iframe.html?id=heard-post-comments-fediverse-replies--public-post-engagement&viewMode=story',
   )
-  await expect(page.getByText('1 repost', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Repost 1 repost', exact: true })).toBeVisible()
   const refresh = () =>
     page.evaluate(() =>
       window.dispatchEvent(
@@ -53,8 +54,31 @@ test('a public boost appears on the photo by itself and disappears after undo', 
     )
   reposts = 2
   await refresh()
-  await expect(page.getByText('2 reposts', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Repost 2 reposts', exact: true })).toBeVisible()
   reposts = 0
   await refresh()
-  await expect(page.getByRole('region', { name: 'Fediverse activity' })).toHaveCount(0)
+  const repost = page.getByRole('button', { name: 'Repost', exact: true })
+  await expect(repost).toBeVisible()
+  await repost.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Repost on Mastodon' })
+  const server = dialog.getByLabel('Your Mastodon server')
+  await server.fill('https://social.example/path')
+  await expect(dialog.getByRole('link')).toHaveCount(0)
+  await server.fill('social.example')
+  const link = dialog.getByRole('link', { name: 'Open on Mastodon' })
+  const href =
+    'https://social.example/authorize_interaction?' + new URLSearchParams({ uri: objectUrl })
+  await expect(link).toHaveAttribute('href', href)
+  await page
+    .context()
+    .route('https://social.example/**', (route) => route.fulfill({ body: 'Fixture post' }))
+  const opened = page.waitForEvent('popup')
+  await link.click()
+  const mastodon = await opened
+  await expect(mastodon).toHaveURL(href)
+  await expect(dialog).toHaveCount(0)
+  await mastodon.close()
+  await page.route('**/api/activitypub/discussion/**', (route) => route.fulfill({ status: 404 }))
+  await refresh()
+  await expect(repost).toHaveCount(0)
 })
