@@ -2,5 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "cd ../.. && pnpm turbo run build --filter=web",
   "regions": ["syd1"],
-  "crons": [{ "path": "/api/agents/events/retry", "schedule": "* * * * *" }]
+  "crons": [
+    {
+      "path": "/api/agents/events/retry",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/activitypub/deliver",
+      "schedule": "* * * * *"
+    }
+  ]
 }

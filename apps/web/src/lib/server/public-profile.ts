@@ -8,7 +8,7 @@ export interface PublicPost {
   ts: number
   editedAt?: number
   videos?: { url: string; duration: number; thumbnailUrl?: string }[]
-  images: { url: string; w?: number; h?: number; mimetype: string }[]
+  images: { url: string; w?: number; h?: number; mimetype: string; description?: string }[]
   mentions: string[]
 }
 
@@ -61,6 +61,8 @@ const CONTENT = z.object({
     .array(
       z.object({
         url: z.string().startsWith('mxc://'),
+        file: z.never().optional(),
+        description: z.string().max(2000).optional().catch(undefined),
         info: z
           .object({
             w: z.number().optional(),
@@ -133,6 +135,7 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
             : {}),
           images: (parsed.data.images ?? []).map((image) => ({
             url: image.url,
+            ...(image.description && { description: image.description }),
             w: image.info?.w,
             h: image.info?.h,
             mimetype: image.info?.mimetype ?? 'image/jpeg',

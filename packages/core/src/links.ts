@@ -26,6 +26,7 @@ export const linkUrlSchema = z
 
 export const matrixImageSchema = z
   .object({
+    description: z.string().max(2000).optional(),
     url: z.string().startsWith('mxc://').optional(),
     file: z
       .object({

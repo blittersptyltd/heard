@@ -9,6 +9,8 @@ import {
 
 /** An image or file attached to a message or post. Encrypted (`file`) in private rooms, plain (`url`) in public ones. */
 export interface Attachment {
+  /** Author-supplied image description for accessible photo posts. */
+  description?: string
   /** Encrypted file descriptor (mxc url, key, iv, hashes). Present in encrypted rooms. */
   file?: IEncryptedFile & { url: string }
   /** Plain mxc url. Present in unencrypted rooms only. */

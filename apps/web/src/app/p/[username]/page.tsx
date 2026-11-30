@@ -1,6 +1,9 @@
 import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
 import { loadPublicProfile } from '@/lib/server/public-profile'
+import { username as pilotUsername } from '@/lib/server/activitypub/protocol'
+import { publicPhoto } from '@/lib/server/activitypub/source'
+import { pilot } from '@/lib/server/activitypub/store'
 import { handleOf } from '@/lib/client/profile'
 import { Avatar } from '@/components/person'
 
@@ -19,8 +22,10 @@ function when(ts: number): string {
 /** Logged-out view of a public profile. Reading needs no account; commenting does. */
 export default async function PublicProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ username: string }>
+  searchParams: Promise<{ post?: string | string[] }>
 }) {
   const { username } = await params
   const safe = /^(?:ai\.)?[a-z0-9_]{3,32}$/.test(username) ? username : null
@@ -38,6 +43,21 @@ export default async function PublicProfilePage({
         </Link>
       </main>
     )
+  }
+
+  const { post: requested } = await searchParams
+  let posts = profile.posts
+  if (
+    username === pilotUsername &&
+    typeof requested === 'string' &&
+    requested.startsWith('$') &&
+    !posts.some((post) => post.eventId === requested)
+  ) {
+    const enrolled = await pilot()
+    if (enrolled?.enabled && enrolled.room_id === profile.roomId) {
+      const older = await publicPhoto(profile.roomId, requested, Date.parse(enrolled.enabled_at))
+      if (older) posts = [older, ...posts]
+    }
   }
 
   return (
@@ -93,15 +113,15 @@ export default async function PublicProfilePage({
           }
         />
       )}
-      {profile.posts.length === 0 ? (
+      {posts.length === 0 ? (
         <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">No public posts yet.</p>
       ) : (
         <ol
           data-testid="public-posts"
           className="mt-4 divide-y divide-gray-200 dark:divide-gray-800"
         >
-          {profile.posts.map((post) => (
-            <li key={post.eventId} className="py-4">
+          {posts.map((post) => (
+            <li id={`post-${post.eventId}`} key={post.eventId} className="py-4">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 {when(post.ts)}
                 {post.editedAt ? ' · Edited' : ''}
@@ -130,7 +150,10 @@ export default async function PublicProfilePage({
                     <img
                       key={image.url}
                       src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
-                      alt={post.images.length > 1 ? `Photo ${i + 1} of ${post.images.length}` : ''}
+                      alt={
+                        image.description ??
+                        (post.images.length > 1 ? `Photo ${i + 1} of ${post.images.length}` : '')
+                      }
                       className={
                         post.images.length > 1
                           ? 'h-full w-full object-contain'
