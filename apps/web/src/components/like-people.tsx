@@ -11,19 +11,22 @@ export function LikePeople({
   heard,
   roomId,
   userIds,
+  remoteLikes = 0,
 }: {
   heard: HeardClient
   roomId: string
+  remoteLikes?: number
   userIds: string[]
 }) {
   const ids = [...new Set(userIds)]
+  const total = ids.length + remoteLikes
   const id = useId()
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ left: 8, top: 8 })
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visible = open && ids.length > 0
+  const visible = open && total > 0
   const room = heard.matrix.getRoom(roomId)
 
   function keepOpen() {
@@ -78,7 +81,7 @@ export function LikePeople({
       window.removeEventListener('scroll', positionPanel, true)
       window.visualViewport?.removeEventListener('resize', positionPanel)
     }
-  }, [visible, ids.length])
+  }, [visible, total])
   useEffect(() => {
     if (!visible) return
     function outside(event: PointerEvent) {
@@ -103,14 +106,14 @@ export function LikePeople({
       document.removeEventListener('keydown', escape, true)
     }
   }, [visible])
-  if (!ids.length) return null
+  if (!total) return null
   return (
     <>
       <button
         ref={trigger}
         type="button"
         data-testid="like-count"
-        aria-label={`See who liked (${ids.length})`}
+        aria-label={`See who liked (${total})`}
         aria-expanded={visible}
         aria-controls={visible ? id : undefined}
         onPointerEnter={(event) => {
@@ -128,7 +131,7 @@ export function LikePeople({
         }}
         className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2 text-sm underline decoration-current/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        {ids.length}
+        {total}
       </button>
       {visible &&
         createPortal(
@@ -187,6 +190,11 @@ export function LikePeople({
                 )
               })}
             </ul>
+            {remoteLikes > 0 && (
+              <p className="px-2 py-1 text-sm">
+                {remoteLikes} {remoteLikes === 1 ? 'like' : 'likes'} from the fediverse
+              </p>
+            )}
           </div>,
           document.body,
         )}

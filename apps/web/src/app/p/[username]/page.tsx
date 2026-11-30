@@ -1,3 +1,4 @@
+import { PublicFederatedDiscussion } from '@/components/federated-discussion'
 import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
 import { loadPublicProfile } from '@/lib/server/public-profile'
@@ -163,6 +164,9 @@ export default async function PublicProfilePage({
                   ))}
                 </ImageCarousel>
               ) : null}
+              {username === pilotUsername && post.images.length > 0 && (
+                <PublicFederatedDiscussion eventId={post.eventId} />
+              )}
             </li>
           ))}
         </ol>

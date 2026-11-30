@@ -68,6 +68,11 @@ import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { MentionText, CommentMentionInput, activeMentionIds } from '@/components/mention-text'
+import {
+  useFederatedDiscussion,
+  RemoteReplies,
+  type RemoteDiscussion,
+} from './federated-discussion'
 import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
 import { EmojiPicker } from '@/components/emoji-picker'
@@ -407,6 +412,14 @@ export function PostList({
   )
 }
 
+function usePostDiscussion(post: HeardPost) {
+  return useFederatedDiscussion(
+    post.author === '@ai.summerhamilton:heardme.app' && !post.wasEncrypted && post.images.length > 0
+      ? post.eventId
+      : null,
+  )
+}
+
 function PostTile({
   revealed,
   onReady,
@@ -430,9 +443,11 @@ function PostTile({
   allowEngagement: boolean
   onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
+  const remote = usePostDiscussion(post)
   const room = heard.matrix.getRoom(post.roomId)
   // A herd this device has not joined: the server's counts, read-only.
-  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
+  const count =
+    (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
   const canEngage = allowEngagement && room?.getMyMembership() === 'join'
@@ -484,6 +499,7 @@ function PostTile({
         <div className="masonry-content">
           {home ? (
             <FeedPost
+              remote={remote}
               heard={heard}
               post={post}
               mobile={mobile}
@@ -550,6 +566,7 @@ function PostTile({
                   <LikePeople
                     heard={heard}
                     roomId={post.roomId}
+                    remoteLikes={remote.likes}
                     userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
                   />
                 </span>
@@ -564,6 +581,7 @@ function PostTile({
 }
 
 function FeedPost({
+  remote,
   heard,
   post,
   mobile,
@@ -571,6 +589,7 @@ function FeedPost({
   allowEngagement,
   onOpen,
 }: {
+  remote: RemoteDiscussion
   mobile: boolean
   selected: boolean
   allowEngagement: boolean
@@ -584,7 +603,8 @@ function FeedPost({
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.authorName ?? localpart(post.author)
   // A herd this device has not joined: the server's counts, read-only.
-  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
+  const count =
+    (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const heart = room
     ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
     : undefined
@@ -719,7 +739,12 @@ function FeedPost({
             ) : (
               <span>❤️</span>
             )}
-            <LikePeople heard={heard} roomId={post.roomId} userIds={heart?.userIds ?? []} />
+            <LikePeople
+              heard={heard}
+              roomId={post.roomId}
+              remoteLikes={remote.likes}
+              userIds={heart?.userIds ?? []}
+            />
             <PublicLikes room={room} post={post} />
           </span>
           <button onClick={(e) => onOpen(e.currentTarget, 'comment')} aria-label="Open comments">
@@ -852,6 +877,7 @@ export function PostItem({
   focusComment?: boolean
   onCloseFocus?: () => void
 }) {
+  const remote = usePostDiscussion(post)
   const hasMarkdown = useMemo(() => hasMarkdownFormatting(post.body), [post.body])
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
@@ -884,7 +910,8 @@ export function PostItem({
   })
   const tallies = room ? reactions(room, post.eventId, heard.userId) : []
   // A herd this device has not joined: the server's counts, read-only.
-  const count = room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)
+  const count =
+    (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const list = room && open ? comments(room, post.eventId) : []
   const group = room ? heardGroupState(room) : null
   const commentIds = list.map((item) => item.eventId).join(',')
@@ -1180,6 +1207,7 @@ export function PostItem({
                   <LikePeople
                     heard={heard}
                     roomId={post.roomId}
+                    remoteLikes={remote.likes}
                     userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
                   />
                   <PublicLikes room={room} post={post} />
@@ -1220,6 +1248,7 @@ export function PostItem({
                       <LikePeople
                         heard={heard}
                         roomId={post.roomId}
+                        remoteLikes={key === '❤️' ? remote.likes : 0}
                         userIds={tally?.userIds ?? []}
                       />
                     </span>
@@ -1276,11 +1305,12 @@ export function PostItem({
                 aria-label="Comment thread"
                 tabIndex={0}
               >
-                {!list.length && (
+                {!list.length && !remote.comments && (
                   <p className="text-sm text-muted-foreground">
                     {room ? 'No comments yet.' : 'Join the herd to view and add comments.'}
                   </p>
                 )}
+                <RemoteReplies discussion={remote} heard={heard} eventId={post.eventId} />
                 {list.map((comment) => (
                   <CommentItem
                     key={comment.eventId}

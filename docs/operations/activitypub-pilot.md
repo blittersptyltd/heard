@@ -12,3 +12,9 @@ The operator enrols Summer at the owner’s request by inserting her username an
 4. To pause the pilot, set `activitypub_pilot.enabled` to false for Summer. Discovery and public ActivityPub reads stop. Keep the delivery worker running to request withdrawal of recorded copies. Remote servers control retention. Re-enabling requires an intentional enrolment time and review of existing subscriptions.
 
 The worker tracks a forward Matrix cursor per subscription. A failed delivery leaves its page for retry; the same post and activity IDs let the receiver deduplicate it. Delivery receipts also record attempted sends so a later withdrawal can reach a server that accepted a photo before its response was lost. For diagnostics, inspect subscription state, due times and receipt counts; exclude signing keys from diagnostics.
+
+## Replies and favourites
+
+A signed Mastodon favourite adds one heart per remote actor. A public text reply to the photo appears in its Heard comments with the remote account handle. Rich text is displayed as plain text. A content warning stays collapsed. Direct and followers-only replies are excluded. Removing a favourite, editing a reply or deleting it updates the same original photo. Open Heard views refresh within 30 seconds. The public page shows remote activity, and the signed-in post adds it to local engagement.
+
+Set the pilot’s `discussion_moderator` to the owner’s verified Heard ID when enabling inbound engagement. Signed-in readers can report remote replies. The designated moderator and Summer can block a remote account from the discussion. Operators can review reports in Heard and reverse a block in `activitypub_discussion_blocks`.

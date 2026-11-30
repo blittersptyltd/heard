@@ -8,6 +8,7 @@ export interface Pilot {
   room_id: string
   enabled_at: string
   enabled: boolean
+  discussion_moderator?: string | null
   signing_key: string | null
 }
 export interface Follow {

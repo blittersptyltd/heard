@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { actor } from './protocol'
+import { interaction, saveInteraction } from './interactions'
 import { changes, visibleRoom } from './source'
 import { pilot, signingKey } from './store'
 import { authenticate, InvalidActivity, readActivity, remoteUrl } from './transport'
@@ -39,10 +40,36 @@ export async function receive(req: Request) {
   const p = await pilot()
   if (!p) return new Response(null, { status: 404 })
   const bytes = await readActivity(req)
-  const { actorId, followId, isUndo } = subscription(JSON.parse(bytes.toString()))
+  const value = JSON.parse(bytes.toString())
+  const ambiguousUndo = value?.type === 'Undo' && typeof value.object === 'string'
+  if (
+    ['Create', 'Update', 'Like', 'Delete'].includes(value?.type) ||
+    (value?.type === 'Undo' && value.object?.type === 'Like')
+  ) {
+    let change
+    try {
+      change = interaction(value)
+    } catch {
+      throw new InvalidActivity('Invalid interaction')
+    }
+    if (change) {
+      await authenticate(req, bytes, change.p_actor, await signingKey(p))
+      await saveInteraction(change, p)
+    }
+    return new Response(null, { status: 202 })
+  }
+  const { actorId, followId, isUndo } = subscription(value)
   if (!isUndo && (!p.enabled || !(await visibleRoom(p.room_id))))
     return new Response(null, { status: 404 })
   const inbox = await authenticate(req, bytes, actorId, await signingKey(p))
+  if (ambiguousUndo) {
+    // An ID-only Undo may refer to a Follow or a Like. Record both actor-scoped
+    // tombstones, including when the Undo arrives before the original activity.
+    await saveInteraction(
+      interaction({ ...value, object: { type: 'Like', id: followId, actor: actorId } })!,
+      p,
+    )
+  }
   // The backwards page ends at the latest real event. Its start can be a synthetic
   // end-of-time token on Tuwunel and is unsuitable for subsequent forward polling.
   const cursor = isUndo ? '' : (await changes(p.room_id)).end
