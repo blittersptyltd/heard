@@ -9,7 +9,7 @@ RUN pnpm install --filter web... --frozen-lockfile
 COPY packages/core/test/fixtures packages/core/test/fixtures
 COPY packages/core/src packages/core/src
 COPY packages/core/tsconfig*.json packages/core/
-COPY apps/web/next.config.ts apps/web/next-env.d.ts apps/web/postcss.config.mjs apps/web/tsconfig.json apps/web/
+COPY apps/web/next.config.ts apps/web/postcss.config.mjs apps/web/tsconfig.json apps/web/
 COPY apps/web/public apps/web/public
 COPY apps/web/src apps/web/src
 ARG HEARD_DOMAIN

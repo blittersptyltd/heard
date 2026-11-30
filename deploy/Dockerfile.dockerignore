@@ -13,7 +13,6 @@
 !apps/web
 !apps/web/package.json
 !apps/web/next.config.ts
-!apps/web/next-env.d.ts
 !apps/web/tsconfig.json
 !apps/web/postcss.config.mjs
 !apps/web/src
