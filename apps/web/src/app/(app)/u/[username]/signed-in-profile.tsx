@@ -30,6 +30,7 @@ import { ProfileFeedStatus } from '@/components/profile-feed-status'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { FormError } from '@/components/auth-form'
 import { ProfileCardActions } from '@/components/profile-card-actions'
+import { usePublicReposts } from '@/lib/client/public-reposts'
 import { PostList } from '@/components/post-list'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { ProfileAbout } from '@/components/profile-about'
@@ -267,7 +268,8 @@ export default function SignedInProfile({
     !publicPosts.some((post) => post.eventId === searchParams.get('post'))
       ? previewFeed(linkedProfile).posts
       : []
-  const posts: HeardPost[] = [...privatePosts, ...publicPosts, ...linked].sort(
+  const boosts = usePublicReposts(blocked || blockedBy ? [] : [params.username])
+  const posts: HeardPost[] = [...privatePosts, ...publicPosts, ...linked, ...boosts].sort(
     (a, b) => b.ts - a.ts,
   )
   const progress = connectionProgress.find((person) => person.userId === userId)

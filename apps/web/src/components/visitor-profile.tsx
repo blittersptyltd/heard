@@ -1,3 +1,5 @@
+import { publicBoosts } from '@/lib/server/activitypub/boosts'
+import { federationEnabled } from '@/lib/server/activitypub/store'
 import { HeardMark } from './heard-mark'
 import { PublicFederatedDiscussion } from '@/components/federated-discussion'
 import Link from 'next/link'
@@ -8,8 +10,9 @@ import {
   type PublicProfile,
 } from '@/lib/server/public-profile'
 import { username as pilotUsername } from '@/lib/server/activitypub/protocol'
-import { publicPhoto } from '@/lib/server/activitypub/source'
-import { pilot } from '@/lib/server/activitypub/store'
+import { profileVisible, type ActorRoom } from '@/lib/server/activitypub/actors'
+import { historicallyPublic, publicPhoto } from '@/lib/server/activitypub/source'
+import { actorForPost } from '@/lib/server/activitypub/store'
 import { handleOf } from '@/lib/client/profile'
 import { Avatar } from '@/components/person'
 
@@ -24,36 +27,61 @@ function when(ts: number): string {
 }
 
 export async function loadVisitorProfile(username: string, requested?: string | string[]) {
-  const safe = /^(?:ai\.)?[a-z0-9_]{3,32}$/.test(username) ? username : null
+  const safe = /^[a-z0-9][a-z0-9._-]{0,127}$/.test(username) ? username : null
   const profile = safe ? await loadPublicProfile(safe, SERVER_NAME).catch(() => null) : null
 
   if (!profile) return null
-  let posts = profile.posts
+  const scope: ActorRoom = {
+    username,
+    room_id: profile.roomId,
+    kind: username.startsWith('ai.') ? 'Service' : 'Person',
+  }
+  if (!(await profileVisible(scope))) return null
+  const base = '/_matrix/client/v3/rooms/' + encodeURIComponent(profile.roomId)
+  const allowed = await Promise.all(
+    profile.posts.map((post) => historicallyPublic(base, post.eventId, scope)),
+  )
+  let posts = profile.posts.filter((_, index) => allowed[index])
   if (
-    username === pilotUsername &&
     typeof requested === 'string' &&
     requested.startsWith('$') &&
     !posts.some((post) => post.eventId === requested)
   ) {
-    const enrolled = await pilot()
+    const enrolled = await actorForPost(profile.roomId, profile.userId)
     if (enrolled?.enabled && enrolled.room_id === profile.roomId) {
-      const older = await publicPhoto(profile.roomId, requested, Date.parse(enrolled.enabled_at))
+      const older = await publicPhoto(profile.roomId, requested, 0, {
+        room_id: profile.roomId,
+        username,
+        kind: username.startsWith('ai.') ? 'Service' : 'Person',
+      })
       if (older) posts = [older, ...posts]
     }
   }
 
   const avatarUrl =
     username === pilotUsername ? await loadProfileAvatar(profile.userId).catch(() => null) : null
-  return { ...profile, avatarUrl: avatarUrl ?? profile.avatarUrl, posts }
+  const boosts = federationEnabled()
+    ? (await publicBoosts([username])).map(({ row, source }) => ({
+        id: row.id,
+        author: source.author,
+        href: source.targetUrl,
+        body: source.post.body,
+      }))
+    : []
+  return { ...profile, avatarUrl: avatarUrl ?? profile.avatarUrl, posts, boosts }
 }
 
 export function VisitorProfile({
   profile,
   username,
   cards = false,
+  herd = false,
 }: {
-  profile: PublicProfile | null
+  profile:
+    | (PublicProfile & { boosts?: { id: string; author: string; href: string; body: string }[] })
+    | null
   username: string
+  herd?: boolean
   cards?: boolean
 }) {
   if (!profile) {
@@ -91,7 +119,7 @@ export function VisitorProfile({
               mxc={null}
               name={profile.displayName}
               userId={profile.userId}
-              aiIndicator
+              aiIndicator={!herd}
               size={64}
               enlarge
               src={
@@ -108,7 +136,7 @@ export function VisitorProfile({
                 {profile.displayName}
               </h1>
               <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                {handleOf(profile.userId)}
+                {herd ? profile.userId.replace(':', '@') : handleOf(profile.userId)}
               </p>
             </div>
           </header>
@@ -140,7 +168,20 @@ export function VisitorProfile({
             />
           )}
         </section>
-        {posts.length === 0 ? (
+        {profile.boosts?.map((boost) => (
+          <article
+            key={boost.id}
+            className="visitor-post rounded-2xl border border-gray-500/20 p-5"
+          >
+            <p className="text-xs">{profile.displayName} reposted</p>
+            <a className="block py-2" href={boost.href}>
+              <strong>{boost.author}</strong>
+              <p className="line-clamp-4">{boost.body}</p>
+              <span className="underline">Open original post</span>
+            </a>
+          </article>
+        ))}
+        {posts.length === 0 && !profile.boosts?.length ? (
           <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">No public posts yet.</p>
         ) : (
           <ol
@@ -159,7 +200,11 @@ export function VisitorProfile({
                 }
               >
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {cards && <span className="me-2 font-medium">{profile.displayName}</span>}
+                  {cards && (
+                    <span className="me-2 font-medium">
+                      {herd && 'author' in post ? String(post.author) : profile.displayName}
+                    </span>
+                  )}
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                 </p>
@@ -205,9 +250,11 @@ export function VisitorProfile({
                 {cards && post.body ? (
                   <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
                 ) : null}
-                {username === pilotUsername && post.images.length > 0 && (
-                  <PublicFederatedDiscussion eventId={post.eventId} />
-                )}
+                <PublicFederatedDiscussion
+                  eventId={post.eventId}
+                  roomId={profile.roomId}
+                  author={profile.userId}
+                />
               </li>
             ))}
           </ol>

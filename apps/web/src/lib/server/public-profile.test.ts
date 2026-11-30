@@ -53,7 +53,12 @@ it('preserves public video metadata through edits and rejects encrypted-only vid
   const source = { ...original, content: { body: '', videos: [video] } }
   const posts = resolvePublicPosts([source], original.sender)
   expect(posts[0]?.videos).toEqual([
-    { url: video.url, duration: 2000, thumbnailUrl: video.thumbnail.url },
+    {
+      url: video.url,
+      duration: 2000,
+      mimetype: 'video/quicktime',
+      thumbnailUrl: video.thumbnail.url,
+    },
   ])
   expect(
     resolvePublicPosts(

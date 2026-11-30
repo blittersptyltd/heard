@@ -1,0 +1,6 @@
+{$HEARD_DOMAIN} {
+	reverse_proxy web:3000
+}
+matrix.{$HEARD_DOMAIN} {
+	reverse_proxy gateway:8008
+}

@@ -24,6 +24,28 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
         }).catch(() => undefined)
     }
     const db = createAdminClient()
+    const local = process.env.NEXT_PUBLIC_SERVER_NAME
+    if (local && me.endsWith(':' + local)) {
+      const name = me.slice(1, -local.length - 1)
+      await db
+        .from('activitypub_subscriptions')
+        .update({ state: 'revoked', due_at: new Date().toISOString() })
+        .eq('reader', name)
+        .in('state', ['pending', 'requested', 'accepted'])
+        .throwOnError()
+      await db
+        .from('activitypub_pilot')
+        .update({ enabled: false })
+        .eq('username', name)
+        .throwOnError()
+      await db
+        .from('activitypub_boosts')
+        .update({ withdrawn: true })
+        .eq('publisher', name)
+        .eq('withdrawn', false)
+        .throwOnError()
+    }
+    await db.from('post_bookmarks').delete().eq('user_id', me).throwOnError()
     const listing = await db.from('ai_directory').delete().eq('user_id', me)
     if (listing.error) throw new Error('Could not remove AI listing.')
     const approvals = await db.from('device_approval_requests').delete().eq('user_id', me)

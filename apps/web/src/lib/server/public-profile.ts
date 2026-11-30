@@ -7,7 +7,7 @@ export interface PublicPost {
   body: string
   ts: number
   editedAt?: number
-  videos?: { url: string; duration: number; thumbnailUrl?: string }[]
+  videos?: { url: string; duration: number; mimetype?: string; thumbnailUrl?: string }[]
   images: { url: string; w?: number; h?: number; mimetype: string; description?: string }[]
   mentions: string[]
 }
@@ -129,6 +129,7 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
                 videos: parsed.data.videos.map((v) => ({
                   url: v.url,
                   duration: v.info.duration,
+                  mimetype: v.info.mimetype,
                   thumbnailUrl: v.thumbnail?.url,
                 })),
               }

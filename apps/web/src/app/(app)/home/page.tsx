@@ -7,6 +7,9 @@ import { ensureStarted } from '@/lib/client/heard'
 import { loadSession, subscribeSession } from '@/lib/client/session'
 import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { AppHeader } from '@/components/app-header'
+import { useFediverseFollowing } from '@/components/fediverse-following'
+import { usePublicReposts } from '@/lib/client/public-reposts'
+import { followedPeople, localpart } from '@heard/core'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { useRoomsVersion } from '@/lib/client/use-heard'
@@ -37,6 +40,7 @@ export default function HomePage() {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const { posts } = useFeed(heard)
+  const remoteFeed = useFediverseFollowing(heard)
   const roomsVersion = useRoomsVersion(heard)
   const [mediaOnly, setMediaOnly] = useState(false)
   const [humanOnly, setHumanOnly] = useState(false)
@@ -68,22 +72,55 @@ export default function HomePage() {
       if (next) setView(next, direction)
     },
   })
+  const boosts = usePublicReposts(
+    heard
+      ? [
+          localpart(heard.userId),
+          ...followedPeople(heard.matrix)
+            .filter((p) => !heard.matrix.isUserIgnored(p.userId))
+            .map((p) => localpart(p.userId)),
+        ]
+      : [],
+  )
   const shown = useMemo(() => {
     // Matrix mutates memberships in place, so recompute even without a new post.
     void roomsVersion
     return heard
-      ? homeViewPosts(posts, view, heard.userId, homeRelationships(heard), {
-          items:
-            view === 'trending' || view === 'liked' || view === 'followed-mix'
-              ? homeFeedItems(heard, posts)
-              : [],
-          seed,
-        })
+      ? homeViewPosts(
+          [...posts, ...boosts].sort((a, b) => b.ts - a.ts),
+          view,
+          heard.userId,
+          homeRelationships(heard),
+          {
+            items:
+              view === 'trending' || view === 'liked' || view === 'followed-mix'
+                ? homeFeedItems(heard, posts)
+                : [],
+            seed,
+          },
+        )
       : []
-  }, [heard, posts, view, roomsVersion, seed])
+  }, [heard, posts, boosts, view, roomsVersion, seed])
 
   const authors = humanOnly ? humanOnlyPosts(shown) : shown
-  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
+  const localPosts = mediaOnly ? mediaOnlyPosts(authors) : authors
+  const remotePosts =
+    !mediaOnly && !humanOnly && (view === 'main' || view === 'following')
+      ? (remoteFeed?.posts ?? []).map((p) => ({
+          eventId: p.activity_id,
+          roomId: '',
+          author: p.author,
+          ts: Date.parse(p.published),
+          body: p.body,
+          images: [],
+          mentions: [],
+          wasEncrypted: false,
+          remote: { href: p.href, author: p.author, photos: p.photos },
+        }))
+      : []
+  const visiblePosts = remotePosts.length
+    ? [...localPosts, ...remotePosts].sort((a, b) => b.ts - a.ts)
+    : localPosts
 
   useEffect(() => {
     if (session === null) {

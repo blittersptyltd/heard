@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
 import { actor, context, objectId } from './protocol'
 import { publicPhoto } from './source'
+import { scopeOf } from './actors'
 import type { Pilot } from './store'
 import { InvalidActivity, remoteUrl } from './transport'
 
@@ -34,11 +35,11 @@ function sameOrigin(id: string, origin: string) {
     throw new InvalidActivity('Wrong interaction origin')
   return id
 }
-function target(id: string) {
-  const prefix = actor + '/posts/'
+function target(id: string, local: string) {
+  const prefix = local + '/posts/'
   if (!id.startsWith(prefix)) return null
   const event = decodeURIComponent(id.slice(prefix.length))
-  return /^\$[\w-]{1,255}$/.test(event) && objectId(event) === id ? event : null
+  return /^\$[\w-]{1,255}$/.test(event) && objectId(event, local) === id ? event : null
 }
 function plain(html: string) {
   const $ = load(html, {}, false)
@@ -47,7 +48,7 @@ function plain(html: string) {
   $('p').append('\n\n')
   return $.root().text().trim().slice(0, 10000)
 }
-export function interaction(value: unknown) {
+export function interaction(value: unknown, local = actor) {
   const parsed = activity.safeParse(value)
   if (!parsed.success) throw new InvalidActivity('Invalid activity')
   const a = parsed.data
@@ -66,7 +67,7 @@ export function interaction(value: unknown) {
       const { to, cc } = z.object({ to: addresses, cc: addresses }).parse(value)
       if (![to, cc].flat().includes(context + '#Public')) return null
     }
-    const event = target(reference.parse(a.object))
+    const event = target(reference.parse(a.object), local)
     return event
       ? { ...base, p_kind: a.type === 'Like' ? 'like' : 'repost', p_object: a.id, p_event: event }
       : null
@@ -98,7 +99,7 @@ export function interaction(value: unknown) {
   const id = sameOrigin(n.id, origin)
   if (!id.startsWith(a.actor + '/') || new URL(id).hash)
     throw new InvalidActivity('Invalid Note ID')
-  const event = target(n.inReplyTo)
+  const event = target(n.inReplyTo, local)
   if (!event) return null
   const pub = context + '#Public'
   const isPublic = [n.to, n.cc].flat().includes(pub)
@@ -126,9 +127,23 @@ export async function saveInteraction(
 ) {
   if (
     change.p_event &&
-    (!p.enabled || !(await publicPhoto(p.room_id, change.p_event, Date.parse(p.enabled_at))))
+    (!p.enabled ||
+      !(await publicPhoto(
+        p.room_id,
+        change.p_event,
+        scopeOf(p) ? 0 : Date.parse(p.enabled_at),
+        scopeOf(p),
+      )))
   )
     return
+  if (p.username && change.p_event)
+    await createAdminClient()
+      .from('activitypub_event_actors')
+      .upsert(
+        { event_id: change.p_event, local_actor: p.username },
+        { onConflict: 'event_id', ignoreDuplicates: true },
+      )
+      .throwOnError()
   const { error } = await createAdminClient().rpc('activitypub_interact', change)
   if (error) throw error
 }

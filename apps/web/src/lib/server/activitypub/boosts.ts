@@ -1,0 +1,119 @@
+import { createAdminClient } from '../supabase-admin'
+import { actorPage, actorUrl, scopeOf } from './actors'
+import { context, objectId } from './protocol'
+import { publicPhoto, visibleRoom } from './source'
+import { federationEnabled, pilot, signingKey } from './store'
+import { exchange } from './transport'
+
+export interface Boost {
+  id: string
+  publisher: string
+  target_actor: string
+  event_id: string
+  created_at: string
+  withdrawn: boolean
+}
+export function announce(b: Boost) {
+  const actor = actorUrl(b.publisher)
+  return {
+    '@context': context,
+    id: actor + '/boosts/' + b.id,
+    type: 'Announce',
+    actor,
+    object: objectId(b.event_id, actorUrl(b.target_actor)),
+    published: b.created_at,
+    to: [context + '#Public'],
+    cc: [actor + '/followers'],
+  }
+}
+export async function boostReference(b: Boost) {
+  if (b.withdrawn) return null
+  const [publisher, target] = await Promise.all([pilot(b.publisher), pilot(b.target_actor)])
+  if (
+    !publisher?.enabled ||
+    !target?.enabled ||
+    !(await visibleRoom(publisher.room_id, scopeOf(publisher)))
+  )
+    return null
+  const a = scopeOf(target)!
+  const original = await publicPhoto(target.room_id, b.event_id, 0, a)
+  return original
+    ? {
+        targetUrl: actorPage(a) + '?post=' + encodeURIComponent(original.eventId),
+        roomId: publisher.room_id,
+        author: original.author,
+        targetRoomId: target.room_id,
+        sourceHerd: a.kind === 'Group',
+        post: original,
+      }
+    : null
+}
+export async function publicBoosts(publishers: string[]) {
+  if (!federationEnabled() || !publishers.length) return []
+  const { data } = await createAdminClient()
+    .from('activitypub_boosts')
+    .select('*')
+    .in('publisher', publishers)
+    .eq('withdrawn', false)
+    .order('created_at', { ascending: false })
+    .limit(50)
+    .throwOnError()
+  const rows = (data ?? []) as Boost[]
+  const result = []
+  for (const row of rows) {
+    const source = await boostReference(row)
+    if (source) result.push({ row, source })
+  }
+  return result
+}
+export async function deliverBoosts() {
+  const db = createAdminClient()
+  const { data } = await db.rpc('activitypub_claim_boosts').throwOnError()
+  const jobs = data ?? []
+  for (const job of jobs) {
+    const delivery = () => db.from('activitypub_boost_deliveries')
+    const key = { boost_id: job.boost_id, follow_id: job.follow_id, due_at: job.due_at }
+    const [{ data: b }, { data: f }] = await Promise.all([
+      db.from('activitypub_boosts').select('*').eq('id', job.boost_id).single().throwOnError(),
+      db
+        .from('activitypub_follows')
+        .select('actor,inbox,state')
+        .eq('follow_id', job.follow_id)
+        .single()
+        .throwOnError(),
+    ])
+    const message = announce(b)
+    const visible = !b.withdrawn && Boolean(await boostReference(b))
+    if (!visible || (f.state === 'revoked' && !job.attempted)) {
+      if (job.attempted) {
+        const p = await pilot(b.publisher)
+        if (!p) throw Error('Missing signing identity')
+        await exchange(
+          f.inbox,
+          await signingKey(p),
+          { ...message, id: message.id + '#undo', type: 'Undo', object: message },
+          message.actor,
+        )
+      }
+      await delivery().delete().match(key).throwOnError()
+      continue
+    }
+    if (!job.delivered && f.state === 'accepted') {
+      const p = await pilot(b.publisher)
+      if (!p) throw Error('Missing signing identity')
+      const { data: claim } = await delivery()
+        .update({ attempted: true })
+        .match(key)
+        .select('follow_id')
+        .maybeSingle()
+        .throwOnError()
+      if (!claim) continue
+      await exchange(f.inbox, await signingKey(p), message, message.actor)
+    }
+    await delivery()
+      .update({ delivered: true, due_at: new Date(Date.now() + 600000).toISOString() })
+      .match(key)
+      .throwOnError()
+  }
+  return jobs.length
+}

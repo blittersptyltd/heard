@@ -193,3 +193,53 @@ it('looks up the mention handle on the remote actor and validates its delivery i
   )
   await expect(replyRecipient(id, 'key', fetchActor)).rejects.toThrow()
 })
+
+describe('public People and Herd actors', () => {
+  it('addresses a second person with their own key, URLs and historical public text', async () => {
+    const { actorDocument, actorUrl, webfinger } = await import('./actors')
+    const a = { username: 'charles', kind: 'Person' as const, room_id: '!charles' }
+    const url = actorUrl(a.username)
+    const person = '@charles:heardme.app'
+    const state = everyone.map((e) => ({ ...e, sender: person }))
+    const post = { ...original, sender: person, content: { body: 'Public text' } }
+    vi.mocked(matrixGet).mockReset()
+    matrix(state, post, { state }, { chunk: [] })
+    const result = await publicPhoto(a.room_id, post.event_id, 0, a)
+    expect(note(result!, url, 'https://heardme.app/u/charles')).toMatchObject({
+      attributedTo: url,
+      attachment: [],
+      content: '<p>Public text</p>',
+    })
+    expect(webfinger('charles', 'https://heardme.app/u/charles').subject).toBe(
+      'acct:charles@heardme.app',
+    )
+    expect(
+      actorDocument(
+        a,
+        { userId: person, roomId: a.room_id, displayName: 'Charles', avatarUrl: null, posts: [] },
+        keys.publicKey,
+      ),
+    ).toMatchObject({ id: url, type: 'Person', publicKey: { id: url + '#main-key', owner: url } })
+    matrix(state, post, { state: state.filter((e) => e.type !== 'm.room.history_visibility') })
+    expect(await publicPhoto(a.room_id, post.event_id, 0, a)).toBeNull()
+    matrix([...state, { type: 'm.room.encryption', state_key: '', sender: person, content: {} }])
+    expect(await publicPhoto(a.room_id, post.event_id, 0, a)).toBeNull()
+  })
+  it('keeps the public member as author when a Herd distributes the original', async () => {
+    const { groupAnnounce, localMember } = await import('./group-post')
+    const { actorUrl, herdHandle } = await import('./actors')
+    const herd = { username: herdHandle('!bikes'), kind: 'Group' as const, room_id: '!bikes' }
+    const url = actorUrl(herd.username)
+    const member = actorUrl('charles')
+    const activity = groupAnnounce(herd, '$post')
+    const original = note(
+      { eventId: '$post', ts: 900, body: 'Trail photos', mentions: [], images: [] },
+      url,
+      'https://heardme.app/g/!bikes',
+      member,
+    )
+    expect(activity).toMatchObject({ actor: url, type: 'Announce', object: original.id })
+    expect(original).toMatchObject({ attributedTo: member, audience: url })
+    expect(localMember('@charles:elsewhere.example')).toBeNull()
+  })
+})

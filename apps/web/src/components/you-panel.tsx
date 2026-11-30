@@ -184,6 +184,9 @@ export function YouPanelContent({
         <Link href={profilePath} className="you-panel-link" data-testid="you-profile-link">
           Your profile
         </Link>
+        <Link href="/saved" className="you-panel-link">
+          Saved posts
+        </Link>
         <Link href="/settings" className="you-panel-link" data-testid="you-settings-link">
           Settings
         </Link>

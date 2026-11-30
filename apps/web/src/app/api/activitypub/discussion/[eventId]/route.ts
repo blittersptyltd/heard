@@ -1,24 +1,36 @@
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
-import { objectId, owner } from '@/lib/server/activitypub/protocol'
+import { discoverActor, actorUrl, scopeOf } from '@/lib/server/activitypub/actors'
+import { objectId, domain, username } from '@/lib/server/activitypub/protocol'
 import { queueReply, replyInput } from '@/lib/server/activitypub/persona-replies'
 import { whoIs } from '@/lib/server/matrix-auth'
-import { pilot } from '@/lib/server/activitypub/store'
+import { actorForPost, registerActor } from '@/lib/server/activitypub/store'
 import { publicPhoto } from '@/lib/server/activitypub/source'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 
-export async function GET(_req: Request, route: { params: Promise<{ eventId: string }> }) {
+export async function GET(req: Request, route: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await route.params
   if (!/^\$[\w-]{1,255}$/.test(eventId)) return new Response(null, { status: 404 })
-  const p = await pilot()
-  if (!p?.enabled || !(await publicPhoto(p.room_id, eventId, Date.parse(p.enabled_at))))
+  const params = new URL(req.url).searchParams
+  const p = await actorForPost(params.get('room'), params.get('author'))
+  if (!p?.enabled || !(await publicPhoto(p.room_id, eventId, 0, scopeOf(p))))
     return new Response(null, { status: 404 })
   const { data, error } = await createAdminClient().rpc('activitypub_discussion', {
     p_event: eventId,
   })
   if (error) return new Response(null, { status: 503 })
+  const { count, error: boostError } = await createAdminClient()
+    .from('activitypub_boosts')
+    .select('id', { count: 'exact', head: true })
+    .eq('event_id', eventId)
+    .eq('withdrawn', false)
+  if (boostError) return new Response(null, { status: 503 })
   return Response.json(
-    { ...data, objectUrl: objectId(eventId) },
+    {
+      ...data,
+      reposts: (data?.reposts ?? 0) + (count ?? 0),
+      objectUrl: objectId(eventId, actorUrl(p.username ?? username)),
+    },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
@@ -41,18 +53,37 @@ const actions = z.discriminatedUnion('action', [
 export async function POST(req: NextRequest, route: { params: Promise<{ eventId: string }> }) {
   const user = await whoIs(req)
   if (!user) return new Response(null, { status: 401 })
-  const p = await pilot()
+  const params = new URL(req.url).searchParams
+  const p = await actorForPost(params.get('room'), params.get('author'))
   if (!p?.enabled) return new Response(null, { status: 404 })
   const input = actions.safeParse(await req.json().catch(() => null))
   if (!input.success) return new Response(null, { status: 400 })
   const change = input.data
-  if (change.action === 'block' && user !== owner && user !== p.discussion_moderator)
-    return new Response(null, { status: 403 })
+  const identity = '@' + (p.username ?? username) + ':' + domain
+  if (change.action === 'block' && user !== identity && user !== p.discussion_moderator) {
+    if (p.kind !== 'Group') return new Response(null, { status: 403 })
+    const { data } = await createAdminClient()
+      .from('group_directory')
+      .select('owner_user_id')
+      .eq('room_id', p.room_id)
+      .maybeSingle()
+      .throwOnError()
+    if (data?.owner_user_id !== user) return new Response(null, { status: 403 })
+  }
   const { eventId } = await route.params
   if (change.action === 'reply') {
-    if (user !== owner) return new Response(null, { status: 403 })
+    let publisher = p
+    if (p.kind === 'Group') {
+      const source = await publicPhoto(p.room_id, eventId, 0, scopeOf(p))
+      if (source?.author !== user || !user.endsWith(':' + domain))
+        return new Response(null, { status: 403 })
+      const account = await discoverActor(user.slice(1, -domain.length - 1))
+      const writer = account && (await registerActor(account.actor))
+      if (!writer) return new Response(null, { status: 403 })
+      publisher = writer
+    } else if (user !== identity) return new Response(null, { status: 403 })
     try {
-      return new Response(null, { status: await queueReply(p, eventId, change) })
+      return new Response(null, { status: await queueReply(p, eventId, change, publisher) })
     } catch {
       return new Response(null, { status: 503 })
     }
@@ -69,7 +100,7 @@ export async function POST(req: NextRequest, route: { params: Promise<{ eventId:
     .not('body', 'is', null)
     .maybeSingle()
     .throwOnError()
-  if (!reply || !(await publicPhoto(p.room_id, eventId, Date.parse(p.enabled_at))))
+  if (!reply || !(await publicPhoto(p.room_id, eventId, 0, scopeOf(p))))
     return new Response(null, { status: 404 })
   if (change.action === 'report') {
     await db
@@ -85,7 +116,10 @@ export async function POST(req: NextRequest, route: { params: Promise<{ eventId:
   } else {
     await db
       .from('activitypub_discussion_blocks')
-      .upsert({ actor: change.actor }, { onConflict: 'actor', ignoreDuplicates: true })
+      .upsert(
+        { actor: change.actor, local_actor: p.username ?? username },
+        { onConflict: 'local_actor,actor', ignoreDuplicates: true },
+      )
       .throwOnError()
   }
   return new Response(null, { status: 204 })

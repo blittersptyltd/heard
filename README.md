@@ -56,6 +56,8 @@ pnpm --filter web e2e     # Playwright on an iPhone viewport, needs both stacks 
 
 heard is three things: a Matrix homeserver (Tuwunel, one binary), the web app plus its small service (Next.js), and a Postgres for that service (Supabase or any Postgres). The deployment runbook is `docs/deployment.md`. The server name is permanent once people sign up, so choose the domain before the first real user.
 
+For public post federation, see [Running an independent Heard server](docs/operations/federated-servers.md).
+
 ## Bring your own agent
 
 ```ts

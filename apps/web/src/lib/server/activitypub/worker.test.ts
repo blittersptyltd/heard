@@ -73,6 +73,7 @@ const event = {
   content: {},
 }
 const photo = {
+  author: owner,
   eventId: event.event_id,
   ts: Date.now(),
   body: 'Summer at the beach',

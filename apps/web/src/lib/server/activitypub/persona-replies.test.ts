@@ -40,7 +40,11 @@ let row: typeof initial | null
 let parentVisible: boolean
 let photoPublic: boolean
 vi.mock('../matrix-auth', () => ({ whoIs: vi.fn() }))
-vi.mock('./store', () => ({ pilot: async () => p, signingKey: async () => 'key' }))
+vi.mock('./store', () => ({
+  pilot: async () => p,
+  actorForPost: async () => p,
+  signingKey: async () => 'key',
+}))
 vi.mock('./source', () => ({ publicPhoto: async () => (photoPublic ? {} : null) }))
 vi.mock('./transport', async (original) => ({
   ...(await original<typeof import('./transport')>()),
@@ -126,7 +130,7 @@ it('reuses the submission and remote activity on retry and addresses the parent 
       content: '<p>Thanks &lt;Brad&gt;!</p>',
     },
   })
-  expect(vi.mocked(exchange).mock.calls[0]).toEqual([initial.inbox, 'key', activity])
+  expect(vi.mocked(exchange).mock.calls[0]).toEqual([initial.inbox, 'key', activity, actor])
   expect(vi.mocked(exchange).mock.calls[1]).toEqual(vi.mocked(exchange).mock.calls[0])
   await runReplyWorker()
   expect(exchange).toHaveBeenCalledTimes(2)
@@ -142,6 +146,7 @@ it('withdraws even after a lost delivery response and hides the public object im
     initial.inbox,
     'key',
     personaReplyActivity(initial, 'Delete'),
+    actor,
   )
   expect(row).toMatchObject({ withdrawn: true })
 })

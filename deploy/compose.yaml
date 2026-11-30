@@ -1,0 +1,63 @@
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      HEARD_DOMAIN: ${HEARD_DOMAIN:?set the permanent public domain}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        HEARD_DOMAIN: ${HEARD_DOMAIN:?}
+        NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY:?}
+    restart: unless-stopped
+    env_file: ${HEARD_ENV_FILE:?set the absolute path to your server environment file}
+    environment:
+      NEXT_PUBLIC_SERVER_NAME: ${HEARD_DOMAIN}
+      NEXT_PUBLIC_HOMESERVER_URL: https://matrix.${HEARD_DOMAIN}
+      HOMESERVER_URL: http://gateway:8008
+      AUTH_SECURITY_ENABLED: 'true'
+      ACCOUNT_SECURITY_APP_URL: https://${HEARD_DOMAIN}
+      PUSH_GATEWAY_URL: https://${HEARD_DOMAIN}/api/push/_matrix/push/v1/notify
+  gateway:
+    build: ../apps/auth-gateway
+    restart: unless-stopped
+    environment:
+      MATRIX_UPSTREAM: http://matrix:8008
+      HEARD_AUTH_URL: http://web:3000/api/auth
+      AUTH_GATEWAY_KEY: ${AUTH_GATEWAY_KEY:?}
+  matrix:
+    image: ${TUWUNEL_IMAGE:?set a pinned Tuwunel image}
+    restart: unless-stopped
+    stop_grace_period: 2m
+    environment:
+      TUWUNEL_SERVER_NAME: ${HEARD_DOMAIN}
+      TUWUNEL_ADDRESS: 0.0.0.0
+      TUWUNEL_PORT: 8008
+      TUWUNEL_DATABASE_PATH: /var/lib/tuwunel
+      TUWUNEL_REGISTRATION_TOKEN: ${HOMESERVER_REGISTRATION_TOKEN:?}
+      TUWUNEL_ALLOW_REGISTRATION: 'true'
+      TUWUNEL_ALLOW_GUEST_REGISTRATION: 'false'
+      TUWUNEL_ALLOW_FEDERATION: 'false'
+      TUWUNEL_DB_POOL_MAX_WORKERS: 64
+      TUWUNEL_MAX_REQUEST_SIZE: 25165824
+      TUWUNEL_WELL_KNOWN__CLIENT: https://matrix.${HEARD_DOMAIN}
+    volumes:
+      - matrix-data:/var/lib/tuwunel
+  scheduler:
+    image: node:22-alpine
+    user: node
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?}
+    volumes:
+      - ./scheduler.mjs:/scheduler.mjs:ro
+    command: ['node', '/scheduler.mjs']
+volumes:
+  certificates:
+  matrix-data:

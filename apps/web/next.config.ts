@@ -4,6 +4,7 @@ import type { NextConfig } from 'next'
 const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate'
 
 const nextConfig: NextConfig = {
+  ...(process.env.HEARD_STANDALONE === 'true' && { output: 'standalone' as const }),
   // The deployment this bundle belongs to, so an open app can tell it is out of date (FreshBuild).
   env: {
     HEARD_BUILD_ID: process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || '',

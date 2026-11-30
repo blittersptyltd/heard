@@ -1,7 +1,8 @@
 import 'server-only'
 import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
-import { personaReplyActivity, type PersonaReply } from './protocol'
+import { actorPage, actorUrl, scopeOf } from './actors'
+import { username, personaReplyActivity, type PersonaReply } from './protocol'
 import { publicPhoto } from './source'
 import { pilot, signingKey, type Pilot } from './store'
 import { exchange, replyRecipient } from './transport'
@@ -42,13 +43,20 @@ async function visible(p: Pilot, event: string, actor: string, object: string) {
     .eq('object_id', object)
     .maybeSingle()
     .throwOnError()
-  return Boolean(data && (await publicPhoto(p.room_id, event, Date.parse(p.enabled_at))))
+  return Boolean(data && (await publicPhoto(p.room_id, event, 0, scopeOf(p))))
 }
 
-export async function queueReply(p: Pilot, event: string, input: z.infer<typeof replyInput>) {
+export async function queueReply(
+  p: Pilot,
+  event: string,
+  input: z.infer<typeof replyInput>,
+  publisher = p,
+) {
   if (!(await visible(p, event, input.actor, input.object))) return 404
   function status(row: ReplyJob) {
-    return row.event_id === event &&
+    return (row.publisher ?? username) === (publisher.username ?? username) &&
+      (row.target_actor ?? username) === (p.username ?? username) &&
+      row.event_id === event &&
       row.parent_actor === input.actor &&
       row.parent_object === input.object &&
       row.body === input.body &&
@@ -58,12 +66,20 @@ export async function queueReply(p: Pilot, event: string, input: z.infer<typeof 
   }
   const existing = await lookup(input.id)
   if (existing) return status(existing)
-  const recipient = await replyRecipient(input.actor, await signingKey(p))
+  const recipient = await replyRecipient(
+    input.actor,
+    await signingKey(publisher),
+    undefined,
+    actorUrl(publisher.username ?? username),
+  )
   await createAdminClient()
     .from('activitypub_persona_replies')
     .upsert(
       {
         id: input.id,
+        publisher: publisher.username ?? username,
+        post_page: scopeOf(p) && actorPage(scopeOf(p)!),
+        target_actor: p.username ?? username,
         event_id: event,
         parent_actor: input.actor,
         parent_object: input.object,
@@ -81,14 +97,19 @@ export async function queueReply(p: Pilot, event: string, input: z.infer<typeof 
 export async function publicReply(p: Pilot, id: string) {
   if (!z.uuid().safeParse(id).success) return null
   const row = await lookup(id)
-  return row &&
+  const target =
+    row && row.target_actor && row.target_actor !== p.username ? await pilot(row.target_actor) : p
+  return p.enabled &&
+    target &&
+    row &&
+    (row.publisher ?? username) === (p.username ?? username) &&
     !row.withdrawn &&
-    (await visible(p, row.event_id, row.parent_actor, row.parent_object))
+    (await visible(target, row.event_id, row.parent_actor, row.parent_object))
     ? row
     : null
 }
 
-async function deliverReply(p: Pilot, row: ReplyJob, key: string) {
+async function deliverReply(p: Pilot, row: ReplyJob, key: string, enabled: boolean) {
   const update = async (patch: Partial<ReplyJob>) => {
     const { data } = await createAdminClient()
       .from('activitypub_persona_replies')
@@ -100,26 +121,43 @@ async function deliverReply(p: Pilot, row: ReplyJob, key: string) {
       .throwOnError()
     return Boolean(data)
   }
-  if (!(await visible(p, row.event_id, row.parent_actor, row.parent_object))) {
-    if (row.attempted) await exchange(row.inbox, key, personaReplyActivity(row, 'Delete'))
+  if (!enabled || !(await visible(p, row.event_id, row.parent_actor, row.parent_object))) {
+    if (row.attempted)
+      await exchange(
+        row.inbox,
+        key,
+        personaReplyActivity(row, 'Delete'),
+        actorUrl(row.publisher ?? username),
+      )
     await update({ withdrawn: true })
     return
   }
   if (!row.delivered) {
     if (!(await update({ attempted: true }))) return
-    await exchange(row.inbox, key, personaReplyActivity(row, 'Create'))
+    await exchange(
+      row.inbox,
+      key,
+      personaReplyActivity(row, 'Create'),
+      actorUrl(row.publisher ?? username),
+    )
   }
   await update({ delivered: true, due_at: new Date(Date.now() + 10 * 60_000).toISOString() })
 }
 
 export async function runReplyWorker() {
-  const p = await pilot()
-  if (!p) return 0
   const { data } = await createAdminClient().rpc('activitypub_claim_replies').throwOnError()
   const rows = (data ?? []) as ReplyJob[]
   if (!rows.length) return 0
-  const key = await signingKey(p)
-  const results = await Promise.allSettled(rows.map((row) => deliverReply(p, row, key)))
+  const results = await Promise.allSettled(
+    rows.map(async (row) => {
+      const p = await pilot(row.publisher)
+      if (!p) throw Error('Reply signing identity unavailable')
+      const target =
+        row.target_actor && row.target_actor !== p.username ? await pilot(row.target_actor) : p
+      if (!target) throw Error('Missing reply source')
+      await deliverReply(target, row, await signingKey(p), p.enabled)
+    }),
+  )
   if (results.some((r) => r.status === 'rejected'))
     throw new Error('Federated reply delivery pending')
   return rows.length

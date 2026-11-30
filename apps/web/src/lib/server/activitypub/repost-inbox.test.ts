@@ -52,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   rpc.mockResolvedValue({ error: null })
   vi.mocked(publicPhoto).mockResolvedValue({
+    author: '@ai.summerhamilton:heardme.app',
     eventId: '$photo',
     body: 'Photo',
     ts: 1,

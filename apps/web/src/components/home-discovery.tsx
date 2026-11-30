@@ -1,5 +1,6 @@
 'use client'
 
+import { FediverseFollowing } from './fediverse-following'
 import Link from 'next/link'
 import { visibleInPeople } from '@/lib/agent-role'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
@@ -179,6 +180,7 @@ export function HomeDiscovery({
           <button className="min-h-11 text-sm underline" onClick={() => setInviteOpen(true)}>
             Invite someone
           </button>
+          {heard && <FediverseFollowing heard={heard} />}
         </section>
         <form
           onSubmit={(event) => void search(event)}

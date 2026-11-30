@@ -491,7 +491,7 @@ export function PostComposer({
             >
               {audiences.map((a, i) => (
                 <option key={a.roomId} value={i}>
-                  {a.label}
+                  {a.label === 'Everyone' ? 'Everyone · Fediverse' : a.label}
                 </option>
               ))}
             </select>

@@ -1,74 +1,105 @@
+import { publicComment } from '@/lib/server/activitypub/comments'
+import { localMember } from '@/lib/server/activitypub/group-post'
+import { announce, boostReference } from '@/lib/server/activitypub/boosts'
+import { createAdminClient } from '@/lib/server/supabase-admin'
+import { outboxPage } from '@/lib/server/activitypub/outbox'
 import { publicReply } from '@/lib/server/activitypub/persona-replies'
-import {
-  actor,
-  apJson,
-  context,
-  domain,
-  identity,
-  note,
-  publication,
-  personaReplyNote,
-  username,
-} from '@/lib/server/activitypub/protocol'
+import { apJson, context, note, personaReplyNote } from '@/lib/server/activitypub/protocol'
+import { actorDocument, actorPage, actorUrl, discoverActor } from '@/lib/server/activitypub/actors'
 import { receive } from '@/lib/server/activitypub/inbox'
-import { publicPhoto, visibleRoom } from '@/lib/server/activitypub/source'
-import { pilot, publicKey, signingKey } from '@/lib/server/activitypub/store'
+import { publicPhoto } from '@/lib/server/activitypub/source'
+import {
+  federationEnabled,
+  pilot,
+  publicKey,
+  registerActor,
+  signingKey,
+} from '@/lib/server/activitypub/store'
 import { InvalidActivity } from '@/lib/server/activitypub/transport'
-import { loadPublicProfile } from '@/lib/server/public-profile'
 
 type Route = { params: Promise<{ username: string; resource?: string[] }> }
 export const dynamic = 'force-dynamic'
 const missing = () => new Response(null, { status: 404 })
-export async function GET(_req: Request, route: Route) {
+export async function GET(req: Request, route: Route) {
   const params = await route.params
-  if (params.username !== username) return missing()
   const [part, id, extra] = params.resource ?? []
-  if (extra || (id && part !== 'posts' && part !== 'replies')) return missing()
-  const p = await pilot()
-  if (!p?.enabled) return missing()
-  if (part === 'replies' && id) {
+  if (
+    extra ||
+    (id && part !== 'posts' && part !== 'replies' && part !== 'boosts' && part !== 'comments')
+  )
+    return missing()
+  if (!federationEnabled()) return missing()
+  const found = await discoverActor(params.username)
+  if (!found) return missing()
+  const a = found.actor
+  const p = await registerActor(a)
+  if (!p) return missing()
+  const local = actorUrl(a.username)
+  if (part === 'boosts' && id && /^[0-9a-f-]{36}$/.test(id)) {
+    const { data } = await createAdminClient()
+      .from('activitypub_boosts')
+      .select('*')
+      .eq('publisher', a.username)
+      .eq('id', id)
+      .maybeSingle()
+      .throwOnError()
+    return data && (await boostReference(data)) ? apJson(announce(data)) : missing()
+  }
+  if (part === 'replies' && id && a.kind !== 'Group') {
     const row = await publicReply(p, id)
     return row ? apJson({ '@context': context, ...personaReplyNote(row) }) : missing()
   }
-  const since = Date.parse(p.enabled_at)
+  if (part === 'comments' && id) {
+    const reply = await publicComment(a, id)
+    return reply ? apJson({ '@context': context, ...reply.object }) : missing()
+  }
   if (part === 'posts' && id) {
-    const post = await publicPhoto(p.room_id, id, since)
-    return post ? apJson({ '@context': context, ...note(post) }) : missing()
+    const post = await publicPhoto(a.room_id, id, 0, a)
+    return post
+      ? apJson({
+          '@context': context,
+          ...note(
+            post,
+            local,
+            actorPage(a),
+            a.kind === 'Group' ? actorUrl(localMember(post.author)!) : local,
+          ),
+        })
+      : missing()
   }
   if (part && part !== 'outbox' && part !== 'followers') return missing()
-  if (!(await visibleRoom(p.room_id))) return missing()
   if (part === 'followers')
     return apJson({
       '@context': context,
-      id: actor + '/followers',
+      id: local + '/followers',
       type: 'OrderedCollection',
       orderedItems: [],
     })
-  const profile = await loadPublicProfile(username, domain)
-  if (!profile || profile.roomId !== p.room_id) return missing()
   if (part === 'outbox') {
-    const candidates = profile.posts
-      .filter((post) => post.ts >= since && post.images.length)
-      .slice(0, 10)
-    const posts = await Promise.all(
-      candidates.map((post) => publicPhoto(p.room_id, post.eventId, since)),
-    )
-    return apJson({
-      '@context': context,
-      id: actor + '/outbox',
-      type: 'OrderedCollection',
-      orderedItems: posts.flatMap((post) =>
-        post ? [publication('Create', post.eventId, '', note(post))] : [],
-      ),
-    })
+    const url = new URL(req.url)
+    const cursor = url.searchParams.get('page')
+    const outbox = local + '/outbox'
+    if (!cursor)
+      return apJson({
+        '@context': context,
+        id: outbox,
+        type: 'OrderedCollection',
+        first: outbox + '?page=first',
+      })
+    try {
+      const page = await outboxPage(a, cursor)
+      return page ? apJson(page) : missing()
+    } catch {
+      return new Response(null, { status: 503 })
+    }
   }
-  return apJson(identity(profile, publicKey(await signingKey(p))))
+  return apJson(actorDocument(a, found.profile, publicKey(await signingKey(p))))
 }
 export async function POST(req: Request, route: Route) {
   const params = await route.params
-  if (params.username !== username || params.resource?.join('/') !== 'inbox') return missing()
+  if (params.resource?.join('/') !== 'inbox' || !(await pilot(params.username))) return missing()
   try {
-    return await receive(req)
+    return await receive(req, params.username)
   } catch (error) {
     if (
       error instanceof InvalidActivity ||

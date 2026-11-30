@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto'
 import type { PublicPost, PublicProfile } from '../public-profile'
 
 export const username = 'ai.summerhamilton'
-export const domain = 'heardme.app'
+export const domain =
+  process.env.NEXT_PUBLIC_SERVER_NAME ||
+  (process.env.NODE_ENV === 'test' ? 'heardme.app' : 'localhost')
 export const origin = 'https://' + domain
 export const owner = '@' + username + ':' + domain
 export const actor = origin + '/ap/' + username
@@ -51,16 +53,17 @@ export function identity(profile: PublicProfile, publicKeyPem: string) {
     publicKey: { id: actor + '#main-key', owner: actor, publicKeyPem },
   }
 }
-export function objectId(eventId: string) {
-  return actor + '/posts/' + encodeURIComponent(eventId)
+export function objectId(eventId: string, actorId = actor) {
+  return actorId + '/posts/' + encodeURIComponent(eventId)
 }
-export function note(post: PublicPost) {
+export function note(post: PublicPost, actorId = actor, page = profileUrl, attributedTo = actorId) {
   return {
-    id: objectId(post.eventId),
+    id: objectId(post.eventId, actorId),
     type: 'Note',
-    attributedTo: actor,
+    attributedTo,
+    ...(attributedTo !== actorId && { audience: actorId }),
     url:
-      profileUrl +
+      page +
       '?post=' +
       encodeURIComponent(post.eventId) +
       '#post-' +
@@ -68,14 +71,21 @@ export function note(post: PublicPost) {
     published: new Date(post.ts).toISOString(),
     ...(post.editedAt && { updated: new Date(post.editedAt).toISOString() }),
     to: [audience],
-    cc: [actor + '/followers'],
+    cc: [actorId + '/followers'],
     content: '<p>' + html(post.body) + '</p>',
-    attachment: post.images.map((i) => ({
-      type: 'Document',
-      mediaType: i.mimetype,
-      url: media(i.url),
-      ...(i.description && { name: i.description }),
-    })),
+    attachment: [
+      ...post.images.map((i) => ({
+        type: 'Document',
+        mediaType: i.mimetype,
+        url: media(i.url),
+        ...(i.description && { name: i.description }),
+      })),
+      ...(post.videos ?? []).map((video) => ({
+        type: 'Document',
+        url: media(video.url),
+        mediaType: video.mimetype ?? 'video/mp4',
+      })),
+    ],
   }
 }
 export function publication(
@@ -83,33 +93,37 @@ export function publication(
   eventId: string,
   revision: string,
   object: object,
+  actorId = actor,
 ) {
-  const id = objectId(eventId)
+  const id = objectId(eventId, actorId)
   return {
     '@context': context,
     id: id + '#' + type.toLowerCase() + (type === 'Update' ? '-' + revision : ''),
     type,
-    actor,
+    actor: actorId,
     to: [audience],
-    cc: [actor + '/followers'],
+    cc: [actorId + '/followers'],
     object,
   }
 }
 export function digestId(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
-export function acceptance(followId: string, follower: string) {
+export function acceptance(followId: string, follower: string, actorId = actor) {
   return {
     '@context': context,
-    id: actor + '/accept/' + digestId(followId),
+    id: actorId + '/accept/' + digestId(followId),
     type: 'Accept',
-    actor,
+    actor: actorId,
     to: [follower],
-    object: { id: followId, type: 'Follow', actor: follower, object: actor },
+    object: { id: followId, type: 'Follow', actor: follower, object: actorId },
   }
 }
 
 export interface PersonaReply {
+  post_page?: string
+  publisher?: string
+  target_actor?: string
   id: string
   event_id: string
   parent_actor: string
@@ -120,16 +134,18 @@ export interface PersonaReply {
 }
 
 export function personaReplyNote(reply: PersonaReply) {
+  const author = origin + '/ap/' + encodeURIComponent(reply.publisher ?? username)
+  const page = reply.post_page ?? origin + '/u/' + encodeURIComponent(reply.publisher ?? username)
   return {
-    id: actor + '/replies/' + reply.id,
+    id: author + '/replies/' + reply.id,
     type: 'Note',
-    attributedTo: actor,
+    attributedTo: author,
     published: reply.created_at,
     inReplyTo: reply.parent_object,
     to: [audience, reply.parent_actor],
     tag: [{ type: 'Mention', href: reply.parent_actor, name: reply.recipient_name }],
     content: '<p>' + html(reply.body) + '</p>',
-    url: profileUrl + '?post=' + encodeURIComponent(reply.event_id) + '#reply-' + reply.id,
+    url: page + '?post=' + encodeURIComponent(reply.event_id) + '#reply-' + reply.id,
   }
 }
 
@@ -139,7 +155,7 @@ export function personaReplyActivity(reply: PersonaReply, type: 'Create' | 'Dele
     '@context': context,
     id: object.id + '#' + type.toLowerCase(),
     type,
-    actor,
+    actor: object.attributedTo,
     to: object.to,
     object: type === 'Create' ? object : { id: object.id, type: 'Tombstone', formerType: 'Note' },
   }

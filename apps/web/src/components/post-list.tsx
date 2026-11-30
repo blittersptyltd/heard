@@ -1,5 +1,6 @@
 'use client'
 
+import { RemotePostPhoto } from './remote-post-photos'
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
 import { PlayIcon } from './play-icon'
@@ -47,7 +48,7 @@ import {
   type HeardComment,
   type HeardPost,
 } from '@heard/core'
-import { requireGroupRules } from '@/lib/client/group-rules'
+import { checkGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
 import { AiPersonaIcon } from '@/components/ai-persona-icon'
 import {
@@ -74,6 +75,8 @@ import {
   RepostAction,
   type RemoteDiscussion,
 } from './federated-discussion'
+import { HeartAction, CommentAction } from './post-engagement'
+import { PostPersonalActions } from './post-personal-actions'
 import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
 import { EmojiPicker } from '@/components/emoji-picker'
@@ -353,25 +356,62 @@ export function PostList({
               <div className="masonry-content">{leading}</div>
             </li>
           ) : null}
-          {shown.map((post, index) => (
-            <PostTile
-              key={post.eventId}
-              revealed={revealed[index] ?? false}
-              onReady={markReady}
-              heard={heard}
-              post={post}
-              showAuthor={showAuthor}
-              home={presentation !== 'profile'}
-              mobile={mobile}
-              selected={post.eventId === selectedId}
-              allowEngagement={allowEngagement}
-              onOpen={(button, intent) => {
-                setCommentIntent(intent === 'comment')
-                trigger.current = button
-                setSelectedId(post.eventId)
-              }}
-            />
-          ))}
+          {shown.map((post, index) =>
+            post.remote ? (
+              <li key={post.eventId} className="min-w-0">
+                <article className="rounded-2xl border border-gray-500/20 p-5">
+                  <a
+                    className="block break-words font-medium"
+                    href={post.remote.author}
+                    rel="external nofollow"
+                  >
+                    {new URL(post.remote.author).pathname.split('/').filter(Boolean).at(-1)}@
+                    {new URL(post.remote.author).host}
+                  </a>
+                  <p className="my-3 whitespace-pre-wrap">{post.body}</p>
+                  {post.remote.photos.map((photo) => (
+                    <RemotePostPhoto key={photo.src} heard={heard} {...photo} />
+                  ))}
+                  <a
+                    className="inline-flex min-h-11 items-center text-sm underline"
+                    href={post.remote.href}
+                    rel="external nofollow"
+                  >
+                    Open original post
+                  </a>
+                </article>
+              </li>
+            ) : post.repost ? (
+              <li key={post.eventId} className="min-w-0">
+                <article className="rounded-2xl border border-gray-500/20 p-5">
+                  <p className="mb-2 text-xs">{localpart(post.author)} reposted</p>
+                  <a className="block min-h-11" href={post.repost.href}>
+                    <strong>{localpart(post.repost.author)}</strong>
+                    <p className="mt-2 line-clamp-4 whitespace-pre-wrap">{post.body}</p>
+                    <span className="mt-3 block text-sm underline">Open original post</span>
+                  </a>
+                </article>
+              </li>
+            ) : (
+              <PostTile
+                key={post.eventId}
+                revealed={revealed[index] ?? false}
+                onReady={markReady}
+                heard={heard}
+                post={post}
+                showAuthor={showAuthor}
+                home={presentation !== 'profile'}
+                mobile={mobile}
+                selected={post.eventId === selectedId}
+                allowEngagement={allowEngagement}
+                onOpen={(button, intent) => {
+                  setCommentIntent(intent === 'comment')
+                  trigger.current = button
+                  setSelectedId(post.eventId)
+                }}
+              />
+            ),
+          )}
         </ol>
         {waiting ? (
           <FeedSkeleton />
@@ -415,9 +455,9 @@ export function PostList({
 
 function usePostDiscussion(post: HeardPost) {
   return useFederatedDiscussion(
-    post.author === '@ai.summerhamilton:heardme.app' && !post.wasEncrypted && post.images.length > 0
-      ? post.eventId
-      : null,
+    !post.wasEncrypted && !post.legacyMessage ? post.eventId : null,
+    post.roomId,
+    post.author,
   )
 }
 
@@ -562,8 +602,15 @@ function PostTile({
                 <FormattedMessage text={previewText(post.body, 800)} />
               </div>
               <div className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
+                <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
+                <RepostAction discussion={remote} heard={heard} />
                 <span className="pointer-events-auto relative inline-flex items-center">
-                  ❤️
+                  <HeartAction
+                    heard={heard}
+                    post={post}
+                    enabled={canEngage}
+                    pressed={tallies.find((t) => t.key === '❤️')?.mine ?? false}
+                  />
                   <LikePeople
                     heard={heard}
                     roomId={post.roomId}
@@ -571,8 +618,7 @@ function PostTile({
                     userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
                   />
                 </span>
-                <RepostAction discussion={remote} />
-                <span>{count === 1 ? '1 comment' : `${count} comments`}</span>
+                <PostPersonalActions heard={heard} post={post} />
               </div>
             </div>
           )}
@@ -610,8 +656,6 @@ function FeedPost({
   const heart = room
     ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
     : undefined
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   return (
     <MessagePresentation text={post.body} markdown>
       <article
@@ -717,30 +761,15 @@ function FeedPost({
           }
         </PostLinkPreview>
         <div className="mobile-post-actions">
+          <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
+          <RepostAction discussion={remote} heard={heard} />
           <span className="inline-flex items-center">
-            {allowEngagement ? (
-              <button
-                aria-label="React ❤️"
-                aria-pressed={heart?.mine ?? false}
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  setError('')
-                  try {
-                    await checkGroupRules(heard, post.roomId)
-                    await toggleReaction(heard.matrix, post.roomId, post.eventId, '❤️')
-                  } catch {
-                    setError('Could not react. Try again.')
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
-              >
-                ❤️
-              </button>
-            ) : (
-              <span>❤️</span>
-            )}
+            <HeartAction
+              heard={heard}
+              post={post}
+              enabled={allowEngagement}
+              pressed={heart?.mine ?? false}
+            />
             <LikePeople
               heard={heard}
               roomId={post.roomId}
@@ -749,16 +778,8 @@ function FeedPost({
             />
             <PublicLikes room={room} post={post} />
           </span>
-          <RepostAction discussion={remote} />
-          <button onClick={(e) => onOpen(e.currentTarget, 'comment')} aria-label="Open comments">
-            {count === 1 ? '1 comment' : `${count} comments`}
-          </button>
+          <PostPersonalActions heard={heard} post={post} />
         </div>
-        {error && (
-          <p role="alert" className="px-5 text-sm">
-            {error}
-          </p>
-        )}
       </article>
     </MessagePresentation>
   )
@@ -1257,7 +1278,8 @@ export function PostItem({
                     </span>
                   )
                 })}
-              <RepostAction discussion={remote} />
+              <RepostAction discussion={remote} heard={heard} />
+              <PostPersonalActions heard={heard} post={post} />
               {post.author !== heard.userId ? (
                 <button
                   type="button"
@@ -1314,7 +1336,13 @@ export function PostItem({
                     {room ? 'No comments yet.' : 'Join the herd to view and add comments.'}
                   </p>
                 )}
-                <RemoteReplies discussion={remote} heard={heard} eventId={post.eventId} />
+                <RemoteReplies
+                  discussion={remote}
+                  heard={heard}
+                  eventId={post.eventId}
+                  roomId={post.roomId}
+                  postAuthor={post.author}
+                />
                 {list.map((comment) => (
                   <CommentItem
                     key={comment.eventId}
@@ -1743,9 +1771,4 @@ export function CommentRow({
       {feedback}
     </div>
   )
-}
-
-async function checkGroupRules(heard: HeardClient, roomId: string): Promise<void> {
-  const room = heard.matrix.getRoom(roomId)
-  if (room && heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, roomId)
 }

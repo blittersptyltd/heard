@@ -3,6 +3,7 @@ import type { HeardClient } from '@heard/core'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 import { useEffect, useId, useRef, useState } from 'react'
 
+import { NativeRepost } from './native-repost'
 import { CloseIconButton } from './close-icon-button'
 
 const summer = '@ai.summerhamilton:heardme.app'
@@ -11,7 +12,7 @@ export interface RemoteReply {
   object_id: string
   actor: string
   body: string
-  answers?: { id: string; body: string; created_at: string }[]
+  answers?: { publisher?: string; id: string; body: string; created_at: string }[]
   recipient_name?: string | null
   warning: string | null
   created_at: string
@@ -24,21 +25,25 @@ export interface RemoteDiscussion {
   replies: RemoteReply[]
 }
 const empty: RemoteDiscussion = { likes: 0, reposts: 0, comments: 0, replies: [] }
-export function useFederatedDiscussion(eventId: string | null) {
+export function useFederatedDiscussion(eventId: string | null, roomId?: string, author?: string) {
   const [result, setResult] = useState<{ eventId: string; data: RemoteDiscussion } | null>(null)
   useEffect(() => {
     if (!eventId) return
+    const query = roomId && author ? '?' + new URLSearchParams({ room: roomId, author }) : ''
     const controller = new AbortController()
     let version = 0
     async function refresh() {
       const request = ++version
       try {
-        const res = await fetch('/api/activitypub/discussion/' + encodeURIComponent(eventId!), {
-          signal: controller.signal,
-        })
+        const res = await fetch(
+          '/api/activitypub/discussion/' + encodeURIComponent(eventId!) + query,
+          {
+            signal: controller.signal,
+          },
+        )
         if (res.ok || res.status === 404) {
           const data: RemoteDiscussion = res.ok ? await res.json() : empty
-          if (!controller.signal.aborted && request === version)
+          if (Array.isArray(data?.replies) && !controller.signal.aborted && request === version)
             setResult({ eventId: eventId!, data })
         }
       } catch {
@@ -56,16 +61,20 @@ export function useFederatedDiscussion(eventId: string | null) {
       controller.abort()
       clearInterval(timer)
     }
-  }, [eventId])
+  }, [eventId, roomId, author])
   return result?.eventId === eventId ? result.data : empty
 }
 function PublicReplyForm({
   heard,
   eventId,
+  query,
+  postAuthor,
   reply,
 }: {
   heard: HeardClient
   eventId: string
+  query: string
+  postAuthor: string
   reply: RemoteReply
 }) {
   const [open, setOpen] = useState(false)
@@ -83,20 +92,23 @@ function PublicReplyForm({
     try {
       if (transaction.current?.body !== body)
         transaction.current = { body, id: crypto.randomUUID() }
-      const response = await fetch('/api/activitypub/discussion/' + encodeURIComponent(eventId), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+      const response = await fetch(
+        '/api/activitypub/discussion/' + encodeURIComponent(eventId) + query,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+          },
+          body: JSON.stringify({
+            action: 'reply',
+            id: transaction.current.id,
+            body,
+            actor: reply.actor,
+            object: reply.object_id,
+          }),
         },
-        body: JSON.stringify({
-          action: 'reply',
-          id: transaction.current.id,
-          body,
-          actor: reply.actor,
-          object: reply.object_id,
-        }),
-      })
+      )
       if (!response.ok) {
         setStatus(
           response.status === 404
@@ -128,7 +140,7 @@ function PublicReplyForm({
           className="space-y-2"
         >
           <label className="block">
-            Reply publicly as Summer Hamilton
+            Reply publicly as {postAuthor === summer ? 'Summer Hamilton' : postAuthor.split(':')[0]}
             <textarea
               required
               maxLength={2000}
@@ -174,13 +186,17 @@ function PublicReplyForm({
 function ReplyModeration({
   heard,
   eventId,
+  query,
+  postAuthor,
   reply,
 }: {
   heard: HeardClient
   eventId: string
+  query: string
+  postAuthor: string
   reply: RemoteReply
 }) {
-  const settings = useProfileAgentSettingsHref(heard, '@ai.summerhamilton:heardme.app')
+  const settings = useProfileAgentSettingsHref(heard, postAuthor)
   const [status, setStatus] = useState('')
   async function act(action: 'report' | 'block') {
     const reason =
@@ -189,19 +205,22 @@ function ReplyModeration({
     if (
       action === 'block' &&
       !window.confirm(
-        'Hide this account’s replies, likes and reposts on Summer’s federated photos?',
+        'Hide this account’s replies, likes and reposts on this profile’s federated posts?',
       )
     )
       return
     try {
-      const res = await fetch('/api/activitypub/discussion/' + encodeURIComponent(eventId), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+      const res = await fetch(
+        '/api/activitypub/discussion/' + encodeURIComponent(eventId) + query,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+          },
+          body: JSON.stringify({ action, actor: reply.actor, object: reply.object_id, reason }),
         },
-        body: JSON.stringify({ action, actor: reply.actor, object: reply.object_id, reason }),
-      })
+      )
       if (!res.ok) throw new Error()
       setStatus(action === 'report' ? 'Report sent.' : 'Account blocked.')
     } catch {
@@ -213,7 +232,7 @@ function ReplyModeration({
       <button className="min-h-11 underline" onClick={() => void act('report')}>
         Report
       </button>
-      {(settings || heard.userId === summer) && (
+      {(settings || heard.userId === postAuthor) && (
         <button className="min-h-11 underline" onClick={() => void act('block')}>
           Block account
         </button>
@@ -226,11 +245,16 @@ export function RemoteReplies({
   discussion,
   heard,
   eventId,
+  roomId,
+  postAuthor = summer,
 }: {
+  roomId?: string
+  postAuthor?: string
   discussion: RemoteDiscussion
   heard?: HeardClient
   eventId?: string
 }) {
+  const query = roomId ? '?' + new URLSearchParams({ room: roomId, author: postAuthor }) : ''
   const thread = useRef<HTMLDivElement>(null)
   const revealed = useRef('')
   useEffect(() => {
@@ -286,28 +310,55 @@ export function RemoteReplies({
                 key={answer.id}
                 className="my-2 ms-3 border-s-2 ps-3"
               >
-                <a href="/u/ai.summerhamilton" className="font-medium underline">
-                  Summer Hamilton
+                <a
+                  href={'/u/' + encodeURIComponent(answer.publisher ?? 'ai.summerhamilton')}
+                  className="font-medium underline"
+                >
+                  {answer.publisher && answer.publisher !== 'ai.summerhamilton'
+                    ? answer.publisher
+                    : 'Summer Hamilton'}
                 </a>
                 <p className="mt-1 whitespace-pre-wrap break-words">{answer.body}</p>
               </article>
             ))}
-            {heard?.userId === summer && eventId && (
-              <PublicReplyForm heard={heard} eventId={eventId} reply={reply} />
+            {heard?.userId === postAuthor && eventId && (
+              <PublicReplyForm
+                heard={heard}
+                eventId={eventId}
+                reply={reply}
+                query={query}
+                postAuthor={postAuthor}
+              />
             )}
-            {heard && eventId && <ReplyModeration heard={heard} eventId={eventId} reply={reply} />}
+            {heard && eventId && (
+              <ReplyModeration
+                heard={heard}
+                eventId={eventId}
+                reply={reply}
+                query={query}
+                postAuthor={postAuthor}
+              />
+            )}
           </article>
         )
       })}
     </div>
   )
 }
-export function RepostAction({ discussion }: { discussion: RemoteDiscussion }) {
+export function RepostAction({
+  discussion,
+  heard,
+}: {
+  discussion: RemoteDiscussion
+  heard?: HeardClient
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [server, setServer] = useState('mastodon.social')
   const { objectUrl, reposts } = discussion
   if (!objectUrl) return null
+  if (heard)
+    return <NativeRepost key={objectUrl} heard={heard} objectUrl={objectUrl} count={reposts} />
 
   // Only a server name is accepted. The browser opens Mastodon directly.
   const host = server
@@ -391,8 +442,16 @@ export function RepostAction({ discussion }: { discussion: RemoteDiscussion }) {
   )
 }
 
-export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
-  const discussion = useFederatedDiscussion(eventId)
+export function PublicFederatedDiscussion({
+  eventId,
+  roomId,
+  author,
+}: {
+  eventId: string
+  roomId?: string
+  author?: string
+}) {
+  const discussion = useFederatedDiscussion(eventId, roomId, author)
   if (!discussion.objectUrl && !discussion.likes && !discussion.comments && !discussion.reposts)
     return null
   return (

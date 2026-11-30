@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { HeardClient } from '@heard/core'
+import { heardGroupState, type HeardClient } from '@heard/core'
 const RULES = z.object({
   rules: z.string(),
   version: z.string().nullable(),
@@ -40,4 +40,9 @@ export async function requireGroupRules(heard: HeardClient, roomId: string): Pro
     throw new GroupRulesRequiredError(
       'Read and accept the latest herd rules before posting. Open the herd to continue.',
     )
+}
+
+export async function checkGroupRules(heard: HeardClient, roomId: string): Promise<void> {
+  const room = heard.matrix.getRoom(roomId)
+  if (room && heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, roomId)
 }

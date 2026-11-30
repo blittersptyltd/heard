@@ -68,14 +68,21 @@ export function signedHeaders(url: URL, key: string, body?: Buffer, keyId = acto
 
 // Both the actor lookup and delivery use a validated, pinned public IP. Never follow redirects
 // with an HTTP signature. The TLS connection still verifies the remote hostname.
-export async function exchange(id: string, key: string, activity?: object): Promise<Buffer> {
+export async function exchange(
+  id: string,
+  key: string,
+  activity?: object,
+  actorId = actor,
+): Promise<Buffer> {
   const url = remoteUrl(id)
   const answers = await lookup(url.hostname, { all: true })
   if (!answers.length || answers.some((a) => !publicAddress(a.address)))
     throw new InvalidActivity('Invalid destination')
   const answer = answers[0]!
   const body = activity ? Buffer.from(JSON.stringify(activity)) : undefined
-  const headers = signedHeaders(url, key, body)
+  const headers = signedHeaders(url, key, body, actorId + '#main-key')
+  if (url.pathname === '/.well-known/webfinger' && !body)
+    headers.set('accept', 'application/jrd+json, application/json')
   return new Promise((resolve, reject) => {
     const req = request(
       url,
@@ -124,9 +131,10 @@ export async function authenticate(
   actorId: string,
   localKey: string,
   fetchActor = exchange,
+  localActor = actor,
 ) {
   const url = new URL(req.url)
-  const canonical = new URL(actor + '/inbox')
+  const canonical = new URL(localActor + '/inbox')
   if (url.pathname !== canonical.pathname || url.search || req.headers.get('host') !== domain)
     throw new InvalidActivity('Wrong destination')
   const date = Date.parse(req.headers.get('date') ?? '')
@@ -152,7 +160,9 @@ export async function authenticate(
     throw new InvalidActivity('Invalid signature headers')
   const text = signingString('POST', canonical, req.headers, names)
   const origin = remoteUrl(actorId).origin
-  const remote = remoteActor.parse(JSON.parse((await fetchActor(actorId, localKey)).toString()))
+  const remote = remoteActor.parse(
+    JSON.parse((await fetchActor(actorId, localKey, undefined, localActor)).toString()),
+  )
   if (
     remote.id !== actorId ||
     remote.publicKey.owner !== actorId ||
@@ -187,7 +197,12 @@ export async function readActivity(req: Request) {
   }
 }
 
-export async function replyRecipient(actorId: string, key: string, fetchActor = exchange) {
+export async function replyRecipient(
+  actorId: string,
+  key: string,
+  fetchActor = exchange,
+  local = actor,
+) {
   const url = remoteUrl(actorId)
   const data = z
     .object({
@@ -195,7 +210,7 @@ export async function replyRecipient(actorId: string, key: string, fetchActor = 
       inbox: z.string(),
       preferredUsername: z.string().regex(/^[\p{L}\p{N}_.-]{1,128}$/u),
     })
-    .parse(JSON.parse((await fetchActor(actorId, key)).toString()))
+    .parse(JSON.parse((await fetchActor(actorId, key, undefined, local)).toString()))
   if (remoteUrl(data.inbox).origin !== url.origin) throw new InvalidActivity('Wrong inbox')
   return { inbox: data.inbox, recipient_name: '@' + data.preferredUsername + '@' + url.host }
 }
