@@ -3797,3 +3797,20 @@ dialog[data-pointer-focus] :focus {
   aspect-ratio: auto;
   object-fit: cover;
 }
+
+.visitor-profile-cards {
+  padding: 1rem clamp(1rem, 2vw, 1.5rem);
+}
+.visitor-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.visitor-post {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid #8883;
+  border-radius: 1.25rem;
+  padding: 1.25rem;
+}

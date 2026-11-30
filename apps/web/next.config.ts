@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
       },
     ]
   },
+  async redirects() {
+    return [
+      { source: '/p/ai.summerhamilton', destination: '/u/ai.summerhamilton', permanent: true },
+    ]
+  },
   // The Matrix push gateway path contains a folder Next treats as private (_matrix).
   async rewrites() {
     return [{ source: '/api/push/_matrix/push/v1/notify', destination: '/api/push/notify' }]

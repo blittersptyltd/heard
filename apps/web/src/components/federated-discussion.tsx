@@ -225,8 +225,25 @@ export function RemoteReplies({
   heard?: HeardClient
   eventId?: string
 }) {
+  const thread = useRef<HTMLDivElement>(null)
+  const revealed = useRef('')
+  useEffect(() => {
+    const reveal = () => {
+      const anchor = window.location.hash.slice(1)
+      if (!anchor.startsWith('reply-') || revealed.current === anchor) return
+      const answer = document.getElementById(anchor)
+      if (!thread.current || !answer || !thread.current.contains(answer)) return
+      const disclosure = thread.current.closest('details')
+      if (disclosure) disclosure.open = true
+      answer.scrollIntoView({ block: 'center' })
+      revealed.current = anchor
+    }
+    reveal()
+    window.addEventListener('hashchange', reveal)
+    return () => window.removeEventListener('hashchange', reveal)
+  }, [discussion])
   return (
-    <>
+    <div ref={thread} className="space-y-3">
       {discussion.comments >
         discussion.replies.reduce(
           (count, reply) => count + 1 + (reply.answers?.length ?? 0),
@@ -263,7 +280,7 @@ export function RemoteReplies({
                 key={answer.id}
                 className="my-2 ms-3 border-s-2 ps-3"
               >
-                <a href="/p/ai.summerhamilton" className="font-medium underline">
+                <a href="/u/ai.summerhamilton" className="font-medium underline">
                   Summer Hamilton
                 </a>
                 <p className="mt-1 whitespace-pre-wrap break-words">{answer.body}</p>
@@ -276,27 +293,11 @@ export function RemoteReplies({
           </article>
         )
       })}
-    </>
+    </div>
   )
 }
 export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
   const discussion = useFederatedDiscussion(eventId)
-  const thread = useRef<HTMLDetailsElement>(null)
-  const revealed = useRef('')
-  useEffect(() => {
-    const reveal = () => {
-      const anchor = window.location.hash.slice(1)
-      if (!anchor.startsWith('reply-') || revealed.current === anchor) return
-      const answer = document.getElementById(anchor)
-      if (!thread.current || !answer || !thread.current.contains(answer)) return
-      thread.current.open = true
-      answer.scrollIntoView({ block: 'center' })
-      revealed.current = anchor
-    }
-    reveal()
-    window.addEventListener('hashchange', reveal)
-    return () => window.removeEventListener('hashchange', reveal)
-  }, [discussion])
   if (!discussion.likes && !discussion.comments) return null
   return (
     <section aria-label="Fediverse activity" className="mt-3 space-y-3 text-sm">
@@ -306,7 +307,7 @@ export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
         </p>
       )}
       {discussion.comments > 0 && (
-        <details ref={thread}>
+        <details>
           <summary className="cursor-pointer">
             {discussion.comments} {discussion.comments === 1 ? 'comment' : 'comments'}
           </summary>

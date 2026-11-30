@@ -6,7 +6,7 @@ export const domain = 'heardme.app'
 export const origin = 'https://' + domain
 export const owner = '@' + username + ':' + domain
 export const actor = origin + '/ap/' + username
-export const profileUrl = origin + '/p/' + username
+export const profileUrl = origin + '/u/' + username
 export const context = 'https://www.w3.org/ns/activitystreams'
 const audience = context + '#Public'
 

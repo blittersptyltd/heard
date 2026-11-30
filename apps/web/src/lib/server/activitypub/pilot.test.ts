@@ -37,6 +37,7 @@ const req = () =>
 describe('Mastodon discovery and subscriptions', () => {
   it('discovers a Service with a public profile, inbox and RSA key', () => {
     expect(finger().links[0].href).toBe(actor)
+    expect(finger().links[1].href).toBe('https://heardme.app/u/ai.summerhamilton')
     const service = identity(
       {
         userId: owner,
