@@ -1,12 +1,16 @@
 'use client'
 import type { HeardClient } from '@heard/core'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+const summer = '@ai.summerhamilton:heardme.app'
+const discussionChanged = 'heard:federated-discussion-updated'
 export interface RemoteReply {
   object_id: string
   actor: string
   body: string
+  answers?: { id: string; body: string; created_at: string }[]
+  recipient_name?: string | null
   warning: string | null
   created_at: string
 }
@@ -21,28 +25,147 @@ export function useFederatedDiscussion(eventId: string | null) {
   useEffect(() => {
     if (!eventId) return
     const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
+    let version = 0
     async function refresh() {
+      const request = ++version
       try {
         const res = await fetch('/api/activitypub/discussion/' + encodeURIComponent(eventId!), {
           signal: controller.signal,
         })
         if (res.ok || res.status === 404) {
           const data: RemoteDiscussion = res.ok ? await res.json() : empty
-          if (!controller.signal.aborted) setResult({ eventId: eventId!, data })
+          if (!controller.signal.aborted && request === version)
+            setResult({ eventId: eventId!, data })
         }
       } catch {
         /* A transient connection failure can be retried while the post is open. */
       }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 30000)
     }
+    const onChange = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === eventId) void refresh()
+    }
+    window.addEventListener(discussionChanged, onChange)
+    const timer = setInterval(refresh, 30000)
     void refresh()
     return () => {
+      window.removeEventListener(discussionChanged, onChange)
       controller.abort()
-      clearTimeout(timer)
+      clearInterval(timer)
     }
   }, [eventId])
   return result?.eventId === eventId ? result.data : empty
+}
+function PublicReplyForm({
+  heard,
+  eventId,
+  reply,
+}: {
+  heard: HeardClient
+  eventId: string
+  reply: RemoteReply
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState(false)
+  const [status, setStatus] = useState('')
+  const transaction = useRef<{ body: string; id: string } | null>(null)
+  const busy = useRef(false)
+  async function submit() {
+    const body = draft.trim()
+    if (!body || busy.current) return
+    busy.current = true
+    setPending(true)
+    setStatus('')
+    try {
+      if (transaction.current?.body !== body)
+        transaction.current = { body, id: crypto.randomUUID() }
+      const response = await fetch('/api/activitypub/discussion/' + encodeURIComponent(eventId), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+        },
+        body: JSON.stringify({
+          action: 'reply',
+          id: transaction.current.id,
+          body,
+          actor: reply.actor,
+          object: reply.object_id,
+        }),
+      })
+      if (!response.ok) {
+        setStatus(
+          response.status === 404
+            ? 'This comment is no longer available.'
+            : 'Could not post your reply. Try again.',
+        )
+        return
+      }
+      transaction.current = null
+      setDraft('')
+      setOpen(false)
+      setStatus('Reply posted on Heard.')
+      window.dispatchEvent(new CustomEvent(discussionChanged, { detail: eventId }))
+    } catch {
+      setStatus('Could not confirm your reply. Try again.')
+    } finally {
+      busy.current = false
+      setPending(false)
+    }
+  }
+  return (
+    <>
+      {open ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+          className="space-y-2"
+        >
+          <label className="block">
+            Reply publicly as Summer Hamilton
+            <textarea
+              required
+              maxLength={2000}
+              disabled={pending}
+              className="mt-2 block w-full rounded-lg border p-2 text-base"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          </label>
+          <button className="min-h-11 underline" disabled={pending || !draft.trim()}>
+            {pending ? 'Posting…' : 'Post reply'}
+          </button>
+          <button
+            type="button"
+            className="ml-4 min-h-11 underline"
+            disabled={pending}
+            onClick={() => {
+              setOpen(false)
+              setStatus('')
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <button
+          type="button"
+          className="min-h-11 underline"
+          onClick={() => {
+            setOpen(true)
+            setStatus('')
+          }}
+        >
+          Reply
+        </button>
+      )}
+      <span role="status" className="ml-2">
+        {status}
+      </span>
+    </>
+  )
 }
 function ReplyModeration({
   heard,
@@ -84,7 +207,7 @@ function ReplyModeration({
       <button className="min-h-11 underline" onClick={() => void act('report')}>
         Report
       </button>
-      {(settings || heard.userId === '@ai.summerhamilton:heardme.app') && (
+      {(settings || heard.userId === summer) && (
         <button className="min-h-11 underline" onClick={() => void act('block')}>
           Block account
         </button>
@@ -104,9 +227,13 @@ export function RemoteReplies({
 }) {
   return (
     <>
-      {discussion.comments > discussion.replies.length && (
+      {discussion.comments >
+        discussion.replies.reduce(
+          (count, reply) => count + 1 + (reply.answers?.length ?? 0),
+          0,
+        ) && (
         <p className="text-sm text-gray-500">
-          Showing the latest {discussion.replies.length} fediverse replies.
+          Showing the latest {discussion.replies.length} fediverse comment threads.
         </p>
       )}
       {discussion.replies.map((reply) => {
@@ -120,7 +247,7 @@ export function RemoteReplies({
               href={reply.actor}
               rel="external nofollow ugc"
             >
-              @{name}@{url.host}
+              {reply.recipient_name ?? '@' + name + '@' + url.host}
             </a>
             {reply.warning ? (
               <details>
@@ -129,6 +256,21 @@ export function RemoteReplies({
               </details>
             ) : (
               body
+            )}
+            {reply.answers?.map((answer) => (
+              <article
+                id={'reply-' + answer.id}
+                key={answer.id}
+                className="my-2 ms-3 border-s-2 ps-3"
+              >
+                <a href="/p/ai.summerhamilton" className="font-medium underline">
+                  Summer Hamilton
+                </a>
+                <p className="mt-1 whitespace-pre-wrap break-words">{answer.body}</p>
+              </article>
+            ))}
+            {heard?.userId === summer && eventId && (
+              <PublicReplyForm heard={heard} eventId={eventId} reply={reply} />
             )}
             {heard && eventId && <ReplyModeration heard={heard} eventId={eventId} reply={reply} />}
           </article>
@@ -139,6 +281,22 @@ export function RemoteReplies({
 }
 export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
   const discussion = useFederatedDiscussion(eventId)
+  const thread = useRef<HTMLDetailsElement>(null)
+  const revealed = useRef('')
+  useEffect(() => {
+    const reveal = () => {
+      const anchor = window.location.hash.slice(1)
+      if (!anchor.startsWith('reply-') || revealed.current === anchor) return
+      const answer = document.getElementById(anchor)
+      if (!thread.current || !answer || !thread.current.contains(answer)) return
+      thread.current.open = true
+      answer.scrollIntoView({ block: 'center' })
+      revealed.current = anchor
+    }
+    reveal()
+    window.addEventListener('hashchange', reveal)
+    return () => window.removeEventListener('hashchange', reveal)
+  }, [discussion])
   if (!discussion.likes && !discussion.comments) return null
   return (
     <section aria-label="Fediverse activity" className="mt-3 space-y-3 text-sm">
@@ -148,7 +306,7 @@ export function PublicFederatedDiscussion({ eventId }: { eventId: string }) {
         </p>
       )}
       {discussion.comments > 0 && (
-        <details>
+        <details ref={thread}>
           <summary className="cursor-pointer">
             {discussion.comments} {discussion.comments === 1 ? 'comment' : 'comments'}
           </summary>

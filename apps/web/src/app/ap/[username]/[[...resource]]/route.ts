@@ -1,3 +1,4 @@
+import { publicReply } from '@/lib/server/activitypub/persona-replies'
 import {
   actor,
   apJson,
@@ -6,6 +7,7 @@ import {
   identity,
   note,
   publication,
+  personaReplyNote,
   username,
 } from '@/lib/server/activitypub/protocol'
 import { receive } from '@/lib/server/activitypub/inbox'
@@ -21,9 +23,13 @@ export async function GET(_req: Request, route: Route) {
   const params = await route.params
   if (params.username !== username) return missing()
   const [part, id, extra] = params.resource ?? []
-  if (extra || (id && part !== 'posts')) return missing()
+  if (extra || (id && part !== 'posts' && part !== 'replies')) return missing()
   const p = await pilot()
   if (!p?.enabled) return missing()
+  if (part === 'replies' && id) {
+    const row = await publicReply(p, id)
+    return row ? apJson({ '@context': context, ...personaReplyNote(row) }) : missing()
+  }
   const since = Date.parse(p.enabled_at)
   if (part === 'posts' && id) {
     const post = await publicPhoto(p.room_id, id, since)

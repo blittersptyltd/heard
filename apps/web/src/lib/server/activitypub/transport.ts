@@ -186,3 +186,16 @@ export async function readActivity(req: Request) {
     chunks.push(Buffer.from(value))
   }
 }
+
+export async function replyRecipient(actorId: string, key: string, fetchActor = exchange) {
+  const url = remoteUrl(actorId)
+  const data = z
+    .object({
+      id: z.literal(actorId),
+      inbox: z.string(),
+      preferredUsername: z.string().regex(/^[\p{L}\p{N}_.-]{1,128}$/u),
+    })
+    .parse(JSON.parse((await fetchActor(actorId, key)).toString()))
+  if (remoteUrl(data.inbox).origin !== url.origin) throw new InvalidActivity('Wrong inbox')
+  return { inbox: data.inbox, recipient_name: '@' + data.preferredUsername + '@' + url.host }
+}

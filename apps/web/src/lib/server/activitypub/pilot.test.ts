@@ -177,3 +177,18 @@ describe('publication from the opted-in Everyone room', () => {
     )
   })
 })
+
+it('looks up the mention handle on the remote actor and validates its delivery inbox', async () => {
+  const { replyRecipient } = await import('./transport')
+  const id = 'https://social.example/ap/users/123'
+  const doc = { id, preferredUsername: 'brad', inbox: 'https://social.example/inbox' }
+  const fetchActor = vi.fn().mockResolvedValue(Buffer.from(JSON.stringify(doc)))
+  await expect(replyRecipient(id, 'key', fetchActor)).resolves.toEqual({
+    recipient_name: '@brad@social.example',
+    inbox: doc.inbox,
+  })
+  fetchActor.mockResolvedValue(
+    Buffer.from(JSON.stringify({ ...doc, inbox: 'https://other.example/inbox' })),
+  )
+  await expect(replyRecipient(id, 'key', fetchActor)).rejects.toThrow()
+})

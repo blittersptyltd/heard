@@ -1,6 +1,7 @@
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { owner } from '@/lib/server/activitypub/protocol'
+import { queueReply, replyInput } from '@/lib/server/activitypub/persona-replies'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { pilot } from '@/lib/server/activitypub/store'
 import { publicPhoto } from '@/lib/server/activitypub/source'
@@ -19,7 +20,8 @@ export async function GET(_req: Request, route: { params: Promise<{ eventId: str
   return Response.json(data, { headers: { 'Cache-Control': 'no-store' } })
 }
 
-const moderation = z.discriminatedUnion('action', [
+const actions = z.discriminatedUnion('action', [
+  replyInput,
   z.object({
     action: z.literal('report'),
     actor: z.string().max(2048),
@@ -38,12 +40,20 @@ export async function POST(req: NextRequest, route: { params: Promise<{ eventId:
   if (!user) return new Response(null, { status: 401 })
   const p = await pilot()
   if (!p?.enabled) return new Response(null, { status: 404 })
-  const input = moderation.safeParse(await req.json().catch(() => null))
+  const input = actions.safeParse(await req.json().catch(() => null))
   if (!input.success) return new Response(null, { status: 400 })
   const change = input.data
   if (change.action === 'block' && user !== owner && user !== p.discussion_moderator)
     return new Response(null, { status: 403 })
   const { eventId } = await route.params
+  if (change.action === 'reply') {
+    if (user !== owner) return new Response(null, { status: 403 })
+    try {
+      return new Response(null, { status: await queueReply(p, eventId, change) })
+    } catch {
+      return new Response(null, { status: 503 })
+    }
+  }
   const db = createAdminClient()
   const { data: reply } = await db
     .from('activitypub_interactions')

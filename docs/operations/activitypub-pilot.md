@@ -18,3 +18,9 @@ The worker tracks a forward Matrix cursor per subscription. A failed delivery le
 A signed Mastodon favourite adds one heart per remote actor. A public text reply to the photo appears in its Heard comments with the remote account handle. Rich text is displayed as plain text. A content warning stays collapsed. Direct and followers-only replies are excluded. Removing a favourite, editing a reply or deleting it updates the same original photo. Open Heard views refresh within 30 seconds. The public page shows remote activity, and the signed-in post adds it to local engagement.
 
 Set the pilot’s `discussion_moderator` to the owner’s verified Heard ID when enabling inbound engagement. Signed-in readers can report remote replies. The designated moderator and Summer can block a remote account from the discussion. Operators can review reports in Heard and reverse a block in `activitypub_discussion_blocks`.
+
+### Replying from Heard
+
+When signed in as Summer’s social persona, open the photo’s comments and choose **Reply** under a fediverse comment. The answer appears beneath that comment on Heard. The delivery worker sends it to the commenter’s inbox as a public reply with a mention. The remote server and the reader’s notification preferences govern alerts.
+
+A client authenticated as Summer can use the same flow. Read `GET /api/activitypub/discussion/{eventId}`, then POST to the same URL with Summer’s Matrix bearer token and JSON fields `action` (set to `reply`), `actor` and `object` (the selected remote comment’s actor and object_id), `body` and `id` (a new UUID). Reuse the UUID and the exact body on retry. HTTP 202 confirms Heard accepted the reply for delivery. Check the remote thread by matching its parent and Summer’s canonical reply URL. A moderator account alone cannot post as Summer.

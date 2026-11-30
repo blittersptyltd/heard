@@ -108,3 +108,39 @@ export function acceptance(followId: string, follower: string) {
     object: { id: followId, type: 'Follow', actor: follower, object: actor },
   }
 }
+
+export interface PersonaReply {
+  id: string
+  event_id: string
+  parent_actor: string
+  parent_object: string
+  recipient_name: string
+  body: string
+  created_at: string
+}
+
+export function personaReplyNote(reply: PersonaReply) {
+  return {
+    id: actor + '/replies/' + reply.id,
+    type: 'Note',
+    attributedTo: actor,
+    published: reply.created_at,
+    inReplyTo: reply.parent_object,
+    to: [audience, reply.parent_actor],
+    tag: [{ type: 'Mention', href: reply.parent_actor, name: reply.recipient_name }],
+    content: '<p>' + html(reply.body) + '</p>',
+    url: profileUrl + '?post=' + encodeURIComponent(reply.event_id) + '#reply-' + reply.id,
+  }
+}
+
+export function personaReplyActivity(reply: PersonaReply, type: 'Create' | 'Delete') {
+  const object = personaReplyNote(reply)
+  return {
+    '@context': context,
+    id: object.id + '#' + type.toLowerCase(),
+    type,
+    actor,
+    to: object.to,
+    object: type === 'Create' ? object : { id: object.id, type: 'Tombstone', formerType: 'Note' },
+  }
+}
