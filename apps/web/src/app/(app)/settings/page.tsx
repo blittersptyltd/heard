@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { isPersonaUserId, localpart, isProfilePublic, setProfilePublic } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
-import { clearSession } from '@/lib/client/session'
+import { signOutOfBrowser } from '@/lib/client/heard'
+import { SessionConnectionError } from '@/components/session-connection-error'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
 import { ShareLink } from '@/components/share-link'
@@ -17,6 +18,7 @@ export default function SettingsPage() {
   useRoomsVersion(heard)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!heard) return
@@ -42,7 +44,11 @@ export default function SettingsPage() {
       active="/settings"
     >
       <div className="space-y-6">
-        {(error || failure) && <p role="alert">{error ?? failure}</p>}
+        {error ? (
+          <SessionConnectionError message={error} />
+        ) : (
+          failure && <p role="alert">{failure}</p>
+        )}
         <SettingsSection
           title="Appearance"
           description="Choose how Heard looks on this device."
@@ -63,7 +69,7 @@ export default function SettingsPage() {
               type="checkbox"
               data-testid="public-toggle"
               checked={heard ? isProfilePublic(heard.matrix) : false}
-              disabled={busy || !heard}
+              disabled={busy || signingOut || !heard}
               onChange={async (event) => {
                 const on = event.target.checked
                 if (
@@ -90,7 +96,9 @@ export default function SettingsPage() {
             <span>
               <span className="font-medium">Public profile</span>
               <span className="block text-sm text-gray-500 dark:text-gray-400">
-                {heard && isProfilePublic(heard.matrix) ? (
+                {!heard ? (
+                  'Profile visibility is unavailable.'
+                ) : isProfilePublic(heard.matrix) ? (
                   <>
                     Anyone can read posts shared with Everyone at{' '}
                     <Link className="underline" href={`/p/${localpart(heard.userId)}`}>
@@ -116,23 +124,19 @@ export default function SettingsPage() {
         >
           {heard && <ShareLink url={`${window.location.origin}/u/${localpart(heard.userId)}`} />}
           <button
-            disabled={busy || !heard}
+            disabled={signingOut}
             className="settings-button self-start disabled:opacity-50"
             onClick={async () => {
-              setBusy(true)
+              setSigningOut(true)
               try {
-                await heard?.logout()
-                clearSession()
-                // Drop the crypto store before another account signs in.
-                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                window.location.href = '/login'
-              } catch {
-                setFailure('Could not sign out. Please try again.')
-                setBusy(false)
+                await signOutOfBrowser(heard)
+              } finally {
+                // Release this tab’s client and crypto store before the next login.
+                window.location.replace('/login')
               }
             }}
           >
-            {busy ? 'Signing out…' : 'Sign out'}
+            {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </SettingsSection>
       </div>

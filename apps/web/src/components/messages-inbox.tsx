@@ -2,6 +2,7 @@
 
 import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { conversationAgentRole, pairedPhotoSource } from '@/lib/client/agent-role'
+import { SessionConnectionError } from './session-connection-error'
 import { ConversationsSkeleton } from '@/components/feed-loading'
 
 import { useRouter } from 'next/navigation'
@@ -129,10 +130,14 @@ export function MessagesInbox({
       <div className="messenger-list-head">
         <h1 className="text-2xl font-semibold tracking-tight">Messages</h1>
       </div>
-      {(error || failure) && (
-        <p role="alert" className="text-sm text-red-600">
-          {error || failure}
-        </p>
+      {error ? (
+        <SessionConnectionError message={error} showSettings />
+      ) : (
+        failure && (
+          <p role="alert" className="text-sm text-red-600">
+            {failure}
+          </p>
+        )
       )}
       {!heard && !error && <ConversationsSkeleton />}
       {heard && invites.length + chatInvites.length > 0 && (

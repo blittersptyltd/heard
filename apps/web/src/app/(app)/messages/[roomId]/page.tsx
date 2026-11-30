@@ -1,5 +1,7 @@
 'use client'
 
+import { SessionConnectionError } from '@/components/session-connection-error'
+
 import Link from 'next/link'
 import { AgentRoleLabel } from '@/components/agent-access-summary'
 import { conversationAgentRole } from '@/lib/client/agent-role'
@@ -236,9 +238,7 @@ function Conversation() {
         }
       >
         {error ? (
-          <p role="alert" className="text-sm text-red-600">
-            {error}
-          </p>
+          <SessionConnectionError message={error} showSettings />
         ) : null}
         {!heard && !error ? <ChatSkeleton /> : null}
         {!tablet ? (

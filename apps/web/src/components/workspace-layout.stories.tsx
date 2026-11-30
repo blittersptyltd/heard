@@ -1,3 +1,4 @@
+import { SessionConnectionError } from './session-connection-error'
 import { AppHeader } from './app-header'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { WorkspaceLayout, SettingsSection } from './workspace-layout'
@@ -71,6 +72,10 @@ export const Overview: Story = {
     ),
   },
 }
+export const ConnectionFailed: Story = {
+  args: { children: <SessionConnectionError message="Could not connect. Try again shortly." /> },
+}
+
 export const Profile: Story = {
   args: {
     title: 'Profile',

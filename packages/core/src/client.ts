@@ -252,32 +252,40 @@ export class HeardClient {
       // heard has no calls, so never ask for TURN servers.
       disableVoip: true,
     })
-    // The SDK requires the store to start after it is attached to the client.
-    await client.store.startup()
-    await client.initRustCrypto({
-      useIndexedDB: persistent,
-      cryptoDatabasePrefix: `heard-crypto-${session.userId}-${session.deviceId}`,
-    })
-    this.client = client
-
-    const synced = new Promise<void>((resolve, reject) => {
-      const onSync = (state: SyncState): void => {
-        if (state === SyncState.Prepared || state === SyncState.Syncing) {
-          client.off(ClientEvent.Sync, onSync)
-          resolve()
-        } else if (state === SyncState.Error) {
-          client.off(ClientEvent.Sync, onSync)
-          reject(new Error('HeardClient: initial sync failed'))
+    try {
+      // The SDK requires the store to start after it is attached to the client.
+      await client.store.startup()
+      await client.initRustCrypto({
+        useIndexedDB: persistent,
+        cryptoDatabasePrefix: `heard-crypto-${session.userId}-${session.deviceId}`,
+      })
+      const synced = new Promise<void>((resolve, reject) => {
+        const onSync = (state: SyncState): void => {
+          if (state === SyncState.Prepared || state === SyncState.Syncing) {
+            client.off(ClientEvent.Sync, onSync)
+            resolve()
+          } else if (state === SyncState.Error) {
+            client.off(ClientEvent.Sync, onSync)
+            reject(
+              client.getSyncStateData()?.error ?? new Error('HeardClient: initial sync failed'),
+            )
+          }
         }
-      }
-      client.on(ClientEvent.Sync, onSync)
-    })
-    // Relations (reactions, comments) need pending events kept apart from the timeline.
-    await client.startClient({
-      initialSyncLimit: 20,
-      pendingEventOrdering: PendingEventOrdering.Detached,
-    })
-    await synced
+        client.on(ClientEvent.Sync, onSync)
+      })
+      await Promise.all([
+        synced,
+        client.startClient({
+          initialSyncLimit: 20,
+          pendingEventOrdering: PendingEventOrdering.Detached,
+        }),
+      ])
+    } catch (error) {
+      client.stopClient()
+      await client.store.destroy().catch(() => undefined)
+      throw error
+    }
+    this.client = client
     this.stopDmReceivedWatcher = watchIncomingDmReceived(client, (error) =>
       this.logger.warn('Could not acknowledge received DM', error),
     )

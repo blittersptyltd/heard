@@ -12,15 +12,16 @@ export function useIsOperator(heard: HeardClient | null): boolean {
   const [operator, setOperator] = useState<{ userId: string; value: boolean } | null>(null)
   useEffect(() => {
     if (!heard) return
+    const userId = heard.userId
     let current = true
     void isOperator(heard).then((value) => {
-      if (current) setOperator({ userId: heard.userId, value })
+      if (current && heard.isStarted) setOperator({ userId, value })
     })
     return () => {
       current = false
     }
   }, [heard])
-  return Boolean(heard && operator?.userId === heard.userId && operator.value)
+  return Boolean(heard?.isStarted && operator?.userId === heard.userId && operator.value)
 }
 
 /**

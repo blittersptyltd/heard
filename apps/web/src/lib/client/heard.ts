@@ -1,4 +1,5 @@
 import {
+  clearHistoryCache,
   HeardClient,
   joinManagementChannels,
   isPersonaUserId,
@@ -13,7 +14,7 @@ import {
   requestPersistentStorage,
   routeAfterLogin,
 } from './device-installation'
-import { loadSession } from './session'
+import { clearSession, loadSession } from './session'
 
 export const HOMESERVER_URL = process.env['NEXT_PUBLIC_HOMESERVER_URL'] ?? 'http://localhost:6167'
 
@@ -53,7 +54,13 @@ export function ensureStarted(): Promise<HeardClient | null> {
       const stored = loadSession()
       if (!stored) return null
       const session: HeardSession = stored
-      await heard.resume(session)
+      try {
+        await heard.resume(session)
+      } catch (error) {
+        if ((error as { errcode?: string } | null)?.errcode !== 'M_UNKNOWN_TOKEN') throw error
+        if (loadSession()?.accessToken === stored.accessToken) clearSession()
+        return null
+      }
       watchProfileInvites(heard)
       return heard
     })().catch((error) => {
@@ -62,6 +69,30 @@ export function ensureStarted(): Promise<HeardClient | null> {
     })
   }
   return w.__heardStarting
+}
+
+/** Complete local sign-out even when Matrix sync or the homeserver is unavailable. */
+export async function signOutOfBrowser(heard: HeardClient | null): Promise<void> {
+  const stored = loadSession()
+  clearSession()
+  const deadline = AbortSignal.timeout(5000)
+  const timeout = new Promise<void>((resolve) =>
+    deadline.addEventListener('abort', () => resolve(), { once: true }),
+  )
+  if (heard) {
+    await Promise.race([heard.logout().catch(() => undefined), timeout])
+    return
+  }
+  const revoke =
+    stored?.accessToken && stored.homeserverUrl === HOMESERVER_URL
+      ? fetch(new URL('/_matrix/client/v3/logout', HOMESERVER_URL), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${stored.accessToken}` },
+          redirect: 'error',
+          signal: deadline,
+        }).catch(() => undefined)
+      : undefined
+  await Promise.race([Promise.all([revoke, clearHistoryCache().catch(() => undefined)]), timeout])
 }
 
 /**
