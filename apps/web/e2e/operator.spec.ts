@@ -24,6 +24,12 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     const data = {
       me: '@admin:localhost',
+      server: {
+        domain: 'community.example',
+        homeserverUrl: 'https://matrix.community.example',
+        publicFederation: true,
+        build: 'dpl_example',
+      },
       providers: [] as { provider: string; sender: string; enabled: boolean; updated_at: string }[],
       invites: [
         {
@@ -77,6 +83,16 @@ for (const width of [390, 1440]) {
     })
     await page.goto('/operator')
     await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
+    const server = page.getByRole('region', { name: 'This server' })
+    for (const viewport of width === 390 ? [320, 390] : [820, 1180, 1440]) {
+      await page.setViewportSize({ width: viewport, height: 1000 })
+      await expect(server.getByText('community.example', { exact: true })).toBeVisible()
+      await expect(server.getByText('Enabled', { exact: true })).toBeVisible()
+      await expect(server.getByText('dpl_example')).toBeVisible()
+      await expect(server.getByText('https://matrix.community.example')).toBeVisible()
+      expect(await server.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await server.screenshot({ path: `/tmp/heard-server-panel-${width}.png` })
     await page.getByLabel('Sender email', { exact: true }).fill('hello@example.com')
     await page.getByLabel('Resend API key', { exact: true }).fill('private-test-key-12345')
     await page.getByLabel('Enable email', { exact: true }).check()
@@ -108,6 +124,7 @@ test('forbidden operator page has no settings controls', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: 'for heard operators' })).toContainText(
     'for heard operators',
   )
+  await expect(page.getByRole('region', { name: 'This server' })).toHaveCount(0)
   await expect(page.getByLabel('Resend API key')).toHaveCount(0)
 })
 

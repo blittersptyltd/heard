@@ -1,6 +1,12 @@
 import type { HeardClient } from '@heard/core'
 
 export interface OperatorOverview {
+  server: {
+    domain: string | null
+    homeserverUrl: string
+    publicFederation: boolean
+    build: string | null
+  }
   me: string
   providers: {
     provider: 'resend' | 'kudosity'

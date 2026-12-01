@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { AdminPersonaApplications } from '@/components/admin-persona-applications'
+import { AdminServerInfo } from '@/components/admin-server-info'
 import { AdminInviteRequests } from '@/components/admin-invite-requests'
 import { InviteContent } from '@/components/invite-dialog'
 import { PersonaRegistration } from '@/components/persona-registration'
@@ -400,7 +401,9 @@ export default function OperatorPage() {
         ← Home
       </Link>
       <h1 className="mt-6 text-3xl font-semibold">heard admin</h1>
-      <p className="mt-2 text-sm text-gray-500">Delivery settings, invitations and reports.</p>
+      <p className="mt-2 text-sm text-gray-500">
+        Server information, delivery settings, invitations and reports.
+      </p>
       {(error || connectionError) && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">
           {error || connectionError}
@@ -418,6 +421,7 @@ export default function OperatorPage() {
       {data && (
         <>
           <p className="mt-3 break-all text-xs text-gray-500">Operator: {data.me}</p>
+          {data.server && <AdminServerInfo server={data.server} />}
           {heard && <AdminInviteRequests heard={heard} />}
           {heard && <AdminPersonaApplications heard={heard} />}
           <section className={`${PANEL} mt-6`}>

@@ -1,4 +1,6 @@
 import 'server-only'
+import { runningBuild } from '../build-id'
+import { federationEnabled } from './activitypub/store'
 import { serverEnv } from './env'
 import { matrixPrivilegedFetch } from './matrix-fetch'
 import { z } from 'zod'
@@ -68,6 +70,12 @@ export async function operatorOverview() {
   ])
   if (results.some((r) => r.error)) throw new Error('operator_overview_failed')
   return {
+    server: {
+      domain: process.env.NEXT_PUBLIC_SERVER_NAME || null,
+      homeserverUrl: process.env.NEXT_PUBLIC_HOMESERVER_URL ?? 'http://localhost:6167',
+      publicFederation: federationEnabled(),
+      build: runningBuild() || null,
+    },
     providers: results[0]?.data ?? [],
     invites: results[1]?.data ?? [],
     reports: results[2]?.data ?? [],

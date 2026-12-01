@@ -1,0 +1,37 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { AdminServerInfo } from './admin-server-info'
+
+const meta = {
+  title: 'Heard/Admin/Server information',
+  component: AdminServerInfo,
+  decorators: [
+    (Story) => (
+      <main className="mx-auto max-w-6xl p-5 sm:p-8">
+        <Story />
+      </main>
+    ),
+  ],
+} satisfies Meta<typeof AdminServerInfo>
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Federated: Story = {
+  args: {
+    server: {
+      domain: 'community.example',
+      homeserverUrl: 'https://matrix.community.example',
+      publicFederation: true,
+      build: 'dpl_example20261201',
+    },
+  },
+}
+export const Local: Story = {
+  args: {
+    server: {
+      domain: null,
+      homeserverUrl: 'http://localhost:6167',
+      publicFederation: false,
+      build: null,
+    },
+  },
+}
