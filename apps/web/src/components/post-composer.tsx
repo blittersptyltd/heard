@@ -503,7 +503,7 @@ export function PostComposer({
             >
               {audiences.map((a, i) => (
                 <option key={a.roomId} value={i}>
-                  {a.label === 'Everyone' ? 'Everyone · Fediverse' : a.label}
+                  {a.label}
                 </option>
               ))}
             </select>
@@ -529,7 +529,7 @@ export function PostComposer({
               checked={allowQuotes}
               onChange={(e) => setAllowQuotes(e.target.checked)}
             />
-            Allow others to quote
+            Allow sharing
           </label>
         )}
         {onCancel && (

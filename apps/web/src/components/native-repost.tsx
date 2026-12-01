@@ -152,7 +152,7 @@ export function NativeRepost({
       {compose && (
         <CreatePostDialog
           title="Quote post"
-          context="Everyone · Fediverse"
+          context="Everyone"
           hideTrigger
           openRequested
           closeDisabled={busy}
