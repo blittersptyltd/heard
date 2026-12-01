@@ -1,6 +1,6 @@
 'use client'
 
-import { PostDisclosure } from './post-disclosure'
+import { PostDisclosure, PostDisclosureScope } from './post-disclosure'
 import { RemotePostPhoto } from './remote-post-photos'
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
@@ -343,7 +343,7 @@ export function PostList({
       desktop.removeEventListener('change', resize)
     }
   }, [presentation, postKeys, mobile, hasLeading])
-  return (
+  const layout = (
     <div
       className={`post-layout ${presentation === 'home' ? 'home-presentation' : presentation === 'stream' ? 'stream-presentation' : ''}`}
     >
@@ -466,6 +466,7 @@ export function PostList({
         : null}
     </div>
   )
+  return <PostDisclosureScope key={heard.userId}>{layout}</PostDisclosureScope>
 }
 
 function usePostDiscussion(post: HeardPost) {
@@ -654,6 +655,34 @@ function hasHiddenMedia(post: HeardPost): boolean {
   )
 }
 
+function FeedPostDisclosure({
+  heard,
+  post,
+  caption,
+  children,
+}: {
+  heard: HeardClient
+  post: HeardPost
+  caption: ReactNode
+  children: ReactNode
+}) {
+  const photo = post.images[0]
+  return (
+    <PostDisclosure
+      postId={JSON.stringify([post.roomId, post.eventId, post.editedAt])}
+      contentWarning={post.contentWarning}
+      sensitive={hasHiddenMedia(post)}
+      photoCount={post.images.length}
+      photoPreview={
+        photo && <AttachmentImage heard={heard} attachment={photo.thumbnail ?? photo} />
+      }
+      caption={caption}
+    >
+      {children}
+    </PostDisclosure>
+  )
+}
+
 function FeedPost({
   remote,
   heard,
@@ -751,10 +780,9 @@ function FeedPost({
             className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
           />
         )}
-        <PostDisclosure
-          key={post.eventId}
-          contentWarning={post.contentWarning}
-          sensitive={hasHiddenMedia(post)}
+        <FeedPostDisclosure
+          heard={heard}
+          post={post}
           caption={
             post.body && (
               <div className="mobile-post-copy">
@@ -804,7 +832,7 @@ function FeedPost({
             }
           </PostLinkPreview>
           {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
-        </PostDisclosure>
+        </FeedPostDisclosure>
         <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
@@ -1207,10 +1235,9 @@ export function PostItem({
                 />
               </div>
             ) : (
-              <PostDisclosure
-                key={post.eventId}
-                contentWarning={post.contentWarning}
-                sensitive={hasHiddenMedia(post)}
+              <FeedPostDisclosure
+                heard={heard}
+                post={post}
                 caption={<PostReadingView heard={heard} post={post} />}
               >
                 <div className="focus-images">
@@ -1232,7 +1259,7 @@ export function PostItem({
                   {() => <PostReadingView heard={heard} post={post} />}
                 </PostLinkPreview>
                 {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
-              </PostDisclosure>
+              </FeedPostDisclosure>
             )}
 
             <div className="post-engagement-row mt-3" data-testid="reactions">

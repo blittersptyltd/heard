@@ -1,4 +1,4 @@
-import { PostDisclosure } from './post-disclosure'
+import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { RepostContent } from './shared-post-author'
 import { QuotedPost } from './quoted-post'
 import { publicBoosts } from '@/lib/server/activitypub/boosts'
@@ -221,6 +221,15 @@ export function VisitorProfile({
                 </p>
                 <PostDisclosure
                   contentWarning={post.contentWarning}
+                  photoCount={post.images.length}
+                  photoPreview={
+                    <BlurredPhoto
+                      src={
+                        post.images[0] &&
+                        '/api/public-media?mxc=' + encodeURIComponent(post.images[0].url)
+                      }
+                    />
+                  }
                   sensitive={
                     post.sensitive &&
                     Boolean(post.images.length || post.videos?.length || post.quote)

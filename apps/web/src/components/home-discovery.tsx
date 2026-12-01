@@ -1,6 +1,6 @@
 'use client'
 
-import { PostDisclosure } from './post-disclosure'
+import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { FediverseFollowing } from './fediverse-following'
 import Link from 'next/link'
 import { visibleInPeople } from '@/lib/agent-role'
@@ -256,6 +256,15 @@ export function HomeDiscovery({
                 </Link>
                 <PostDisclosure
                   contentWarning={post.contentWarning}
+                  photoCount={post.images.length}
+                  photoPreview={
+                    <BlurredPhoto
+                      src={
+                        post.images[0] &&
+                        '/api/public-media?mxc=' + encodeURIComponent(post.images[0].url)
+                      }
+                    />
+                  }
                   sensitive={post.sensitive && Boolean(post.images.length || post.videos.length)}
                   caption={
                     post.body && (

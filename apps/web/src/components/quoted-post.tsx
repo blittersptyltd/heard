@@ -1,5 +1,5 @@
 'use client'
-import { PostDisclosure } from './post-disclosure'
+import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { useEffect, useState } from 'react'
 import { firstLink } from '@heard/core/links'
 import type { PostQuote, PostWarnings } from '@heard/core/post-identity'
@@ -64,6 +64,9 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
           </div>
           <PostDisclosure
             key={post.href}
+            postId={post.href}
+            photoCount={post.images?.length}
+            photoPreview={<BlurredPhoto src={post.images?.[0]?.url} />}
             contentWarning={post.contentWarning}
             sensitive={
               post.sensitive && Boolean(post.images?.length || post.videos?.length || linkCard)

@@ -15,6 +15,7 @@ const heard = {
     getProfileInfo: async () => ({}),
     getAccessToken: () => null,
     getIgnoredUsers: () => [],
+    mxcUrlToHttp: (url: string) => (url === 'mxc://fixture/race-photo' ? '/icon-192.png' : null),
   },
 } as unknown as HeardClient
 
@@ -467,7 +468,18 @@ export const ContentWarnings: Story = {
         roomIds={[]}
         presentation="home"
         posts={[
-          { ...posts[0]!, contentWarning: 'Race results', body: 'The winning team was Blue.' },
+          {
+            ...posts[0]!,
+            contentWarning: 'Race results',
+            body: 'The winning team was Blue.',
+            sensitive: true,
+            images: [
+              {
+                url: 'mxc://fixture/race-photo',
+                info: { mimetype: 'image/png', size: 512, w: 192, h: 192 },
+              },
+            ],
+          },
           {
             ...posts[1]!,
             sensitive: true,
