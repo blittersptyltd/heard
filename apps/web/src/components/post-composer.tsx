@@ -529,7 +529,7 @@ export function PostComposer({
               checked={allowQuotes}
               onChange={(e) => setAllowQuotes(e.target.checked)}
             />
-            Allow sharing
+            Allow quoting
           </label>
         )}
         {onCancel && (

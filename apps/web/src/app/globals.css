@@ -828,6 +828,10 @@ body {
   min-height: 2.75rem;
   font-size: 0.875rem;
 }
+.post-tile > .quoted-post,
+.feed-post > .quoted-post {
+  margin: 0.25rem 1.25rem 0.75rem;
+}
 .feed-post:has(.link-preview) .mobile-post-copy {
   font-size: 1rem;
   font-weight: 400;

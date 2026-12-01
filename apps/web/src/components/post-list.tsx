@@ -605,7 +605,7 @@ function PostTile({
                 {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
               </span>
               <div
-                className={`tile-copy pointer-events-none ${post.body.length < 80 ? 'short-copy' : ''}`}
+                className={`tile-copy pointer-events-none ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
               >
                 <FormattedMessage text={previewText(post.body, 800)} />
               </div>
@@ -763,7 +763,9 @@ function FeedPost({
         >
           {() =>
             post.body ? (
-              <div className={`mobile-post-copy ${post.body.length < 80 ? 'short-copy' : ''}`}>
+              <div
+                className={`mobile-post-copy ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
+              >
                 <PostMarkdown
                   heard={heard}
                   text={previewText(post.body, post.images.length ? 300 : 800)}

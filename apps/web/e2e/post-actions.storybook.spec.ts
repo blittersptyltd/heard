@@ -320,6 +320,15 @@ for (const width of [320, 390, 820, 1180, 1440]) {
         },
       }),
     )
+    await page.route('**/fixture/alex-avatar.png', (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3xkAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      }),
+    )
     let submitted
     await page.route('**/api/activitypub/quotes**', async (route) => {
       if (route.request().method() === 'PUT') {
@@ -329,6 +338,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
         await route.fulfill({
           json: {
             author: '@alex:local',
+            displayName: 'Alex Chen',
+            avatarUrl: '/fixture/alex-avatar.png',
             body: 'Original from Alex',
             href: '/u/alex?post=%24source',
           },
@@ -341,6 +352,13 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     const comment = dialog.getByRole('textbox', { name: 'Your comment' })
     const source = dialog.getByText('Original from Alex')
     await expect(source).toBeVisible()
+    const profile = dialog.getByRole('link', { name: 'Alex Chen @alex' })
+    await expect(profile).toHaveAttribute('href', '/u/alex')
+    await expect(profile.locator('img')).toHaveJSProperty('naturalWidth', 1)
+    await expect(dialog.getByRole('link', { name: 'Open original post by @alex' })).toHaveAttribute(
+      'href',
+      '/u/alex?post=%24source',
+    )
     await expect(comment).toBeFocused()
     expect((await comment.boundingBox())!.y).toBeLessThan((await source.boundingBox())!.y)
     await comment.fill('My take')
