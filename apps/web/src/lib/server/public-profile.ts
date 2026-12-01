@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { serverEnv } from './env'
+import { matrixServerFetch } from './matrix-fetch'
 
 export interface PublicPost {
   eventId: string
@@ -148,14 +149,14 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
     .sort((a, b) => b.ts - a.ts)
 }
 
-let token: { value: string; at: number } | null = null
+// Concurrent public reads share one login to the ordinary service account per instance.
+let session: Promise<string> | undefined
 
-/** Logs the service account in (cached for an hour). It is an ordinary member account. */
-async function serviceToken(): Promise<string> {
-  if (token && Date.now() - token.at < 60 * 60 * 1000) return token.value
+async function loginServiceAccount() {
   const env = serverEnv()
-  const res = await fetch(`${env.HOMESERVER_URL}/_matrix/client/v3/login`, {
+  const res = await matrixServerFetch('/_matrix/client/v3/login', {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'm.login.password',
       identifier: { type: 'm.id.user', user: env.HOMESERVER_SERVICE_USER },
@@ -164,20 +165,33 @@ async function serviceToken(): Promise<string> {
     }),
   })
   if (!res.ok) throw new Error(`service login failed (${res.status})`)
-  const json = (await res.json()) as { access_token: string }
-  token = { value: json.access_token, at: Date.now() }
-  return token.value
+  const data = z.object({ access_token: z.string().min(1) }).parse(await res.json())
+  return data.access_token
 }
 
-/** GET as the service account: an ordinary account, so it can only read what is public. */
-export async function matrixGet(path: string, range?: string): Promise<Response> {
-  const env = serverEnv()
-  return fetch(`${env.HOMESERVER_URL}${path}`, {
-    headers: {
-      Authorization: `Bearer ${await serviceToken()}`,
-      ...(range ? { Range: range } : {}),
-    },
+function serviceSession() {
+  session ??= loginServiceAccount().catch((error) => {
+    session = undefined
+    throw error
   })
+  return session
+}
+
+/** Read with the ordinary account's token and renew once if Matrix rejects it. */
+export async function matrixGet(path: string, range?: string): Promise<Response> {
+  const url = serverEnv().HOMESERVER_URL + path
+  for (let attempt = 0; ; attempt++) {
+    const current = serviceSession()
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${await current}`, ...(range ? { Range: range } : {}) },
+      redirect: 'error',
+      cache: 'no-store',
+    })
+    if (response.status !== 401) return response
+    if (session === current) session = undefined
+    if (attempt === 1) return response
+    await response.body?.cancel()
+  }
 }
 
 /** A user's Matrix profile avatar (mxc URL), or null when unset or unreadable. */

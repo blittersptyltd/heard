@@ -1,5 +1,24 @@
 import { test, expect, type Locator } from '@playwright/test'
 
+async function expectTrailingActions(row: Locator, width: number) {
+  const group = row.locator('.post-personal-actions')
+  const buttons = group.getByRole('button')
+  const targetWidth = width < 1024 ? 44 : 30
+  for (const button of await buttons.all()) {
+    expect((await button.boundingBox())!.width).toBe(targetWidth)
+  }
+  const remaining = await group.evaluate((el) => {
+    const row = el.parentElement!
+    const css = getComputedStyle(row)
+    return (
+      row.getBoundingClientRect().right -
+      parseFloat(css.paddingRight) -
+      el.getBoundingClientRect().right
+    )
+  })
+  expect(remaining).toBeCloseTo(0, 0)
+}
+
 async function expectAlignedMetrics(row: Locator) {
   await expect(row.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
   const metrics = await row.evaluate((el) =>
@@ -189,6 +208,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
       const cardBar = page.locator('.feed-post .post-engagement-row').first()
       await expectAlignedMetrics(cardBar)
+      await expectTrailingActions(cardBar, width)
       await page.locator('.feed-open').first().press('Enter')
       const focused = page.getByRole('dialog', { name: 'Focused post' })
       const bar = focused.getByTestId('reactions')
@@ -196,6 +216,16 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       await expect(bar.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
       await expect(bar).toHaveText(/^[\s\d]+$/)
       await expectAlignedMetrics(bar)
+      await expectTrailingActions(bar, width)
+      if (width >= 1024) {
+        const body = await focused
+          .locator('.post-focus-main')
+          .evaluate(
+            (el) =>
+              el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight),
+          )
+        expect((await bar.boundingBox())!.x + (await bar.boundingBox())!.width).toBeCloseTo(body, 0)
+      }
       const menu = bar.getByRole('button', { name: 'More post actions' })
       const first = await bar.getByTestId('comments-toggle').boundingBox()
       expect((await menu.boundingBox())!.y).toBeCloseTo(first!.y, 0)
