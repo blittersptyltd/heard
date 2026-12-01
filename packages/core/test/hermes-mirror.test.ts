@@ -198,3 +198,68 @@ it('renders a self-contained recent snapshot on a fresh client before history ca
     'Finished reply.',
   ])
 })
+
+const snapshot = (epoch: number, rows: ReturnType<typeof row>[], session = 'bot') =>
+  event(
+    {
+      version: 1,
+      recent: true,
+      commit: true,
+      session,
+      epoch,
+      startedAt: 10000,
+      total: rows.length,
+      rows,
+    },
+    bot,
+    true,
+    '$snapshot-' + epoch,
+  )
+
+it('keeps earlier turns when a tool-heavy turn rolls the recent window forward', () => {
+  const hello = row(1, 'user', 'Hello')
+  const reply = row(2, 'assistant', 'First reply')
+  const next = row(3, 'user', 'Another question')
+  const first = snapshot(10, [hello, reply])
+  const second = snapshot(20, [reply, next])
+  const third = snapshot(30, [])
+  expect(projectHermesMirror(room(), [third, second, first], [])?.map((m) => m.body)).toEqual([
+    'Hello',
+    'First reply',
+    'Another question',
+  ])
+  expect(
+    projectHermesMirror(room(), [first, snapshot(40, [next], 'new-session')], [])?.map(
+      (m) => m.body,
+    ),
+  ).toEqual(['Another question'])
+  expect(projectHermesMirror(room(), [first, commit(50)], [])).toEqual([])
+})
+
+it('keeps the Heard request visible if only the assistant row made the snapshot', () => {
+  const request = message('$sent', 11000)
+  const reply = row(2, 'assistant', 'Done', { timestamp: 12000, sourceEventIds: ['$sent'] })
+  expect(
+    projectHermesMirror(room(), [snapshot(10, [reply])], [request])?.map((m) => m.body),
+  ).toEqual(['$sent', 'Done'])
+})
+
+it('omits historical tool activity and Hermes’ synthetic owner prompt from both history paths', () => {
+  const text =
+    "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response summarizing what you've found and accomplished so far, without calling any more tools."
+  const prompt = row(1, 'user', text)
+  const activity = row(2, 'assistant', 'Used terminal', { kind: 'activity' })
+  const reply = row(3, 'assistant', 'Used terminal')
+  for (const events of [
+    [event(prompt), event(activity), event(reply), commit()],
+    [snapshot(20, [prompt, reply])],
+  ])
+    expect(projectHermesMirror(room(), events, [])?.map((m) => m.body)).toEqual(['Used terminal'])
+  expect(
+    projectHermesMirror(
+      room(),
+      [snapshot(20, [row(1, 'user', text, { sourceEventIds: ['$actual'] })])],
+      [],
+    )?.[0]?.body,
+  ).toBe(text)
+})

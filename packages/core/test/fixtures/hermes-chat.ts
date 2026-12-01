@@ -145,6 +145,43 @@ export function fixture() {
   }
   return {
     heard,
+    savedHistory() {
+      const latest = snapshot()
+      const earlier = snapshot(true)
+      push(roomId, 'au.heard.hermes.mirror', { ...earlier, epoch: latest.epoch - 1 })
+      push(roomId, 'au.heard.hermes.mirror', latest)
+      push(roomId, 'au.heard.hermes.mirror', {
+        version: 1,
+        session: 'bot',
+        epoch: 1,
+        startedAt: 1,
+        index: 0,
+        rowId: 'tool',
+        timestamp: 2500,
+        role: 'assistant',
+        kind: 'activity',
+        text: 'Used terminal',
+        sourceEventIds: [],
+        part: 0,
+        parts: 1,
+      })
+      push(roomId, 'au.heard.hermes.mirror', {
+        version: 1,
+        session: 'bot',
+        epoch: 1,
+        startedAt: 1,
+        commit: true,
+        total: 1,
+      })
+      push(channelId, 'au.heard.hermes.live', {
+        version: 1,
+        session: 'bot',
+        text: '',
+        active: false,
+        phase: 'saving',
+        expiresAt: Date.now() + 15000,
+      })
+    },
     working() {
       push(channelId, 'au.heard.hermes.live', {
         version: 1,

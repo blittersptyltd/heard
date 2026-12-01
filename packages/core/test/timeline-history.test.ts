@@ -219,3 +219,16 @@ it('bounds the default hidden-event scan and lets the next click continue', asyn
   expect((await loadOlderMessages(x.client, x.room)).hasMore).toBe(false)
   expect(roomMessages(x.room)).toHaveLength(1)
 })
+
+it('decrypts the rest of a restored window even when one message is already readable', async () => {
+  const restored = event(true)
+  vi.spyOn(restored, 'isEncrypted').mockReturnValue(true)
+  const type = vi.spyOn(restored, 'getType').mockReturnValue('m.room.encrypted')
+  const x = fixture([], [event(true), restored])
+  vi.mocked(x.client.decryptEventIfNeeded).mockImplementation(async () => {
+    type.mockReturnValue('m.room.message')
+  })
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(roomMessages(x.room)).toHaveLength(2)
+  expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
+})

@@ -404,3 +404,26 @@ describe('management connection badge', () => {
     expect(managementAgentOnline(room([reply], owner, true), owner, now)).toBe(false)
   })
 })
+
+it('clears stale Hermes progress only for a saved reply to the same request', () => {
+  const snapshot = (sourceId: string) =>
+    event('au.heard.hermes.mirror', '@bot:test', {
+      version: 1,
+      commit: true,
+      recent: true,
+      session: 'bot',
+      epoch: now,
+      startedAt: 1,
+      total: 1,
+      rows: [
+        { role: 'assistant', text: 'Done', rowId: '1', timestamp: now, sourceEventIds: [sourceId] },
+      ],
+    })
+  const stale = now + 60000
+  expect(
+    managementProgress(room([source, progress(), snapshot('$source')]), '@owner:test', stale),
+  ).toBeNull()
+  expect(
+    managementProgress(room([source, progress(), snapshot('$other')]), '@owner:test', stale)?.phase,
+  ).toBe('stale')
+})

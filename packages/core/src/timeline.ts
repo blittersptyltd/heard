@@ -184,7 +184,14 @@ export async function loadOlderMessages(
   } = {},
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
   const decryptForDisplay = async (events: MatrixEvent[]) => {
-    if (options.initial && roomMessages(room, { mirror: options.mirror }).length > 0) return
+    if (options.initial && roomMessages(room, { mirror: options.mirror }).length > 0) {
+      // Restored ciphertext is detached from normal sync. One readable message
+      // should unblock the UI while the rest of this window decrypts.
+      for (const event of events)
+        if (event.getType() === EventType.RoomMessageEncrypted)
+          void client.decryptEventIfNeeded(event).catch(() => undefined)
+      return
+    }
     // A slow/missing key on an unrelated event must not hold visible messages hostage.
     let ready: (() => void) | undefined
     const visible = new Promise<void>((resolve) => {

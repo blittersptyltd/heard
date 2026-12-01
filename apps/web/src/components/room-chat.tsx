@@ -762,15 +762,6 @@ export function RoomChat({
                           others: Math.max(0, room.getJoinedMemberCount() - 1),
                         })
                       : null
-          if (m.hermesActivity)
-            return (
-              <li
-                key={m.hermesMirrorId ?? m.eventId}
-                className="self-start px-4 py-1 text-xs text-muted-foreground"
-              >
-                {m.body}
-              </li>
-            )
           return (
             <ChatMessageRow
               key={m.hermesMirrorId ?? m.eventId}

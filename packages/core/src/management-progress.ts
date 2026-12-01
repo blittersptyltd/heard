@@ -1,3 +1,4 @@
+import { hasHermesReplyTo } from './hermes-mirror.js'
 import { z } from 'zod'
 import { ReceiptType, type Room } from 'matrix-js-sdk'
 
@@ -96,10 +97,11 @@ export function managementProgress(
     if (parsed.data.phase === 'done') return null
     const stale =
       parsed.data.expiresAt < now || event.getTs() < now - 60_000 || event.getTs() > now + 10_000
+    if (stale && hasHermesReplyTo(events, partner, source.getId()!)) return null
     return { phase: stale ? ('stale' as const) : parsed.data.phase, startedAt: source.getTs() }
   }
   // Legacy replies only apply when this request has no correlated progress.
-  if (answer) return null
+  if (answer || hasHermesReplyTo(events, partner, source.getId()!)) return null
   return {
     phase: now - source.getTs() > 45_000 ? ('stale' as const) : ('waiting' as const),
     startedAt: source.getTs(),

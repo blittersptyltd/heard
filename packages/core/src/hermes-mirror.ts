@@ -26,6 +26,11 @@ const commitSchema = z.object({
     .optional(),
 })
 
+// Hermes stores this runtime instruction with the user role and strips its internal metadata.
+const iterationLimitPrompt =
+  "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response " +
+  "summarizing what you've found and accomplished so far, without calling any more tools."
+
 export const hermesMirrorSchema = z
   .object({
     version: z.literal(1),
@@ -88,7 +93,7 @@ export function projectHermesMirror(
   const ordinaryById = new Map(ordinary.map((message) => [message.eventId, message]))
   type Item = { message: HeardMessage; key: string; sources: string[] }
   const decode = (group: typeof valid): Item | null => {
-    if (!group.length) return null
+    if (!group.length || group[0]!.row.kind === 'activity') return null
     const first = group[0]!
     const parts = new Map(group.map((item) => [item.row.part, item]))
     if (
@@ -108,8 +113,9 @@ export function projectHermesMirror(
       row.role === 'user'
         ? row.sourceEventIds.map((id) => ordinaryById.get(id)).find(Boolean)
         : undefined
+    const key = JSON.stringify([row.session, row.rowId, row.role])
     return {
-      key: JSON.stringify([row.session, row.rowId, row.role, row.timestamp]),
+      key,
       sources: row.sourceEventIds,
       message: {
         roomId: room.roomId,
@@ -123,74 +129,122 @@ export function projectHermesMirror(
         ts: row.timestamp,
         wasEncrypted: true,
         hermesMirror: true,
-        ...(row.kind ? { hermesActivity: true } : {}),
+        hermesMirrorId: key,
         ...(images ? { images } : original?.images ? { images: original.images } : {}),
         ...(original?.image ? { image: original.image } : {}),
       },
     }
   }
-  const historicalCommits = commits.filter((commit) => !commit.recent)
+  const complete = commits.filter(
+    (commit) => !commit.recent || commit.rows?.length === commit.total,
+  )
+  const newest = complete.reduce<(typeof commits)[number] | undefined>(
+    (latest, commit) => (!latest || commit.epoch > latest.epoch ? commit : latest),
+    undefined,
+  )
+  if (!newest) return null
+  const current = complete.filter((commit) => commit.session === newest.session)
+  const historicalCommits = current.filter((commit) => !commit.recent)
   const epoch = Math.max(0, ...historicalCommits.map((commit) => commit.epoch))
   const groups = new Map<number, typeof valid>()
-  for (const part of valid.filter(({ row }) => row.epoch === epoch)) {
+  for (const part of valid.filter(
+    ({ row }) => row.session === newest.session && row.epoch === epoch,
+  )) {
     const group = groups.get(part.row.index) ?? []
     group.push(part)
     groups.set(part.row.index, group)
   }
-  const items = [...groups]
+  const history = [...groups]
     .sort(([a], [b]) => a - b)
     .flatMap(([, group]) => {
       const item = decode(group)
       return item ? [item] : []
     })
-  // Each recent snapshot stands alone, including on a freshly opened device.
-  const recentCommit = commits
-    .filter((c) => c.recent && c.rows?.length === c.total)
-    .sort((a, b) => b.epoch - a.epoch)[0]
-  if (recentCommit) {
-    const keys = new Map(items.map((item, index) => [item.key, index]))
-    for (const row of recentCommit.rows!) {
-      const key = JSON.stringify([recentCommit.session, row.rowId, row.role, row.timestamp])
-      const original =
-        row.role === 'user'
-          ? row.sourceEventIds.map((id) => ordinaryById.get(id)).find(Boolean)
-          : undefined
-      const images = managementImages(row) ?? original?.images
-      const item: Item = {
-        key,
-        sources: row.sourceEventIds,
-        message: {
-          roomId: room.roomId,
-          eventId: recentCommit.eventId,
-          receiptTs: recentCommit.receiptTs,
-          hermesMirrorId: key,
-          hermesMirror: true,
-          wasEncrypted: true,
-          sender: row.role === 'user' ? pair.owner : pair.bot,
-          body: row.text,
-          ts: row.timestamp,
-          ...(images ? { images } : {}),
-          ...(original?.image ? { image: original.image } : {}),
-        },
+  // Recent commits are bounded suffixes. Keep rows that scroll out of the next
+  // window, but replace its overlap so corrected or removed rows do not linger.
+  const snapshots = current
+    .filter((c) => c.recent && c.epoch >= epoch)
+    .sort((a, b) => a.epoch - b.epoch)
+  type SnapshotRow = NonNullable<(typeof commits)[number]['rows']>[number]
+  const recent = new Map<string, { row: SnapshotRow; commit: (typeof commits)[number] }>()
+  for (const commit of snapshots) {
+    const rows = commit.rows!
+    const overlap = rows.find((row) => recent.has(row.rowId))
+    if (overlap) {
+      let replacing = false
+      for (const id of recent.keys()) {
+        if (id === overlap.rowId) replacing = true
+        if (replacing) recent.delete(id)
       }
-      const index = keys.get(key)
-      if (index === undefined) {
-        keys.set(key, items.length)
-        items.push(item)
-      } else if (
-        !item.message.body.includes('[Long reply: full text is available in Hermes Desktop')
-      )
-        items[index] = item
+    }
+    for (const row of rows) recent.set(row.rowId, { row, commit })
+  }
+  const historyKeys = new Map(history.map((item, index) => [item.key, index]))
+  // Anchor the recent suffix to the first historical row it overlaps. A client
+  // may decrypt these chunks in any order.
+  const snapshotKey = (row: SnapshotRow) => JSON.stringify([newest.session, row.rowId, row.role])
+  let historyIndex = history.length
+  for (const { row } of recent.values()) {
+    const index = historyKeys.get(snapshotKey(row))
+    if (index !== undefined) {
+      historyIndex = index
+      break
     }
   }
-  if (!historicalCommits.length && !recentCommit) return null
-  const selected = [
-    ...historicalCommits.filter((c) => c.epoch === epoch),
-    ...(recentCommit ? [recentCommit] : []),
-  ]
-  const startedAt = Math.min(...selected.map((c) => c.startedAt))
-  const sources = new Set(items.flatMap((item) => item.sources))
-  const mirrored = items.map((item) => item.message)
+  const items = history.slice(0, historyIndex)
+  for (const { row, commit: recentCommit } of recent.values()) {
+    const key = snapshotKey(row)
+    const original =
+      row.role === 'user'
+        ? row.sourceEventIds.map((id) => ordinaryById.get(id)).find(Boolean)
+        : undefined
+    const images = managementImages(row) ?? original?.images
+    const item: Item = {
+      key,
+      sources: row.sourceEventIds,
+      message: {
+        roomId: room.roomId,
+        eventId: recentCommit.eventId,
+        receiptTs: recentCommit.receiptTs,
+        hermesMirrorId: key,
+        hermesMirror: true,
+        wasEncrypted: true,
+        sender: row.role === 'user' ? pair.owner : pair.bot,
+        body: row.text,
+        ts: row.timestamp,
+        ...(images ? { images } : {}),
+        ...(original?.image ? { image: original.image } : {}),
+      },
+    }
+    const index = historyKeys.get(key)
+    if (index === undefined) {
+      items.push(item)
+    } else if (index >= historyIndex) {
+      items.push(...history.slice(historyIndex, index))
+      items.push(
+        item.message.body.includes('[Long reply: full text is available in Hermes Desktop')
+          ? history[index]!
+          : item,
+      )
+      historyIndex = index + 1
+    }
+  }
+  items.push(...history.slice(historyIndex))
+  const startedAt = Math.min(...current.map((commit) => commit.startedAt))
+  const visibleItems = items.filter(
+    ({ message, sources }) =>
+      message.sender !== pair.owner ||
+      sources.length > 0 ||
+      message.body.trim() !== iterationLimitPrompt,
+  )
+  // An assistant reply references its request too. Only a visible owner echo
+  // can replace the original outgoing message.
+  const sources = new Set(
+    visibleItems
+      .filter((item) => item.message.sender === pair.owner)
+      .flatMap((item) => item.sources),
+  )
+  const mirrored = visibleItems.map((item) => item.message)
   // Old copied posts remain accessible in the original Heard history. New pending owner
   // messages and control replies stay visible until the authoritative transcript absorbs them.
   const pending = ordinary.filter(
@@ -204,6 +258,31 @@ export function projectHermesMirror(
     result.splice(next < 0 ? result.length : next, 0, message)
   }
   return result
+}
+
+/** A recent snapshot carries complete reply rows even before the full import catches up. */
+export function hasHermesReplyTo(events: MatrixEvent[], bot: string, sourceId: string): boolean {
+  return events.some((event) => {
+    if (
+      event.getType() !== 'au.heard.hermes.mirror' ||
+      event.getSender() !== bot ||
+      !event.isEncrypted() ||
+      event.isDecryptionFailure() ||
+      event.isRedacted()
+    )
+      return false
+    const content = event.getContent()
+    if (content.recent !== true || content.commit !== true) return false
+    const commit = commitSchema.safeParse(content)
+    return (
+      commit.success &&
+      commit.data.recent === true &&
+      commit.data.rows?.length === commit.data.total &&
+      commit.data.rows.some(
+        (row) => row.role === 'assistant' && row.sourceEventIds.includes(sourceId),
+      )
+    )
+  })
 }
 
 export const hermesLiveSchema = z.object({

@@ -70,3 +70,23 @@ test('makes a deferred update visible and keyboard accessible', async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: '/tmp/heard-update-ready.png' })
 })
+
+test('retains earlier Hermes messages on reopening and reloading a saved chat', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-hermes-chat-integration--saved-history&viewMode=story')
+  const checkHistory = async () => {
+    const messages = page.getByTestId('messages')
+    await expect(messages.getByText('Earlier Desktop reply', { exact: true })).toBeVisible()
+    await expect(
+      messages.getByText('The complete saved reply stays here.', { exact: true }),
+    ).toHaveCount(1)
+    await expect(messages.getByText('Used terminal', { exact: true })).toHaveCount(0)
+  }
+  await checkHistory()
+  await page.goto('/iframe.html?id=heard-hermes-chat-integration--update-ready&viewMode=story')
+  await page.goBack()
+  await checkHistory()
+  await page.reload()
+  await checkHistory()
+})
