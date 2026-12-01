@@ -70,7 +70,13 @@ export interface HeardPost {
   authorAvatarUrl?: string | null
   /** A public boost points readers and all engagement to the original post. */
   remote?: { author: string; href: string; photos: { src: string; alt: string }[] }
-  repost?: { author: string; href: string; displayName?: string; avatarUrl?: string | null }
+  repost?: {
+    author: string
+    href: string
+    displayName?: string
+    avatarUrl?: string | null
+    photos?: { src: string; alt: string; width?: number; height?: number }[]
+  }
   /** Original chat event displayed as a card, not editable as a post. */
   legacyMessage?: boolean
   /** The author asked this as a question (a herd content type). */
@@ -189,7 +195,11 @@ export async function editPost(
   allowQuotes = post.allowQuotes === true,
 ): Promise<string> {
   const room = client.getRoom(post.roomId)
-  const original = room?.findEventById(post.eventId)
+  let original = room?.findEventById(post.eventId)
+  if (!original && room && canSetQuotePolicy(room) && post.author === client.getUserId()) {
+    const wire = await client.fetchRoomEvent(room.roomId, post.eventId)
+    original = client.getEventMapper()({ ...wire, room_id: room.roomId })
+  }
   if (
     !room ||
     !original ||

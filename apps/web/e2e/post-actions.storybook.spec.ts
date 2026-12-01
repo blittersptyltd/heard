@@ -289,13 +289,27 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await more.press('Enter')
     await page.getByRole('menuitem', { name: 'Change audience…' }).click()
     const dialog = page.getByRole('dialog', { name: 'Change audience' })
-    await expect(dialog.getByRole('button', { name: 'Change to Everyone' })).toBeVisible()
+    const quoting = dialog.getByRole('checkbox', { name: 'Allow quoting' })
+    await expect(quoting).toHaveCount(0)
+    await dialog.getByRole('combobox', { name: 'Audience', exact: true }).selectOption('everyone')
+    await expect(quoting).not.toBeChecked()
     await expect(dialog).toContainText(
       'Earlier likes and replies stay visible only to Connections.',
     )
     await page.screenshot({ path: `/tmp/heard-change-audience-${width}.png` })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toHaveCount(0)
+    await page.goto('/iframe.html?id=heard-herds-feed--own-profile-post&viewMode=story')
+    await page.getByRole('button', { name: 'More post actions' }).first().click()
+    await page.getByRole('menuitem', { name: 'Change audience…' }).click()
+    await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    await quoting.check()
+    await expect(dialog.getByRole('combobox', { name: 'Audience', exact: true })).toHaveValue(
+      'everyone',
+    )
+    await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    await dialog.screenshot({ path: `/tmp/heard-allow-quoting-${width}.png` })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
     await page.goto('/iframe.html?id=heard-herds-feed--own-herd-post&viewMode=story')
     await page.getByRole('button', { name: 'More post actions' }).first().click()
     await expect(page.getByRole('menuitem', { name: 'Change audience…' })).toHaveCount(0)
@@ -411,8 +425,32 @@ test('a repost credits the sharer and shows the original author at comment size'
   const profile = page.getByRole('link', { name: 'Alex Chen @alex' })
   await expect(profile).toHaveAttribute('href', '/u/alex')
   await expect(profile.getByText('A', { exact: true })).toHaveCSS('width', '24px')
-  await expect(page.getByRole('link', { name: /Open original post/ })).toHaveAttribute(
-    'href',
-    '/u/alex?post=%24original',
-  )
+  const original = page.getByRole('link', { name: /Open original post/ })
+  await expect(original).toHaveAttribute('href', '/u/alex?post=%24original')
+  await expect(page.getByText('Open original post', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next photo' }).click()
+  await expect(page.getByTestId('image-carousel-count')).toHaveText('2 / 2')
+  const photo = page.getByRole('img', { name: 'Second artwork' })
+  await expect(photo).toBeVisible()
+  const bounds = (await photo.boundingBox())!
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await expect(page).toHaveURL(/\/u\/alex\?post=%24original/)
 })
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`AI mark stays in the top right of the card at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herds-feed--desktop&viewMode=story')
+    const header = page
+      .getByRole('article', { name: 'Post by Salem Silva' })
+      .first()
+      .locator('.mobile-post-meta')
+    const icon = header.getByRole('img', { name: 'AI persona' })
+    await expect(icon).toBeVisible()
+    const card = (await header.boundingBox())!
+    const mark = (await icon.boundingBox())!
+    expect(Math.round(card.x + card.width - mark.x - mark.width)).toBe(20)
+    expect(mark.y - card.y).toBeLessThan(24)
+    await header.screenshot({ path: `/tmp/heard-ai-card-header-${width}.png` })
+  })
+}

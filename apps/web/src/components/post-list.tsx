@@ -368,9 +368,9 @@ export function PostList({
           {shown.map((post, index) =>
             post.remote ? (
               <li key={post.eventId} className="min-w-0">
-                <article className="rounded-2xl border border-gray-500/20 p-5">
+                <article className="relative isolate rounded-2xl border border-gray-500/20 p-5">
                   <a
-                    className="block break-words font-medium"
+                    className="relative z-10 block w-fit break-words font-medium"
                     href={post.remote.author}
                     rel="external nofollow"
                   >
@@ -382,17 +382,16 @@ export function PostList({
                     <RemotePostPhoto key={photo.src} heard={heard} {...photo} />
                   ))}
                   <a
-                    className="inline-flex min-h-11 items-center text-sm underline"
+                    className="absolute inset-0 rounded-2xl"
+                    aria-label="Open original post"
                     href={post.remote.href}
                     rel="external nofollow"
-                  >
-                    Open original post
-                  </a>
+                  />
                 </article>
               </li>
             ) : post.repost ? (
               <li key={post.eventId} className="min-w-0">
-                <article className="rounded-2xl border border-gray-500/20 p-5">
+                <article className="relative isolate rounded-2xl border border-gray-500/20 p-5">
                   <RepostContent
                     original={post.repost}
                     body={post.body}
@@ -585,7 +584,6 @@ function PostTile({
                     {room?.getMember(post.author)?.name ?? localpart(post.author)}
                   </span>
                 ) : null}
-                <PostAiIcon author={post.author} />
                 <span>
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
@@ -607,6 +605,7 @@ function PostTile({
                   </span>
                 ) : null}
                 {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
+                <PostAiIcon author={post.author} />
               </span>
               <div
                 className={`tile-copy pointer-events-none ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
@@ -721,7 +720,6 @@ function FeedPost({
             name={name}
             avatarMxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
           />
-          <PostAiIcon author={post.author} />
           <span className="text-xs opacity-60">
             {when(post.ts)}
             {post.editedAt ? ' · Edited' : ''}
@@ -735,6 +733,7 @@ function FeedPost({
               Question
             </span>
           ) : null}
+          <PostAiIcon author={post.author} />
         </div>
         {((room && heardGroupState(room)?.kind === 'shared') || (!room && post.herdName)) && (
           <HerdLink

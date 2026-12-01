@@ -72,9 +72,21 @@ export async function publicBoosts(publishers: string[]) {
     ),
   )
   return Promise.all(
-    result.map(async (item) => ({
-      ...item,
-      identity: await identities.get(item.source.author)!,
+    result.map(async ({ row, source }) => ({
+      ...(await identities.get(source.author)!),
+      id: row.id,
+      publisher: row.publisher,
+      created: row.created_at,
+      href: source.targetUrl,
+      author: source.author,
+      body: source.post.body,
+      room: source.roomId,
+      photos: source.post.images.map((image) => ({
+        src: '/api/public-media?mxc=' + encodeURIComponent(image.url),
+        alt: image.description ?? '',
+        width: image.w,
+        height: image.h,
+      })),
     })),
   )
 }

@@ -103,6 +103,25 @@ describe.skipIf(!available)('Matrix profile post audience changes', () => {
       const published = await visitor.matrix.fetchRoomEvent(pub.roomId, publication.eventId)
       expect(published.content?.body).toBe(source.body)
       const edit = await editPost(client, publication, 'Updated publicly', publication.images)
+      // Use the older feed item to change only quoting; preserve the newer caption and photo.
+      await expect(
+        changePostAudience(visitor.matrix, publication, 'everyone', undefined, true),
+      ).rejects.toThrow(/author/)
+      await changePostAudience(client, publication, 'everyone', undefined, true)
+      await vi.waitFor(() =>
+        expect(roomPosts(pub).find((p) => p.eventId === publication.eventId)).toMatchObject({
+          originalId: id,
+          allowQuotes: true,
+          body: 'Updated publicly',
+          images: publication.images,
+        }),
+      )
+      await changePostAudience(client, publication, 'everyone', undefined, false)
+      await vi.waitFor(() =>
+        expect(
+          roomPosts(pub).find((p) => p.eventId === publication.eventId)?.allowQuotes,
+        ).toBeUndefined(),
+      )
       const redact = client.redactEvent.bind(client)
       const interrupted = vi
         .spyOn(client, 'redactEvent')
@@ -141,11 +160,18 @@ describe.skipIf(!available)('Matrix profile post audience changes', () => {
       expect(privateEdition.originalId).toBe(publicId)
       expect(privateEdition.wasEncrypted).toBe(true)
       expect((await visitor.matrix.fetchRoomEvent(pub.roomId, publicId)).content).toEqual({})
-      const publicAgain = await changePostAudience(client, privateEdition, 'everyone')
+      const publicAgain = await changePostAudience(
+        client,
+        privateEdition,
+        'everyone',
+        undefined,
+        true,
+      )
       const restored = await vi.waitUntil(() =>
         roomPosts(pub).find((p) => p.eventId === publicAgain),
       )
       expect(restored.originalId).toBe(publicId)
+      expect(restored.allowQuotes).toBe(true)
       await deletePost(client, restored)
       await vi.waitFor(() =>
         expect(

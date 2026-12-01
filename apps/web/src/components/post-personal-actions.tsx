@@ -5,6 +5,7 @@ import {
   heardGroupState,
   type HeardClient,
   type HeardPost,
+  type PostAudience,
 } from '@heard/core'
 import { CreatePostDialog } from './create-post-dialog'
 import Link from 'next/link'
@@ -31,8 +32,12 @@ export function PostPersonalActions({
   const [changing, setChanging] = useState(false)
   const [audienceError, setAudienceError] = useState('')
   const audience = post.author === heard.userId ? authorPostAudience(heard.matrix, post) : null
-  const makingPublic = audience === 'connections'
-  const targetLabel = makingPublic ? 'Everyone' : 'Connections'
+  const [target, setTarget] = useState<PostAudience>('connections')
+  const [allowQuotes, setAllowQuotes] = useState(false)
+  const audienceChanged = target !== audience
+  const quoteChanged = target === 'everyone' && allowQuotes !== (post.allowQuotes === true)
+  const needsPublicProfile =
+    chooseAudience && audienceChanged && target === 'everyone' && !isProfilePublic(heard.matrix)
   const room = heard.matrix.getRoom(post.roomId)
   const reference = {
     event_id: post.originalId ?? post.eventId,
@@ -113,6 +118,8 @@ export function PostPersonalActions({
                     id: 'audience',
                     label: 'Change audience…',
                     onSelect: () => {
+                      setTarget(audience)
+                      setAllowQuotes(post.allowQuotes === true)
                       setAudienceError('')
                       setChooseAudience(true)
                     },
@@ -139,37 +146,64 @@ export function PostPersonalActions({
       </div>
       {chooseAudience && audience && (
         <CreatePostDialog
-          className="post-audience-dialog"
+          className="post-audience-dialog pointer-events-auto"
           hideTrigger
           openRequested
           title="Change audience"
-          context={'Current audience · ' + (makingPublic ? 'Connections' : 'Everyone')}
+          context={'Current audience · ' + (audience === 'everyone' ? 'Everyone' : 'Connections')}
           onRequestClose={() => setChooseAudience(false)}
           closeDisabled={changing}
         >
           {(close) => (
             <div className="space-y-4">
               {editing ? (
-                <p>Save or cancel your edits before changing the audience.</p>
-              ) : makingPublic && !isProfilePublic(heard.matrix) ? (
-                <p>
-                  To share with Everyone, turn on Public profile in{' '}
-                  <Link className="underline" href="/settings">
-                    Settings
-                  </Link>
-                  .
-                </p>
+                <p>Save or cancel your post edits first.</p>
               ) : (
                 <>
-                  <p>
-                    {makingPublic
-                      ? 'Anyone on Heard or the Fediverse can see this post. Its link stays the same. Earlier likes and replies stay visible only to Connections.'
-                      : 'Only Connections will see this post on Heard. Its link stays the same. Previously shared media links and copies on other servers may still be accessible.'}
-                  </p>
+                  <label className="block">
+                    Audience
+                    <select
+                      className="mt-1 block min-h-11 w-full rounded-lg border bg-transparent px-3 text-base"
+                      value={target}
+                      disabled={changing}
+                      onChange={(event) => setTarget(event.target.value as PostAudience)}
+                    >
+                      <option value="everyone">Everyone</option>
+                      <option value="connections">Connections</option>
+                    </select>
+                  </label>
+                  {needsPublicProfile ? (
+                    <p>
+                      To share with Everyone, turn on Public profile in{' '}
+                      <Link className="underline" href="/settings">
+                        Settings
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    audienceChanged && (
+                      <p>
+                        {target === 'everyone'
+                          ? 'Anyone on Heard or the Fediverse can see this post. Its link stays the same. Earlier likes and replies stay visible only to Connections.'
+                          : 'Only Connections will see this post on Heard. Its link stays the same. Previously shared media links and copies on other servers may still be accessible.'}
+                      </p>
+                    )
+                  )}
+                  {target === 'everyone' && !needsPublicProfile && (
+                    <label className="flex min-h-11 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allowQuotes}
+                        disabled={changing}
+                        onChange={(event) => setAllowQuotes(event.target.checked)}
+                      />
+                      Allow quoting
+                    </label>
+                  )}
                   <button
                     type="button"
                     className="min-h-11 rounded-full border px-4 font-medium"
-                    disabled={changing}
+                    disabled={changing || needsPublicProfile || (!audienceChanged && !quoteChanged)}
                     onClick={async () => {
                       setChanging(true)
                       setAudienceError('')
@@ -177,22 +211,35 @@ export function PostPersonalActions({
                         await updatePostAudience(
                           heard,
                           post,
-                          makingPublic ? 'everyone' : 'connections',
+                          target,
+                          target === 'everyone' ? allowQuotes : undefined,
                         )
-                        setMessage('Audience changed to ' + targetLabel + '.')
+                        window.dispatchEvent(
+                          new CustomEvent('heard:federated-discussion-updated', {
+                            detail: post.eventId,
+                          }),
+                        )
+                        setMessage(
+                          audienceChanged
+                            ? 'Audience changed to ' +
+                                (target === 'everyone' ? 'Everyone.' : 'Connections.')
+                            : allowQuotes
+                              ? 'Quoting allowed.'
+                              : 'Quoting turned off.',
+                        )
                         setChooseAudience(false)
                       } catch (error) {
                         setAudienceError(
                           error instanceof Error
                             ? error.message
-                            : 'Could not change the audience. Try again.',
+                            : 'Could not save changes. Try again.',
                         )
                       } finally {
                         setChanging(false)
                       }
                     }}
                   >
-                    {changing ? 'Changing audience…' : 'Change to ' + targetLabel}
+                    {changing ? 'Saving…' : 'Save changes'}
                   </button>
                 </>
               )}

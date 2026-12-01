@@ -31,7 +31,10 @@ const post = (
 ): HeardPost => ({
   roomId: `!${id}:heardme.app`,
   eventId: `$${id}`,
-  author: `@${authorName.toLowerCase().split(' ')[0]}:heardme.app`,
+  author:
+    authorName === 'Salem Silva'
+      ? '@ai.salem_silva:heardme.app'
+      : `@${authorName.toLowerCase().split(' ')[0]}:heardme.app`,
   authorName,
   ...(authorName === 'Brad Down'
     ? {
@@ -385,6 +388,10 @@ export const RepostedPost: Story = {
                 author: '@alex:heardme.app',
                 displayName: 'Alex Chen',
                 href: '/u/alex?post=%24original',
+                photos: [
+                  { src: '/icon-192.png', alt: 'Heard artwork', width: 192, height: 192 },
+                  { src: '/icon-512.png', alt: 'Second artwork', width: 512, height: 512 },
+                ],
               },
             },
           ]}

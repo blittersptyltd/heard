@@ -644,6 +644,16 @@ body {
 .feed-post .mobile-post-meta {
   overflow-wrap: anywhere;
 }
+/* Reserve the upper-right corner even when a long author name wraps the byline. */
+:is(.feed-post .mobile-post-meta, .post-tile .tile-meta):has(> svg[aria-label='AI persona']) {
+  position: relative;
+  padding-inline-end: 3rem;
+}
+:is(.mobile-post-meta, .tile-meta) > svg[aria-label='AI persona'] {
+  position: absolute;
+  inset-inline-end: 1.25rem;
+  top: 1.15rem;
+}
 .feed-post .mobile-post-copy {
   line-height: 1.55;
 }

@@ -9,7 +9,7 @@ import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, isProfileRoomOf } from './heard-rooms.js'
 import { getPublicProfileRoom, isProfilePublic, isPublicProfileRoomOf } from './public-profile.js'
 import { POST_AUDIENCE_POINTER, postOrigin } from './post-identity.js'
-import { canDeletePost, toHeardPost, type HeardPost } from './posts.js'
+import { canDeletePost, editPost, toHeardPost, type HeardPost } from './posts.js'
 
 export type PostAudience = 'connections' | 'everyone'
 
@@ -208,10 +208,33 @@ export async function changePostAudience(
   selection: Pick<HeardPost, 'roomId' | 'eventId' | 'originalId' | 'author' | 'ts'>,
   target: PostAudience,
   claim?: () => Promise<void>,
+  allowQuotes?: boolean,
 ): Promise<string> {
   const current = authorPostAudience(client, selection)
   if (!current) throw Error('Only the author can change a profile post’s audience.')
-  if (target === current) return selection.eventId
+  if (target === current) {
+    if (current === 'everyone' && allowQuotes !== undefined) {
+      const room = client.getRoom(selection.roomId)!
+      const post = await readProfileEdition(
+        client,
+        room,
+        selection.eventId,
+        selection.originalId ?? selection.eventId,
+      )
+      if ((post.allowQuotes === true) !== allowQuotes)
+        await editPost(
+          client,
+          post,
+          post.body,
+          post.images,
+          post.preview,
+          post.videos,
+          post.mentions,
+          allowQuotes,
+        )
+    }
+    return selection.eventId
+  }
   const privateRoom = getProfileRoom(client)
   const publicRoom = getPublicProfileRoom(client)
   if (!publicRoom || (target === 'everyone' && !isProfilePublic(client)))
@@ -255,7 +278,10 @@ export async function changePostAudience(
       return published.event_id
     }
     await claim?.()
-    const content = await editionContent(client, publicRoom, post)
+    const content = await editionContent(client, publicRoom, {
+      ...post,
+      allowQuotes: allowQuotes ?? post.allowQuotes,
+    })
     if (!isProfilePublic(client)) throw Error('Your public profile is switched off.')
     await record(privateRoom, post.eventId)
     const { event_id } = await client.sendEvent(

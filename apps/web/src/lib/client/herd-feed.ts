@@ -21,7 +21,10 @@ import {
 
 /** Media means an attached photo or video, not a text post's link preview. */
 export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
-  return posts.filter((post) => post.images.length > 0 || (post.videos?.length ?? 0) > 0)
+  return posts.filter(
+    (post) =>
+      post.images.length > 0 || (post.videos?.length ?? 0) > 0 || !!post.repost?.photos?.length,
+  )
 }
 
 /** Filter by the publishing account, not whether its attachments were AI-generated. */

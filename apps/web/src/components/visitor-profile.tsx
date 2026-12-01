@@ -76,15 +76,7 @@ export async function loadVisitorProfile(username: string, requested?: string | 
 
   const avatarUrl =
     username === pilotUsername ? await loadProfileAvatar(profile.userId).catch(() => null) : null
-  const boosts = federationEnabled()
-    ? (await publicBoosts([username])).map(({ row, source, identity }) => ({
-        ...identity,
-        id: row.id,
-        author: source.author,
-        href: source.targetUrl,
-        body: source.post.body,
-      }))
-    : []
+  const boosts = federationEnabled() ? await publicBoosts([username]) : []
   return { ...profile, avatarUrl: avatarUrl ?? profile.avatarUrl, posts, boosts }
 }
 
@@ -96,14 +88,7 @@ export function VisitorProfile({
 }: {
   profile:
     | (PublicProfile & {
-        boosts?: {
-          id: string
-          author: string
-          href: string
-          body: string
-          displayName?: string
-          avatarUrl?: string | null
-        }[]
+        boosts?: Awaited<ReturnType<typeof publicBoosts>>
       })
     | null
   username: string
@@ -197,7 +182,7 @@ export function VisitorProfile({
         {profile.boosts?.map((boost) => (
           <article
             key={boost.id}
-            className="visitor-post rounded-2xl border border-gray-500/20 p-5"
+            className="visitor-post relative isolate rounded-2xl border border-gray-500/20 p-5"
           >
             <RepostContent
               original={boost}

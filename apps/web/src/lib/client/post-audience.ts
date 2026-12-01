@@ -9,6 +9,7 @@ export async function updatePostAudience(
   heard: HeardClient,
   post: HeardPost,
   target: PostAudience,
+  allowQuotes?: boolean,
 ) {
   const id = post.originalId ?? post.eventId
   const key = 'heard:post-audience:' + heard.userId + ':' + heard.matrix.getDeviceId() + ':' + id
@@ -34,22 +35,39 @@ export async function updatePostAudience(
       operation: string
       target: PostAudience
       source: Source
+      allowQuotes?: boolean
       destination?: string
     }
-    async function perform(source: Source, audience: PostAudience, saved?: Operation) {
+    async function perform(
+      source: Source,
+      audience: PostAudience,
+      quoting?: boolean,
+      saved?: Operation,
+    ) {
       let op = saved
       const destination =
         saved?.destination ??
-        (await changePostAudience(heard.matrix, source, audience, async () => {
-          if (op) return
-          const result = await request({
-            action: 'claim',
-            source: source.eventId,
-            target: audience,
-          })
-          op = { operation: (await result.json()).operation, source, target: audience }
-          localStorage.setItem(key, JSON.stringify(op))
-        }))
+        (await changePostAudience(
+          heard.matrix,
+          source,
+          audience,
+          async () => {
+            if (op) return
+            const result = await request({
+              action: 'claim',
+              source: source.eventId,
+              target: audience,
+            })
+            op = {
+              operation: (await result.json()).operation,
+              source,
+              target: audience,
+              allowQuotes: quoting,
+            }
+            localStorage.setItem(key, JSON.stringify(op))
+          },
+          quoting,
+        ))
       if (!op) return
       localStorage.setItem(key, JSON.stringify({ ...op, destination }))
       await request({ action: 'finish', operation: op.operation, destination })
@@ -58,11 +76,17 @@ export async function updatePostAudience(
     const previous = localStorage.getItem(key)
     if (previous) {
       const saved = JSON.parse(previous) as Operation
-      await perform(saved.source, saved.target, saved)
-      if (saved.target === target) return
+      await perform(saved.source, saved.target, saved.allowQuotes, saved)
+      if (saved.target === target) {
+        if (allowQuotes !== undefined && saved.allowQuotes !== allowQuotes)
+          throw Error(
+            'The previous audience change is complete. Reopen the post to update quoting.',
+          )
+        return
+      }
     }
     const { roomId, eventId, originalId, author, ts } = post
-    await perform({ roomId, eventId, originalId, author, ts }, target)
+    await perform({ roomId, eventId, originalId, author, ts }, target, allowQuotes)
   }
   if (navigator.locks) await navigator.locks.request(key, run)
   else await run()

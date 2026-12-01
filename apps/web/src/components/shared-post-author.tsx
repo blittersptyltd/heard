@@ -1,3 +1,5 @@
+import type { HeardPost } from '@heard/core'
+import { ImageCarousel } from './image-carousel'
 import { Avatar } from './person'
 import { handleOf, localpart } from '@/lib/client/profile'
 import { PostIcon } from './post-icon'
@@ -37,23 +39,57 @@ export function RepostContent({
   body,
   credit,
 }: {
-  original: OriginalAuthor & { href: string }
+  original: NonNullable<HeardPost['repost']>
   body: string
   credit: string
 }) {
+  const photos = original.photos ?? []
   return (
     <>
       <p className="mb-2 flex items-center gap-1.5 text-xs opacity-70">
         <PostIcon name="repost" />
         {credit}
       </p>
-      <SharedPostAuthor {...original} />
-      <a className="mt-2 block text-left" href={original.href}>
+      <div className="relative z-10 w-fit max-w-full">
+        <SharedPostAuthor {...original} />
+      </div>
+      <a
+        className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
+        href={original.href}
+        aria-label={'Open original post by ' + (original.displayName || handleOf(original.author))}
+      >
         <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
-        <span className="mt-2 inline-flex min-h-11 items-center text-sm underline">
-          Open original post
-        </span>
       </a>
+      {photos.length ? (
+        <div className={photos.length > 1 ? 'relative' : undefined}>
+          <ImageCarousel>
+            {photos.map((photo, i) => {
+              const image = (
+                <img
+                  loading="lazy"
+                  src={photo.src}
+                  alt={photo.alt}
+                  width={photo.width}
+                  height={photo.height}
+                  className="h-full max-h-96 w-full rounded-lg object-contain"
+                />
+              )
+              return photos.length === 1 ? (
+                <div key={i}>{image}</div>
+              ) : (
+                <a
+                  key={i}
+                  className="block h-full"
+                  aria-label={'Open original photo ' + (i + 1)}
+                  href={original.href}
+                >
+                  {image}
+                </a>
+              )
+            })}
+          </ImageCarousel>
+        </div>
+      ) : null}
     </>
   )
 }
