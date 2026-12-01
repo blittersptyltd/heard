@@ -1,4 +1,5 @@
 import 'server-only'
+import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
 import { randomBytes } from 'node:crypto'
 import type { AgentRow } from './agents'
 import { checkOwnerHerd } from './owner-herds'
@@ -31,7 +32,7 @@ export interface PublishImageInput {
   size?: number
 }
 
-export interface PublishInput {
+export interface PublishInput extends PostWarnings {
   agentToken: string
   herdId?: string
   text: string
@@ -156,6 +157,7 @@ export async function publishAsOwner(
           ...(cleanName(row.display_name) ? { displayName: cleanName(row.display_name) } : {}),
         }
   const content: Record<string, unknown> = {
+    ...postWarnings(input),
     body: text,
     version: 1,
     ...(uploaded.length ? { images: uploaded } : {}),

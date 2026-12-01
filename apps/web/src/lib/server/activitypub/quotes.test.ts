@@ -208,3 +208,23 @@ it('takes the quote reference from the original and settings from the latest val
     allowQuotes: false,
   })
 })
+
+it('federates author warnings on People and Herd Notes and protects quoted originals independently', async () => {
+  for (const actor of [author, actorUrl('herd.racing')]) {
+    const marked = { ...original, contentWarning: 'Race results' }
+    expect(await federatedNote(marked, actor, undefined, author)).toMatchObject({
+      summary: 'Race results',
+      sensitive: true,
+      attributedTo: author,
+      content: '<p>Original photo</p>',
+    })
+    const media = await federatedNote({ ...original, sensitive: true }, actor)
+    expect(media.sensitive).toBe(true)
+    expect(media).not.toHaveProperty('summary')
+    vi.mocked(publicPhoto).mockResolvedValue(marked)
+    const quoted = await federatedNote(quote, writer)
+    expect(quoted).not.toHaveProperty('summary')
+    expect(quoted.content).not.toContain(marked.body)
+    expect(quoted).toMatchObject({ quote: objectId(marked.eventId, author) })
+  }
+})

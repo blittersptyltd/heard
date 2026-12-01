@@ -1,3 +1,26 @@
+import { z } from 'zod'
+
+export const MAX_CONTENT_WARNING = 500
+export const warningFields = {
+  contentWarning: z.string().trim().max(MAX_CONTENT_WARNING).optional(),
+  sensitive: z.boolean().optional(),
+}
+
+export interface PostWarnings {
+  contentWarning?: string
+  sensitive?: boolean
+}
+
+/** Omit unset flags so older posts and unmarked publications retain their wire format. */
+export function postWarnings({ contentWarning, sensitive }: PostWarnings): PostWarnings {
+  const warning =
+    typeof contentWarning === 'string' ? contentWarning.trim().slice(0, MAX_CONTENT_WARNING) : ''
+  return {
+    ...(warning && { contentWarning: warning }),
+    ...(sensitive === true && { sensitive: true }),
+  }
+}
+
 /** A permalink identifies the logical post. Matrix relations always use the local event ID. */
 export const POST_AUDIENCE_POINTER = 'au.heard.post.audience'
 

@@ -29,7 +29,10 @@ type Room = NonNullable<ReturnType<HeardClient['matrix']['getRoom']>>
 /** The text of what the activity is about, as this device decrypted it; media and gaps are null. */
 function targetText(room: Room, n: HeardNotification): string | null {
   if (!n.targetId) return null
-  if (!n.chat) return roomPosts(room).find((p) => p.eventId === n.targetId)?.body || null
+  if (!n.chat) {
+    const post = roomPosts(room).find((p) => p.eventId === n.targetId)
+    return post?.contentWarning || post?.body || null
+  }
   const event = room.findEventById(n.targetId)
   if (!event || event.isDecryptionFailure() || event.isRedacted()) return null
   const content = event.getContent<{ msgtype?: string; body?: unknown }>()
@@ -119,7 +122,7 @@ export default function NotificationsPage() {
       avatarUrl: entry.authorAvatarUrl,
       ts: entry.postTs,
       unread: entry.postTs > seenAt,
-      detail: entry.post.body,
+      detail: entry.post.contentWarning || entry.post.body,
     })),
     ...list.map((n) => {
       const room = heard?.matrix.getRoom(n.roomId)

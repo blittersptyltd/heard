@@ -82,7 +82,10 @@ function YouPanelBody({
 }
 
 /** One line of a latest post: its words, or what it carries when it has none. */
-export function youPostSummary(post: Pick<HeardPost, 'body' | 'images' | 'videos'>): string {
+export function youPostSummary(
+  post: Pick<HeardPost, 'body' | 'images' | 'videos' | 'contentWarning'>,
+): string {
+  if (post.contentWarning) return post.contentWarning
   const text = post.body.replace(/\s+/g, ' ').trim()
   if (text) return text
   const photos = post.images.length

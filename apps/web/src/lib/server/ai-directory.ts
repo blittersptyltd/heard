@@ -1,3 +1,4 @@
+import { warningFields, postWarnings } from '@heard/core/post-identity'
 import { z } from 'zod'
 import type { PublicProfile } from './public-profile'
 
@@ -84,6 +85,7 @@ export async function readAiListing(deps: AiDirectoryDeps, viewer: string, userI
 }
 
 export const discoveryPost = z.object({
+  ...warningFields,
   userId: aiListing.shape.userId,
   name: z.string(),
   eventId: z.string(),
@@ -150,6 +152,7 @@ export async function searchPublicDiscovery(
                 userId: entry.userId,
                 name: entry.name,
                 eventId: post.eventId,
+                ...postWarnings(post),
                 body: post.body,
                 ts: post.ts,
                 matchedText,

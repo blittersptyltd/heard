@@ -458,3 +458,34 @@ export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }
 
 export const SavedPeople: Story = { render: () => <EditablePost saved /> }
 export const SavedHerds: Story = { render: () => <EditablePost herd saved /> }
+
+export const ContentWarnings: Story = {
+  render: () => (
+    <main className="home-shell">
+      <PostList
+        heard={heard}
+        roomIds={[]}
+        presentation="home"
+        posts={[
+          { ...posts[0]!, contentWarning: 'Race results', body: 'The winning team was Blue.' },
+          {
+            ...posts[1]!,
+            sensitive: true,
+            body: 'A clip from the race https://youtu.be/6kadyV1GkcE',
+          },
+          {
+            ...posts[2]!,
+            body: 'Reposted caption',
+            repost: {
+              author: posts[2]!.author,
+              sensitive: true,
+              href: '/u/test?post=original',
+              photos: [{ src: '/icon-192.png', alt: 'Race photo' }],
+            },
+          },
+          { ...posts[3]!, body: 'My take on the race', quote: { actor: 'alex', event: '$race' } },
+        ]}
+      />
+    </main>
+  ),
+}

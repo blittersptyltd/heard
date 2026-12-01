@@ -1,5 +1,6 @@
 'use client'
 
+import { PostWarningFields } from './post-disclosure'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   HERD_CONTENT_LABELS,
@@ -20,6 +21,7 @@ import {
   encryptAttachmentForRoom,
   localpart,
   type HeardPost,
+  type PostWarnings,
   uploadAttachment,
   type HeardClient,
 } from '@heard/core'
@@ -105,6 +107,10 @@ export function PostComposer({
   const profile = targetRoom && isHerd(targetRoom) ? herdProfile(targetRoom) : null
   const allows = (type: 'photos' | 'video' | 'questions') =>
     !profile || profile.contentTypes.includes(type)
+  const [warnings, setWarnings] = useState<PostWarnings>({
+    contentWarning: post?.contentWarning,
+    sensitive: post?.sensitive,
+  })
   const [allowQuotes, setAllowQuotes] = useState(post?.allowQuotes === true)
   const publicTarget = canSetQuotePolicy(targetRoom)
   const [question, setQuestion] = useState(post?.question ?? false)
@@ -210,6 +216,7 @@ export function PostComposer({
             videos,
             activeMentions,
             allowQuotes,
+            warnings,
           )
         : await createPost(
             heard.matrix,
@@ -219,7 +226,11 @@ export function PostComposer({
             preview,
             videos,
             activeMentions,
-            { question: question && allows('questions'), allowQuotes: publicTarget && allowQuotes },
+            {
+              ...warnings,
+              question: question && allows('questions'),
+              allowQuotes: publicTarget && allowQuotes,
+            },
           )
       if (heardGroupState(room)?.audience === 'everyone') {
         try {
@@ -235,6 +246,7 @@ export function PostComposer({
       setMentions([])
       setFiles([])
       setQuestion(false)
+      setWarnings({})
       onPosted?.()
     } catch (err) {
       setError(
@@ -455,6 +467,7 @@ export function PostComposer({
           </p>
         ) : null}
       </div>
+      <PostWarningFields value={warnings} onChange={setWarnings} disabled={busy !== null} />
       <div className="post-composer-actions mt-2 flex flex-wrap items-center gap-2">
         {allows('photos') || allows('video') ? (
           <PhotoPicker

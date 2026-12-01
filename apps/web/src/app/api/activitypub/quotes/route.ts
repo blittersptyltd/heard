@@ -1,3 +1,4 @@
+import { postWarnings, warningFields } from '@heard/core/post-identity'
 import { postQuote } from '@heard/core/post-identity'
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
     {
       author: source.post.author,
       ...identity,
+      ...postWarnings(source.post),
       body: source.post.body,
       href: source.href,
       images,
@@ -44,6 +46,7 @@ export async function GET(req: NextRequest) {
 }
 
 const input = z.object({
+  ...warningFields,
   body: z.string().trim().min(1).max(25000),
   transaction: z.uuid(),
   original: z.unknown(),
@@ -70,7 +73,12 @@ export async function PUT(req: NextRequest) {
       Authorization: req.headers.get('authorization')!,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ version: 1, body: parsed.data.body, quote: ref }),
+    body: JSON.stringify({
+      version: 1,
+      body: parsed.data.body,
+      ...postWarnings(parsed.data),
+      quote: ref,
+    }),
   })
   return new Response(null, { status: response.ok ? 204 : 503 })
 }

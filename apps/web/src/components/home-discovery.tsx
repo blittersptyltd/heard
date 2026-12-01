@@ -1,5 +1,6 @@
 'use client'
 
+import { PostDisclosure } from './post-disclosure'
 import { FediverseFollowing } from './fediverse-following'
 import Link from 'next/link'
 import { visibleInPeople } from '@/lib/agent-role'
@@ -253,46 +254,56 @@ export function HomeDiscovery({
                     })}
                   </time>
                 </Link>
-                {post.images.length > 0 && (
-                  <ImageCarousel>
-                    {post.images.map((image, index) => (
-                      // eslint-disable-next-line @next/next/no-img-element -- public media uses the existing server proxy
-                      <img
-                        key={image.url}
-                        src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
-                        alt={`Post photo ${index + 1} of ${post.images.length}`}
-                        loading="lazy"
-                        decoding="async"
-                        width={image.w}
-                        height={image.h}
-                        className={
-                          post.images.length > 1
-                            ? 'h-full w-full object-contain'
-                            : 'w-full object-cover'
-                        }
-                      />
-                    ))}
-                  </ImageCarousel>
-                )}
-                {post.videos.map((video) => (
-                  <video
-                    key={video.url}
-                    controls
-                    playsInline
-                    preload="none"
-                    aria-label={`Video post by ${post.name}`}
-                    className="aspect-[4/5] w-full bg-black object-contain"
-                    src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
-                    poster={
-                      video.thumbnailUrl
-                        ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
-                        : undefined
-                    }
-                  />
-                ))}
-                {post.body && (
-                  <p className="whitespace-pre-wrap break-words px-4 py-3 text-sm">{post.body}</p>
-                )}
+                <PostDisclosure
+                  contentWarning={post.contentWarning}
+                  sensitive={post.sensitive && Boolean(post.images.length || post.videos.length)}
+                  caption={
+                    post.body && (
+                      <p className="whitespace-pre-wrap px-4 py-3 text-sm">{post.body}</p>
+                    )
+                  }
+                >
+                  {post.images.length > 0 && (
+                    <ImageCarousel>
+                      {post.images.map((image, index) => (
+                        // eslint-disable-next-line @next/next/no-img-element -- public media uses the existing server proxy
+                        <img
+                          key={image.url}
+                          src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
+                          alt={`Post photo ${index + 1} of ${post.images.length}`}
+                          loading="lazy"
+                          decoding="async"
+                          width={image.w}
+                          height={image.h}
+                          className={
+                            post.images.length > 1
+                              ? 'h-full w-full object-contain'
+                              : 'w-full object-cover'
+                          }
+                        />
+                      ))}
+                    </ImageCarousel>
+                  )}
+                  {post.videos.map((video) => (
+                    <video
+                      key={video.url}
+                      controls
+                      playsInline
+                      preload="none"
+                      aria-label={`Video post by ${post.name}`}
+                      className="aspect-[4/5] w-full bg-black object-contain"
+                      src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
+                      poster={
+                        video.thumbnailUrl
+                          ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
+                          : undefined
+                      }
+                    />
+                  ))}
+                  {post.body && (
+                    <p className="whitespace-pre-wrap break-words px-4 py-3 text-sm">{post.body}</p>
+                  )}
+                </PostDisclosure>
               </li>
             ))}
           </ul>

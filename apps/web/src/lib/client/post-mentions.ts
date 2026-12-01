@@ -1,10 +1,11 @@
-import { postQuote } from '@heard/core/post-identity'
+import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import type { HeardClient, HeardPost } from '@heard/core'
 
 const publicPost = z.object({
   eventId: z.string(),
   quote: z.unknown().transform(postQuote).optional(),
+  ...warningFields,
   allowQuotes: z.boolean().optional(),
   body: z.string(),
   ts: z.number(),
@@ -76,6 +77,7 @@ export async function loadPublicPostMentions(
       author: authorUserId,
       authorName,
       authorAvatarUrl,
+      ...postWarnings(post),
       body: post.body,
       quote: post.quote,
       allowQuotes: post.allowQuotes,

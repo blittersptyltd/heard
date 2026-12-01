@@ -73,7 +73,17 @@ describe.skipIf(!available)('Matrix profile post audience changes', () => {
         blob: new Blob(['test'], { type: 'image/png' }),
         mimetype: 'image/png',
       })
-      const id = await createPost(client, privateId, 'Author’s post', [image])
+      const warnings = { contentWarning: 'Race results', sensitive: true }
+      const id = await createPost(
+        client,
+        privateId,
+        'Author’s post',
+        [image],
+        undefined,
+        [],
+        [],
+        warnings,
+      )
       await comment(connection.matrix, privateId, id, 'Private reply')
       await toggleReaction(connection.matrix, privateId, id, '❤️')
       const source = await vi.waitUntil(() => roomPosts(priv).find((p) => p.eventId === id))
@@ -81,6 +91,7 @@ describe.skipIf(!available)('Matrix profile post audience changes', () => {
       await changePostAudience(client, source, 'everyone')
       await changePostAudience(client, source, 'everyone')
       const publication = await vi.waitUntil(() => roomPosts(pub).find((p) => p.originalId === id))
+      expect(publication).toMatchObject(warnings)
       expect(publication.ts).toBe(source.ts)
       expect(publication.images[0]?.url).toMatch(/^mxc:/)
       expect(publication.images[0]?.file).toBeUndefined()
@@ -136,7 +147,10 @@ describe.skipIf(!available)('Matrix profile post audience changes', () => {
       await changePostAudience(client, publication, 'connections')
       await vi.waitFor(() => expect(roomPosts(pub).some((p) => p.originalId === id)).toBe(false))
       await vi.waitFor(() =>
-        expect(roomPosts(priv).find((p) => p.eventId === id)?.body).toBe('Updated publicly'),
+        expect(roomPosts(priv).find((p) => p.eventId === id)).toMatchObject({
+          body: 'Updated publicly',
+          ...warnings,
+        }),
       )
       expect(
         (await visitor.matrix.fetchRoomEvent(pub.roomId, publication.eventId)).content,

@@ -371,7 +371,7 @@ export function notifications(client: MatrixClient): HeardNotification[] {
             ts: post.ts,
             postId: post.eventId,
             targetId: post.eventId,
-            body: post.body,
+            body: post.contentWarning || post.body,
           })
         }
         continue

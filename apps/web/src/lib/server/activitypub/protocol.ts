@@ -60,6 +60,13 @@ export function note(post: PublicPost, actorId = actor, page = profileUrl, attri
   return {
     id: objectId(post.eventId, actorId),
     type: 'Note',
+    ...(post.contentWarning || post.sensitive
+      ? {
+          '@context': [context, { sensitive: context + '#sensitive' }],
+          sensitive: true,
+          ...(post.contentWarning && { summary: post.contentWarning }),
+        }
+      : {}),
     attributedTo,
     ...(attributedTo !== actorId && { audience: actorId }),
     url:

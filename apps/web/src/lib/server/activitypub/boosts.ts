@@ -1,3 +1,4 @@
+import { postWarnings } from '@heard/core/post-identity'
 import { publicAuthorIdentity } from '../public-profile'
 import { createAdminClient } from '../supabase-admin'
 import { actorPage, actorUrl, scopeOf } from './actors'
@@ -79,6 +80,7 @@ export async function publicBoosts(publishers: string[]) {
       created: row.created_at,
       href: source.targetUrl,
       author: source.author,
+      ...postWarnings(source.post),
       body: source.post.body,
       room: source.roomId,
       preview: publicLinkPreview(source.post.linkPreview),

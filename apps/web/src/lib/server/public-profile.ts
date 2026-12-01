@@ -1,11 +1,18 @@
 import 'server-only'
 import { linkPreviewSchema } from '@heard/core/links'
-import { postOrigin, postQuote, type PostQuote } from '@heard/core/post-identity'
+import {
+  postOrigin,
+  postQuote,
+  postWarnings,
+  warningFields,
+  type PostWarnings,
+  type PostQuote,
+} from '@heard/core/post-identity'
 import { z } from 'zod'
 import { serverEnv } from './env'
 import { matrixServerFetch } from './matrix-fetch'
 
-export interface PublicPost {
+export interface PublicPost extends PostWarnings {
   originalId?: string
   quote?: PostQuote
   allowQuotes?: boolean
@@ -62,6 +69,7 @@ const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
   intro: null,
 }
 const CONTENT = z.object({
+  ...warningFields,
   preview: linkPreviewSchema
     .omit({ image: true })
     .extend({
@@ -153,6 +161,7 @@ export function resolvePublicPosts(
           eventId: original.event_id,
           ts: origin?.ts ?? original.origin_server_ts,
           body: parsed.data.body,
+          ...postWarnings(parsed.data),
           ...(parsed.data.preview && {
             linkPreview: {
               url: parsed.data.preview.url,

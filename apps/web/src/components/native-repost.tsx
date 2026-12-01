@@ -1,6 +1,8 @@
 'use client'
 import { PageOptionsMenu } from './page-options-menu'
 import { CreatePostDialog } from './create-post-dialog'
+import { PostWarningFields } from './post-disclosure'
+import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
 import { EmojiPicker } from './emoji-picker'
 import { QuotedPost } from './quoted-post'
 import { PostIcon } from './post-icon'
@@ -26,9 +28,10 @@ export function NativeRepost({
   const [message, setMessage] = useState('')
   const [compose, setCompose] = useState(false)
   const [draft, setDraft] = useState('')
+  const [warnings, setWarnings] = useState<PostWarnings>({})
   const editor = useRef<HTMLTextAreaElement>(null)
   const [quoteError, setQuoteError] = useState('')
-  const transaction = useRef<{ body: string; id: string } | null>(null)
+  const transaction = useRef<{ key: string; id: string } | null>(null)
   const sending = useRef(false)
   async function publish() {
     const body = draft.trim()
@@ -36,7 +39,9 @@ export function NativeRepost({
     sending.current = true
     setBusy(true)
     setQuoteError('')
-    if (transaction.current?.body !== body) transaction.current = { body, id: crypto.randomUUID() }
+    const content = { body, ...postWarnings(warnings) }
+    const key = JSON.stringify(content)
+    if (transaction.current?.key !== key) transaction.current = { key, id: crypto.randomUUID() }
     try {
       const res = await fetch('/api/activitypub/quotes', {
         method: 'PUT',
@@ -45,7 +50,7 @@ export function NativeRepost({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          body,
+          ...content,
           transaction: transaction.current.id,
           original: { actor: target, event },
         }),
@@ -63,6 +68,7 @@ export function NativeRepost({
       transaction.current = null
       setCompose(false)
       setDraft('')
+      setWarnings({})
       setMessage('Quote posted.')
     } catch {
       setQuoteError('Could not confirm your quote. Try again.')
@@ -191,6 +197,7 @@ export function NativeRepost({
                   className="!absolute top-0 right-0"
                 />
               </div>
+              <PostWarningFields value={warnings} onChange={setWarnings} disabled={busy} />
               <QuotedPost original={{ actor: target, event }} writer={heard.userId} />
               {quoteError && <p role="alert">{quoteError}</p>}
               <button

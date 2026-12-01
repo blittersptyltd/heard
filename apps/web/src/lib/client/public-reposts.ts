@@ -1,8 +1,9 @@
 'use client'
+import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
 import { useEffect, useState } from 'react'
 import type { HeardPost } from '@heard/core'
 
-export interface SharedPost {
+export interface SharedPost extends PostWarnings {
   id: string
   publisher: string
   created: string
@@ -21,11 +22,13 @@ export function boostPost(row: SharedPost): HeardPost {
     roomId: row.room,
     author: '@' + row.publisher + ':' + process.env.NEXT_PUBLIC_SERVER_NAME,
     ts: Date.parse(row.created),
+    ...postWarnings(row),
     body: row.body,
     images: [],
     mentions: [],
     wasEncrypted: false,
     repost: {
+      ...postWarnings(row),
       author: row.author,
       href: row.href,
       photos: row.photos,

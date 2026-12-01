@@ -8,7 +8,7 @@ import {
 import { HEARD_POST_EVENT_TYPE } from './constants.js'
 import { getProfileRoom, isProfileRoomOf } from './heard-rooms.js'
 import { getPublicProfileRoom, isProfilePublic, isPublicProfileRoomOf } from './public-profile.js'
-import { POST_AUDIENCE_POINTER, postOrigin } from './post-identity.js'
+import { POST_AUDIENCE_POINTER, postOrigin, postWarnings } from './post-identity.js'
 import { canDeletePost, editPost, toHeardPost, type HeardPost } from './posts.js'
 
 export type PostAudience = 'connections' | 'everyone'
@@ -172,6 +172,7 @@ async function editionContent(client: MatrixClient, room: Room, post: HeardPost)
   return {
     version: 1,
     body: post.body,
+    ...postWarnings(post),
     ...(post.quote && { quote: post.quote }),
     ...(post.allowQuotes && { allowQuotes: true }),
     'au.heard.origin': { id: post.originalId ?? post.eventId, ts: post.ts },

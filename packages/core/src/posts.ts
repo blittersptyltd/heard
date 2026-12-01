@@ -25,7 +25,15 @@ import { loadOlder, timelineWithPending } from './timeline.js'
 import { herdProfileSince, herdRoomPostProblem } from './herds.js'
 import { imageAttachmentOf, videoAttachmentOf, type Attachment } from './attachments.js'
 
-import { POST_AUDIENCE_POINTER, postOrigin, postQuote, type PostQuote } from './post-identity.js'
+import {
+  POST_AUDIENCE_POINTER,
+  postOrigin,
+  postQuote,
+  postWarnings,
+  warningFields,
+  type PostWarnings,
+  type PostQuote,
+} from './post-identity.js'
 import { profileVideoSchema } from './profile-content.js'
 export { profileVideoSchema } from './profile-content.js'
 export { linkPreviewSchema, type LinkPreview } from './links.js'
@@ -43,7 +51,7 @@ export interface PostVia {
   displayName?: string
 }
 
-export interface HeardPost {
+export interface HeardPost extends PostWarnings {
   roomId: string
   eventId: string
   /** Original permalink across audience changes. */
@@ -70,7 +78,7 @@ export interface HeardPost {
   authorAvatarUrl?: string | null
   /** A public boost points readers and all engagement to the original post. */
   remote?: { author: string; href: string; photos: { src: string; alt: string }[] }
-  repost?: {
+  repost?: PostWarnings & {
     author: string
     href: string
     displayName?: string
@@ -88,7 +96,7 @@ export interface HeardPost {
   publicCounts?: { likes: number; comments: number }
 }
 
-export interface PostContent {
+export interface PostContent extends PostWarnings {
   quote?: PostQuote
   allowQuotes?: boolean
   body: string
@@ -154,10 +162,11 @@ export async function createPost(
   preview?: LinkPreview,
   videos: Attachment[] = [],
   mentions: string[] = [],
-  options: { question?: boolean; allowQuotes?: boolean } = {},
+  options: PostWarnings & { question?: boolean; allowQuotes?: boolean } = {},
 ): Promise<string> {
   const mentionedUserIds = validMentionUserIds(mentions)
   const content: PostContent = {
+    ...postWarnings(options),
     body: postTextSchema.parse(body),
     version: 1,
     videos: validateVideos(client, roomId, videos),
@@ -194,6 +203,7 @@ export async function editPost(
   videos: Attachment[] = [],
   mentions: string[] = post.mentions,
   allowQuotes = post.allowQuotes === true,
+  warnings: PostWarnings = post,
 ): Promise<string> {
   const room = client.getRoom(post.roomId)
   let original = room?.findEventById(post.eventId)
@@ -226,6 +236,7 @@ export async function editPost(
     body: text,
     version: 1,
     allowQuotes,
+    ...postWarnings(warnings),
     images: validatedImages,
     videos: validateVideos(client, post.roomId, videos),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
@@ -284,6 +295,7 @@ const EDIT_CONTENT = z
   .object({
     version: z.literal(1),
     body: postTextSchema,
+    ...warningFields,
     allowQuotes: z.boolean().optional(),
     images: z.array(PREVIEW_IMAGE).max(6).optional(),
     videos: z.array(profileVideoSchema).max(1).optional(),
@@ -399,6 +411,7 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     eventId: event.getId() ?? '',
     author: event.getSender() ?? '',
     body: content.body!,
+    ...postWarnings(content),
     quote: postQuote(original.quote),
     ...(content.allowQuotes === true && { allowQuotes: true }),
     ts: origin?.ts ?? event.getTs(),

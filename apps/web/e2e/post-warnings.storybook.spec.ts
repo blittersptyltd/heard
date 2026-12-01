@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`covers the original, media preview, repost and quote at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/activitypub/quotes?**', (route) =>
+      route.fulfill({
+        json: {
+          author: '@alex:local',
+          body: 'Quoted race result',
+          contentWarning: 'Race spoilers',
+          href: '/u/alex?post=race',
+          images: [{ url: '/icon-192.png', alt: 'Race winner' }],
+        },
+      }),
+    )
+    await page.goto('/iframe.html?id=heard-herds-feed--content-warnings&viewMode=story')
+    const cards = page.getByTestId('post')
+    const first = cards.nth(0)
+    await expect(first.getByText('Race results')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText('The winning team was Blue.')).toHaveCount(0)
+    await first.getByRole('button', { name: 'Show post', exact: true }).click()
+    await expect(first.getByText('The winning team was Blue.')).toBeVisible()
+    await first.getByRole('button', { name: 'Hide post', exact: true }).click()
+    await first.locator('.feed-open').press('Enter')
+    const focused = page.getByRole('dialog', { name: 'Focused post' })
+    await expect(focused.getByText('The winning team was Blue.')).toHaveCount(0)
+    await focused.getByRole('button', { name: 'Show post', exact: true }).click()
+    await expect(focused.getByText('The winning team was Blue.')).toBeVisible()
+    await focused.getByRole('button', { name: 'Close focused post' }).click()
+
+    const media = cards.nth(1)
+    await expect(media.getByText('A clip from the race', { exact: false }).first()).toBeVisible()
+    await expect(media.getByTestId('link-preview')).toHaveCount(0)
+    await media.getByRole('button', { name: 'Show media', exact: true }).click()
+    await expect(media.getByRole('button', { name: /Play video/ })).toBeVisible()
+    const repost = page.locator('article').filter({ hasText: 'Reposted caption' })
+    await expect(repost.getByAltText('Race photo')).toHaveCount(0)
+    await repost.getByRole('button', { name: 'Show media', exact: true }).click()
+    await expect(repost.getByAltText('Race photo')).toBeVisible()
+    const quote = page.getByRole('blockquote', { name: 'Quoted post' })
+    await expect(quote.getByText('Race spoilers')).toBeVisible()
+    await expect(quote.getByText('Quoted race result')).toHaveCount(0)
+    await expect(quote.getByAltText('Race winner')).toHaveCount(0)
+    await quote.getByRole('button', { name: 'Show post', exact: true }).click()
+    await expect(quote.getByAltText('Race winner')).toBeVisible()
+    await quote.getByRole('button', { name: 'Hide post', exact: true }).click()
+  })
+}
+
+test('publishes warning and sensitive media independently of the audience', async ({ page }) => {
+  await page.route('**/storybook/post-submit', (route) =>
+    route.fulfill({ json: { event_id: '$test' } }),
+  )
+  await page.goto('/iframe.html?id=heard-post-composer--images&viewMode=story')
+  await page.getByRole('button', { name: 'Create a post', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Share something' }).fill('The winner')
+  await dialog.getByText('Content warning and sensitive media', { exact: true }).click()
+  await dialog.getByRole('textbox', { name: 'Content warning', exact: true }).fill('Final results')
+  await dialog.getByLabel('Mark media as sensitive').check()
+  await dialog.getByTestId('audience').selectOption('1')
+  const request = page.waitForRequest('**/storybook/post-submit')
+  await dialog.getByRole('button', { name: 'Post', exact: true }).click()
+  expect((await request).postDataJSON()).toMatchObject({
+    roomId: '!connections:fixture.test',
+    content: { body: 'The winner', contentWarning: 'Final results', sensitive: true },
+  })
+})

@@ -157,3 +157,20 @@ it('keeps the saved public link card, drops encrypted thumbnails and honors prev
     resolvePublicPosts([source, edit('$changed', 300, 'Revised')], original.sender)[0]?.linkPreview,
   ).toBeUndefined()
 })
+
+it('carries the current author warning and media flag through the public post projection', () => {
+  const source = {
+    ...original,
+    content: { ...original.content, contentWarning: 'Race results', sensitive: true },
+  }
+  expect(resolvePublicPosts([source], source.sender)[0]).toMatchObject({
+    contentWarning: 'Race results',
+    sensitive: true,
+  })
+  const updated = resolvePublicPosts(
+    [source, edit('$edited', 200, 'No spoilers')],
+    source.sender,
+  )[0]
+  expect(updated?.contentWarning).toBeUndefined()
+  expect(updated?.sensitive).toBeUndefined()
+})

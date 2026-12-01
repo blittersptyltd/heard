@@ -1,5 +1,6 @@
 'use client'
 
+import { PostDisclosure } from './post-disclosure'
 import { RemotePostPhoto } from './remote-post-photos'
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
@@ -11,7 +12,7 @@ import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 import { createPortal } from 'react-dom'
 
-import { isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
+import { firstPostLink, isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
 
 import Link from 'next/link'
 import {
@@ -261,7 +262,14 @@ export function PostList({
   const revealed = shown.map((post) => {
     const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
     const key = `${post.eventId}:${photo ? attachmentPreviewKey(photo) : ''}`
-    if (photo && !isAttachmentPreviewCached(photo) && !readyCards.has(key)) blocked = true
+    if (
+      !post.contentWarning &&
+      !post.sensitive &&
+      photo &&
+      !isAttachmentPreviewCached(photo) &&
+      !readyCards.has(key)
+    )
+      blocked = true
     return alreadyRevealed.has(post.eventId) || !blocked
   })
   const newlyRevealed = shown.filter(
@@ -554,7 +562,7 @@ function PostTile({
         }}
       >
         <div className="masonry-content">
-          {home ? (
+          {home || post.contentWarning || post.sensitive ? (
             <FeedPost
               remote={remote}
               heard={heard}
@@ -572,7 +580,7 @@ function PostTile({
               <button
                 type="button"
                 className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-                aria-label={`Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`}
+                aria-label={`Open post: ${post.contentWarning || truncateGraphemes(post.body, 80) || 'Photo'}`}
                 aria-haspopup="dialog"
                 aria-expanded={selected}
                 aria-controls={selected ? 'post-focus' : undefined}
@@ -635,6 +643,17 @@ function PostTile({
   )
 }
 
+function hasHiddenMedia(post: HeardPost): boolean {
+  return !!(
+    post.sensitive &&
+    (post.images.length ||
+      post.videos?.length ||
+      post.preview ||
+      post.quote ||
+      firstPostLink(post.body))
+  )
+}
+
 function FeedPost({
   remote,
   heard,
@@ -694,7 +713,9 @@ function FeedPost({
           type="button"
           className="feed-open sr-only"
           aria-label={
-            mobile ? 'Read post' : `Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`
+            mobile
+              ? 'Read post'
+              : `Open post: ${post.contentWarning || truncateGraphemes(post.body, 80) || 'Photo'}`
           }
           aria-haspopup="dialog"
           aria-expanded={selected}
@@ -730,43 +751,60 @@ function FeedPost({
             className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
           />
         )}
-        {post.images.length > 0 && (
-          <div className="mobile-post-media">
-            <PostImages heard={heard} images={post.images} />
-          </div>
-        )}
-        {!!post.videos?.length && (
-          <div className="mobile-post-media mobile-post-videos">
-            {post.videos.map((video) => (
-              <AttachmentVideo
-                key={video.file?.url ?? video.url}
-                heard={heard}
-                attachment={video}
-              />
-            ))}
-          </div>
-        )}
-        <PostLinkPreview
-          key={`${post.eventId}:${post.editedAt ?? 0}`}
-          heard={heard}
-          body={post.body}
-          preview={post.preview}
-        >
-          {() =>
-            post.body ? (
-              <div
-                className={`mobile-post-copy ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
-              >
+        <PostDisclosure
+          key={post.eventId}
+          contentWarning={post.contentWarning}
+          sensitive={hasHiddenMedia(post)}
+          caption={
+            post.body && (
+              <div className="mobile-post-copy">
                 <PostMarkdown
                   heard={heard}
-                  text={previewText(post.body, post.images.length ? 300 : 800)}
+                  text={previewText(post.body, 800)}
                   mentions={post.mentions}
                 />
               </div>
-            ) : null
+            )
           }
-        </PostLinkPreview>
-        {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
+        >
+          {post.images.length > 0 && (
+            <div className="mobile-post-media">
+              <PostImages heard={heard} images={post.images} />
+            </div>
+          )}
+          {!!post.videos?.length && (
+            <div className="mobile-post-media mobile-post-videos">
+              {post.videos.map((video) => (
+                <AttachmentVideo
+                  key={video.file?.url ?? video.url}
+                  heard={heard}
+                  attachment={video}
+                />
+              ))}
+            </div>
+          )}
+          <PostLinkPreview
+            key={`${post.eventId}:${post.editedAt ?? 0}`}
+            heard={heard}
+            body={post.body}
+            preview={post.preview}
+          >
+            {() =>
+              post.body ? (
+                <div
+                  className={`mobile-post-copy ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
+                >
+                  <PostMarkdown
+                    heard={heard}
+                    text={previewText(post.body, post.images.length ? 300 : 800)}
+                    mentions={post.mentions}
+                  />
+                </div>
+              ) : null
+            }
+          </PostLinkPreview>
+          {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
+        </PostDisclosure>
         <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
@@ -1169,7 +1207,12 @@ export function PostItem({
                 />
               </div>
             ) : (
-              <>
+              <PostDisclosure
+                key={post.eventId}
+                contentWarning={post.contentWarning}
+                sensitive={hasHiddenMedia(post)}
+                caption={<PostReadingView heard={heard} post={post} />}
+              >
                 <div className="focus-images">
                   <PostImages heard={heard} images={post.images} zoomable />
                   {post.videos?.map((video) => (
@@ -1189,7 +1232,7 @@ export function PostItem({
                   {() => <PostReadingView heard={heard} post={post} />}
                 </PostLinkPreview>
                 {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
-              </>
+              </PostDisclosure>
             )}
 
             <div className="post-engagement-row mt-3" data-testid="reactions">

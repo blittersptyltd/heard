@@ -1,3 +1,5 @@
+import { PostDisclosure } from './post-disclosure'
+import { firstLink } from '@heard/core/links'
 import type { HeardPost } from '@heard/core'
 import { PostLinkPreview } from './link-preview'
 import { ImageCarousel } from './image-carousel'
@@ -54,46 +56,57 @@ export function RepostContent({
       <div className="relative z-10 w-fit max-w-full">
         <SharedPostAuthor {...original} />
       </div>
-      <a
-        className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
-        href={original.href}
-        aria-label={'Open original post by ' + (original.displayName || handleOf(original.author))}
+      <PostDisclosure
+        key={original.href}
+        contentWarning={original.contentWarning}
+        sensitive={
+          original.sensitive && Boolean(photos.length || original.preview || firstLink(body))
+        }
+        caption={<p className="mt-2 line-clamp-4 whitespace-pre-wrap">{body}</p>}
       >
-        <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
-      </a>
-      {photos.length ? (
-        <div className={photos.length > 1 ? 'relative' : undefined}>
-          <ImageCarousel>
-            {photos.map((photo, i) => {
-              const image = (
-                <img
-                  loading="lazy"
-                  src={photo.src}
-                  alt={photo.alt}
-                  width={photo.width}
-                  height={photo.height}
-                  className="h-full max-h-96 w-full rounded-lg object-contain"
-                />
-              )
-              return photos.length === 1 ? (
-                <div key={i}>{image}</div>
-              ) : (
-                <a
-                  key={i}
-                  className="block h-full"
-                  aria-label={'Open original photo ' + (i + 1)}
-                  href={original.href}
-                >
-                  {image}
-                </a>
-              )
-            })}
-          </ImageCarousel>
+        <a
+          className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
+          href={original.href}
+          aria-label={
+            'Open original post by ' + (original.displayName || handleOf(original.author))
+          }
+        >
+          <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
+        </a>
+        {photos.length ? (
+          <div className={photos.length > 1 ? 'relative' : undefined}>
+            <ImageCarousel>
+              {photos.map((photo, i) => {
+                const image = (
+                  <img
+                    loading="lazy"
+                    src={photo.src}
+                    alt={photo.alt}
+                    width={photo.width}
+                    height={photo.height}
+                    className="h-full max-h-96 w-full rounded-lg object-contain"
+                  />
+                )
+                return photos.length === 1 ? (
+                  <div key={i}>{image}</div>
+                ) : (
+                  <a
+                    key={i}
+                    className="block h-full"
+                    aria-label={'Open original photo ' + (i + 1)}
+                    href={original.href}
+                  >
+                    {image}
+                  </a>
+                )
+              })}
+            </ImageCarousel>
+          </div>
+        ) : null}
+        <div className="relative">
+          <PostLinkPreview heard={null} body={body} preview={original.preview} />
         </div>
-      ) : null}
-      <div className="relative">
-        <PostLinkPreview heard={null} body={body} preview={original.preview} />
-      </div>
+      </PostDisclosure>
     </>
   )
 }

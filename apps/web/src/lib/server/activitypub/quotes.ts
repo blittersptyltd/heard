@@ -134,7 +134,9 @@ export async function federatedNote(
   if (!post.quote && post.allowQuotes === undefined) return plain
   const base = {
     ...plain,
-    '@context': quoteContext,
+    '@context': plain.sensitive
+      ? [...quoteContext, { sensitive: context + '#sensitive' }]
+      : quoteContext,
     interactionPolicy: {
       canQuote: { automaticApproval: [post.allowQuotes ? context + '#Public' : writer] },
     },

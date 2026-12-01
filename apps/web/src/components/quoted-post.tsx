@@ -1,14 +1,15 @@
 'use client'
+import { PostDisclosure } from './post-disclosure'
 import { useEffect, useState } from 'react'
 import { firstLink } from '@heard/core/links'
-import type { PostQuote } from '@heard/core/post-identity'
+import type { PostQuote, PostWarnings } from '@heard/core/post-identity'
 
 import { handleOf } from '@/lib/client/profile'
 import { ImageCarousel } from './image-carousel'
 import { PreviewCard, youtubePostPreview, type FetchedPreview } from './link-preview'
 import { SharedPostAuthor } from './shared-post-author'
 
-type Preview = {
+type Preview = PostWarnings & {
   author: string
   displayName?: string
   avatarUrl?: string | null
@@ -61,51 +62,60 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
           <div className="px-3 pt-3">
             <SharedPostAuthor {...post} />
           </div>
-          <a
-            href={post.href}
-            aria-label={'Open original post by ' + handle}
-            className="pointer-events-auto block px-3 pt-2 pb-3 focus-visible:outline-offset-[-2px]"
+          <PostDisclosure
+            key={post.href}
+            contentWarning={post.contentWarning}
+            sensitive={
+              post.sensitive && Boolean(post.images?.length || post.videos?.length || linkCard)
+            }
+            caption={<p className="px-3 pt-2 whitespace-pre-wrap">{post.body}</p>}
           >
-            <span className="line-clamp-4 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {post.body}
-            </span>
-          </a>
-          {post.images?.length || post.videos?.length || linkCard ? (
-            <div className="pointer-events-auto">
-              {post.images?.length ? (
-                <ImageCarousel>
-                  {post.images.map((image, i) => (
-                    <a
-                      href={post.href}
-                      key={i}
-                      aria-label={`Open original photo ${i + 1}`}
-                      className="block h-full"
-                    >
-                      <img
-                        loading="lazy"
-                        className="mx-auto h-full max-h-72 w-full object-contain"
-                        src={image.url}
-                        alt={image.alt}
-                      />
-                    </a>
-                  ))}
-                </ImageCarousel>
-              ) : null}
-              {post.videos?.map((video) => (
-                <video
-                  key={video.url}
-                  controls
-                  playsInline
-                  preload="none"
-                  poster={video.poster}
-                  src={video.url}
-                  aria-label="Quoted video"
-                  className="max-h-72 w-full bg-black"
-                />
-              ))}
-              {linkCard && <PreviewCard heard={null} preview={linkCard} variant="compact" />}
-            </div>
-          ) : null}
+            <a
+              href={post.href}
+              aria-label={'Open original post by ' + handle}
+              className="pointer-events-auto block px-3 pt-2 pb-3 focus-visible:outline-offset-[-2px]"
+            >
+              <span className="line-clamp-4 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {post.body}
+              </span>
+            </a>
+            {post.images?.length || post.videos?.length || linkCard ? (
+              <div className="pointer-events-auto">
+                {post.images?.length ? (
+                  <ImageCarousel>
+                    {post.images.map((image, i) => (
+                      <a
+                        href={post.href}
+                        key={i}
+                        aria-label={`Open original photo ${i + 1}`}
+                        className="block h-full"
+                      >
+                        <img
+                          loading="lazy"
+                          className="mx-auto h-full max-h-72 w-full object-contain"
+                          src={image.url}
+                          alt={image.alt}
+                        />
+                      </a>
+                    ))}
+                  </ImageCarousel>
+                ) : null}
+                {post.videos?.map((video) => (
+                  <video
+                    key={video.url}
+                    controls
+                    playsInline
+                    preload="none"
+                    poster={video.poster}
+                    src={video.url}
+                    aria-label="Quoted video"
+                    className="max-h-72 w-full bg-black"
+                  />
+                ))}
+                {linkCard && <PreviewCard heard={null} preview={linkCard} variant="compact" />}
+              </div>
+            ) : null}
+          </PostDisclosure>
         </>
       ) : (
         <p className="p-3">

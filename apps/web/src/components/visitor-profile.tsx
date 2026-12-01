@@ -1,3 +1,4 @@
+import { PostDisclosure } from './post-disclosure'
 import { RepostContent } from './shared-post-author'
 import { QuotedPost } from './quoted-post'
 import { publicBoosts } from '@/lib/server/activitypub/boosts'
@@ -218,54 +219,67 @@ export function VisitorProfile({
                   {when(post.ts)}
                   {post.editedAt ? ' · Edited' : ''}
                 </p>
-                {!cards && post.body ? (
-                  <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
-                ) : null}
-                {post.videos?.map((video) => (
-                  <video
-                    key={video.url}
-                    controls
-                    playsInline
-                    preload="none"
-                    aria-label="Video player"
-                    className="mt-3 max-h-[65dvh] w-full rounded-lg bg-black"
-                    src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
-                    poster={
-                      video.thumbnailUrl
-                        ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
-                        : undefined
-                    }
-                  />
-                ))}
-                {post.images.length ? (
-                  <ImageCarousel>
-                    {post.images.map((image, i) => (
-                      // eslint-disable-next-line @next/next/no-img-element -- proxied public media
-                      <img
-                        key={image.url}
-                        src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
-                        alt={
-                          image.description ??
-                          (post.images.length > 1 ? `Photo ${i + 1} of ${post.images.length}` : '')
-                        }
-                        className={
-                          post.images.length > 1
-                            ? 'h-full w-full object-contain'
-                            : 'w-full rounded-lg object-cover'
-                        }
-                      />
-                    ))}
-                  </ImageCarousel>
-                ) : null}
-                {cards && post.body ? (
-                  <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
-                ) : null}
-                {post.quote && (
-                  <QuotedPost
-                    original={post.quote}
-                    writer={herd && 'author' in post ? String(post.author) : profile.userId}
-                  />
-                )}
+                <PostDisclosure
+                  contentWarning={post.contentWarning}
+                  sensitive={
+                    post.sensitive &&
+                    Boolean(post.images.length || post.videos?.length || post.quote)
+                  }
+                  caption={
+                    post.body && <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
+                  }
+                >
+                  {!cards && post.body ? (
+                    <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
+                  ) : null}
+                  {post.videos?.map((video) => (
+                    <video
+                      key={video.url}
+                      controls
+                      playsInline
+                      preload="none"
+                      aria-label="Video player"
+                      className="mt-3 max-h-[65dvh] w-full rounded-lg bg-black"
+                      src={`/api/public-media?mxc=${encodeURIComponent(video.url)}`}
+                      poster={
+                        video.thumbnailUrl
+                          ? `/api/public-media?mxc=${encodeURIComponent(video.thumbnailUrl)}`
+                          : undefined
+                      }
+                    />
+                  ))}
+                  {post.images.length ? (
+                    <ImageCarousel>
+                      {post.images.map((image, i) => (
+                        // eslint-disable-next-line @next/next/no-img-element -- proxied public media
+                        <img
+                          key={image.url}
+                          src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
+                          alt={
+                            image.description ??
+                            (post.images.length > 1
+                              ? `Photo ${i + 1} of ${post.images.length}`
+                              : '')
+                          }
+                          className={
+                            post.images.length > 1
+                              ? 'h-full w-full object-contain'
+                              : 'w-full rounded-lg object-cover'
+                          }
+                        />
+                      ))}
+                    </ImageCarousel>
+                  ) : null}
+                  {cards && post.body ? (
+                    <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
+                  ) : null}
+                  {post.quote && (
+                    <QuotedPost
+                      original={post.quote}
+                      writer={herd && 'author' in post ? String(post.author) : profile.userId}
+                    />
+                  )}
+                </PostDisclosure>
                 <PublicFederatedDiscussion
                   eventId={post.eventId}
                   roomId={profile.roomId}

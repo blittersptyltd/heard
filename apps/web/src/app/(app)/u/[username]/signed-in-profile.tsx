@@ -1,8 +1,8 @@
 'use client'
 
+import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { postQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import {
   acceptProfileHistory,
@@ -58,6 +58,7 @@ const publicPreviewSchema = z.object({
         eventId: z.string(),
         originalId: z.string().optional(),
         quote: z.unknown().transform(postQuote).optional(),
+        ...warningFields,
         allowQuotes: z.boolean().optional(),
         body: z.string(),
         ts: z.number(),
@@ -105,6 +106,7 @@ function previewFeed(profile: z.infer<typeof publicPreviewSchema>['profile']) {
       eventId: post.eventId,
       originalId: post.originalId,
       author: profile.userId,
+      ...postWarnings(post),
       body: post.body,
       quote: post.quote,
       allowQuotes: post.allowQuotes,
