@@ -145,7 +145,7 @@ export function PageOptionsMenu({
       </button>
       {position &&
         createPortal(
-          <div className={position.dark ? 'dark' : undefined}>
+          <div className={position.dark ? 'contents dark' : 'contents'}>
             <div
               ref={panel}
               id={menuId}
