@@ -432,8 +432,7 @@ test('a repost credits the sharer and shows the original author at comment size'
   await expect(page.getByTestId('image-carousel-count')).toHaveText('2 / 2')
   const photo = page.getByRole('img', { name: 'Second artwork' })
   await expect(photo).toBeVisible()
-  const bounds = (await photo.boundingBox())!
-  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await photo.click()
   await expect(page).toHaveURL(/\/u\/alex\?post=%24original/)
 })
 
