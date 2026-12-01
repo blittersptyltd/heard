@@ -10,6 +10,7 @@ import { z } from 'zod'
 import {
   ClientEvent,
   EventStatus,
+  EventType,
   KnownMembership,
   RoomEvent,
   type MatrixClient,
@@ -24,7 +25,7 @@ import { loadOlder, timelineWithPending } from './timeline.js'
 import { herdProfileSince, herdRoomPostProblem } from './herds.js'
 import { imageAttachmentOf, videoAttachmentOf, type Attachment } from './attachments.js'
 
-import { POST_AUDIENCE_POINTER, postOrigin } from './post-identity.js'
+import { POST_AUDIENCE_POINTER, postOrigin, postQuote, type PostQuote } from './post-identity.js'
 import { profileVideoSchema } from './profile-content.js'
 export { profileVideoSchema } from './profile-content.js'
 export { linkPreviewSchema, type LinkPreview } from './links.js'
@@ -47,6 +48,8 @@ export interface HeardPost {
   eventId: string
   /** Original permalink across audience changes. */
   originalId?: string
+  quote?: PostQuote
+  allowQuotes?: boolean
   /** Device-local reference to the original Connections discussion. Never sent publicly. */
   connectionsThread?: { roomId: string; eventId: string }
   /** Profile owner who wrote it. The Matrix sender. */
@@ -79,6 +82,8 @@ export interface HeardPost {
 }
 
 export interface PostContent {
+  quote?: PostQuote
+  allowQuotes?: boolean
   body: string
   version: 1
   images?: Attachment[]
@@ -88,6 +93,15 @@ export interface PostContent {
   'm.mentions'?: { user_ids: string[] }
   /** Set on the original post only; edits keep it. */
   question?: true
+}
+
+export function canSetQuotePolicy(room: Room | null) {
+  return (
+    !!room &&
+    !room.hasEncryptionStateEvent() &&
+    room.currentState.getStateEvents(EventType.RoomHistoryVisibility, '')?.getContent()
+      .history_visibility === 'world_readable'
+  )
 }
 
 export const MAX_POST_LENGTH = 25_000
@@ -133,7 +147,7 @@ export async function createPost(
   preview?: LinkPreview,
   videos: Attachment[] = [],
   mentions: string[] = [],
-  options: { question?: boolean } = {},
+  options: { question?: boolean; allowQuotes?: boolean } = {},
 ): Promise<string> {
   const mentionedUserIds = validMentionUserIds(mentions)
   const content: PostContent = {
@@ -143,6 +157,7 @@ export async function createPost(
     ...(images.length ? { images } : {}),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
     ...(mentionedUserIds.length ? { 'm.mentions': { user_ids: mentionedUserIds } } : {}),
+    ...(options.allowQuotes && { allowQuotes: true }),
     ...(options.question ? { question: true as const } : {}),
   }
   const room = client.getRoom(roomId)
@@ -171,6 +186,7 @@ export async function editPost(
   preview?: LinkPreview,
   videos: Attachment[] = [],
   mentions: string[] = post.mentions,
+  allowQuotes = post.allowQuotes === true,
 ): Promise<string> {
   const room = client.getRoom(post.roomId)
   const original = room?.findEventById(post.eventId)
@@ -198,6 +214,7 @@ export async function editPost(
   const content: PostContent = {
     body: text,
     version: 1,
+    allowQuotes,
     images: validatedImages,
     videos: validateVideos(client, post.roomId, videos),
     ...(preview ? { preview: linkPreviewSchema.parse(preview) } : {}),
@@ -256,6 +273,7 @@ const EDIT_CONTENT = z
   .object({
     version: z.literal(1),
     body: postTextSchema,
+    allowQuotes: z.boolean().optional(),
     images: z.array(PREVIEW_IMAGE).max(6).optional(),
     videos: z.array(profileVideoSchema).max(1).optional(),
     preview: linkPreviewSchema.optional(),
@@ -370,6 +388,8 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     eventId: event.getId() ?? '',
     author: event.getSender() ?? '',
     body: content.body!,
+    quote: postQuote(original.quote),
+    ...(content.allowQuotes === true && { allowQuotes: true }),
     ts: origin?.ts ?? event.getTs(),
     ...(origin && { originalId: origin.id }),
     wasEncrypted: event.isEncrypted(),

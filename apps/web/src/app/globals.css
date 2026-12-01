@@ -2882,11 +2882,20 @@ dialog[data-pointer-focus] :focus {
   }
 }
 
-.post-editor-dialog.post-audience-dialog {
+.post-editor-dialog.post-audience-dialog,
+.post-editor-dialog.quote-dialog {
   width: min(29rem, calc(100vw - 2rem));
   height: fit-content;
   max-height: calc(var(--composer-height, 100dvh) - 2rem);
   overflow-y: auto;
+}
+
+.quote-dialog {
+  pointer-events: auto;
+}
+
+.quote-dialog textarea {
+  min-height: 5rem;
 }
 
 .post-editor-dialog [aria-label='People to tag'] {

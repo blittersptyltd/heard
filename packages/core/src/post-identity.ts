@@ -13,3 +13,21 @@ export function postOrigin(value: unknown): { id: string; ts: number } | undefin
   )
     return { id, ts }
 }
+
+/** A quote stores only the public original's actor and event, never a copy of its content. */
+export interface PostQuote {
+  actor: string
+  event: string
+}
+
+export function postQuote(value: unknown): PostQuote | undefined {
+  if (!value || typeof value !== 'object') return
+  const { actor, event } = value as Record<string, unknown>
+  if (
+    typeof actor === 'string' &&
+    /^[a-z0-9][a-z0-9._-]{0,127}$/.test(actor) &&
+    typeof event === 'string' &&
+    /^\$[\w-]{1,255}$/.test(event)
+  )
+    return { actor, event }
+}

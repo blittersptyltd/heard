@@ -98,6 +98,7 @@ export function CreatePostDialog({
         className={`post-composer-dialog post-editor-dialog ${className}`}
         aria-labelledby={titleId}
         aria-describedby={contextId}
+        onKeyDown={(event) => event.stopPropagation()}
         onClose={(event) => {
           event.stopPropagation()
           close()

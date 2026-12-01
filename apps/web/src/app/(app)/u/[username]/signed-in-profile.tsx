@@ -2,6 +2,7 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { postQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import {
   acceptProfileHistory,
@@ -56,6 +57,8 @@ const publicPreviewSchema = z.object({
       z.object({
         eventId: z.string(),
         originalId: z.string().optional(),
+        quote: z.unknown().transform(postQuote).optional(),
+        allowQuotes: z.boolean().optional(),
         body: z.string(),
         ts: z.number(),
         editedAt: z.number().optional(),
@@ -103,6 +106,8 @@ function previewFeed(profile: z.infer<typeof publicPreviewSchema>['profile']) {
       originalId: post.originalId,
       author: profile.userId,
       body: post.body,
+      quote: post.quote,
+      allowQuotes: post.allowQuotes,
       ts: post.ts,
       wasEncrypted: false,
       images: post.images.map((image) => ({

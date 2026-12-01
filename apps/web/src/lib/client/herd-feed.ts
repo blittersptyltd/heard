@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { postQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import {
   HERD_FOLLOWS_EVENT_TYPE,
@@ -37,6 +38,8 @@ const publicHerdPostSchema = z.object({
   author: z.string(),
   authorName: z.string().max(256).optional(),
   authorAvatarUrl: mxc.nullable().optional(),
+  quote: z.unknown().transform(postQuote).optional(),
+  allowQuotes: z.boolean().optional(),
   body: z.string(),
   ts: z.number(),
   editedAt: z.number().optional(),
@@ -66,6 +69,8 @@ export function publicHerdItem(post: PublicHerdPost, now = Date.now()): HerdFeed
     eventId: post.eventId,
     author: post.author,
     body: post.body,
+    quote: post.quote,
+    allowQuotes: post.allowQuotes,
     ts: post.ts,
     wasEncrypted: false,
     images: post.images.map((image) => ({

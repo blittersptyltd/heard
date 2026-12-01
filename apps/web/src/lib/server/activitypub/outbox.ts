@@ -1,10 +1,11 @@
+import { federatedNote } from './quotes'
 import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
 import { matrixGet } from '../public-profile'
 import { actorPage, actorUrl, type ActorRoom } from './actors'
 import { announce, boostReference, type Boost } from './boosts'
 import { groupAnnounce } from './group-post'
-import { context, note, publication } from './protocol'
+import { context, publication } from './protocol'
 import { publicPhoto } from './source'
 
 const limit = 8
@@ -91,7 +92,13 @@ export async function outboxPage(a: ActorRoom, token: string) {
       items.push(
         a.kind === 'Group'
           ? groupAnnounce(a, post.eventId, new Date(post.ts).toISOString())
-          : publication('Create', post.eventId, '', note(post, actor, actorPage(a)), actor),
+          : publication(
+              'Create',
+              post.eventId,
+              '',
+              await federatedNote(post, actor, actorPage(a)),
+              actor,
+            ),
       )
       posts.shift()
     }

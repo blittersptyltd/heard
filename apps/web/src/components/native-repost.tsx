@@ -1,16 +1,21 @@
 'use client'
+import { PageOptionsMenu } from './page-options-menu'
+import { CreatePostDialog } from './create-post-dialog'
+import { QuotedPost } from './quoted-post'
 import { PostIcon } from './post-icon'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 
 export function NativeRepost({
   heard,
   objectUrl,
   count,
+  canQuote,
 }: {
   heard: HeardClient
   objectUrl: string
   count: number
+  canQuote: boolean
 }) {
   const parts = new URL(objectUrl).pathname.split('/')
   const target = decodeURIComponent(parts[2]!)
@@ -18,6 +23,52 @@ export function NativeRepost({
   const [active, setActive] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [compose, setCompose] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [quoteError, setQuoteError] = useState('')
+  const transaction = useRef<{ body: string; id: string } | null>(null)
+  const sending = useRef(false)
+  async function publish() {
+    const body = draft.trim()
+    if (!body || sending.current) return
+    sending.current = true
+    setBusy(true)
+    setQuoteError('')
+    if (transaction.current?.body !== body) transaction.current = { body, id: crypto.randomUUID() }
+    try {
+      const res = await fetch('/api/activitypub/quotes', {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer ' + heard.matrix.getAccessToken(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          body,
+          transaction: transaction.current.id,
+          original: { actor: target, event },
+        }),
+      })
+      if (!res.ok) {
+        setQuoteError(
+          res.status === 404
+            ? 'This post is no longer available to quote.'
+            : res.status === 403
+              ? 'Turn on your public profile to publish a quote.'
+              : 'Could not publish your quote. Try again.',
+        )
+        return
+      }
+      transaction.current = null
+      setCompose(false)
+      setDraft('')
+      setMessage('Quote posted.')
+    } catch {
+      setQuoteError('Could not confirm your quote. Try again.')
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
@@ -73,18 +124,72 @@ export function NativeRepost({
   }
   return (
     <>
-      <button
-        type="button"
+      <PageOptionsMenu
+        label={active ? 'Undo repost' : 'Repost'}
+        pressed={active === true}
         disabled={busy || (active === null && !message)}
-        aria-pressed={active === true}
-        aria-label={active ? 'Undo repost' : 'Repost'}
-        title={active ? 'Undo repost' : 'Repost to your public profile'}
-        onClick={toggle}
-        className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-sm"
-      >
-        <PostIcon name="repost" />
-        <span>{count}</span>
-      </button>
+        triggerContent={
+          <>
+            <PostIcon name="repost" />
+            <span>{count}</span>
+          </>
+        }
+        triggerClassName="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-sm"
+        options={[
+          { id: 'repost', label: active ? 'Undo repost' : 'Repost', onSelect: toggle },
+          {
+            id: 'quote',
+            label: 'Quote post',
+            disabled: !canQuote,
+            description: canQuote ? undefined : 'The author has limited quotes.',
+            onSelect: () => {
+              setQuoteError('')
+              setCompose(true)
+            },
+          },
+        ]}
+      />
+      {compose && (
+        <CreatePostDialog
+          title="Quote post"
+          context="Everyone · Fediverse"
+          hideTrigger
+          openRequested
+          closeDisabled={busy}
+          onRequestClose={() => setCompose(false)}
+          className="quote-dialog"
+        >
+          {() => (
+            <form
+              className="pointer-events-auto"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void publish()
+              }}
+            >
+              <textarea
+                aria-label="Your comment"
+                placeholder="Add your comment"
+                maxLength={25000}
+                rows={3}
+                className="w-full resize-y rounded-lg border border-current/20 p-3 text-base"
+                value={draft}
+                disabled={busy}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <QuotedPost original={{ actor: target, event }} writer={heard.userId} />
+              {quoteError && <p role="alert">{quoteError}</p>}
+              <button
+                type="submit"
+                disabled={busy || !draft.trim() || !canQuote}
+                className="min-h-11 rounded-full border px-4"
+              >
+                {busy ? 'Posting…' : 'Post quote'}
+              </button>
+            </form>
+          )}
+        </CreatePostDialog>
+      )}
       {message && <span role="status">{message}</span>}
     </>
   )

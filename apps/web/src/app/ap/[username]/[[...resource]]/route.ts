@@ -1,10 +1,11 @@
+import { federatedNote, readApproval } from '@/lib/server/activitypub/quotes'
 import { publicComment } from '@/lib/server/activitypub/comments'
 import { localMember } from '@/lib/server/activitypub/group-post'
 import { announce, boostReference } from '@/lib/server/activitypub/boosts'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { outboxPage } from '@/lib/server/activitypub/outbox'
 import { publicReply } from '@/lib/server/activitypub/persona-replies'
-import { apJson, context, note, personaReplyNote } from '@/lib/server/activitypub/protocol'
+import { apJson, context, personaReplyNote } from '@/lib/server/activitypub/protocol'
 import { actorDocument, actorPage, actorUrl, discoverActor } from '@/lib/server/activitypub/actors'
 import { receive } from '@/lib/server/activitypub/inbox'
 import { publicPhoto } from '@/lib/server/activitypub/source'
@@ -35,6 +36,10 @@ export async function GET(req: Request, route: Route) {
   const p = await registerActor(a)
   if (!p) return missing()
   const local = actorUrl(a.username)
+  if (part === 'quote-approval') {
+    const approval = await readApproval(req, a.username, p)
+    return approval ? apJson(approval) : missing()
+  }
   if (part === 'boosts' && id && /^[0-9a-f-]{36}$/.test(id)) {
     const { data } = await createAdminClient()
       .from('activitypub_boosts')
@@ -58,12 +63,12 @@ export async function GET(req: Request, route: Route) {
     return post
       ? apJson({
           '@context': context,
-          ...note(
+          ...(await federatedNote(
             post,
             local,
             actorPage(a),
             a.kind === 'Group' ? actorUrl(localMember(post.author)!) : local,
-          ),
+          )),
         })
       : missing()
   }

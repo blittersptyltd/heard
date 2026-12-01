@@ -13,8 +13,8 @@ export async function GET(req: Request, route: { params: Promise<{ eventId: stri
   if (!/^\$[\w-]{1,255}$/.test(eventId)) return new Response(null, { status: 404 })
   const params = new URL(req.url).searchParams
   const p = await actorForPost(params.get('room'), params.get('author'))
-  if (!p?.enabled || !(await publicPhoto(p.room_id, eventId, 0, scopeOf(p))))
-    return new Response(null, { status: 404 })
+  const post = p?.enabled && (await publicPhoto(p.room_id, eventId, 0, scopeOf(p)))
+  if (!post || !p) return new Response(null, { status: 404 })
   const { data, error } = await createAdminClient().rpc('activitypub_discussion', {
     p_event: eventId,
   })
@@ -28,6 +28,8 @@ export async function GET(req: Request, route: { params: Promise<{ eventId: stri
   return Response.json(
     {
       ...data,
+      quoteAuthor: post.author,
+      allowQuotes: post.allowQuotes === true,
       reposts: (data?.reposts ?? 0) + (count ?? 0),
       objectUrl: objectId(eventId, actorUrl(p.username ?? username)),
     },

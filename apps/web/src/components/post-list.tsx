@@ -5,6 +5,7 @@ import { MessagePresentation, MessageActions, FormattedMessage } from './message
 import { ComposerSubmitButton } from './composer-submit-button'
 import { PlayIcon } from './play-icon'
 import { PostMarkdown } from './post-markdown'
+import { QuotedPost } from './quoted-post'
 import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 import { createPortal } from 'react-dom'
@@ -608,6 +609,7 @@ function PostTile({
               >
                 <FormattedMessage text={previewText(post.body, 800)} />
               </div>
+              {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
               <div
                 className="tile-footer post-engagement-row pointer-events-none"
                 style={{ zIndex: 20 }}
@@ -771,6 +773,7 @@ function FeedPost({
             ) : null
           }
         </PostLinkPreview>
+        {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
         <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
@@ -1276,6 +1279,7 @@ export function PostItem({
                 >
                   {() => <PostReadingView heard={heard} post={post} />}
                 </PostLinkPreview>
+                {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
               </>
             )}
 

@@ -97,7 +97,7 @@ export function publication(
 ) {
   const id = objectId(eventId, actorId)
   return {
-    '@context': context,
+    '@context': '@context' in object ? object['@context'] : context,
     id: id + '#' + type.toLowerCase() + (type === 'Update' ? '-' + revision : ''),
     type,
     actor: actorId,

@@ -9,15 +9,25 @@ export interface PageOption {
   icon?: ReactNode
   /** A boolean makes this a checked menu option rather than an action. */
   checked?: boolean
+  disabled?: boolean
+  description?: string
   onSelect: () => void
 }
 
 export function PageOptionsMenu({
   options,
   label = 'Page options',
+  triggerContent,
+  triggerClassName,
+  disabled,
+  pressed,
 }: {
   options: PageOption[]
   label?: string
+  triggerContent?: ReactNode
+  triggerClassName?: string
+  disabled?: boolean
+  pressed?: boolean
 }) {
   const menuId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -121,7 +131,9 @@ export function PageOptionsMenu({
       <button
         ref={trigger}
         type="button"
-        className="profile-post-action page-options-trigger"
+        className={triggerClassName ?? 'profile-post-action page-options-trigger'}
+        disabled={disabled}
+        aria-pressed={pressed}
         aria-label={active ? label + ', filters active' : label}
         title={label}
         aria-haspopup="menu"
@@ -136,11 +148,13 @@ export function PageOptionsMenu({
           }
         }}
       >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.7" />
-          <circle cx="12" cy="12" r="1.7" />
-          <circle cx="19" cy="12" r="1.7" />
-        </svg>
+        {triggerContent ?? (
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.7" />
+            <circle cx="12" cy="12" r="1.7" />
+            <circle cx="19" cy="12" r="1.7" />
+          </svg>
+        )}
         {active && <span className="page-options-active" aria-hidden="true" />}
       </button>
       {position &&
@@ -167,8 +181,11 @@ export function PageOptionsMenu({
                   type="button"
                   tabIndex={-1}
                   role={typeof option.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem'}
+                  aria-disabled={option.disabled || undefined}
+                  className={option.disabled ? 'opacity-50' : undefined}
                   aria-checked={typeof option.checked === 'boolean' ? option.checked : undefined}
                   onClick={() => {
+                    if (option.disabled) return
                     close()
                     option.onSelect()
                   }}
@@ -178,7 +195,12 @@ export function PageOptionsMenu({
                       {option.icon}
                     </span>
                   )}
-                  <span>{option.label}</span>
+                  <span>
+                    {option.label}
+                    {option.description && (
+                      <small className="block text-xs">{option.description}</small>
+                    )}
+                  </span>
                   {option.checked && (
                     <span className="page-option-check" aria-hidden="true">
                       ✓

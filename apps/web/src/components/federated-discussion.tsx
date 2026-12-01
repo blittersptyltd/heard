@@ -20,6 +20,8 @@ export interface RemoteReply {
   created_at: string
 }
 export interface RemoteDiscussion {
+  allowQuotes?: boolean
+  quoteAuthor?: string
   objectUrl?: string
   likes: number
   reposts: number
@@ -363,7 +365,15 @@ export function RepostAction({
   const { objectUrl, reposts } = discussion
   if (!objectUrl) return null
   if (heard)
-    return <NativeRepost key={objectUrl} heard={heard} objectUrl={objectUrl} count={reposts} />
+    return (
+      <NativeRepost
+        key={objectUrl}
+        heard={heard}
+        objectUrl={objectUrl}
+        count={reposts}
+        canQuote={!!discussion.allowQuotes || discussion.quoteAuthor === heard.userId}
+      />
+    )
 
   // Only a server name is accepted. The browser opens Mastodon directly.
   const host = server

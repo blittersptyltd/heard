@@ -1,11 +1,13 @@
 import 'server-only'
-import { postOrigin } from '@heard/core/post-identity'
+import { postOrigin, postQuote, type PostQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import { serverEnv } from './env'
 import { matrixServerFetch } from './matrix-fetch'
 
 export interface PublicPost {
   originalId?: string
+  quote?: PostQuote
+  allowQuotes?: boolean
   eventId: string
   body: string
   ts: number
@@ -58,6 +60,7 @@ const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
   intro: null,
 }
 const CONTENT = z.object({
+  allowQuotes: z.boolean().optional().catch(false),
   videos: z.array(PUBLIC_VIDEO).max(1).optional(),
   body: z.string().max(25_000),
   images: z
@@ -132,6 +135,8 @@ export function resolvePublicPosts(
           eventId: original.event_id,
           ts: origin?.ts ?? original.origin_server_ts,
           body: parsed.data.body,
+          quote: postQuote(original.content.quote),
+          ...(parsed.data.allowQuotes !== undefined && { allowQuotes: parsed.data.allowQuotes }),
           ...(editedAt !== undefined ? { editedAt } : {}),
           ...(parsed.data.videos?.length
             ? {

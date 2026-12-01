@@ -1,3 +1,4 @@
+import { receiveQuoteRequest } from './quotes'
 import { receiveSubscription } from './subscriptions'
 import 'server-only'
 import { z } from 'zod'
@@ -44,6 +45,7 @@ export async function receive(req: Request, name = username) {
   if (!p) return new Response(null, { status: 404 })
   const bytes = await readActivity(req)
   const value = JSON.parse(bytes.toString())
+  if (value?.type === 'QuoteRequest') return receiveQuoteRequest(req, bytes, value, name, p)
   if (p.username && (await receiveSubscription(req, bytes, value, name, p)))
     return new Response(null, { status: 202 })
   const ambiguousUndo = value?.type === 'Undo' && typeof value.object === 'string'

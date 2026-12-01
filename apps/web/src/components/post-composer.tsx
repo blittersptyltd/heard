@@ -15,6 +15,7 @@ import {
   postTextSchema,
   UploadTooLargeError,
   createPost,
+  canSetQuotePolicy,
   editPost,
   encryptAttachmentForRoom,
   localpart,
@@ -104,6 +105,8 @@ export function PostComposer({
   const profile = targetRoom && isHerd(targetRoom) ? herdProfile(targetRoom) : null
   const allows = (type: 'photos' | 'video' | 'questions') =>
     !profile || profile.contentTypes.includes(type)
+  const [allowQuotes, setAllowQuotes] = useState(post?.allowQuotes === true)
+  const publicTarget = canSetQuotePolicy(targetRoom)
   const [question, setQuestion] = useState(post?.question ?? false)
 
   const drop = useFileDrop({ disabled: busy !== null, onFiles: (dropped) => dropFiles(dropped) })
@@ -198,7 +201,16 @@ export function PostComposer({
       if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)
       const activeMentions = mentions.filter((userId) => body.includes(`@${localpart(userId)}`))
       const eventId = post
-        ? await editPost(heard.matrix, post, body, images, preview, videos, activeMentions)
+        ? await editPost(
+            heard.matrix,
+            post,
+            body,
+            images,
+            preview,
+            videos,
+            activeMentions,
+            allowQuotes,
+          )
         : await createPost(
             heard.matrix,
             target.roomId,
@@ -207,7 +219,7 @@ export function PostComposer({
             preview,
             videos,
             activeMentions,
-            { question: question && allows('questions') },
+            { question: question && allows('questions'), allowQuotes: publicTarget && allowQuotes },
           )
       if (heardGroupState(room)?.audience === 'everyone') {
         try {
@@ -509,6 +521,17 @@ export function PostComposer({
             </svg>
           </span>
         ) : null}
+        {publicTarget && (
+          <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              disabled={busy !== null}
+              checked={allowQuotes}
+              onChange={(e) => setAllowQuotes(e.target.checked)}
+            />
+            Allow others to quote
+          </label>
+        )}
         {onCancel && (
           <button
             type="button"

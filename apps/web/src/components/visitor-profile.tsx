@@ -1,3 +1,4 @@
+import { QuotedPost } from './quoted-post'
 import { publicBoosts } from '@/lib/server/activitypub/boosts'
 import { federationEnabled } from '@/lib/server/activitypub/store'
 import { HeardMark } from './heard-mark'
@@ -264,6 +265,12 @@ export function VisitorProfile({
                 {cards && post.body ? (
                   <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
                 ) : null}
+                {post.quote && (
+                  <QuotedPost
+                    original={post.quote}
+                    writer={herd && 'author' in post ? String(post.author) : profile.userId}
+                  />
+                )}
                 <PublicFederatedDiscussion
                   eventId={post.eventId}
                   roomId={profile.roomId}

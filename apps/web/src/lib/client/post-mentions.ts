@@ -1,8 +1,11 @@
+import { postQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import type { HeardClient, HeardPost } from '@heard/core'
 
 const publicPost = z.object({
   eventId: z.string(),
+  quote: z.unknown().transform(postQuote).optional(),
+  allowQuotes: z.boolean().optional(),
   body: z.string(),
   ts: z.number(),
   editedAt: z.number().optional(),
@@ -74,6 +77,8 @@ export async function loadPublicPostMentions(
       authorName,
       authorAvatarUrl,
       body: post.body,
+      quote: post.quote,
+      allowQuotes: post.allowQuotes,
       ts: post.ts,
       wasEncrypted: false,
       mentions: post.mentions,

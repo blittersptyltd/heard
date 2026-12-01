@@ -168,6 +168,8 @@ async function editionContent(client: MatrixClient, room: Room, post: HeardPost)
   return {
     version: 1,
     body: post.body,
+    ...(post.quote && { quote: post.quote }),
+    ...(post.allowQuotes && { allowQuotes: true }),
     'au.heard.origin': { id: post.originalId ?? post.eventId, ts: post.ts },
     images: await Promise.all(post.images.map(media)),
     videos: await Promise.all((post.videos ?? []).map(media)),

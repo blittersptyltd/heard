@@ -1,9 +1,10 @@
+import { federatedNote } from './quotes'
 import 'server-only'
 import { createAdminClient } from '../supabase-admin'
 import { changedComment, commentId, publicComment } from './comments'
 import { groupAnnounce, localMember } from './group-post'
 import { discoverActor, actorPage, actorUrl, scopeOf } from './actors'
-import { actor, context, acceptance, digestId, note, objectId, publication } from './protocol'
+import { actor, context, acceptance, digestId, objectId, publication } from './protocol'
 import { changedPost, changes, publicPhoto, visibleRoom } from './source'
 import { pilot, registerActor, signingKey, type Follow, type Pilot } from './store'
 import { exchange } from './transport'
@@ -118,9 +119,16 @@ async function deliverPhoto(p: Pilot, f: Follow, id: string, key: string, isComm
   }
   if (!(await stillFollowing(f))) return
   const member = a?.kind === 'Group' ? localMember(post.author) : null
-  const object = note(post, local, a && actorPage(a), member ? actorUrl(member) : local)
+  const object = await federatedNote(
+    post,
+    local,
+    a && actorPage(a),
+    member ? actorUrl(member) : local,
+  )
   const revision = digestId(JSON.stringify(object))
   if (receipt?.revision === revision) return
+  // The original can withdraw a quote between edits to the quoting post.
+  if (post.quote && receipt?.revision) object.updated = new Date().toISOString()
   // Record the attempt before HTTP. If the receiver accepts and our process stops,
   // the next run repeats the same Create ID or retracts it if the photo was removed.
   if (!receipt)

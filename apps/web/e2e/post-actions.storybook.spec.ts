@@ -170,11 +170,13 @@ test('public Heard card saves privately, shares its permalink, reposts and undoe
     'false',
   )
   await card.getByRole('button', { name: 'Repost', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Repost', exact: true }).click()
   await expect(card.getByRole('button', { name: 'Undo repost' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
   await card.getByRole('button', { name: 'Undo repost' }).click()
+  await page.getByRole('menuitem', { name: 'Undo repost', exact: true }).click()
   await expect(card.getByRole('button', { name: 'Repost', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
@@ -297,5 +299,57 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.goto('/iframe.html?id=heard-herds-feed--own-herd-post&viewMode=story')
     await page.getByRole('button', { name: 'More post actions' }).first().click()
     await expect(page.getByRole('menuitem', { name: 'Change audience…' })).toHaveCount(0)
+  })
+}
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`write a quote above the original at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/activitypub/reposts?**', (route) =>
+      route.fulfill({ json: { active: false } }),
+    )
+    await page.route('**/api/activitypub/discussion/**', (route) =>
+      route.fulfill({
+        json: {
+          objectUrl: 'https://heard.example/ap/alex/posts/%24source',
+          allowQuotes: true,
+          likes: 0,
+          reposts: 0,
+          comments: 0,
+          replies: [],
+        },
+      }),
+    )
+    let submitted
+    await page.route('**/api/activitypub/quotes**', async (route) => {
+      if (route.request().method() === 'PUT') {
+        submitted = route.request().postDataJSON()
+        await route.fulfill({ status: 204 })
+      } else
+        await route.fulfill({
+          json: {
+            author: '@alex:local',
+            body: 'Original from Alex',
+            href: '/u/alex?post=%24source',
+          },
+        })
+    })
+    await page.goto('/iframe.html?id=heard-herds-feed--own-herd-post&viewMode=story')
+    await page.getByRole('button', { name: 'Repost', exact: true }).first().click()
+    await page.getByRole('menuitem', { name: 'Quote post' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Quote post' })
+    const comment = dialog.getByRole('textbox', { name: 'Your comment' })
+    const source = dialog.getByText('Original from Alex')
+    await expect(source).toBeVisible()
+    await expect(comment).toBeFocused()
+    expect((await comment.boundingBox())!.y).toBeLessThan((await source.boundingBox())!.y)
+    await comment.fill('My take')
+    await page.screenshot({ path: `/tmp/heard-quote-composer-${width}.png` })
+    await dialog.getByRole('button', { name: 'Post quote' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(submitted).toMatchObject({
+      body: 'My take',
+      original: { actor: 'alex', event: '$source' },
+    })
   })
 }
