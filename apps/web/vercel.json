@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "cd ../.. && node scripts/prepare-profile-plugin.mjs && pnpm turbo run build --filter=web",
+  "buildCommand": "cd ../.. && pnpm turbo run build --filter=web",
   "regions": ["syd1"],
   "crons": [
     {
