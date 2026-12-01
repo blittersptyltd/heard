@@ -1,4 +1,4 @@
-import { PostDisclosure } from './post-disclosure'
+import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { firstLink } from '@heard/core/links'
 import type { HeardPost } from '@heard/core'
 import { PostLinkPreview } from './link-preview'
@@ -58,6 +58,8 @@ export function RepostContent({
       </div>
       <PostDisclosure
         key={original.href}
+        photoCount={photos.length}
+        photoPreview={<BlurredPhoto src={photos[0]?.src} />}
         contentWarning={original.contentWarning}
         sensitive={
           original.sensitive && Boolean(photos.length || original.preview || firstLink(body))

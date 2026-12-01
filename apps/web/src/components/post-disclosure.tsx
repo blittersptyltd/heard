@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { MAX_CONTENT_WARNING, type PostWarnings } from '@heard/core/post-identity'
 
 export function PostWarningFields({
@@ -42,44 +42,125 @@ export function PostWarningFields({
   )
 }
 
-type DisclosureProps = PostWarnings & { children: ReactNode; caption?: ReactNode }
+type Reveal = 'covered' | 'caption' | 'media'
+const RevealContext = createContext<{
+  states: ReadonlyMap<string, Reveal>
+  set: (id: string, value: Reveal) => void
+} | null>(null)
 
-/** Hidden media is unmounted, including posters, galleries and third-party embeds. */
-export function PostDisclosure({ contentWarning, sensitive, caption, children }: DisclosureProps) {
-  if (!contentWarning && !sensitive) return <>{children}</>
+/** Lives with this feed so its cards and focus dialog share the reader's choices. */
+export function PostDisclosureScope({ children }: { children: ReactNode }) {
+  const [states, setStates] = useState(() => new Map<string, Reveal>())
+  function set(id: string, value: Reveal) {
+    setStates((previous) => {
+      const next = new Map(previous)
+      if (value === 'covered') next.delete(id)
+      else next.set(id, value)
+      return next
+    })
+  }
+  return <RevealContext.Provider value={{ states, set }}>{children}</RevealContext.Provider>
+}
+
+type DisclosureProps = PostWarnings & {
+  children: ReactNode
+  caption?: ReactNode
+  postId?: string
+  photoCount?: number
+  photoPreview?: ReactNode
+}
+
+export function PostDisclosure(props: DisclosureProps) {
+  if (!props.contentWarning && !props.sensitive) return <>{props.children}</>
+  const id = JSON.stringify([props.postId, props.contentWarning, !!props.sensitive])
+  return <Disclosure key={id} {...props} id={id} />
+}
+
+function Disclosure({
+  id,
+  postId,
+  contentWarning,
+  sensitive,
+  caption,
+  photoCount = 0,
+  photoPreview,
+  children,
+}: DisclosureProps & { id: string }) {
+  const scope = useContext(RevealContext)
+  const [local, setLocal] = useState<Reveal>('covered')
+  const shared = postId ? scope : null
+  const state = shared ? (shared.states.get(id) ?? 'covered') : local
+  function set(value: Reveal) {
+    if (shared) shared.set(id, value)
+    else setLocal(value)
+  }
+  const expanded = !contentWarning || state !== 'covered'
+  const revealed = state === 'media'
+  const subject = photoCount === 1 ? 'photo' : photoCount > 1 ? 'photos' : 'media'
   return (
-    <Disclosure
-      key={JSON.stringify([contentWarning, sensitive])}
-      contentWarning={contentWarning}
-      sensitive={sensitive}
-      caption={caption}
-    >
-      {children}
-    </Disclosure>
+    <>
+      {contentWarning && (
+        <div className="relative z-20 mx-3 my-2 flex flex-wrap items-center justify-between gap-x-3 rounded-lg border border-amber-600/30 border-s-4 border-s-amber-600 bg-amber-50 px-3 py-1 text-sm text-amber-950 dark:border-amber-400/35 dark:border-s-amber-400 dark:bg-amber-950 dark:text-amber-50">
+          <div className="min-w-0 py-1 [overflow-wrap:anywhere]">
+            <span className="block text-xs font-semibold">Content warning</span>
+            {contentWarning}
+          </div>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            className="pointer-events-auto min-h-11 underline underline-offset-2"
+            onClick={(event) => {
+              event.stopPropagation()
+              set(expanded ? 'covered' : 'caption')
+            }}
+          >
+            {expanded ? 'Hide post' : 'Show post'}
+          </button>
+        </div>
+      )}
+      {expanded && (
+        <>
+          {sensitive && (
+            <>
+              {!revealed && caption}
+              <div className={`relative z-20 mx-3 my-2 ${revealed ? '' : 'sensitive-cover'}`}>
+                {!revealed && photoPreview && (
+                  <div aria-hidden="true" inert className="sensitive-cover-preview">
+                    {photoPreview}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={revealed}
+                  aria-label={(revealed ? 'Hide ' : 'Show ') + subject}
+                  className={
+                    revealed
+                      ? 'pointer-events-auto min-h-11 text-sm underline underline-offset-2'
+                      : 'relative grid h-full w-full place-items-center pointer-events-auto'
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    set(revealed ? 'caption' : 'media')
+                  }}
+                >
+                  <span className={revealed ? undefined : 'sensitive-cover-label'}>
+                    {!revealed && <strong className="block">Sensitive media</strong>}
+                    {revealed ? 'Hide' : 'Show'} {subject}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+          {(!sensitive || revealed) && children}
+        </>
+      )}
+    </>
   )
 }
 
-function Disclosure({ contentWarning, caption, children }: DisclosureProps) {
-  const [open, setOpen] = useState(false)
-  const subject = contentWarning ? 'post' : 'media'
-  return (
-    <>
-      {!open && !contentWarning && caption}
-      <div className="relative z-20 mx-3 my-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-current/20 px-3 py-1 text-sm">
-        <span className="min-w-0 break-words">{contentWarning || 'Sensitive media'}</span>
-        <button
-          type="button"
-          aria-expanded={open}
-          className="pointer-events-auto min-h-11 underline underline-offset-2"
-          onClick={(event) => {
-            event.stopPropagation()
-            setOpen(!open)
-          }}
-        >
-          {open ? 'Hide' : 'Show'} {subject}
-        </button>
-      </div>
-      {open && children}
-    </>
-  )
+/** Third-party hosts are contacted only once the reader reveals the original. */
+export function BlurredPhoto({ src }: { src?: string }) {
+  if (!src?.startsWith('/') || src.startsWith('//') || src.includes('\\')) return null
+  // eslint-disable-next-line @next/next/no-img-element -- local, decorative preview
+  return <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />
 }
