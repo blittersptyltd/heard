@@ -130,7 +130,7 @@ async function createProfileRoom(client: MatrixClient, displayName?: string): Pr
       },
     ],
     power_level_content_override: {
-      users: { [userId]: 100 },
+      // Let the homeserver assign creator power according to the room version.
       users_default: 0,
       events_default: 0,
       state_default: 50,

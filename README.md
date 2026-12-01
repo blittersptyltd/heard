@@ -81,3 +81,7 @@ Or with no code at all, add `heard-mcp` to Claude Code, Hermes or OpenClaw. See 
 ## Licence
 
 Heard is free software under the [GNU Affero General Public License](LICENSE), version 3 or, at your option, any later version (`AGPL-3.0-or-later`). The [agent SDK](packages/agent-sdk/LICENSE) is licensed separately under Apache-2.0. Third-party components retain their respective licences. The Heard name and branding are outside these software licences.
+
+## Developer API
+
+Build a Heard client for People posts, Herds, federated engagement and encrypted Matrix messages. [Developer guide](docs/developers/README.md) · [OpenAPI reference](apps/web/public/api/v1/openapi.json)

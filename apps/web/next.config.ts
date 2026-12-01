@@ -13,7 +13,15 @@ const nextConfig: NextConfig = {
   // no-store pages), so going back on iOS always loads the current build, never a frozen old one.
   // Hashed assets under /_next/static stay immutable; APIs and files set their own headers.
   async headers() {
+    const developerCors = [
+      { key: 'Access-Control-Allow-Origin', value: '*' },
+      { key: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type' },
+      { key: 'Access-Control-Allow-Methods', value: 'GET, PUT, POST, DELETE, OPTIONS' },
+      { key: 'Access-Control-Expose-Headers', value: 'Retry-After' },
+    ]
     return [
+      { source: '/api/v1/:path*', headers: developerCors },
+      { source: '/.well-known/heard', headers: developerCors },
       {
         source: '/:path((?!_next/|api/|.*\\.[A-Za-z0-9]+$).*)',
         headers: [{ key: 'Cache-Control', value: PAGE_CACHE_CONTROL }],

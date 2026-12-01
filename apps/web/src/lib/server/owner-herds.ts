@@ -15,6 +15,7 @@ export async function checkOwnerHerd(
   owner: string,
   roomId: string,
   draft?: HerdPostDraft,
+  source: 'delegate' | 'public-client' = 'delegate',
 ) {
   const result: { roomId: string; name: string; reason: HerdReason | null } = {
     roomId,
@@ -42,6 +43,11 @@ export async function checkOwnerHerd(
   result.name = typeof state('m.room.name')?.name === 'string' ? state('m.room.name').name : roomId
   if (events.some((e) => e?.type === 'm.room.encryption'))
     return { ...result, reason: 'encrypted_herd' as const }
+  if (
+    source === 'public-client' &&
+    state('m.room.history_visibility')?.history_visibility !== 'world_readable'
+  )
+    return result
   const power = state('m.room.power_levels')
   if (
     !power ||
@@ -53,7 +59,12 @@ export async function checkOwnerHerd(
   const profile =
     rawProfile === undefined ? DEFAULT_HERD_PROFILE : herdProfileSchema.safeParse(rawProfile).data
   // Delegation must not bypass a herd's no-AI-posting rule by using a human sender.
-  if (!profile || !profile.aiPosts || (draft && herdContentProblem(profile, draft)))
+  const agentAuthored = source === 'delegate' || /^@(ai|agent)\./.test(owner)
+  if (
+    !profile ||
+    (agentAuthored && !profile.aiPosts) ||
+    (draft && herdContentProblem(profile, draft))
+  )
     return { ...result, reason: 'herd_rules' as const }
   if (!deps.rulesAccepted || !(await deps.rulesAccepted(roomId, owner)))
     return { ...result, reason: 'rules_not_accepted' as const }

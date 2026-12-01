@@ -1,0 +1,1435 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Heard Developer API",
+    "version": "1.0.0",
+    "description": "For public readers and trusted Matrix device clients. Discover the base URL on each instance at /.well-known/heard. Use the Matrix Client-Server API for end-to-end encrypted conversations."
+  },
+  "externalDocs": {
+    "url": "https://github.com/blittersptyltd/heard/blob/main/docs/developers/README.md"
+  },
+  "servers": [
+    {
+      "url": "https://{domain}/api/v1",
+      "variables": {
+        "domain": {
+          "default": "heardme.app",
+          "description": "Your Heard instance"
+        }
+      }
+    }
+  ],
+  "x-readme": {
+    "proxy-enabled": false,
+    "metrics-enabled": false,
+    "explorer-enabled": false
+  },
+  "security": [
+    {
+      "matrixDevice": []
+    }
+  ],
+  "paths": {
+    "/instance": {
+      "get": {
+        "operationId": "getInstance",
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Discover this Heard instance",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Instance"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "getDevice",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Identify the signed-in device",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or invalid"
+          }
+        }
+      }
+    },
+    "/profiles": {
+      "get": {
+        "operationId": "getPublicProfile",
+        "tags": [
+          "People"
+        ],
+        "summary": "Read a public profile and its visible posts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profile": {
+                      "$ref": "#/components/schemas/Profile"
+                    }
+                  },
+                  "required": [
+                    "profile"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "required": true,
+            "description": "Local Heard handle without @ or domain.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/posts/{transactionId}": {
+      "put": {
+        "operationId": "publishPost",
+        "tags": [
+          "Posts"
+        ],
+        "summary": "Publish a public People or Herd post",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "403": {
+            "description": "Action is unavailable to this account"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "415": {
+            "description": "JSON body required"
+          },
+          "429": {
+            "description": "Rate limited; retry after the server delay"
+          },
+          "502": {
+            "description": "Homeserver request failed"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "description": "For a human account using its own Matrix device. Existing publisher grants govern agents. Retry the same request on the same device, target and UUID after a timeout. A different post needs a new UUID.",
+        "parameters": [
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "description": "Client-generated transaction ID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPost"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/herds": {
+      "get": {
+        "operationId": "getHerds",
+        "tags": [
+          "Herds"
+        ],
+        "summary": "Search the Herd directory or look up a room",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Herd"
+                          }
+                        }
+                      },
+                      "required": [
+                        "entries"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "entry": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/Herd"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "entry"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "403": {
+            "description": "Action is unavailable to this account"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search text",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Zero-based offset",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "roomId",
+            "in": "query",
+            "required": false,
+            "description": "Return one visible listing",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/herds/feed": {
+      "get": {
+        "operationId": "getHerdFeed",
+        "tags": [
+          "Herds"
+        ],
+        "summary": "Read visible public Herd posts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Post"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "roomId": {
+                                "type": "string"
+                              },
+                              "herdName": {
+                                "type": "string"
+                              },
+                              "author": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "public": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "posts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "query",
+            "required": false,
+            "description": "Limit to one listed Herd",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/bookmarks": {
+      "get": {
+        "operationId": "getBookmarks",
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "List your saved posts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/Bookmark"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "saved_at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "description": "Returns up to 200 records ordered by event_id. Pass the final event_id as after for the next page.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive event ID cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "operationId": "savePost",
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Save a post",
+        "responses": {
+          "204": {
+            "description": "Success, empty response"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bookmark"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeBookmark",
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Remove a saved post",
+        "responses": {
+          "204": {
+            "description": "Success, empty response"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "event",
+            "in": "query",
+            "required": true,
+            "description": "Matrix event ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/reposts": {
+      "get": {
+        "operationId": "getReposts",
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Read reposts or check your own repost",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "string"
+                          },
+                          "href": {
+                            "type": "string"
+                          },
+                          "author": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "room": {
+                            "type": "string"
+                          },
+                          "photos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "src": {
+                                  "type": "string"
+                                },
+                                "alt": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "contentWarning": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "sensitive": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "active": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "active"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          }
+        },
+        "description": "Supply repeated by parameters for public repost cards, or event with a signed-in device for your own state.",
+        "security": [
+          {},
+          {
+            "matrixDevice": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "Publisher handles (up to 100)",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "description": "Original event ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "operationId": "setRepost",
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Repost or undo a repost",
+        "responses": {
+          "204": {
+            "description": "Success, empty response"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "403": {
+            "description": "Action is unavailable to this account"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "description": "target is the local actor handle of the original. Set active to false to undo.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Repost"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quotes": {
+      "get": {
+        "operationId": "previewQuote",
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Preview a permitted quote",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "author": {
+                      "type": "string"
+                    },
+                    "href": {
+                      "type": "string"
+                    },
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "alt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "videos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "poster": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "contentWarning": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "sensitive": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "required": true,
+            "description": "Original actor handle",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "required": true,
+            "description": "Original event ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "writer",
+            "in": "query",
+            "required": true,
+            "description": "Prospective writer’s full local Matrix ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "operationId": "publishQuote",
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Publish a quote on your public profile",
+        "responses": {
+          "204": {
+            "description": "Success, empty response"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "403": {
+            "description": "Action is unavailable to this account"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "description": "Heard rechecks the original’s visibility and quote policy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Quote"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/discussions/{eventId}": {
+      "get": {
+        "operationId": "getDiscussion",
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Read federated engagement on a public post",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "objectUrl": {
+                      "type": "string"
+                    },
+                    "quoteAuthor": {
+                      "type": "string"
+                    },
+                    "allowQuotes": {
+                      "type": "boolean"
+                    },
+                    "reposts": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "description": "Matrix event ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "room",
+            "in": "query",
+            "required": true,
+            "description": "Room containing the original",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": true,
+            "description": "Original author’s Matrix ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/subscriptions": {
+      "get": {
+        "operationId": "getSubscriptions",
+        "tags": [
+          "Federation"
+        ],
+        "summary": "Read your remote follows and recent remote posts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "following": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "handle": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscription": {
+                            "type": "string"
+                          },
+                          "activity_id": {
+                            "type": "string"
+                          },
+                          "author": {
+                            "type": "string"
+                          },
+                          "href": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "published": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "following",
+                    "posts"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or invalid"
+          }
+        }
+      },
+      "post": {
+        "operationId": "followRemote",
+        "tags": [
+          "Federation"
+        ],
+        "summary": "Request to follow a remote account",
+        "responses": {
+          "202": {
+            "description": "Request accepted"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          },
+          "403": {
+            "description": "Action is unavailable to this account"
+          },
+          "503": {
+            "description": "Service temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "handle"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unfollowRemote",
+        "tags": [
+          "Federation"
+        ],
+        "summary": "Stop following a remote account",
+        "responses": {
+          "204": {
+            "description": "Success, empty response"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Session required or invalid"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "description": "Subscription ID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "matrixDevice": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An access token for a Matrix device signed in to this instance. Keep it within the trusted client. Third-party delegated OAuth is not advertised by this version."
+      }
+    },
+    "schemas": {
+      "Instance": {
+        "type": "object",
+        "properties": {
+          "apiVersion": {
+            "const": 1
+          },
+          "apiBase": {
+            "type": "string"
+          },
+          "openapi": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "matrix": {
+            "type": "object",
+            "properties": {
+              "m.homeserver": {
+                "type": "object",
+                "properties": {
+                  "base_url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "base_url"
+                ]
+              }
+            },
+            "required": [
+              "m.homeserver"
+            ]
+          },
+          "activityPubEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apiVersion",
+          "apiBase",
+          "openapi",
+          "serverName",
+          "matrix",
+          "activityPubEnabled"
+        ]
+      },
+      "Device": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "userId",
+          "deviceId"
+        ]
+      },
+      "Image": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^mxc://"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "mimetype": {
+                "enum": [
+                  "image/jpeg",
+                  "image/webp",
+                  "image/gif",
+                  "image/avif",
+                  "image/png"
+                ]
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 25165824
+              },
+              "w": {
+                "type": "integer"
+              },
+              "h": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mimetype",
+              "size"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "info"
+        ]
+      },
+      "PublishPost": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "const": "everyone"
+          },
+          "herdId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 25000
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            },
+            "maxItems": 6
+          },
+          "allowQuotes": {
+            "type": "boolean"
+          },
+          "contentWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audience"
+        ],
+        "additionalProperties": false,
+        "description": "Supply nonblank text or at least one image. Omit herdId to publish on your own existing Everyone profile."
+      },
+      "Receipt": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eventId",
+          "roomId",
+          "author"
+        ]
+      },
+      "Post": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "originalId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "integer"
+          },
+          "editedAt": {
+            "type": "integer"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "mimetype": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "w": {
+                  "type": "integer"
+                },
+                "h": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "videos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "thumbnailUrl": {
+                  "type": "string"
+                },
+                "mimetype": {
+                  "type": "string"
+                },
+                "duration": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linkPreview": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "imageMxc": {
+                "type": "string"
+              }
+            }
+          },
+          "quote": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "allowQuotes": {
+            "type": "boolean"
+          },
+          "contentWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Post"
+            }
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "bio": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "intro": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "Herd": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "joinMode": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "imageMxc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "listed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "event"
+        ]
+      },
+      "Bookmark": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string"
+          },
+          "room_id": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "herd": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_id",
+          "room_id",
+          "author",
+          "herd"
+        ]
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 25000
+          },
+          "transaction": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "original": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "contentWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "body",
+          "transaction",
+          "original"
+        ]
+      },
+      "Repost": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event",
+          "target",
+          "active"
+        ]
+      }
+    }
+  }
+}
