@@ -9,3 +9,5 @@ The connector independently supports a local ES module selected by the operator 
 ## Existing Liven deployments
 
 Build the web app from the assembled source produced by the private Liven plugin repository. Keep the current domain, database, encryption key and OAuth registration to preserve links. Previously deployed connectors can keep using the original binding endpoints. Follow the plugin’s removal procedure to revoke grants before retiring it. Ordinary self-hosted installs can build directly from this Heard repository.
+
+On Vercel, a production build can assemble the web extension from a private GitHub repository. Set `HEARD_PROFILE_PLUGIN_REPOSITORY` to the owner and repository name, `HEARD_PROFILE_PLUGIN_REVISION` to a full commit SHA and `HEARD_PROFILE_PLUGIN_DEPLOY_KEY` to a read-only, repository-specific SSH private key. Scope the variables to the production project. The build verifies GitHub’s SSH host key and the commit before installing the web files. Remove these three variables when retiring the plugin.
