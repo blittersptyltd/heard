@@ -7,6 +7,8 @@ export interface SharedPost {
   publisher: string
   created: string
   author: string
+  displayName?: string
+  avatarUrl?: string | null
   body: string
   href: string
   room: string
@@ -21,7 +23,12 @@ export function boostPost(row: SharedPost): HeardPost {
     images: [],
     mentions: [],
     wasEncrypted: false,
-    repost: { author: row.author, href: row.href },
+    repost: {
+      author: row.author,
+      href: row.href,
+      displayName: row.displayName,
+      avatarUrl: row.avatarUrl,
+    },
   }
 }
 export function usePublicReposts(names: string[]) {

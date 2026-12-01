@@ -207,6 +207,20 @@ export async function matrixGet(path: string, range?: string): Promise<Response>
   }
 }
 
+/** Public attribution shared by quoting and reposting an original. */
+export async function publicAuthorIdentity(userId: string) {
+  const identity = await matrixGet('/_matrix/client/v3/profile/' + encodeURIComponent(userId))
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null)
+  return {
+    displayName: typeof identity?.displayname === 'string' ? identity.displayname.trim() : '',
+    avatarUrl:
+      typeof identity?.avatar_url === 'string' && identity.avatar_url.startsWith('mxc://')
+        ? '/api/public-media?mxc=' + encodeURIComponent(identity.avatar_url)
+        : null,
+  }
+}
+
 /** A user's Matrix profile avatar (mxc URL), or null when unset or unreadable. */
 export async function loadProfileAvatar(userId: string): Promise<string | null> {
   const response = await matrixGet(

@@ -370,6 +370,30 @@ export const OwnProfilePost: Story = { render: () => <EditablePost /> }
 export const OwnConnectionsPost: Story = { render: () => <EditablePost connectionsOnly /> }
 export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
 
+export const RepostedPost: Story = {
+  render: () => (
+    <main className="home-shell">
+      <div className="home-feed">
+        <PostList
+          heard={heard}
+          roomIds={[]}
+          presentation="home"
+          posts={[
+            {
+              ...posts[3]!,
+              repost: {
+                author: '@alex:heardme.app',
+                displayName: 'Alex Chen',
+                href: '/u/alex?post=%24original',
+              },
+            },
+          ]}
+        />
+      </div>
+    </main>
+  ),
+}
+
 export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }
 
 export const SavedPeople: Story = { render: () => <EditablePost saved /> }

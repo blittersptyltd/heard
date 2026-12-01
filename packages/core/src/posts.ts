@@ -70,7 +70,7 @@ export interface HeardPost {
   authorAvatarUrl?: string | null
   /** A public boost points readers and all engagement to the original post. */
   remote?: { author: string; href: string; photos: { src: string; alt: string }[] }
-  repost?: { author: string; href: string }
+  repost?: { author: string; href: string; displayName?: string; avatarUrl?: string | null }
   /** Original chat event displayed as a card, not editable as a post. */
   legacyMessage?: boolean
   /** The author asked this as a question (a herd content type). */

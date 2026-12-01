@@ -1,3 +1,4 @@
+import { RepostContent } from './shared-post-author'
 import { QuotedPost } from './quoted-post'
 import { publicBoosts } from '@/lib/server/activitypub/boosts'
 import { federationEnabled } from '@/lib/server/activitypub/store'
@@ -76,7 +77,8 @@ export async function loadVisitorProfile(username: string, requested?: string | 
   const avatarUrl =
     username === pilotUsername ? await loadProfileAvatar(profile.userId).catch(() => null) : null
   const boosts = federationEnabled()
-    ? (await publicBoosts([username])).map(({ row, source }) => ({
+    ? (await publicBoosts([username])).map(({ row, source, identity }) => ({
+        ...identity,
         id: row.id,
         author: source.author,
         href: source.targetUrl,
@@ -93,7 +95,16 @@ export function VisitorProfile({
   herd = false,
 }: {
   profile:
-    | (PublicProfile & { boosts?: { id: string; author: string; href: string; body: string }[] })
+    | (PublicProfile & {
+        boosts?: {
+          id: string
+          author: string
+          href: string
+          body: string
+          displayName?: string
+          avatarUrl?: string | null
+        }[]
+      })
     | null
   username: string
   herd?: boolean
@@ -188,12 +199,11 @@ export function VisitorProfile({
             key={boost.id}
             className="visitor-post rounded-2xl border border-gray-500/20 p-5"
           >
-            <p className="text-xs">{profile.displayName} reposted</p>
-            <a className="block py-2" href={boost.href}>
-              <strong>{boost.author}</strong>
-              <p className="line-clamp-4">{boost.body}</p>
-              <span className="underline">Open original post</span>
-            </a>
+            <RepostContent
+              original={boost}
+              body={boost.body}
+              credit={profile.displayName + ' reposted'}
+            />
           </article>
         ))}
         {posts.length === 0 && !profile.boosts?.length ? (

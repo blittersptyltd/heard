@@ -355,6 +355,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     const profile = dialog.getByRole('link', { name: 'Alex Chen @alex' })
     await expect(profile).toHaveAttribute('href', '/u/alex')
     await expect(profile.locator('img')).toHaveJSProperty('naturalWidth', 1)
+    await expect(profile.locator('img')).toHaveCSS('width', '24px')
     await expect(dialog.getByRole('link', { name: 'Open original post by @alex' })).toHaveAttribute(
       'href',
       '/u/alex?post=%24source',
@@ -371,3 +372,17 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     })
   })
 }
+
+test('a repost credits the sharer and shows the original author at comment size', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-herds-feed--reposted-post&viewMode=story')
+  await expect(page.getByText('You reposted')).toBeVisible()
+  const profile = page.getByRole('link', { name: 'Alex Chen @alex' })
+  await expect(profile).toHaveAttribute('href', '/u/alex')
+  await expect(profile.getByText('A', { exact: true })).toHaveCSS('width', '24px')
+  await expect(page.getByRole('link', { name: /Open original post/ })).toHaveAttribute(
+    'href',
+    '/u/alex?post=%24original',
+  )
+})

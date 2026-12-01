@@ -17,7 +17,8 @@ export async function GET(req: NextRequest) {
     if (!z.array(name).max(100).safeParse(by).success) return new Response(null, { status: 400 })
     const boosts = await publicBoosts(by)
     return Response.json(
-      boosts.map(({ row, source }) => ({
+      boosts.map(({ row, source, identity }) => ({
+        ...identity,
         id: row.id,
         publisher: row.publisher,
         created: row.created_at,

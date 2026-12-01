@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { PostQuote } from '@heard/core/post-identity'
 
 import { handleOf } from '@/lib/client/profile'
-import { Avatar } from './person'
+import { SharedPostAuthor } from './shared-post-author'
 
 type Preview = {
   author: string
@@ -52,26 +52,9 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
     >
       {post ? (
         <>
-          <a
-            href={'/u/' + encodeURIComponent(handle.slice(1))}
-            className="pointer-events-auto flex w-fit max-w-full items-center gap-2 px-3 pt-3 hover:underline focus-visible:outline-offset-[-2px]"
-          >
-            <Avatar
-              heard={null}
-              mxc={null}
-              src={post.avatarUrl ?? undefined}
-              userId={post.author}
-              aiIndicator
-              size={32}
-              name={post.displayName || handle}
-            />
-            <span className="min-w-0 leading-tight">
-              <strong className="block truncate font-semibold">{post.displayName || handle}</strong>
-              {post.displayName && post.displayName !== handle && (
-                <span className="block truncate text-xs opacity-70">{handle}</span>
-              )}
-            </span>
-          </a>
+          <div className="px-3 pt-3">
+            <SharedPostAuthor {...post} />
+          </div>
           <a
             href={post.href}
             aria-label={'Open original post by ' + handle}

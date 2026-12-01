@@ -1,3 +1,4 @@
+import { publicAuthorIdentity } from '../public-profile'
 import { createAdminClient } from '../supabase-admin'
 import { actorPage, actorUrl, scopeOf } from './actors'
 import { context, objectId } from './protocol'
@@ -65,7 +66,17 @@ export async function publicBoosts(publishers: string[]) {
     const source = await boostReference(row)
     if (source) result.push({ row, source })
   }
-  return result
+  const identities = new Map(
+    [...new Set(result.map(({ source }) => source.author))].map(
+      (id) => [id, publicAuthorIdentity(id)] as const,
+    ),
+  )
+  return Promise.all(
+    result.map(async (item) => ({
+      ...item,
+      identity: await identities.get(item.source.author)!,
+    })),
+  )
 }
 export async function deliverBoosts() {
   const db = createAdminClient()

@@ -5,6 +5,7 @@ import { MessagePresentation, MessageActions, FormattedMessage } from './message
 import { ComposerSubmitButton } from './composer-submit-button'
 import { PlayIcon } from './play-icon'
 import { PostMarkdown } from './post-markdown'
+import { RepostContent } from './shared-post-author'
 import { QuotedPost } from './quoted-post'
 import { PostFocusView, PostReadingView } from './post-reading-view'
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
@@ -392,12 +393,15 @@ export function PostList({
             ) : post.repost ? (
               <li key={post.eventId} className="min-w-0">
                 <article className="rounded-2xl border border-gray-500/20 p-5">
-                  <p className="mb-2 text-xs">{localpart(post.author)} reposted</p>
-                  <a className="block min-h-11" href={post.repost.href}>
-                    <strong>{localpart(post.repost.author)}</strong>
-                    <p className="mt-2 line-clamp-4 whitespace-pre-wrap">{post.body}</p>
-                    <span className="mt-3 block text-sm underline">Open original post</span>
-                  </a>
+                  <RepostContent
+                    original={post.repost}
+                    body={post.body}
+                    credit={
+                      post.author === heard.userId
+                        ? 'You reposted'
+                        : localpart(post.author) + ' reposted'
+                    }
+                  />
                 </article>
               </li>
             ) : (

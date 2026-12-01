@@ -1,7 +1,7 @@
 import { postQuote } from '@heard/core/post-identity'
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
-import { matrixGet } from '@/lib/server/public-profile'
+import { publicAuthorIdentity } from '@/lib/server/public-profile'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { matrixServerFetch } from '@/lib/server/matrix-fetch'
 import { actorUrl, discoverActor } from '@/lib/server/activitypub/actors'
@@ -18,20 +18,12 @@ export async function GET(req: NextRequest) {
   if (!ref || !writer) return missing()
   const source = await quoteSource(ref, actorUrl(writer))
   if (!source) return missing()
-  const identity = await matrixGet(
-    '/_matrix/client/v3/profile/' + encodeURIComponent(source.post.author),
-  )
-    .then((res) => (res.ok ? res.json() : null))
-    .catch(() => null)
+  const identity = await publicAuthorIdentity(source.post.author)
   const image = source.post.images[0]
   return Response.json(
     {
       author: source.post.author,
-      displayName: typeof identity?.displayname === 'string' ? identity.displayname.trim() : '',
-      avatarUrl:
-        typeof identity?.avatar_url === 'string' && identity.avatar_url.startsWith('mxc://')
-          ? '/api/public-media?mxc=' + encodeURIComponent(identity.avatar_url)
-          : null,
+      ...identity,
       body: source.post.body,
       href: source.href,
       ...(image && {
