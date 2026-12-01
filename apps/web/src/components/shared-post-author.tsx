@@ -1,4 +1,5 @@
 import type { HeardPost } from '@heard/core'
+import { PostLinkPreview } from './link-preview'
 import { ImageCarousel } from './image-carousel'
 import { Avatar } from './person'
 import { handleOf, localpart } from '@/lib/client/profile'
@@ -90,6 +91,9 @@ export function RepostContent({
           </ImageCarousel>
         </div>
       ) : null}
+      <div className="relative">
+        <PostLinkPreview heard={null} body={body} preview={original.preview} />
+      </div>
     </>
   )
 }

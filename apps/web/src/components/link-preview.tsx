@@ -198,9 +198,9 @@ export function PostLinkPreview({
   preview,
   children,
 }: {
-  heard: HeardClient
+  heard: HeardClient | null
   body: string
-  preview?: LinkPreview
+  preview?: PreviewData
   children?: (text: string) => ReactNode
 }) {
   const url = firstPostLink(body)

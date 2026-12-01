@@ -1,5 +1,5 @@
 import 'server-only'
-import { matrixGet, resolvePublicPosts, type PublicEvent } from '../public-profile'
+import { matrixGet, resolvePublicPosts, type PublicEvent, type PublicPost } from '../public-profile'
 import { pilot } from './store'
 import { localMember } from './group-post'
 import { everyoneState, discoverActor, publicGroup, profileVisible, type ActorRoom } from './actors'
@@ -13,6 +13,23 @@ type StateEvent = {
   sender: string
   content: Record<string, unknown>
 }
+export function localPublicMediaUrl(mxc?: string) {
+  const prefix = 'mxc://' + domain + '/'
+  return mxc?.startsWith(prefix) && /^[A-Za-z0-9_-]+$/.test(mxc.slice(prefix.length))
+    ? '/api/public-media?mxc=' + encodeURIComponent(mxc)
+    : undefined
+}
+
+export function publicLinkPreview(preview: PublicPost['linkPreview']) {
+  if (!preview) return undefined
+  return {
+    url: preview.url,
+    title: preview.title,
+    description: preview.description,
+    image: localPublicMediaUrl(preview.imageMxc),
+  }
+}
+
 export function isEveryoneRoom(state: StateEvent[], expectedOwner = owner) {
   return everyoneState(state, expectedOwner)
 }

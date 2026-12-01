@@ -75,6 +75,7 @@ export interface HeardPost {
     href: string
     displayName?: string
     avatarUrl?: string | null
+    preview?: { url: string; title: string; description: string; image?: string }
     photos?: { src: string; alt: string; width?: number; height?: number }[]
   }
   /** Original chat event displayed as a card, not editable as a post. */

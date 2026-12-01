@@ -2,7 +2,7 @@ import { publicAuthorIdentity } from '../public-profile'
 import { createAdminClient } from '../supabase-admin'
 import { actorPage, actorUrl, scopeOf } from './actors'
 import { context, objectId } from './protocol'
-import { publicPhoto, visibleRoom } from './source'
+import { publicLinkPreview, publicPhoto, visibleRoom } from './source'
 import { federationEnabled, pilot, signingKey } from './store'
 import { exchange } from './transport'
 
@@ -81,6 +81,7 @@ export async function publicBoosts(publishers: string[]) {
       author: source.author,
       body: source.post.body,
       room: source.roomId,
+      preview: publicLinkPreview(source.post.linkPreview),
       photos: source.post.images.map((image) => ({
         src: '/api/public-media?mxc=' + encodeURIComponent(image.url),
         alt: image.description ?? '',

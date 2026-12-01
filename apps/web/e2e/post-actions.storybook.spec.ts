@@ -422,6 +422,11 @@ test('a repost credits the sharer and shows the original author at comment size'
 }) => {
   await page.goto('/iframe.html?id=heard-herds-feed--reposted-post&viewMode=story')
   await expect(page.getByText('You reposted')).toBeVisible()
+  const preview = page.getByTestId('link-preview')
+  await expect(preview).toHaveAttribute('href', 'https://example.org/news')
+  await expect(preview).toContainText('Community news')
+  await expect(preview).toContainText('The latest updates from the neighbourhood.')
+  await expect(preview.locator('img')).toHaveAttribute('src', '/icon-192.png')
   const profile = page.getByRole('link', { name: 'Alex Chen @alex' })
   await expect(profile).toHaveAttribute('href', '/u/alex')
   await expect(profile.getByText('A', { exact: true })).toHaveCSS('width', '24px')

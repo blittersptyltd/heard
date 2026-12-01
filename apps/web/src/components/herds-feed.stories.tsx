@@ -388,6 +388,12 @@ export const RepostedPost: Story = {
                 author: '@alex:heardme.app',
                 displayName: 'Alex Chen',
                 href: '/u/alex?post=%24original',
+                preview: {
+                  url: 'https://example.org/news',
+                  title: 'Community news',
+                  description: 'The latest updates from the neighbourhood.',
+                  image: '/icon-192.png',
+                },
                 photos: [
                   { src: '/icon-192.png', alt: 'Heard artwork', width: 192, height: 192 },
                   { src: '/icon-512.png', alt: 'Second artwork', width: 512, height: 512 },

@@ -32,7 +32,6 @@ import {
   profilePostEditions,
   isProfileRoomOf,
   loadConnectionsActivity,
-  unreact,
   POST_AUDIENCE_POINTER,
   QUICK_REACTIONS,
   canDeletePost,
@@ -1379,21 +1378,9 @@ export function PostItem({
                         {archiveStatus}
                       </p>
                     )}
-                    {earlierLikes?.mine && (
-                      <button
-                        className="min-h-11 text-sm underline"
-                        onClick={() =>
-                          unreact(heard.matrix, archive!.roomId, archive!.eventId, '❤️').catch(() =>
-                            setEngagementError('Could not remove your earlier like.'),
-                          )
-                        }
-                      >
-                        Remove your Connections-only like
-                      </button>
-                    )}
                     {earlierLikes && (
                       <div className="flex items-center gap-1 text-sm">
-                        <PostIcon name="like" />
+                        <PostIcon name="like" filled={earlierLikes.mine} />
                         <LikePeople
                           heard={heard}
                           roomId={archive!.roomId}

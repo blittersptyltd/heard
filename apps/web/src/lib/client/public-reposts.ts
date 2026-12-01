@@ -11,6 +11,7 @@ export interface SharedPost {
   avatarUrl?: string | null
   body: string
   href: string
+  preview?: NonNullable<HeardPost['repost']>['preview']
   photos?: NonNullable<HeardPost['repost']>['photos']
   room: string
 }
@@ -28,6 +29,7 @@ export function boostPost(row: SharedPost): HeardPost {
       author: row.author,
       href: row.href,
       photos: row.photos,
+      preview: row.preview,
       displayName: row.displayName,
       avatarUrl: row.avatarUrl,
     },
