@@ -1,0 +1,24 @@
+name: Bug report
+description: Report unexpected behaviour in a Heard app or server.
+body:
+  - type: markdown
+    attributes:
+      value: For security issues, use the [private reporting instructions](https://github.com/blittersptyltd/heard/blob/main/SECURITY.md). Remove private messages, tokens and recovery keys from examples.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the Heard version or commit, browser or client, and hosting setup if relevant.

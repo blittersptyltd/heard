@@ -26,5 +26,5 @@
     "test": "vitest run"
   },
   "private": true,
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-or-later"
 }

@@ -44,4 +44,4 @@ On another Heard server, open **Home → Find people → Follow a Fediverse acco
 
 ## Give an operator a source bundle
 
-From a maintainer checkout run `scripts/package-server.sh /absolute/path/heard-server.tar.gz`. It packages the committed web app, gateway, migrations, build inputs, licence and operator guide. An operator can extract the archive, enter `heard-server` and follow the Compose steps above without access to the maintainer repository. The application is distributed under AGPL-3.0-only. Heard’s name and branding are outside that licence.
+From a maintainer checkout run `scripts/package-server.sh /absolute/path/heard-server.tar.gz`. It packages the committed web app, gateway, migrations, build inputs, licence and operator guide. An operator can extract the archive, enter `heard-server` and follow the Compose steps above without access to the maintainer repository. The application is distributed under AGPL-3.0-or-later. Heard’s name and branding are outside that licence.

@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest an improvement for Heard users or server operators.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
