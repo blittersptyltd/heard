@@ -15,7 +15,7 @@ export function AddDirectChat({
     <ChatSetupPrompt
       action="Set up a new Direct Chat"
       instruction="Paste the setup prompt into your agent’s trusted private conversation to connect a Direct Chat."
-      prompt={existingAgentSetupPrompt(owner, userId, name, 'direct')}
+      prompt={existingAgentSetupPrompt(owner, userId, name)}
     />
   )
 }

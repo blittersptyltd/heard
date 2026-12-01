@@ -1,5 +1,5 @@
 'use client'
-import { destinationAfterLogin } from '@/lib/client/liven-return'
+import { profileExtension } from '@/plugins/installed-profile'
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -27,7 +27,7 @@ export default function DeviceApprovePage() {
       await deferDeviceVerification(session.userId, session.deviceId).catch(() => undefined)
     }
     // Full navigation so Home reads the skip from a fresh load.
-    window.location.href = destinationAfterLogin()
+    window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
   }
 
   useEffect(() => {
@@ -87,7 +87,7 @@ export default function DeviceApprovePage() {
             .catch(() => undefined)
         }
         setState('done')
-        window.location.href = destinationAfterLogin()
+        window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
       })
       .catch((err: Error) => setState(/in time/.test(err.message) ? 'timeout' : 'error'))
   }, [router, attempt])

@@ -3,6 +3,8 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": ["HEARD_PROFILE_PLUGIN_REVISION"],
+      "passThroughEnv": ["LIVEN_PROFILE_LINK_ENABLED"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     "typecheck": {

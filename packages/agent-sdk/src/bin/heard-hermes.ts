@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
-import { LivenProfileWorker } from '../liven-profile-worker.js'
+import { ProfileConnection } from '../profile-connection.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
 import { HermesCommands } from '../hermes-commands.js'
@@ -505,20 +505,20 @@ async function main() {
       console.warn('Control channel setup unavailable; chat remains active')
     }
     let channelRetryAt = Date.now() + 15_000
-    const livenProfiles = new LivenProfileWorker(
+    const profiles = new ProfileConnection(
       connectedAgent,
       owner,
       () => controlRoom.authorised(),
-      'https://heardme.app',
+      process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
       config.roomId,
     )
     connectedAgent.client.on('room.event', (roomId: string, event: unknown) => {
-      livenProfiles.requestRecovery(roomId, event)
+      profiles.requestRecovery(roomId, event)
     })
     const profileWork = (async () => {
       while (!stopping) {
         try {
-          await livenProfiles.tick()
+          await profiles.tick()
         } catch {
           /* Keep profile recovery independent of Hermes chat availability. */
         }

@@ -1,6 +1,6 @@
 'use client'
 
-import { LivenProfileChoice } from '@/components/liven-profile-choice'
+import { profileExtension } from '@/plugins/installed-profile'
 import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor, type ProfileEditorHandle } from '@/components/profile-editor'
@@ -18,7 +18,7 @@ export default function WelcomePage() {
   const pathname = usePathname()
   const editing = pathname === '/settings/profile'
   const [heard, setHeard] = useState<HeardClient | null>(null)
-  const [livenLinked, setLivenLinked] = useState(false)
+  const [externallyManaged, setExternallyManaged] = useState(false)
   const [displayName, setDisplayName] = useState('')
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
   const [canLeave, setCanLeave] = useState(false)
@@ -127,9 +127,9 @@ export default function WelcomePage() {
       title={showEditWorkspace ? 'Profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
     >
-      {livenLinked && (
+      {externallyManaged && (
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Your profile is managed in Liven. Use the Liven controls below to edit it or disconnect.
+          {profileExtension?.managedDescription}
         </p>
       )}
       <form
@@ -141,7 +141,7 @@ export default function WelcomePage() {
         }
         noValidate
       >
-        <fieldset disabled={livenLinked} className="space-y-6">
+        <fieldset disabled={externallyManaged} className="space-y-6">
           <ProfileIdentitySection
             settings={showEditWorkspace}
             title="Name and photo"
@@ -222,8 +222,8 @@ export default function WelcomePage() {
           )}
         </fieldset>
       </form>
-      {editing && heard ? (
-        <LivenProfileChoice heard={heard} onLinkedChange={setLivenLinked} />
+      {editing && heard && profileExtension ? (
+        <profileExtension.OwnSettings heard={heard} onLinkedChange={setExternallyManaged} />
       ) : null}
     </Shell>
   )

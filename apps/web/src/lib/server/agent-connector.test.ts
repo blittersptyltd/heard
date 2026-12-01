@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { controlRoomOwner } from './liven-connector'
+import { controlRoomOwner } from './agent-connector'
 const event = (type: string, content: Record<string, unknown>, state_key = '') => ({
   type,
   content,

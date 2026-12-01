@@ -2,11 +2,6 @@ import 'server-only'
 import { z } from 'zod'
 
 const schema = z.object({
-  LIVEN_PROFILE_LINK_ENABLED: z.enum(['true', 'false']).default('false'),
-  LIVEN_PROFILE_ISSUER: z.string().url().optional(),
-  LIVEN_PROFILE_CALLBACK: z.string().url().optional(),
-  LIVEN_PROFILE_CLIENT_ID: z.string().trim().min(1).optional(),
-  LIVEN_PROFILE_CLIENT_SECRET: z.string().trim().min(1).optional(),
   HOMESERVER_URL: z.string().url(),
   HOMESERVER_REGISTRATION_TOKEN: z.string().min(8),
   SUPABASE_URL: z.string().url(),

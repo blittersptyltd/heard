@@ -15,6 +15,7 @@ Start with a host running Docker Engine and the Compose plugin, such as a VPS. C
    ```
 
    Only the reverse proxy publishes host ports. Back up the Matrix volume and Supabase database together with the encryption key.
+
 3. Register the Matrix administrator first. Export `HEARD_PASSWORD` in your shell with the administrator’s password. Run the following command from the checkout. It registers the account on the private Compose network.
 
    ```sh
@@ -67,3 +68,7 @@ Build from the repository root with `corepack pnpm install --frozen-lockfile` fo
 ## Give an operator a source bundle
 
 From a maintainer checkout run `scripts/package-server.sh /absolute/path/heard-server.tar.gz`. It packages the committed web app, gateway, migrations, build inputs, licence and operator guide. An operator can extract the archive, enter `heard-server` and follow the Compose steps above without access to the maintainer repository. The application is distributed under AGPL-3.0-or-later. Heard’s name and branding are outside that licence.
+
+## Optional integrations
+
+Operators can add a profile provider to their own deployment. See [optional profile plugins](profile-plugins.md) for installation boundaries and existing Liven deployments.

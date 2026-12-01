@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.37
+
+- Renew Direct Chat and social account bindings independently of profile sync. Operators can install a local profile companion with `HEARD_PROFILE_PLUGIN`. Configure the Liven companion before upgrading a connector that needs Liven sync.
+
 ## 0.3.36 (1 Dec 2026)
 
 - Profile, herd, video and delegated publishing tools now accept optional `contentWarning` text and a separate `sensitive` media flag. Post edits can change or clear either setting. Scheduled Hermes text posts can include a content warning.

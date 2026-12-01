@@ -3786,18 +3786,6 @@ dialog[data-pointer-focus] :focus {
 .settings-page .settings-section[hidden] {
   display: none;
 }
-.settings-page [aria-labelledby='liven-choice-heading'] {
-  margin-top: 0;
-  border: 1px solid var(--workspace-border);
-  border-radius: 1rem;
-  padding: 1.25rem;
-  background: var(--workspace-surface);
-}
-@media (min-width: 1180px) {
-  .settings-page [aria-labelledby='liven-choice-heading'] {
-    padding: 1.5rem;
-  }
-}
 
 @media (min-width: 768px) {
   .settings-page .workspace-device-row {
