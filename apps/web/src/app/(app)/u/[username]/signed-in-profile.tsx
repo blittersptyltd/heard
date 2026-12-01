@@ -390,6 +390,19 @@ export default function SignedInProfile({
   }
 
   const name = profile?.displayName ?? params.username
+  const showStatusUnderMessage = !blocked && !blockedBy && relation === 'connected'
+  const relationStatus = (
+    <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
+      {blocked
+        ? 'You have blocked this person.'
+        : blockedBy
+          ? 'You are blocked.'
+          : progress
+            ? ''
+            : RELATION_TEXT[relation]}
+      {relation !== 'self' && following && !blockedBy ? ' You follow their public posts.' : ''}
+    </p>
+  )
   const profileCard = (
     <div data-testid="profile-tile" className="profile-tile !aspect-auto">
       {heard && (
@@ -409,16 +422,7 @@ export default function SignedInProfile({
       {heard && !blocked && !blockedBy && (
         <ProfileRelationships key={userId} heard={heard} userId={userId} />
       )}
-      <p data-testid="relation" className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-        {blocked
-          ? 'You have blocked this person.'
-          : blockedBy
-            ? 'You are blocked.'
-            : progress
-              ? ''
-              : RELATION_TEXT[relation]}
-        {relation !== 'self' && following && !blockedBy ? ' You follow their public posts.' : ''}
-      </p>
+      {!showStatusUnderMessage && relationStatus}
       {blockedBy && (
         <p data-testid="blocked-by" role="status" className="mt-2 text-sm text-gray-500">
           {name} has blocked you. You cannot connect, message, follow, like or comment.
@@ -451,6 +455,7 @@ export default function SignedInProfile({
         />
       )}
       <ProfileCardActions
+        messageDescription={showStatusUnderMessage ? relationStatus : undefined}
         agentSettingsHref={agentSettingsHref}
         relation={relation}
         blocked={blocked}

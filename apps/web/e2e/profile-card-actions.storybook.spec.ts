@@ -26,3 +26,22 @@ for (const width of [390, 820, 1180, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
+
+for (const width of [390, 1440]) {
+  test(`connection status sits between Message and secondary actions at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(
+      '/iframe.html?id=heard-profile-card-actions--connected-and-following&viewMode=story',
+    )
+    const message = page.getByRole('button', { name: 'Message', exact: true })
+    const status = page.getByText('You are connected. You follow their public posts.')
+    await expect(status).toBeVisible()
+    const buttonBox = (await message.boundingBox())!
+    const statusBox = (await status.boundingBox())!
+    const actionsBox = (await page.getByTestId('profile-quiet-actions').boundingBox())!
+    expect(statusBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height)
+    expect(actionsBox.y).toBeGreaterThanOrEqual(statusBox.y + statusBox.height)
+  })
+}

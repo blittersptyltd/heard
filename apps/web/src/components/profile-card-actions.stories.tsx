@@ -43,7 +43,15 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 /** Message is the only prominent button; Disconnect and Unfollow sit with Block and Report. */
-export const ConnectedAndFollowing: Story = {}
+export const ConnectedAndFollowing: Story = {
+  args: {
+    messageDescription: (
+      <p className="text-sm text-gray-600 dark:text-gray-300">
+        You are connected. You follow their public posts.
+      </p>
+    ),
+  },
+}
 export const ManagedPersona: Story = {
   args: { agentSettingsHref: '/settings/agents/%40ai.tilly%3Aheard.local' },
   parameters: { agentProfile: true, cardWidth: 373 },
