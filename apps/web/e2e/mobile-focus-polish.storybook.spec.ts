@@ -21,7 +21,7 @@ for (const width of [320, 390, 820]) {
     expect(await post.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
   })
 
-  test(`Followed Mix remains centered with the other feed labels at ${width}px`, async ({
+  test(`Followed remains centered with the other feed labels at ${width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
@@ -29,20 +29,17 @@ for (const width of [320, 390, 820]) {
     const title = page.getByTestId('view-title')
     await expect(title).toHaveText('Latest')
     const original = (await title.boundingBox())!
-    const tab = page.getByRole('tab', { name: 'Followed Mix', exact: true })
+    const tab = page.getByRole('tab', { name: 'Followed', exact: true })
     await tab.focus()
     await tab.press('Enter')
-    const shuffle = page.getByRole('button', { name: 'Followed Mix', exact: true })
-    await shuffle.focus()
-    await expect(title).toHaveText('Followed Mix')
+    await tab.blur()
+    await expect(title).toHaveText('Followed')
     const current = (await title.boundingBox())!
     expect(Math.abs(current.x + current.width / 2 - original.x - original.width / 2)).toBeLessThan(
       1,
     )
-    await shuffle.click()
-    await expect(page.getByTestId('home-shuffles')).toHaveText('1')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath('followed-mix.png') })
+    await page.screenshot({ path: testInfo.outputPath('followed.png') })
   })
 }
 

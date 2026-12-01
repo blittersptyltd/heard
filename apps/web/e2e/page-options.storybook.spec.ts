@@ -106,7 +106,7 @@ test('shuffle is available only for random feeds and menu stays inside a short v
 }) => {
   await page.setViewportSize({ width: 1180, height: 900 })
   await page.goto('/iframe.html?id=heard-app-header--herds&viewMode=story')
-  for (const name of ['Random', 'Followed Mix', 'Latest']) {
+  for (const name of ['Random', 'Latest']) {
     await page.setViewportSize({ width: 1180, height: 900 })
     await page.getByRole('tab', { name, exact: true }).click()
     await page.setViewportSize({ width: 390, height: 320 })

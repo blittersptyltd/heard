@@ -1,4 +1,28 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
+
+async function expectAlignedMetrics(row: Locator) {
+  await expect(row.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
+  const metrics = await row.evaluate((el) =>
+    Array.from(el.querySelectorAll(':scope > button, :scope > .post-like-actions')).map(
+      (control) => {
+        const icon = control.querySelector('svg')!.getBoundingClientRect()
+        const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+        let text = walker.nextNode()
+        while (text && !/^\d+$/.test(text.textContent?.trim() ?? '')) text = walker.nextNode()
+        const range = document.createRange()
+        range.selectNodeContents(text!)
+        const count = range.getBoundingClientRect()
+        return { left: icon.left, top: icon.top, inset: count.left - icon.right, end: count.right }
+      },
+    ),
+  )
+  expect(metrics).toHaveLength(3)
+  for (const metric of metrics) {
+    expect(metric.inset).toBeCloseTo(4, 0)
+    expect(metric.top).toBeCloseTo(metrics[0]!.top, 0)
+  }
+  expect(metrics[2]!.left - metrics[1]!.end).toBeCloseTo(metrics[1]!.left - metrics[0]!.end, 0)
+}
 
 for (const width of [320, 390, 820, 1180, 1440]) {
   test(`compact profile and herd post actions at ${width}px`, async ({ browser }) => {
@@ -141,49 +165,48 @@ test('public Heard card saves privately, shares its permalink, reposts and undoe
 })
 
 for (const width of [320, 390, 820, 1180, 1440]) {
-  test(`focused engagement uses icons and keeps reporting in More at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 })
-    await page.route('**/api/activitypub/discussion/**', (route) =>
-      route.fulfill({
-        json: {
-          objectUrl: 'https://heard.example/ap/alex/posts/%24reading',
-          likes: 1,
-          reposts: 2,
-          comments: 0,
-          replies: [],
-        },
-      }),
-    )
-    await page.route('**/api/activitypub/reposts**', (route) =>
-      route.fulfill({ json: { active: false } }),
-    )
-    await page.route('**/api/bookmarks**', (route) => route.fulfill({ json: [] }))
-    await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
-    await page.locator('.feed-open').first().press('Enter')
-    const focused = page.getByRole('dialog', { name: 'Focused post' })
-    const bar = focused.getByTestId('reactions')
-    await bar.scrollIntoViewIfNeeded()
-    await expect(bar.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
-    await expect(bar).toHaveText(/^[\s\d]+$/)
-    const likeGap = await bar.locator('.post-like-actions').evaluate((group) => {
-      const heart = group.querySelector('svg')!.getBoundingClientRect()
-      const count = document.createRange()
-      count.selectNodeContents(group.querySelector('[data-testid="like-count"]')!)
-      return count.getBoundingClientRect().left - heart.right
+  test.describe(`Engagement at ${width}px`, () => {
+    test.use({ hasTouch: width < 1024 })
+    test(`focused engagement uses icons and keeps reporting in More at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.route('**/api/activitypub/discussion/**', (route) =>
+        route.fulfill({
+          json: {
+            objectUrl: 'https://heard.example/ap/alex/posts/%24reading',
+            likes: 1,
+            reposts: 2,
+            comments: 0,
+            replies: [],
+          },
+        }),
+      )
+      await page.route('**/api/activitypub/reposts**', (route) =>
+        route.fulfill({ json: { active: false } }),
+      )
+      await page.route('**/api/bookmarks**', (route) => route.fulfill({ json: [] }))
+      await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
+      const cardBar = page.locator('.feed-post .post-engagement-row').first()
+      await expectAlignedMetrics(cardBar)
+      await page.locator('.feed-open').first().press('Enter')
+      const focused = page.getByRole('dialog', { name: 'Focused post' })
+      const bar = focused.getByTestId('reactions')
+      await bar.scrollIntoViewIfNeeded()
+      await expect(bar.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
+      await expect(bar).toHaveText(/^[\s\d]+$/)
+      await expectAlignedMetrics(bar)
+      const menu = bar.getByRole('button', { name: 'More post actions' })
+      const first = await bar.getByTestId('comments-toggle').boundingBox()
+      expect((await menu.boundingBox())!.y).toBeCloseTo(first!.y, 0)
+      await menu.press('Enter')
+      await expect(focused.getByRole('menuitem', { name: 'Copy link to post' })).toBeFocused()
+      await expect(focused.getByRole('menuitem', { name: 'Report post' })).toBeInViewport()
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeFocused()
+      await expect(focused).toBeVisible()
+      await bar.screenshot({ path: `/tmp/heard-engagement-toolbar-${width}.png` })
     })
-    expect(likeGap).toBeCloseTo(4, 0)
-    const menu = bar.getByRole('button', { name: 'More post actions' })
-    const first = await bar.getByTestId('comments-toggle').boundingBox()
-    expect((await menu.boundingBox())!.y).toBeCloseTo(first!.y, 0)
-    await menu.press('Enter')
-    await expect(focused.getByRole('menuitem', { name: 'Copy link to post' })).toBeFocused()
-    await expect(focused.getByRole('menuitem', { name: 'Report post' })).toBeInViewport()
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
-    await expect(focused).toBeVisible()
-    await bar.screenshot({ path: `/tmp/heard-engagement-toolbar-${width}.png` })
   })
 }
 

@@ -297,15 +297,7 @@ test('Herd filters default to Latest with no duplicate All view', async ({ page 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/iframe.html?id=heard-app-header--herds&viewMode=story')
   const tabs = page.getByRole('tablist', { name: 'Herd feed filters' }).getByRole('tab')
-  await expect(tabs).toHaveText([
-    'Latest',
-    'Trending',
-    'Liked',
-    'Saved',
-    'Random',
-    'Followed',
-    'Followed Mix',
-  ])
+  await expect(tabs).toHaveText(['Latest', 'Trending', 'Liked', 'Saved', 'Random', 'Followed'])
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   for (const name of ['Trending', 'Liked', 'Saved', 'Followed', 'Latest']) {
     const tab = page.getByRole('tab', { name, exact: true })
@@ -376,34 +368,26 @@ test('Home discovery and invites use dark theme', async ({ page }) => {
   await page.screenshot({ path: '/tmp/heard-home-invite-dark.png' })
 })
 
-test('Home Followed Mix is adjacent and reshuffles on reselect', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/iframe.html?id=heard-app-header--home-discovery-flow&viewMode=story')
-  const tabs = page.getByRole('tablist', { name: 'Home views' })
-  await expect(tabs.getByRole('tab')).toHaveText([
-    'Latest',
-    'Trending',
-    'Liked',
-    'Saved',
-    'Followed',
-    'Followed Mix',
-    'Connected',
-  ])
-  const mix = tabs.getByRole('tab', { name: 'Followed Mix', exact: true })
-  await mix.click()
-  await expect(page.getByTestId('home-shuffles')).toHaveText('0')
-  await mix.click()
-  await expect(page.getByTestId('home-shuffles')).toHaveText('1')
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('home-shuffles')).toHaveText('2')
-  await expect(page.getByRole('button', { name: 'Shuffle', exact: true })).toHaveCount(0)
-  await page.screenshot({ path: '/tmp/heard-mix-desktop.png' })
-  await mix.blur()
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Followed Mix', exact: true }).click()
-  await expect(page.getByTestId('home-shuffles')).toHaveText('3')
-  await page.screenshot({ path: '/tmp/heard-mix-mobile.png' })
-})
+for (const [story, last] of [
+  ['home-discovery-flow', 'Connected'],
+  ['herds', 'Followed'],
+]) {
+  test(`Desktop ${story} tabs fit without scrolling`, async ({ page }) => {
+    for (const width of [1024, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`/iframe.html?id=heard-app-header--${story}&viewMode=story`)
+      const tabs = page.getByRole('tablist')
+      await expect(tabs.getByRole('tab', { name: 'Followed Mix' })).toHaveCount(0)
+      await tabs.getByRole('tab', { name: 'Latest' }).focus()
+      await page.keyboard.press('End')
+      await expect(tabs.getByRole('tab', { name: last, exact: true })).toBeFocused()
+      expect(
+        await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollLeft === 0),
+      ).toBe(true)
+      await expect(page.getByLabel('Media only', { exact: true })).toBeInViewport()
+    }
+  })
+}
 
 test('Email invitation failure can retry without a new request', async ({ page }) => {
   const requests: unknown[] = []

@@ -145,7 +145,7 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(tabs).toHaveCount(1)
   expect((await tabs.boundingBox())!.width).toBeLessThanOrEqual(1)
   await expect(selected(page)).toHaveText('Latest')
-  await expect(announced(page)).toHaveText('Latest, 1 of 7')
+  await expect(announced(page)).toHaveText('Latest, 1 of 6')
 
   // The visible filter indicator is a swipe surface in the same row as Post.
   const indicator = page.locator('.app-view-navigation .view-position')
@@ -206,12 +206,10 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(selected(page)).toHaveText('Saved')
   await swipe(page, feed, 'left', box.y + 120)
   await expect(selected(page)).toHaveText('Followed')
-  await expect(announced(page)).toHaveText('Followed, 5 of 7')
+  await expect(announced(page)).toHaveText('Followed, 5 of 6')
   await expect(page.getByTestId('posts')).not.toContainText(`Swipe post ${stamp}`)
   // No dashed description box on phones.
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)
-  await swipe(page, feed, 'left', box.y + 120)
-  await expect(selected(page)).toHaveText('Followed Mix')
   await swipe(page, feed, 'left', box.y + 120)
   await expect(selected(page)).toHaveText('Connected')
   await expect(page.getByTestId('home-view-note')).toHaveCount(0)
@@ -226,8 +224,6 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   await expect(selected(page)).toHaveText('Connected')
 
   // Swipe right goes back one view at a time.
-  await swipe(page, feed, 'right', box.y + 120)
-  await expect(selected(page)).toHaveText('Followed Mix')
   await swipe(page, feed, 'right', box.y + 120)
   await expect(selected(page)).toHaveText('Followed')
   await swipe(page, feed, 'right', box.y + 120)
@@ -259,8 +255,6 @@ test('Home: labelled filters, bounded swipes and avatar navigation to profile po
   // Keyboard: focusing the tabs shows them; arrow keys move between them.
   await page.getByTestId('view-tab-connections').focus()
   expect((await tabs.boundingBox())!.width).toBeGreaterThan(200)
-  await page.keyboard.press('ArrowLeft')
-  await expect(selected(page)).toHaveText('Followed Mix')
   await page.keyboard.press('ArrowLeft')
   await expect(selected(page)).toHaveText('Followed')
   await expect(page.getByTestId('view-tab-following')).toBeFocused()
@@ -338,9 +332,9 @@ test('Herds on phones: dots and a Herds panel; swipes cycle filters and open det
   const indicator = (await page.locator('.view-position').boundingBox())!
   const start = { x: indicator.x + indicator.width / 2, y: indicator.y + indicator.height / 2 }
   await drag(page, start, { x: start.x - 80, y: start.y }, 100)
-  await expect(announced(page)).toHaveText('Trending, 2 of 7')
+  await expect(announced(page)).toHaveText('Trending, 2 of 6')
   await drag(page, start, { x: start.x + 80, y: start.y }, 100)
-  await expect(announced(page)).toHaveText('Latest, 1 of 7')
+  await expect(announced(page)).toHaveText('Latest, 1 of 6')
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expect(page.getByRole('tablist', { name: 'Herd feed filters' })).toBeVisible()
   await expect(page.getByTestId('herds-browse')).toBeVisible()

@@ -46,18 +46,17 @@ describe('Home views', () => {
       'Liked',
       'Saved',
       'Followed',
-      'Followed Mix',
       'Connected',
     ])
   })
   it('swipe left moves on and stops at Connected (no wrap)', () => {
     expect(homeSwipe('main', 'left')).toBe('trending')
-    expect(homeSwipe('following', 'left')).toBe('followed-mix')
-    expect(homeSwipe('followed-mix', 'left')).toBe('connections')
+    expect(homeSwipe('following', 'left')).toBe('connections')
+    expect(isHomeView('followed-mix')).toBe(false)
     expect(homeSwipe('connections', 'left')).toBeNull()
   })
   it('swipe right goes back one view and stops at All', () => {
-    expect(homeSwipe('connections', 'right')).toBe('followed-mix')
+    expect(homeSwipe('connections', 'right')).toBe('following')
     expect(homeSwipe('following', 'right')).toBe('saved')
     expect(homeSwipe('saved', 'right')).toBe('liked')
     expect(homeSwipe('main', 'right')).toBeNull()

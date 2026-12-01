@@ -21,11 +21,11 @@ describe('HerdsFeedHeader', () => {
     const html = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, filter: 'trending', followCount: 3 }),
     )
-    for (const label of ['Trending', 'Liked', 'Latest', 'Random', 'Followed (3)', 'Followed Mix'])
+    for (const label of ['Trending', 'Liked', 'Latest', 'Random', 'Followed (3)', 'Saved'])
       expect(html).toContain(`>${label}</a>`)
     expect(html).toMatch(/aria-current="page"[^>]*data-testid="herd-filter-trending"/)
     expect(html).toContain('href="/herds"')
-    expect(html).toContain('href="/herds?filter=followed-mix"')
+    expect(html).not.toContain('href="/herds?filter=followed-mix"')
     expect(html).toContain('Posts other people are liking and commenting on in the last 48 hours.')
     expect(html).not.toMatch(/owned|favourite/i)
     expect(html).not.toContain('herd-filter-all')

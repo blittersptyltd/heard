@@ -2349,7 +2349,6 @@ dialog[data-pointer-focus] :focus {
   }
   .home-views .view-tabs {
     flex: 1;
-    max-width: 36rem;
   }
   /* Desktop: plain tabs, no dots. */
   .home-views .view-position {
@@ -2728,8 +2727,17 @@ dialog[data-pointer-focus] :focus {
   display: none;
 }
 @media (min-width: 1024px) {
+  .herds-navigation {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .herds-navigation > .view-tabs {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  .herds-navigation .view-tabs-list {
+    overflow: visible;
+    flex-wrap: wrap;
   }
   .herds-navigation .view-position {
     display: none;
@@ -3822,18 +3830,32 @@ dialog[data-pointer-focus] :focus {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 0 2px;
+  --metric-inset: 16px;
+  column-gap: 0;
   font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.post-engagement-row > button {
+  justify-content: flex-start;
+  padding-inline: var(--metric-inset) 0;
+}
+.post-engagement-row > button:first-child {
+  margin-inline-start: calc(6px - var(--metric-inset));
+}
+.post-focus-main > .post-engagement-row {
+  max-width: 18rem;
 }
 .post-like-actions {
   display: inline-flex;
   align-items: center;
   column-gap: 4px;
-  font-variant-numeric: tabular-nums;
 }
 .post-like-actions > button:first-child {
-  justify-items: end;
-  padding-inline-end: 0;
+  min-width: auto;
+  padding-inline: var(--metric-inset) 0;
+}
+.post-like-actions > :first-child:not(button) {
+  margin-inline-start: var(--metric-inset);
 }
 .post-like-actions [data-testid='like-count'] {
   min-width: 24px;
@@ -3847,6 +3869,7 @@ dialog[data-pointer-focus] :focus {
 }
 .post-personal-actions .page-options-trigger {
   background: transparent;
+  box-shadow: none;
   border: 0;
 }
 .post-personal-actions .page-options-trigger svg {
@@ -3854,10 +3877,20 @@ dialog[data-pointer-focus] :focus {
   height: 18px;
 }
 
+@media (pointer: coarse) {
+  .post-engagement-row,
+  .feed-post .post-engagement-row {
+    --metric-inset: 26px;
+  }
+  .post-focus-main > .post-engagement-row {
+    max-width: 20rem;
+  }
+}
+
 /* Use the card's side padding for hit targets on narrow phones. */
 @media (max-width: 380px) {
   .post-focus-main > .post-engagement-row {
-    margin-inline: -10px;
+    margin-inline: -10px -18px;
   }
   .tile-footer.post-engagement-row,
   .feed-post .mobile-post-actions.post-engagement-row {

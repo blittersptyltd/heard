@@ -14,18 +14,18 @@ import { isPrivateAgentAccount } from '@/lib/agent-role'
 import type { FeedSwipeDirection } from '@/lib/client/feed-swipe'
 
 /** Home views in swipe-left order. Keep main as the stored key for Latest. */
-export const HOME_VIEWS = [
+export type HomeView = keyof typeof HOME_VIEW_LABELS
+export const HOME_VIEWS: readonly HomeView[] = [
   'main',
   'trending',
   'liked',
   'saved',
   'following',
-  'followed-mix',
+  // 'followed-mix',
   'connections',
-] as const
-export type HomeView = (typeof HOME_VIEWS)[number]
+]
 
-export const HOME_VIEW_LABELS: Record<HomeView, string> = {
+export const HOME_VIEW_LABELS = {
   main: 'Latest',
   trending: 'Trending',
   liked: 'Liked',
@@ -123,7 +123,7 @@ export function homeRelationships(heard: HeardClient): HomeRelationships {
   }
 }
 
-/** Herds wraps round its seven filters on swipe left; Home does not. */
+/** Move to the next view, wrapping from the last view to the first. */
 export function nextInCycle<T>(values: readonly T[], current: T): T {
   const index = values.indexOf(current)
   return values[(index + 1) % values.length]!

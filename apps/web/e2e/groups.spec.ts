@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { openOwnProfile } from './posting'
-import { herdsTools, pickHerdFilter, shuffleHerdPosts } from './herds-tools'
+import { herdsTools, pickHerdFilter } from './herds-tools'
 
 async function join(page: Page, username: string, name: string): Promise<void> {
   await page.goto('/signup')
@@ -538,9 +538,7 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
   await expect(page.getByTestId('view-tab-followed')).toHaveText('Followed')
   await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
   await expect(posts).not.toContainText(`Other post ${stamp}`)
-  await pickHerdFilter(page, 'followed-mix')
-  await expect(posts).toContainText(`Photos post ${stamp}`, { timeout: 30_000 })
-  await expect(posts).not.toContainText(`Other post ${stamp}`)
+  await expect(page.getByTestId('view-tab-followed-mix')).toHaveCount(0)
   await pickHerdFilter(page, 'all')
   await expect(posts).toContainText(`Other post ${stamp}`, { timeout: 30_000 })
   await page.goto(urls['Other']!)
@@ -588,14 +586,6 @@ test('herds feed: filters, membership and Follow, and Home leaves herd posts out
     timeout: 30_000,
   })
   await expect(reader.getByTestId('post-group-link')).toHaveCount(2)
-  // Followed Mix samples only followed herds.
-  await pickHerdFilter(reader, 'followed-mix')
-  await expect(reader).toHaveURL(/filter=followed-mix/)
-  await expect(readerPosts).toContainText(`Rides post ${stamp}`)
-  await expect(readerPosts).not.toContainText(`Other post ${stamp}`)
-  await shuffleHerdPosts(reader)
-  await expect(reader.getByTestId('post')).toHaveCount(2)
-
   // Liked is the posts you liked. The owner likes Rides (their own post).
   await pickHerdFilter(page, 'latest')
   await expect(page.getByTestId('post').first()).toContainText(`Other post ${stamp}`, {

@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
-import { acceptGroupHistory, groups, isHerdFeedFilter } from '@heard/core'
+import { acceptGroupHistory, groups } from '@heard/core'
 import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import {
@@ -50,8 +50,7 @@ function HerdsContent() {
   const mediaOnly = params.get('media') === '1'
   const humanOnly = params.get('human') === '1'
   const requested = params.get('filter')
-  const filter: HerdView =
-    requested === 'saved' || isHerdFeedFilter(requested) ? requested : 'latest'
+  const filter: HerdView = HERD_VIEWS.find((view) => view === requested) ?? 'latest'
   const [browseOpen, setBrowseOpen] = useState(false)
   const [seed, setSeed] = useState(newSeed)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
