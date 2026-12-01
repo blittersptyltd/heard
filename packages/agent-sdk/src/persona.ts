@@ -20,7 +20,9 @@ import type { PendingDm } from './activity.js'
 import type { SocialContext } from './social-policy.js'
 import {
   prepareImageSource,
-  buildPostContent,
+  postWarningSchema,
+  MAX_POST_LENGTH,
+  type PostWarnings,
   encryptedDmImageSchema,
   type ImageSource,
 } from './media.js'
@@ -564,6 +566,10 @@ export class PersonaActions {
       sender: string
       type: string
       origin_server_ts?: number
+      unsigned?: {
+        'm.relations'?: { 'm.replace'?: { event_id?: string } }
+        redacted_because?: unknown
+      }
       content: Record<string, unknown>
     }
     if (event.type === 'm.room.encrypted' && this.agent.client.crypto)
@@ -2452,10 +2458,18 @@ export class PersonaActions {
     )
   }
 
-  async editPost(roomId: string, eventId: string, text: string, asOwner = false) {
+  async editPost(
+    roomId: string,
+    eventId: string,
+    text: string,
+    asOwner = false,
+    warnings: PostWarnings = {},
+  ) {
+    const patch = postWarningSchema.parse(warnings)
     if (asOwner)
       return this.service('/api/agents/me/herd-post', {
         action: 'edit',
+        ...patch,
         roomId: roomIdSchema.parse(roomId),
         eventId,
         text,
@@ -2474,15 +2488,49 @@ export class PersonaActions {
       (event.content['m.relates_to'] as { rel_type?: string } | undefined)?.rel_type != null
     )
       throw new Error('This event is not a post.')
+    let current = event.content
+    const latestId = event.unsigned?.['m.relations']?.['m.replace']?.event_id
+    if (latestId) {
+      const latest = await this.readEvent(roomId, latestId)
+      const relation = latest.content['m.relates_to'] as
+        { event_id?: string; rel_type?: string } | undefined
+      const next = latest.content['m.new_content']
+      if (
+        latest.sender !== event.sender ||
+        latest.type !== event.type ||
+        latest.unsigned?.redacted_because ||
+        relation?.event_id !== eventId ||
+        relation.rel_type !== 'm.replace' ||
+        !next ||
+        typeof next !== 'object' ||
+        Array.isArray(next)
+      )
+        throw new Error('Could not verify the latest post edit.')
+      current = next as Record<string, unknown>
+    } else {
+      const existing = this.agent.activity
+        .context(roomId, eventId)
+        .find((e) => e.event_id === eventId && e.sender === event.sender && e.type === event.type)
+      if (existing) current = existing.content
+    }
     const media =
-      event.type === 'm.room.message' &&
-      ['m.image', 'm.video'].includes(String(event.content['msgtype']))
-        ? { url: event.content['url'], file: event.content['file'], info: event.content['info'] }
+      event.type === 'm.room.message' && ['m.image', 'm.video'].includes(String(current['msgtype']))
+        ? { url: current['url'], file: current['file'], info: current['info'] }
         : undefined
+    const body = z.string().trim().max(MAX_POST_LENGTH).parse(text)
+    if (
+      !body &&
+      !media &&
+      !(Array.isArray(current.images) && current.images.length) &&
+      !(Array.isArray(current.videos) && current.videos.length)
+    )
+      throw new Error('A post needs text or media.')
     const content = {
-      ...event.content,
-      ...(media ? { [event.content['msgtype'] === 'm.video' ? 'videos' : 'images']: [media] } : {}),
-      ...buildPostContent(text, []),
+      ...current,
+      ...(media ? { [current['msgtype'] === 'm.video' ? 'videos' : 'images']: [media] } : {}),
+      ...patch,
+      version: 1,
+      body,
     }
     return this.agent.client.sendEvent(roomId, event.type, {
       ...content,

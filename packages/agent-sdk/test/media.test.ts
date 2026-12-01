@@ -50,6 +50,10 @@ describe('post images', () => {
     expect(() => buildPostContent('a'.repeat(25_001))).toThrow()
   })
   it('builds the same post content shape as createPost', () => {
+    expect(
+      buildPostContent('hello', [], [], { contentWarning: ' Spoilers ', sensitive: true }),
+    ).toEqual({ body: 'hello', version: 1, contentWarning: 'Spoilers', sensitive: true })
+    expect(() => buildPostContent('hello', [], [], { contentWarning: 'a'.repeat(501) })).toThrow()
     expect(buildPostContent('hello')).toEqual({ body: 'hello', version: 1 })
     expect(buildPostContent('hello @bob', [], ['@bob:local'])).toEqual({
       body: 'hello @bob',

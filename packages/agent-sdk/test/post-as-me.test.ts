@@ -29,6 +29,8 @@ describe('postAsMe', () => {
       appUrl: 'https://heardme.app/',
       agentToken: 'agent-token',
       text: 'morning',
+      contentWarning: ' Spoilers ',
+      sensitive: true,
       fetch: async (url, init) => {
         seen = {
           url: String(url),
@@ -46,7 +48,14 @@ describe('postAsMe', () => {
     expect(seen).toEqual({
       url: 'https://heardme.app/api/agents/me/post-as-owner',
       auth: 'Bearer agent-token',
-      body: { text: 'morning', images: [], audience: 'connections', viaAgent: true },
+      body: {
+        text: 'morning',
+        contentWarning: 'Spoilers',
+        sensitive: true,
+        images: [],
+        audience: 'connections',
+        viaAgent: true,
+      },
     })
     expect(out.author).toBe('@brad:heardme.app')
     expect(out.via?.displayName).toBe('Elon')

@@ -59,7 +59,13 @@ const edit = { action: 'edit', roomId, eventId, text: '**New**' }
 describe('delegated herd post management', () => {
   it('edits in place as the owner while retaining attachments and attribution', async () => {
     const s = setup()
-    expect(await manageOwnerHerdPost(s.deps, 'agent-token', edit)).toMatchObject({
+    expect(
+      await manageOwnerHerdPost(s.deps, 'agent-token', {
+        ...edit,
+        contentWarning: 'Spoilers',
+        sensitive: true,
+      }),
+    ).toMatchObject({
       status: 200,
       body: { eventId: '$original', changeEventId: '$change' },
     })
@@ -68,7 +74,12 @@ describe('delegated herd post management', () => {
       auth: 'Bearer owner-token',
       body: {
         'm.relates_to': { rel_type: 'm.replace', event_id: eventId },
-        'm.new_content': { ...s.event.content, body: '**New**' },
+        'm.new_content': {
+          ...s.event.content,
+          body: '**New**',
+          contentWarning: 'Spoilers',
+          sensitive: true,
+        },
       },
     })
   })

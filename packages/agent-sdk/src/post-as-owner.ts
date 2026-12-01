@@ -1,4 +1,10 @@
-import { httpImageUrl, prepareImageSource, type ImageSource } from './media.js'
+import {
+  httpImageUrl,
+  prepareImageSource,
+  postWarningSchema,
+  type PostWarnings,
+  type ImageSource,
+} from './media.js'
 import { fitImageForWire } from './wire-image.js'
 
 export interface PostAsMeImage extends ImageSource {
@@ -6,7 +12,7 @@ export interface PostAsMeImage extends ImageSource {
   mxc?: string
 }
 
-export interface PostAsMeInput {
+export interface PostAsMeInput extends PostWarnings {
   /** heard web app, default https://heardme.app. Not the homeserver. */
   appUrl: string
   /** Agent access token from Settings → Agents. */
@@ -44,6 +50,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   if (audience !== 'connections' && audience !== 'everyone') {
     throw new Error('heard: audience must be connections or everyone')
   }
+  const warnings = postWarningSchema.parse(input)
   const images = input.images ?? []
   if (images.length > 6) throw new Error('heard: a post can have at most 6 images')
   const text = input.text.trim()
@@ -59,6 +66,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
       'content-type': 'application/json',
     },
     body: JSON.stringify({
+      ...warnings,
       text,
       ...(input.herdId ? { herdId: input.herdId } : {}),
       images: wire,

@@ -88,7 +88,24 @@ export const encryptedDmImageSchema = z.object({
   }),
 })
 
-export interface PostContent {
+/** Matches Heard post metadata. An edit can explicitly clear either field. */
+export const postWarningSchema = z.object({
+  contentWarning: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe('Warning shown before opening the post. Use an empty string to clear it on edit.'),
+  sensitive: z
+    .boolean()
+    .optional()
+    .describe(
+      'Cover media and link previews until revealed. Independent of the audience and warning text.',
+    ),
+})
+export type PostWarnings = z.infer<typeof postWarningSchema>
+
+export interface PostContent extends PostWarnings {
   body: string
   version: 1
   images?: HeardAttachment[]
@@ -127,6 +144,7 @@ export function buildPostContent(
   body: string,
   images: HeardAttachment[] = [],
   mentions: string[] = [],
+  warnings: PostWarnings = {},
 ): PostContent {
   const text = postTextSchema.parse(body)
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
@@ -137,6 +155,7 @@ export function buildPostContent(
     new Set(mentions.filter((value) => /^@[^\s:]+:[^\s]+$/.test(value))),
   ).slice(0, 20)
   return {
+    ...postWarningSchema.parse(warnings),
     body: text,
     version: 1,
     ...(images.length ? { images } : {}),

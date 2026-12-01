@@ -1,6 +1,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { warningFields } from '@heard/core/post-identity'
 import { checkOwnerHerd } from './owner-herds'
 import { matrix, whoami, type PublishDeps } from './post-as-owner'
 
@@ -8,6 +9,7 @@ export const manageOwnerHerdPostSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('edit'),
+      ...warningFields,
       roomId: z
         .string()
         .max(255)
@@ -101,6 +103,9 @@ export async function manageOwnerHerdPost(deps: PublishDeps, token: string, inpu
       currentContent = latest.content['m.new_content']
     }
     const content = { ...currentContent, body: parsed.data.text }
+    if (parsed.data.contentWarning !== undefined)
+      content.contentWarning = parsed.data.contentWarning
+    if (parsed.data.sensitive !== undefined) content.sensitive = parsed.data.sensitive
     // Legacy herd media remains attached when changing its caption.
     if (['m.image', 'm.video'].includes(content.msgtype)) {
       content[content.msgtype === 'm.video' ? 'videos' : 'images'] ??= [

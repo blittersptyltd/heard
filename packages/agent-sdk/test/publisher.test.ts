@@ -71,9 +71,14 @@ it('management exposes delegated herd editing and deletion without changing norm
   const args = { roomId: '!herd:test', eventId: '$original' }
   const result = await client.callTool({ name: 'edit_post', arguments: { ...args, text: 'new' } })
   expect(JSON.parse(output(result))).toEqual({ eventId: '$change' })
-  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', false)
-  await client.callTool({ name: 'edit_post', arguments: { ...args, text: 'new', asOwner: true } })
-  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', true)
+  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', false, {})
+  await client.callTool({
+    name: 'edit_post',
+    arguments: { ...args, text: 'new', asOwner: true, sensitive: false },
+  })
+  expect(edit).toHaveBeenLastCalledWith(args.roomId, args.eventId, 'new', true, {
+    sensitive: false,
+  })
   await client.callTool({ name: 'delete_post', arguments: { ...args, asOwner: true } })
   expect(remove).toHaveBeenCalledWith(args.roomId, args.eventId, true)
 })
@@ -221,7 +226,16 @@ it('management posts are logged but not capped', async () => {
   vi.spyOn(agent, 'post').mockResolvedValue('$owner')
   const result = await client.callTool({
     name: 'post_to_profile',
-    arguments: { text: 'owner post', audience: 'connections' },
+    arguments: {
+      text: 'owner post',
+      audience: 'connections',
+      contentWarning: 'Spoilers',
+      sensitive: true,
+    },
+  })
+  expect(agent.post).toHaveBeenCalledWith('!profile:test', 'owner post', [], [], undefined, {
+    contentWarning: 'Spoilers',
+    sensitive: true,
   })
   expect(JSON.parse(output(result))).toMatchObject({ eventId: '$owner' })
   expect(readPostLog(directory)).toMatchObject([{ access: 'management', outcome: 'posted' }])

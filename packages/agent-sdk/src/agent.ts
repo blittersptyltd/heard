@@ -14,6 +14,8 @@ import {
   attachmentFromContent,
   readAttachedImage,
   buildPostContent,
+  postWarningSchema,
+  type PostWarnings,
   uploadPostImage,
   type HeardAttachment,
   type ImageSource,
@@ -840,11 +842,11 @@ export class HeardAgent {
     images: HeardAttachment[] = [],
     mentions: string[] = [],
     actionId?: string,
-    options: { question?: boolean } = {},
+    options: PostWarnings & { question?: boolean } = {},
   ): Promise<string> {
     if (this.options.persona)
       await new PersonaActions(this, this.options.appUrl).requireInteractionRoom(roomId)
-    const content = buildPostContent(body, images, mentions)
+    const content = buildPostContent(body, images, mentions, options)
     const problem = await this.herdPostProblem(roomId, {
       body: content.body,
       images,
@@ -883,20 +885,23 @@ export class HeardAgent {
    * Publishes on the owner's profile as the owner. Requires the owner grant
    * "Post on my profile as me", or a selected herd grant when herdId is supplied.
    */
-  async postAsOwner(input: {
-    herdId?: string
-    text: string
-    images?: PostAsMeImage[]
-    audience?: 'connections' | 'everyone'
-    viaAgent?: boolean
-    appUrl?: string
-    fetch?: typeof fetch
-  }): Promise<PostAsMeResult> {
+  async postAsOwner(
+    input: PostWarnings & {
+      herdId?: string
+      text: string
+      images?: PostAsMeImage[]
+      audience?: 'connections' | 'everyone'
+      viaAgent?: boolean
+      appUrl?: string
+      fetch?: typeof fetch
+    },
+  ): Promise<PostAsMeResult> {
     this.limits.consume('post')
     for (let i = 0; i < (input.images?.length ?? 0); i++) this.limits.consume('upload')
     return postAsMe({
       appUrl: input.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
       agentToken: this.options.accessToken,
+      ...postWarningSchema.parse(input),
       text: input.text,
       ...(input.herdId ? { herdId: input.herdId } : {}),
       ...(input.images ? { images: input.images } : {}),

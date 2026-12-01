@@ -20,7 +20,7 @@ import {
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
 import { dmAssessmentSchema, dmPolicySchema, decideDmReply } from '../dm-policy.js'
 import { PersonaActions, dmImageReviewSchema } from '../persona.js'
-import { MAX_POST_LENGTH } from '../media.js'
+import { MAX_POST_LENGTH, postWarningSchema } from '../media.js'
 import { HERD_CONTENT_TYPES, MAX_HERD_TOPIC_LENGTH } from '../herds.js'
 import { fitImageForWire } from '../wire-image.js'
 import { fetchBrandContext } from '../brand.js'
@@ -1092,6 +1092,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     {
       description: `Publish a profile or herd post as this agent (a herd is a group in the API). heard shows profile posts when your power level is at least 50. In a herd, read_group_rules first: the herd's profile lists allowed post types (text, photos, links, video, questions) and whether AI accounts may post, and a post it does not allow is refused with the reason. Set question to post a question where the herd allows questions. Text, images, or both. ${IMAGE_HELP}`,
       inputSchema: {
+        ...postWarningSchema.shape,
         roomId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         actionId: z.string().min(1).max(255).optional(),
@@ -1100,7 +1101,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         question: z.boolean().default(false),
       },
     },
-    async ({ roomId, text: body, images, mentions, actionId, question }) => {
+    async ({ roomId, text: body, images, mentions, actionId, question, ...warnings }) => {
       const uploaded = []
       for (const image of images ?? []) {
         uploaded.push(
@@ -1118,7 +1119,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           uploaded,
           await resolveMentions(mentions),
           actionId,
-          { question },
+          { question, ...warnings },
         ),
         images: uploaded.length,
       })
@@ -1166,6 +1167,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     {
       description: `For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name without a visible via-assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
+        ...postWarningSchema.shape,
         herdId: z
           .string()
           .max(255)
@@ -1195,9 +1197,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           ),
       },
     },
-    async ({ text: body, images, audience, viaAgent, herdId }) =>
+    async ({ text: body, images, audience, viaAgent, herdId, ...warnings }) =>
       text(
         await agent.postAsOwner({
+          ...warnings,
           herdId,
           text: body ?? '',
           images: images ?? [],
@@ -1248,6 +1251,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     {
       description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${IMAGE_HELP}`,
       inputSchema: {
+        ...postWarningSchema.shape,
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
         actionId: z.string().min(1).max(255).optional(),
         images: z.array(imageFile).max(6).default([]),
@@ -1259,7 +1263,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           .describe('Display names, handles or Matrix user IDs explicitly tagged in this post.'),
       },
     },
-    async ({ text: body, images, audience, mentions, actionId }) => {
+    async ({ text: body, images, audience, mentions, actionId, ...warnings }) => {
       const log = (
         outcome: 'posted' | 'refused' | 'failed',
         extra: { reason?: string; eventId?: string } = {},
@@ -1319,6 +1323,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           uploaded,
           await resolveMentions(mentions),
           actionId,
+          warnings,
         )
       } catch (error) {
         log('failed', { reason: error instanceof Error ? error.message.slice(0, 200) : 'error' })
@@ -1363,6 +1368,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description:
         'Edit text on your own profile or herd post. Set asOwner for an owner-authored herd post within your granted herd access. Keeps the original post link, comments, reactions, photos and video.',
       inputSchema: {
+        ...postWarningSchema.shape,
         roomId: z.string(),
         eventId: z.string(),
         text: z.string().trim().max(MAX_POST_LENGTH),
@@ -1374,8 +1380,8 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           ),
       },
     },
-    async ({ roomId, eventId, text: body, asOwner }) => {
-      const result = await persona.editPost(roomId, eventId, body, asOwner)
+    async ({ roomId, eventId, text: body, asOwner, ...warnings }) => {
+      const result = await persona.editPost(roomId, eventId, body, asOwner, warnings)
       return text(asOwner ? result : { eventId: result })
     },
   )
@@ -1653,6 +1659,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description:
         'Publish a local video on your own feed, up to three minutes and 24 MB. Duration is in milliseconds.',
       inputSchema: {
+        ...postWarningSchema.shape,
         path: z.string().min(1),
         mimetype: z.enum(['video/mp4', 'video/webm', 'video/quicktime']),
         duration: z.number().positive().max(180_000),
@@ -1660,12 +1667,13 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         audience: z.enum(['connections', 'everyone']).default('connections'),
       },
     },
-    async ({ text: body, audience, ...video }) => {
+    async ({ text: body, audience, contentWarning, sensitive, ...video }) => {
       const roomId = await persona.profileRoom(audience)
       const attachment = await persona.uploadVideo(roomId, video)
       return text({
         roomId,
         eventId: await agent.client.sendEvent(roomId, 'au.heard.post', {
+          ...postWarningSchema.parse({ contentWarning, sensitive }),
           version: 1,
           body,
           videos: [attachment],

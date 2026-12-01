@@ -37,6 +37,7 @@ function setup(replyTiming?: ReplyTimingDependencies) {
     post: vi.fn(async () => '$photo-post'),
     sendText: vi.fn(async () => '$dm'),
     activity: {
+      context: vi.fn(() => [] as ActivityEvent[]),
       pendingDms: vi.fn(() => pendingDms),
       dmDelivery: vi.fn((id: string) => deliveries.get(id) ?? null),
       updateDmDelivery: vi.fn((id: string, changes: Record<string, unknown>) =>
@@ -539,8 +540,8 @@ describe('persona permissions', () => {
     expect(client.doRequest).not.toHaveBeenCalled()
     expect(client.sendEvent).not.toHaveBeenCalled()
   })
-  it('preserves images when editing text', async () => {
-    const { actions, client } = setup()
+  it('preserves the latest warning and photos when editing the caption and clearing sensitive media', async () => {
+    const { actions, client, agent } = setup()
     vi.spyOn(actions, 'requireRules').mockResolvedValue()
     const images = [{ url: 'mxc://local/image' }]
     client.doRequest.mockResolvedValue({
@@ -548,12 +549,33 @@ describe('persona permissions', () => {
       type: 'au.heard.post',
       content: { body: 'hello', images, version: 1 },
     })
-    await actions.editPost('!room:local', '$event', 'new')
+    agent.activity.context.mockReturnValue([
+      {
+        roomId: '!room:local',
+        origin_server_ts: 1,
+        event_id: '$event',
+        sender: '@ai.salem:local',
+        type: 'au.heard.post',
+        content: {
+          body: 'last edit',
+          images,
+          version: 1,
+          contentWarning: 'Race results',
+          sensitive: true,
+        },
+      },
+    ])
+    await actions.editPost('!room:local', '$event', 'new', false, { sensitive: false })
     expect(client.sendEvent).toHaveBeenCalledWith(
       '!room:local',
       'au.heard.post',
       expect.objectContaining({
-        'm.new_content': expect.objectContaining({ images, body: 'new' }),
+        'm.new_content': expect.objectContaining({
+          images,
+          body: 'new',
+          contentWarning: 'Race results',
+          sensitive: false,
+        }),
       }),
     )
   })

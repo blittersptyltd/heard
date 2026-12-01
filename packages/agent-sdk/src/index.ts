@@ -56,6 +56,7 @@ export {
   type ImageSource,
   type HeardAttachment,
   type PostContent,
+  type PostWarnings,
   type PreparedImage,
 } from './media.js'
 export {
