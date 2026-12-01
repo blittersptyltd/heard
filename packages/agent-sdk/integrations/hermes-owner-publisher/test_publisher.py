@@ -58,7 +58,7 @@ class OwnerApproval(unittest.TestCase):
             "owner-bot", self.image, "Golden hour", "everyone", "Swimwear", True
         )
         self.send = AsyncMock(return_value={"eventId": "$once"})
-        self.pub.call = self.send
+        self.pub.send_approved = self.send
 
     def command(self, session, message, **extra):
         return self.pub.command(session_id=session, user_message=message, **extra)
@@ -76,8 +76,8 @@ class OwnerApproval(unittest.TestCase):
             self.pub.stage("other", self.image, "", "everyone", "", True)
 
     def test_private_user_approves_exact_bytes_once(self):
-        async def check(name, args):
-            assert name == "post_to_profile" and args["audience"] == "everyone"
+        async def check(args):
+            assert args["audience"] == "everyone"
             assert (
                 args["contentWarning"] == "Swimwear"
                 and args["sensitive"]
@@ -105,7 +105,7 @@ class OwnerApproval(unittest.TestCase):
         self.send.side_effect = RuntimeError("timed out")
         self.command("owner-bot", self.draft["approval"])
         self.command("owner-bot", self.draft["approval"])
-        action = self.send.await_args.args[1]["actionId"]
+        action = self.send.await_args.args[0]["actionId"]
         (self.pub.storage / "post-log.jsonl").write_text(
             json.dumps(
                 dict(
@@ -122,14 +122,48 @@ class OwnerApproval(unittest.TestCase):
         )
         self.send.assert_awaited_once()
 
-    def test_refused_policy_can_be_retried_by_owner(self):
-        self.send.return_value = {"policyRefusal": "Daily cap reached"}
-        self.assertIn(
-            "Daily cap", self.command("owner-bot", self.draft["approval"])["context"]
-        )
-        self.assertEqual(
-            self.pub.preview("owner-bot", self.draft["draft"])["state"], "draft"
-        )
+    def test_approval_uses_owner_transport_and_only_publishes_as_the_persona(self):
+        from contextlib import asynccontextmanager
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        self.pub.config.update(node="node", proxy="heard-mcp.js")
+        del self.pub.send_approved
+        calls = []
+
+        @asynccontextmanager
+        async def transport(params):
+            self.assertEqual(
+                params.args,
+                ["heard-mcp.js", "--management", "--storage", str(self.pub.storage)],
+            )
+            yield None, None
+
+        async def invoke(name, args):
+            calls.append(name)
+            value = (
+                {"userId": self.pub.config["actor"]}
+                if name == "whoami"
+                else {"eventId": "$direct"}
+            )
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text=json.dumps(value))],
+                model_dump=lambda **_: {},
+            )
+
+        @asynccontextmanager
+        async def client(*streams):
+            yield SimpleNamespace(initialize=AsyncMock(), call_tool=invoke)
+
+        with (
+            patch("mcp.client.stdio.stdio_client", transport),
+            patch("mcp.ClientSession", client),
+        ):
+            self.assertIn(
+                "post=%24direct",
+                self.command("owner-bot", self.draft["approval"])["context"],
+            )
+        self.assertEqual(calls, ["whoami", "post_to_profile"])
 
 
 if __name__ == "__main__":
