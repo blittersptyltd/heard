@@ -2882,6 +2882,13 @@ dialog[data-pointer-focus] :focus {
   }
 }
 
+.post-editor-dialog.post-audience-dialog {
+  width: min(29rem, calc(100vw - 2rem));
+  height: fit-content;
+  max-height: calc(var(--composer-height, 100dvh) - 2rem);
+  overflow-y: auto;
+}
+
 .post-editor-dialog [aria-label='People to tag'] {
   position: relative;
   right: auto;

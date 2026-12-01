@@ -39,7 +39,8 @@ export async function boostReference(b: Boost) {
   const original = await publicPhoto(target.room_id, b.event_id, 0, a)
   return original
     ? {
-        targetUrl: actorPage(a) + '?post=' + encodeURIComponent(original.eventId),
+        targetUrl:
+          actorPage(a) + '?post=' + encodeURIComponent(original.originalId ?? original.eventId),
         roomId: publisher.room_id,
         author: original.author,
         targetRoomId: target.room_id,

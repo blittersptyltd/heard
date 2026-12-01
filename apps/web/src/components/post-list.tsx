@@ -27,6 +27,11 @@ import {
   type FormEvent,
 } from 'react'
 import {
+  profilePostEditions,
+  isProfileRoomOf,
+  loadConnectionsActivity,
+  unreact,
+  POST_AUDIENCE_POINTER,
   QUICK_REACTIONS,
   canDeletePost,
   deletePost,
@@ -229,7 +234,7 @@ export function PostList({
 }) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
-  const posts = [...new Map(incomingPosts.map((post) => [post.eventId, post])).values()]
+  const posts = profilePostEditions(incomingPosts)
   const scope = JSON.stringify(
     (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
   )
@@ -237,13 +242,15 @@ export function PostList({
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('post'),
   )
   const [commentIntent, setCommentIntent] = useState(false)
-  const selected = posts.find((post) => post.eventId === selectedId)
+  const selected = posts.find(
+    (post) => post.eventId === selectedId || post.originalId === selectedId,
+  )
   // Progressive rendering: a page of cards at first, more as the end nears the screen.
   const [limit, setLimit] = useState(FEED_PAGE)
   const shownCount = feedWindow(
     posts.length,
     limit,
-    posts.findIndex((post) => post.eventId === selectedId),
+    posts.findIndex((post) => post.eventId === selectedId || post.originalId === selectedId),
   )
   const shown = shownCount < posts.length ? posts.slice(0, shownCount) : posts
   const [readyCards, setReadyCards] = useState<Set<string>>(() => new Set())
@@ -402,12 +409,12 @@ export function PostList({
                 showAuthor={showAuthor}
                 home={presentation !== 'profile'}
                 mobile={mobile}
-                selected={post.eventId === selectedId}
+                selected={post.eventId === selectedId || post.originalId === selectedId}
                 allowEngagement={allowEngagement}
                 onOpen={(button, intent) => {
                   setCommentIntent(intent === 'comment')
                   trigger.current = button
-                  setSelectedId(post.eventId)
+                  setSelectedId(post.originalId ?? post.eventId)
                 }}
               />
             ),
@@ -943,6 +950,49 @@ export function PostItem({
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const list = room && open ? comments(room, post.eventId) : []
   const group = room ? heardGroupState(room) : null
+  const archivedRoom = post.connectionsThread
+    ? heard.matrix.getRoom(post.connectionsThread.roomId)
+    : post.originalId && !post.wasEncrypted && !post.herdName
+      ? heard.matrix
+          .getRooms()
+          .find(
+            (candidate) =>
+              candidate.getMyMembership() === 'join' && isProfileRoomOf(candidate, post.author),
+          )
+      : null
+  const archivePointer =
+    archivedRoom && post.originalId
+      ? archivedRoom.currentState.getStateEvents(POST_AUDIENCE_POINTER as never, post.originalId)
+      : null
+  const archive =
+    post.connectionsThread ??
+    (archivePointer?.getSender() === post.author && archivedRoom
+      ? { roomId: archivedRoom.roomId, eventId: archivePointer.getContent().event_id as string }
+      : null)
+  const showArchive = !!archive && archivedRoom?.getMyMembership() === 'join'
+  const archivedEventId = archive?.eventId
+  const [archiveStatus, setArchiveStatus] = useState('')
+  useEffect(() => {
+    if (!open || !showArchive || !archivedEventId) return
+    let active = true
+    setArchiveStatus('Loading earlier activity…')
+    loadConnectionsActivity(heard.matrix, archivedRoom, post.author, archivedEventId)
+      .then(() => {
+        if (active) setArchiveStatus('')
+      })
+      .catch(() => {
+        if (active)
+          setArchiveStatus('Some Connections activity could not be loaded on this device.')
+      })
+    return () => {
+      active = false
+    }
+  }, [open, showArchive, heard, post.author, archivedRoom, archivedEventId])
+  const earlierComments = open && showArchive ? comments(archivedRoom, archive.eventId) : []
+  const earlierLikes =
+    open && showArchive
+      ? reactions(archivedRoom, archive.eventId, heard.userId).find((t) => t.key === '❤️')
+      : undefined
   const commentIds = list.map((item) => item.eventId).join(',')
   const article = useRef<HTMLElement>(null)
   const [replyRequest, setReplyRequest] = useState(focusComment ? 1 : 0)
@@ -1272,7 +1322,7 @@ export function PostItem({
                 />
                 <PublicLikes room={room} post={post} />
               </span>
-              <PostPersonalActions heard={heard} post={post} />
+              <PostPersonalActions heard={heard} post={post} editing={editing} />
             </div>
             {!room && post.publicCounts && (
               <Link
@@ -1304,10 +1354,53 @@ export function PostItem({
                 aria-label="Comment thread"
                 tabIndex={0}
               >
-                {!list.length && !remote.comments && (
+                {!list.length && !remote.comments && !earlierComments.length && (
                   <p className="text-sm text-muted-foreground">
                     {room ? 'No comments yet.' : 'Join the herd to view and add comments.'}
                   </p>
+                )}
+                {showArchive && (archiveStatus || earlierComments.length > 0 || earlierLikes) && (
+                  <section
+                    className="mb-4 space-y-2 rounded-lg border p-3"
+                    aria-label="Connections only"
+                  >
+                    <h4 className="text-sm font-medium">Earlier activity · Connections only</h4>
+                    {archiveStatus && (
+                      <p role="status" className="text-xs">
+                        {archiveStatus}
+                      </p>
+                    )}
+                    {earlierLikes?.mine && (
+                      <button
+                        className="min-h-11 text-sm underline"
+                        onClick={() =>
+                          unreact(heard.matrix, archive!.roomId, archive!.eventId, '❤️').catch(() =>
+                            setEngagementError('Could not remove your earlier like.'),
+                          )
+                        }
+                      >
+                        Remove your Connections-only like
+                      </button>
+                    )}
+                    {earlierLikes && (
+                      <div className="flex items-center gap-1 text-sm">
+                        <PostIcon name="like" />
+                        <LikePeople
+                          heard={heard}
+                          roomId={archive!.roomId}
+                          userIds={earlierLikes.userIds}
+                        />
+                      </div>
+                    )}
+                    {earlierComments.map((comment) => (
+                      <CommentItem
+                        key={comment.eventId}
+                        heard={heard}
+                        comment={comment}
+                        allowEngagement={allowEngagement}
+                      />
+                    ))}
+                  </section>
                 )}
                 <RemoteReplies
                   discussion={remote}

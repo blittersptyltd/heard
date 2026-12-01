@@ -5,6 +5,7 @@ import { PublicFederatedDiscussion } from '@/components/federated-discussion'
 import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
 import {
+  matrixGet,
   loadProfileAvatar,
   loadPublicProfile,
   type PublicProfile,
@@ -13,6 +14,7 @@ import { username as pilotUsername } from '@/lib/server/activitypub/protocol'
 import { profileVisible, type ActorRoom } from '@/lib/server/activitypub/actors'
 import { historicallyPublic, publicPhoto } from '@/lib/server/activitypub/source'
 import { actorForPost } from '@/lib/server/activitypub/store'
+import { POST_AUDIENCE_POINTER } from '@heard/core/post-identity'
 import { handleOf } from '@/lib/client/profile'
 import { Avatar } from '@/components/person'
 
@@ -45,18 +47,30 @@ export async function loadVisitorProfile(username: string, requested?: string | 
   if (
     typeof requested === 'string' &&
     requested.startsWith('$') &&
-    !posts.some((post) => post.eventId === requested)
+    !posts.some((post) => post.eventId === requested || post.originalId === requested)
   ) {
-    const enrolled = await actorForPost(profile.roomId, profile.userId)
-    if (enrolled?.enabled && enrolled.room_id === profile.roomId) {
-      const older = await publicPhoto(profile.roomId, requested, 0, {
-        room_id: profile.roomId,
-        username,
-        kind: username.startsWith('ai.') ? 'Service' : 'Person',
-      })
-      if (older) posts = [older, ...posts]
+    if (requested.length <= 255) {
+      const mapping = await matrixGet(
+        base + '/state/' + POST_AUDIENCE_POINTER + '/' + encodeURIComponent(requested),
+      )
+      const pointer = mapping.ok ? await mapping.json() : null
+      const id =
+        typeof pointer?.event_id === 'string' && !pointer.withdrawn ? pointer.event_id : requested
+      const mapped = id !== requested
+      const enrolled = mapped ? null : await actorForPost(profile.roomId, profile.userId)
+      const older =
+        mapped || (enrolled?.enabled && enrolled.room_id === profile.roomId)
+          ? await publicPhoto(profile.roomId, id, 0, scope)
+          : null
+      if (older && (older.eventId === requested || older.originalId === requested))
+        posts = [older, ...posts]
     }
   }
+
+  const selected =
+    typeof requested === 'string' &&
+    posts.find((p) => p.eventId === requested || p.originalId === requested)
+  if (selected) posts = [selected, ...posts.filter((p) => p.eventId !== selected.eventId)]
 
   const avatarUrl =
     username === pilotUsername ? await loadProfileAvatar(profile.userId).catch(() => null) : null
@@ -190,7 +204,7 @@ export function VisitorProfile({
           >
             {posts.map((post) => (
               <li
-                id={`post-${post.eventId}`}
+                id={`post-${post.originalId ?? post.eventId}`}
                 key={post.eventId}
                 className={
                   cards

@@ -24,6 +24,7 @@ import { loadOlder, timelineWithPending } from './timeline.js'
 import { herdProfileSince, herdRoomPostProblem } from './herds.js'
 import { imageAttachmentOf, videoAttachmentOf, type Attachment } from './attachments.js'
 
+import { POST_AUDIENCE_POINTER, postOrigin } from './post-identity.js'
 import { profileVideoSchema } from './profile-content.js'
 export { profileVideoSchema } from './profile-content.js'
 export { linkPreviewSchema, type LinkPreview } from './links.js'
@@ -44,6 +45,10 @@ export interface PostVia {
 export interface HeardPost {
   roomId: string
   eventId: string
+  /** Original permalink across audience changes. */
+  originalId?: string
+  /** Device-local reference to the original Connections discussion. Never sent publicly. */
+  connectionsThread?: { roomId: string; eventId: string }
   /** Profile owner who wrote it. The Matrix sender. */
   author: string
   body: string
@@ -61,7 +66,7 @@ export interface HeardPost {
   authorName?: string
   authorAvatarUrl?: string | null
   /** A public boost points readers and all engagement to the original post. */
-  remote?: { author: string; href: string; photos:{src:string;alt:string}[] }
+  remote?: { author: string; href: string; photos: { src: string; alt: string }[] }
   repost?: { author: string; href: string }
   /** Original chat event displayed as a card, not editable as a post. */
   legacyMessage?: boolean
@@ -202,6 +207,28 @@ export async function editPost(
   }
   if (room.hasEncryptionStateEvent() && content.preview?.image && !content.preview.image.file)
     throw new Error('Private previews must be encrypted.')
+  if (heardGroupState(room)?.kind === 'profile') {
+    const publicRoom = getPublicProfileRoom(client)
+    const id = post.originalId ?? post.eventId
+    if (publicRoom) {
+      const state = await client
+        .getStateEvent(publicRoom.roomId, POST_AUDIENCE_POINTER, id)
+        .catch((error: { errcode?: string }) => {
+          if (error.errcode === 'M_NOT_FOUND') return null
+          throw error
+        })
+      if (
+        state?.event_id &&
+        (publicRoom.roomId === post.roomId
+          ? state.withdrawn || state.event_id !== post.eventId
+          : !state.withdrawn)
+      )
+        throw Error('The audience changed. Reopen the post before editing.')
+    }
+    const wire = await client.fetchRoomEvent(room.roomId, post.eventId)
+    if (wire.unsigned?.redacted_because || !Object.keys(wire.content ?? {}).length)
+      throw Error('This version of the post has been removed.')
+  }
   const { event_id } = await client.sendEvent(
     post.roomId,
     original.getType() as never,
@@ -261,11 +288,6 @@ export function canDeletePost(client: MatrixClient, post: HeardPost): boolean {
   )
 }
 
-export async function deletePost(client: MatrixClient, post: HeardPost): Promise<void> {
-  if (!canDeletePost(client, post)) throw new Error('You cannot delete this post.')
-  await client.redactEvent(post.roomId, post.eventId)
-}
-
 function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPost | null {
   if (event.isDecryptionFailure() || event.isBeingDecrypted() || event.isRedacted()) return null
   if (
@@ -319,6 +341,10 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
   }
   const via = viaFromContent(original)
   const preview = linkPreviewSchema.safeParse(content.preview)
+  const origin =
+    heardGroupState(room)?.kind === 'profile'
+      ? postOrigin(event.getOriginalContent()['au.heard.origin'])
+      : undefined
   const question = original.question === true
   // heard clients refuse posts the herd's profile does not allow; hide any sent around that
   // (an older or modified client). Posts from before the current profile stay visible.
@@ -344,7 +370,8 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
     eventId: event.getId() ?? '',
     author: event.getSender() ?? '',
     body: content.body!,
-    ts: event.getTs(),
+    ts: origin?.ts ?? event.getTs(),
+    ...(origin && { originalId: origin.id }),
     wasEncrypted: event.isEncrypted(),
     ...(legacy ? { legacyMessage: true } : {}),
     images: Array.isArray(content.images)
@@ -363,12 +390,15 @@ function readPost(room: Room, event: MatrixEvent, edits: MatrixEvent[]): HeardPo
   }
 }
 
-export function toHeardPost(room: Room, event: MatrixEvent): HeardPost | null {
-  return readPost(
-    room,
-    event,
-    timelineWithPending(room).filter((edit) => replacementTarget(edit) === event.getId()),
-  )
+export function toHeardPost(
+  room: Room,
+  event: MatrixEvent,
+  replacements: MatrixEvent[] = [],
+): HeardPost | null {
+  return readPost(room, event, [
+    ...timelineWithPending(room).filter((edit) => replacementTarget(edit) === event.getId()),
+    ...replacements,
+  ])
 }
 
 /** Valid posts loaded for one profile room, newest first, with edits folded into originals. */
@@ -383,6 +413,29 @@ export function roomPosts(room: Room): HeardPost[] {
     .map((event) => readPost(room, event, edits.get(event.getId() ?? '') ?? []))
     .filter((p): p is HeardPost => p !== null)
   return posts.sort((a, b) => b.ts - a.ts)
+}
+
+/** Fold the public edition and its encrypted discussion into one item for a connected reader. */
+export function profilePostEditions(posts: readonly HeardPost[]): HeardPost[] {
+  const merged = new Map<string, HeardPost>()
+  for (const post of posts) {
+    const key = JSON.stringify([post.author, post.originalId ?? post.eventId])
+    const other = merged.get(key)
+    if (
+      other &&
+      post.wasEncrypted !== other.wasEncrypted &&
+      (post.originalId || other.originalId)
+    ) {
+      const [published, privatePost] = post.wasEncrypted ? [other, post] : [post, other]
+      merged.set(key, {
+        ...published,
+        connectionsThread: { roomId: privatePost.roomId, eventId: privatePost.eventId },
+      })
+    } else if (!other || post.eventId !== other.eventId) {
+      merged.set(key, post)
+    }
+  }
+  return [...merged.values()]
 }
 
 /** Readable profile rooms and joined groups. DMs never enter Home. */
@@ -413,15 +466,15 @@ export interface FeedOptions {
 
 /** Profile feed (ours and our connections'), newest first. */
 export function feed(client: MatrixClient, options: FeedOptions = {}): HeardPost[] {
-  return feedRooms(client)
-    .flatMap((room) =>
+  return profilePostEditions(
+    feedRooms(client).flatMap((room) =>
       heardGroupState(room)?.kind === 'shared'
         ? options.includeHerdPosts
           ? roomPosts(room).filter((post) => post.author === client.getUserId())
           : []
         : roomPosts(room),
-    )
-    .sort((a, b) => b.ts - a.ts)
+    ),
+  ).sort((a, b) => b.ts - a.ts)
 }
 
 /** Loads older history for every feed room. Returns true if any room had more. */

@@ -19,7 +19,9 @@ export default async function ProfilePage({
   const { username } = await params
   const { post } = await searchParams
   const profile = await loadVisitorProfile(username, post).catch(() => null)
-  const linked = profile?.posts.find((item) => item.eventId === post)
+  const linked = profile?.posts.find(
+    (item) => item.eventId === post || (typeof post === 'string' && item.originalId === post),
+  )
   return (
     <Suspense>
       <ProfileAudience

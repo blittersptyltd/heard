@@ -74,13 +74,18 @@ export function SavedFeed({
       </p>
     )
   if (!saved?.rows || loading) return <FeedSkeleton label="Loading saved posts…" />
-  const byId = new Map(posts.map((post) => [post.eventId, post]))
+  const byId = new Map(posts.map((post) => [post.originalId ?? post.eventId, post]))
   const available: HeardPost[] = []
   const missing: Bookmark[] = []
   for (const bookmark of saved.rows) {
     if (bookmark.herd !== herd) continue
     const post = byId.get(bookmark.event_id)
-    if (post && post.roomId === bookmark.room_id && post.author === bookmark.author)
+    if (
+      post &&
+      (post.roomId === bookmark.room_id ||
+        (!bookmark.herd && post.originalId === bookmark.event_id)) &&
+      post.author === bookmark.author
+    )
       available.push(post)
     else if (!mediaOnly && (!humanOnly || !isAgentUserId(bookmark.author))) missing.push(bookmark)
   }

@@ -111,3 +111,18 @@ it('excludes comments and reactions from public post results', () => {
     resolvePublicPosts([comment, reaction, original], original.sender).map((post) => post.eventId),
   ).toEqual(['$post'])
 })
+
+it('public post links retain the author’s original id and date while public engagement targets its own Matrix event', () => {
+  const published = {
+    ...original,
+    content: { ...original.content, 'au.heard.origin': { id: '$connections', ts: 20 } },
+  }
+  expect(resolvePublicPosts([published], original.sender)[0]).toMatchObject({
+    originalId: '$connections',
+    eventId: '$post',
+    ts: 20,
+  })
+  expect(resolvePublicPosts([published], original.sender, false)[0]).not.toHaveProperty(
+    'originalId',
+  )
+})

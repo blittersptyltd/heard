@@ -108,7 +108,7 @@ export function YouPanelContent({
   userId: string
   avatarMxc: string | null
   connectionCount: number
-  posts: readonly Pick<HeardPost, 'eventId' | 'body' | 'images' | 'videos' | 'ts'>[]
+  posts: readonly Pick<HeardPost, 'eventId' | 'originalId' | 'body' | 'images' | 'videos' | 'ts'>[]
   operator: boolean
   composer: ReactNode
 }) {
@@ -157,7 +157,7 @@ export function YouPanelContent({
             {posts.map((post) => (
               <li key={post.eventId}>
                 <Link
-                  href={`${profilePath}?post=${encodeURIComponent(post.eventId)}`}
+                  href={`${profilePath}?post=${encodeURIComponent(post.originalId ?? post.eventId)}`}
                   className="you-post"
                   data-testid="you-post-link"
                 >

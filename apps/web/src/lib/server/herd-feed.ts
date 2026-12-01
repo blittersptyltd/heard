@@ -122,7 +122,7 @@ export function herdPostsFromEvents(
   return authors
     .flatMap((author) =>
       // Same-author edits only, exactly as public profiles resolve them.
-      resolvePublicPosts(events, author).map((post) => {
+      resolvePublicPosts(events, author, false).map((post) => {
         const original = events.find((e) => e.event_id === post.eventId)
         const member = members[author]
         return {

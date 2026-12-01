@@ -65,9 +65,9 @@ export function note(post: PublicPost, actorId = actor, page = profileUrl, attri
     url:
       page +
       '?post=' +
-      encodeURIComponent(post.eventId) +
+      encodeURIComponent(post.originalId ?? post.eventId) +
       '#post-' +
-      encodeURIComponent(post.eventId),
+      encodeURIComponent(post.originalId ?? post.eventId),
     published: new Date(post.ts).toISOString(),
     ...(post.editedAt && { updated: new Date(post.editedAt).toISOString() }),
     to: [audience],

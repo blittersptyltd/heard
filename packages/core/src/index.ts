@@ -52,3 +52,5 @@ export * from './agent-identities.js'
 export { watchConversationPreviews } from './conversation-previews.js'
 
 export { hermesLive, type HermesLive } from './hermes-mirror.js'
+export * from './post-identity.js'
+export * from './post-audience.js'

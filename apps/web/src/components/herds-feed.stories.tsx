@@ -256,11 +256,13 @@ export const Markdown: Story = {
 }
 
 function EditablePost({
+  connectionsOnly = false,
   herd = false,
   plain = false,
   saved = false,
 }: {
   herd?: boolean
+  connectionsOnly?: boolean
   plain?: boolean
   saved?: boolean
 }) {
@@ -276,6 +278,7 @@ function EditablePost({
     0,
   )
   if (!herd) delete ownPost.herdName
+  ownPost.wasEncrypted = connectionsOnly
   const event = {
     getType: () => 'au.heard.post',
     getSender: () => ownPost.author,
@@ -288,7 +291,7 @@ function EditablePost({
     getMember: () => null,
     getMyMembership: () => 'join',
     findEventById: () => event,
-    hasEncryptionStateEvent: () => false,
+    hasEncryptionStateEvent: () => connectionsOnly,
     getLiveTimeline: () => ({ getEvents: () => [] }),
     getPendingEvents: () => [],
     getThread: () => null,
@@ -298,7 +301,10 @@ function EditablePost({
       getStateEvents: (type: string) => ({
         getContent: () =>
           type === 'au.heard.group'
-            ? { kind: herd ? 'shared' : 'profile', audience: 'everyone' }
+            ? {
+                kind: herd ? 'shared' : 'profile',
+                audience: connectionsOnly ? 'connections' : 'everyone',
+              }
             : type === 'm.room.power_levels'
               ? { users: { [ownPost.author]: 100 } }
               : {},
@@ -311,6 +317,26 @@ function EditablePost({
     matrix: {
       ...heard.matrix,
       getRoom: () => room,
+      getAccountData: () => undefined,
+      getRooms: () =>
+        connectionsOnly
+          ? [
+              {
+                ...room,
+                roomId: '!public:test',
+                hasEncryptionStateEvent: () => false,
+                currentState: {
+                  getStateEvents: (type: string) => ({
+                    getSender: () => ownPost.author,
+                    getContent: () =>
+                      type === 'm.room.join_rules'
+                        ? { join_rule: 'public' }
+                        : { kind: 'profile', audience: 'everyone' },
+                  }),
+                },
+              },
+            ]
+          : [room],
       redactEvent: async () => {
         throw Error('Example deletion failed. Try again.')
       },
@@ -341,6 +367,7 @@ function EditablePost({
   )
 }
 export const OwnProfilePost: Story = { render: () => <EditablePost /> }
+export const OwnConnectionsPost: Story = { render: () => <EditablePost connectionsOnly /> }
 export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
 
 export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }

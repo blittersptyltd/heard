@@ -112,7 +112,7 @@ export async function publicPhoto(room: string, id: string, since: number, a?: A
     )
     next = page.next_batch
   } while (next)
-  const post = resolvePublicPosts([original, ...edits], original.sender)[0]
+  const post = resolvePublicPosts([original, ...edits], original.sender, a?.kind !== 'Group')[0]
   if (
     !post ||
     (!a && !post.images.length) ||

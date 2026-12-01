@@ -14,7 +14,9 @@ import {
   isPersonaUserId,
   unblockUser,
   findPublicProfileRoom,
+  type HeardClient,
   followPublic,
+  linkedConnectionsPost,
   heardGroupState,
   looksLikeProfileRoomOf,
   unfollowPublic,
@@ -53,6 +55,7 @@ const publicPreviewSchema = z.object({
     posts: z.array(
       z.object({
         eventId: z.string(),
+        originalId: z.string().optional(),
         body: z.string(),
         ts: z.number(),
         editedAt: z.number().optional(),
@@ -97,6 +100,7 @@ function previewFeed(profile: z.infer<typeof publicPreviewSchema>['profile']) {
     posts: profile.posts.map((post) => ({
       roomId: profile.roomId,
       eventId: post.eventId,
+      originalId: post.originalId,
       author: profile.userId,
       body: post.body,
       ts: post.ts,
@@ -264,12 +268,49 @@ export default function SignedInProfile({
   const linked =
     !blocked &&
     linkedProfile?.userId === userId &&
-    linkedProfile.posts[0]?.eventId === searchParams.get('post') &&
-    !publicPosts.some((post) => post.eventId === searchParams.get('post'))
+    [linkedProfile.posts[0]?.originalId, linkedProfile.posts[0]?.eventId].includes(
+      searchParams.get('post') ?? '',
+    ) &&
+    !publicPosts.some((post) =>
+      [post.originalId, post.eventId].includes(searchParams.get('post') ?? ''),
+    )
       ? previewFeed(linkedProfile).posts
       : []
+  const requestedPost = searchParams.get('post')
+  const privatePostLoaded = privatePosts.some(
+    (p) => p.eventId === requestedPost || p.originalId === requestedPost,
+  )
+  const [olderPrivate, setOlderPrivate] = useState<{
+    client: HeardClient
+    room: string
+    post: HeardPost
+  } | null>(null)
+  useEffect(() => {
+    if (!heard || !privateRoomId || !requestedPost || privatePostLoaded || blocked || blockedBy)
+      return
+    let active = true
+    linkedConnectionsPost(heard.matrix, privateRoomId, userId, requestedPost)
+      .then((post) => {
+        if (active && post) setOlderPrivate({ client: heard, room: privateRoomId, post })
+      })
+      .catch(() => {
+        if (active) setOlderPrivate(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [heard, privateRoomId, requestedPost, privatePostLoaded, userId, blocked, blockedBy])
+  const older =
+    !blocked &&
+    !blockedBy &&
+    !privatePostLoaded &&
+    olderPrivate?.client === heard &&
+    olderPrivate?.room === privateRoomId &&
+    (olderPrivate.post.originalId ?? olderPrivate.post.eventId) === requestedPost
+      ? [olderPrivate.post]
+      : []
   const boosts = usePublicReposts(blocked || blockedBy ? [] : [params.username])
-  const posts: HeardPost[] = [...privatePosts, ...publicPosts, ...linked, ...boosts].sort(
+  const posts: HeardPost[] = [...privatePosts, ...older, ...publicPosts, ...linked, ...boosts].sort(
     (a, b) => b.ts - a.ts,
   )
   const progress = connectionProgress.find((person) => person.userId === userId)

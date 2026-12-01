@@ -265,3 +265,23 @@ for (const section of ['people', 'herds']) {
     await expect(page.getByRole('status')).toContainText('posts you save will appear here.')
   })
 }
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`author can review an audience change at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/iframe.html?id=heard-herds-feed--own-connections-post&viewMode=story')
+    await page.getByRole('button', { name: 'More post actions' }).first().click()
+    await page.getByRole('menuitem', { name: 'Change audience…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Change audience' })
+    await expect(dialog.getByRole('button', { name: 'Change to Everyone' })).toBeVisible()
+    await expect(dialog).toContainText(
+      'Earlier likes and replies stay visible only to Connections.',
+    )
+    await page.screenshot({ path: `/tmp/heard-change-audience-${width}.png` })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.goto('/iframe.html?id=heard-herds-feed--own-herd-post&viewMode=story')
+    await page.getByRole('button', { name: 'More post actions' }).first().click()
+    await expect(page.getByRole('menuitem', { name: 'Change audience…' })).toHaveCount(0)
+  })
+}

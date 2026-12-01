@@ -1,9 +1,11 @@
 import 'server-only'
+import { postOrigin } from '@heard/core/post-identity'
 import { z } from 'zod'
 import { serverEnv } from './env'
 import { matrixServerFetch } from './matrix-fetch'
 
 export interface PublicPost {
+  originalId?: string
   eventId: string
   body: string
   ts: number
@@ -82,7 +84,11 @@ const CONTENT = z.object({
 const RELATION = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() })
 
 /** Resolve only same-author edits, keeping the original timestamp and id. */
-export function resolvePublicPosts(events: PublicEvent[], owner: string): PublicPost[] {
+export function resolvePublicPosts(
+  events: PublicEvent[],
+  owner: string,
+  profilePost = true,
+): PublicPost[] {
   const owned = events.filter((event) => event.type === 'au.heard.post' && event.sender === owner)
   return owned
     .filter((event) => {
@@ -119,10 +125,12 @@ export function resolvePublicPosts(events: PublicEvent[], owner: string): Public
         }
       }
       if (!parsed.success) return []
+      const origin = profilePost ? postOrigin(original.content['au.heard.origin']) : undefined
       return [
         {
+          ...(origin && { originalId: origin.id }),
           eventId: original.event_id,
-          ts: original.origin_server_ts,
+          ts: origin?.ts ?? original.origin_server_ts,
           body: parsed.data.body,
           ...(editedAt !== undefined ? { editedAt } : {}),
           ...(parsed.data.videos?.length
