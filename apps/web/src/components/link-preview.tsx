@@ -47,12 +47,16 @@ export async function fetchLinkPreview(heard: HeardClient, url: string): Promise
   return RESPONSE.parse(await response.json())
 }
 
+export function youtubePostPreview(url?: string) {
+  return url && youtubeEmbedUrl(url) ? { url, title: 'YouTube video', description: '' } : undefined
+}
+
 export function PreviewCard({
   heard,
   preview,
   variant = 'post',
 }: {
-  heard: HeardClient
+  heard: HeardClient | null
   preview: LinkPreview | FetchedPreview
   /** `compact` sizes the card for chat bubbles and comments; `composer` is one short row. */
   variant?: 'post' | 'compact' | 'composer'
@@ -74,9 +78,9 @@ export function PreviewCard({
       data-testid="link-preview"
     >
       {typeof image === 'string' ? (
-        // eslint-disable-next-line @next/next/no-img-element -- server-fetched, bounded raster data, never an external image URL
+        // eslint-disable-next-line @next/next/no-img-element -- bounded preview data or a same-origin public media URL
         <img src={image} alt="" className="preview-image" />
-      ) : image ? (
+      ) : image && heard ? (
         <AttachmentImage heard={heard} attachment={image} className="preview-image" />
       ) : null}
       <div className="preview-caption">
@@ -103,7 +107,7 @@ function YouTubePreview({
   embed,
   variant,
 }: {
-  heard: HeardClient
+  heard: HeardClient | null
   preview: LinkPreview | FetchedPreview
   embed: string
   variant: 'post' | 'compact'
@@ -138,7 +142,7 @@ function YouTubePreview({
             {typeof preview.image === 'string' ? (
               // eslint-disable-next-line @next/next/no-img-element -- bounded sender-provided thumbnail, never a YouTube request
               <img src={preview.image} alt="" className="preview-image" />
-            ) : preview.image ? (
+            ) : preview.image && heard ? (
               <AttachmentImage heard={heard} attachment={preview.image} className="preview-image" />
             ) : null}
             <span className="absolute inset-0 flex items-center justify-center">
@@ -200,9 +204,7 @@ export function PostLinkPreview({
   children?: (text: string) => ReactNode
 }) {
   const url = firstPostLink(body)
-  const card =
-    preview ??
-    (url && youtubeEmbedUrl(url) ? { url, title: 'YouTube video', description: '' } : undefined)
+  const card = preview ?? youtubePostPreview(url)
   const displayBody =
     preview && url
       ? body

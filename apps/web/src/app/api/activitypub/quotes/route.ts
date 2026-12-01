@@ -5,11 +5,20 @@ import { publicAuthorIdentity } from '@/lib/server/public-profile'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { matrixServerFetch } from '@/lib/server/matrix-fetch'
 import { actorUrl, discoverActor } from '@/lib/server/activitypub/actors'
+import { domain } from '@/lib/server/activitypub/protocol'
 import { localMember } from '@/lib/server/activitypub/group-post'
 import { registerActor } from '@/lib/server/activitypub/store'
 import { quoteSource } from '@/lib/server/activitypub/quotes'
 
 const missing = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+
+const mediaUrl = (mxc: string) => '/api/public-media?mxc=' + encodeURIComponent(mxc)
+function optionalLocalMedia(mxc?: string) {
+  const prefix = 'mxc://' + domain + '/'
+  return mxc?.startsWith(prefix) && /^[A-Za-z0-9_-]+$/.test(mxc.slice(prefix.length))
+    ? mediaUrl(mxc)
+    : undefined
+}
 
 export async function GET(req: NextRequest) {
   const params = Object.fromEntries(req.nextUrl.searchParams)
@@ -19,17 +28,29 @@ export async function GET(req: NextRequest) {
   const source = await quoteSource(ref, actorUrl(writer))
   if (!source) return missing()
   const identity = await publicAuthorIdentity(source.post.author)
-  const image = source.post.images[0]
+  const images = source.post.images.map((image) => ({
+    url: mediaUrl(image.url),
+    alt: image.description ?? '',
+  }))
+  const preview = source.post.linkPreview
   return Response.json(
     {
       author: source.post.author,
       ...identity,
       body: source.post.body,
       href: source.href,
-      ...(image && {
-        image: {
-          url: '/api/public-media?mxc=' + encodeURIComponent(image.url),
-          alt: image.description ?? '',
+      images,
+      image: images[0], // Clients already open on the previous build read this field.
+      videos: source.post.videos?.map((video) => ({
+        url: mediaUrl(video.url),
+        poster: optionalLocalMedia(video.thumbnailUrl),
+      })),
+      ...(preview && {
+        preview: {
+          url: preview.url,
+          title: preview.title,
+          description: preview.description,
+          image: optionalLocalMedia(preview.imageMxc),
         },
       }),
     },

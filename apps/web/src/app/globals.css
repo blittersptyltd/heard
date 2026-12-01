@@ -828,6 +828,11 @@ body {
   min-height: 2.75rem;
   font-size: 0.875rem;
 }
+.quoted-post .link-preview {
+  border: 0;
+  border-top: 1px solid #8883;
+  border-radius: 0;
+}
 .post-tile > .quoted-post,
 .feed-post > .quoted-post {
   margin: 0.25rem 1.25rem 0.75rem;

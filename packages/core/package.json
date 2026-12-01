@@ -23,6 +23,10 @@
       "types": "./dist/herd-content.d.ts",
       "import": "./dist/herd-content.js"
     },
+    "./links": {
+      "types": "./dist/links.d.ts",
+      "import": "./dist/links.js"
+    },
     "./post-identity": {
       "types": "./dist/post-identity.d.ts",
       "import": "./dist/post-identity.js"

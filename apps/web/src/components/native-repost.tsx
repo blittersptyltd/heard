@@ -141,7 +141,7 @@ export function NativeRepost({
             id: 'quote',
             label: 'Quote post',
             disabled: !canQuote,
-            description: canQuote ? undefined : 'The author has limited quotes.',
+            description: canQuote ? undefined : 'Only the author can quote this post.',
             onSelect: () => {
               setQuoteError('')
               setCompose(true)

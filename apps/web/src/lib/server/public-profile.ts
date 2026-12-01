@@ -1,4 +1,5 @@
 import 'server-only'
+import { linkPreviewSchema } from '@heard/core/links'
 import { postOrigin, postQuote, type PostQuote } from '@heard/core/post-identity'
 import { z } from 'zod'
 import { serverEnv } from './env'
@@ -11,6 +12,7 @@ export interface PublicPost {
   eventId: string
   body: string
   ts: number
+  linkPreview?: { url: string; title: string; description: string; imageMxc?: string }
   editedAt?: number
   videos?: { url: string; duration: number; mimetype?: string; thumbnailUrl?: string }[]
   images: { url: string; w?: number; h?: number; mimetype: string; description?: string }[]
@@ -60,6 +62,22 @@ const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
   intro: null,
 }
 const CONTENT = z.object({
+  preview: linkPreviewSchema
+    .omit({ image: true })
+    .extend({
+      image: z
+        .object({
+          url: z.string().startsWith('mxc://'),
+          file: z.never().optional(),
+          info: z.object({
+            mimetype: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']),
+          }),
+        })
+        .optional()
+        .catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
   allowQuotes: z.boolean().optional().catch(false),
   videos: z.array(PUBLIC_VIDEO).max(1).optional(),
   body: z.string().max(25_000),
@@ -135,6 +153,14 @@ export function resolvePublicPosts(
           eventId: original.event_id,
           ts: origin?.ts ?? original.origin_server_ts,
           body: parsed.data.body,
+          ...(parsed.data.preview && {
+            linkPreview: {
+              url: parsed.data.preview.url,
+              title: parsed.data.preview.title,
+              description: parsed.data.preview.description,
+              ...(parsed.data.preview.image && { imageMxc: parsed.data.preview.image.url }),
+            },
+          }),
           quote: postQuote(original.content.quote),
           ...(parsed.data.allowQuotes !== undefined && { allowQuotes: parsed.data.allowQuotes }),
           ...(editedAt !== undefined ? { editedAt } : {}),

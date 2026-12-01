@@ -126,3 +126,34 @@ it('public post links retain the author’s original id and date while public en
     'originalId',
   )
 })
+
+it('keeps the saved public link card, drops encrypted thumbnails and honors preview removal on edit', () => {
+  const card = {
+    url: 'https://example.com/story',
+    title: 'Original headline',
+    description: 'Story summary',
+  }
+  const image = { url: 'mxc://local/thumb', info: { mimetype: 'image/jpeg' } }
+  const source = { ...original, content: { body: card.url, preview: { ...card, image } } }
+  expect(resolvePublicPosts([source], original.sender)[0]?.linkPreview).toEqual({
+    ...card,
+    imageMxc: image.url,
+  })
+  expect(
+    resolvePublicPosts(
+      [
+        {
+          ...source,
+          content: {
+            body: card.url,
+            preview: { ...card, image: { ...image, file: { key: 'private' } } },
+          },
+        },
+      ],
+      original.sender,
+    )[0]?.linkPreview,
+  ).toEqual(card)
+  expect(
+    resolvePublicPosts([source, edit('$changed', 300, 'Revised')], original.sender)[0]?.linkPreview,
+  ).toBeUndefined()
+})
