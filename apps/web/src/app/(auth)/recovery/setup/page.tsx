@@ -1,5 +1,5 @@
 'use client'
-import { destinationAfterLogin } from '@/lib/client/liven-return'
+import { profileExtension } from '@/plugins/installed-profile'
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -16,7 +16,8 @@ export default function RecoverySetupPage() {
     const pending = takePendingRecoveryKey()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading sessionStorage once on mount
     setRecoveryKey(pending)
-    if (pending === null) window.location.href = destinationAfterLogin()
+    if (pending === null)
+      window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
   }, [router])
 
   if (!recoveryKey) return null
@@ -63,7 +64,7 @@ export default function RecoverySetupPage() {
           disabled={!saved}
           onClick={() => {
             clearPendingRecoveryKey()
-            const destination = destinationAfterLogin()
+            const destination = profileExtension?.destinationAfterLogin() ?? '/home'
             window.location.href = destination === '/home' ? '/welcome' : destination
           }}
         >

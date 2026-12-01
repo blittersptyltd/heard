@@ -1,4 +1,7 @@
 import type { NextConfig } from 'next'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js'
 
 /** Sent with every app page (see headers below). */
 const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate'
@@ -31,4 +34,16 @@ const nextConfig: NextConfig = {
   },
 }
 
-export default nextConfig
+export default function config(phase: string): NextConfig {
+  // Protect existing deployments during the transition to a separately installed profile provider.
+  if (
+    phase === PHASE_PRODUCTION_BUILD &&
+    process.env.LIVEN_PROFILE_LINK_ENABLED === 'true' &&
+    !existsSync(join(process.cwd(), 'src/app/api/liven/profile-link/callback/route.ts'))
+  ) {
+    throw new Error(
+      'Liven is enabled. Assemble the profile plugin before building this deployment.',
+    )
+  }
+  return nextConfig
+}

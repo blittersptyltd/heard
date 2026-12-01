@@ -1,0 +1,33 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { HeardAgent } from '../src/agent.js'
+import { ProfileConnection } from '../src/profile-connection.js'
+
+afterEach(() => vi.unstubAllGlobals())
+const agent = { accessToken: 'test' } as HeardAgent
+
+it.each([
+  [undefined, 'social-connection', { ownerUserId: '@owner:test' }],
+  ['!room:test', 'connection', { roomId: '!room:test' }],
+] as const)('renews the account binding for %s', async (room, route, body) => {
+  const request = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', request)
+  const connection = new ProfileConnection(
+    agent,
+    '@owner:test',
+    async () => true,
+    'https://heard.test',
+    room,
+  )
+  await connection.tick()
+  expect(request).toHaveBeenCalledWith(
+    'https://heard.test/api/agents/bindings/' + route,
+    expect.objectContaining({ method: 'POST', body: JSON.stringify(body), redirect: 'error' }),
+  )
+})
+
+it('requires local owner authority to register', async () => {
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  await new ProfileConnection(agent, '@owner:test', async () => false, 'https://heard.test').tick()
+  expect(request).not.toHaveBeenCalled()
+})

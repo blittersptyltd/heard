@@ -37,7 +37,6 @@ export { contactName, contactDisplayName, setContactName } from './contact-names
 
 export * from './management-controls.js'
 
-export * from './liven-profile.js'
 export * from './avatar-crop.js'
 
 export * from './management-channel.js'

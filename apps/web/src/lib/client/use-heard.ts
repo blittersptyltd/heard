@@ -12,7 +12,7 @@ import {
   type HeardClient,
 } from '@heard/core'
 import { ensureStarted } from './heard'
-import { watchLivenProfileSync } from './liven-profile-sync'
+import { profileExtension } from '@/plugins/installed-profile'
 import { watchNotificationRooms } from './push'
 
 // Multiple mounted pages/header consumers share one bounded inbox warm-up.
@@ -41,7 +41,7 @@ export function useHeard(): { heard: HeardClient | null; error: string | null } 
       cancelled = true
     }
   }, [router])
-  useEffect(() => (heard ? watchLivenProfileSync(heard) : undefined), [heard])
+  useEffect(() => (heard ? profileExtension?.watch(heard) : undefined), [heard])
   useEffect(() => {
     if (!heard) return
     const watcher = previewWatchers.get(heard) ?? {

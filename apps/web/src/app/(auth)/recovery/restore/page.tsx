@@ -1,5 +1,5 @@
 'use client'
-import { destinationAfterLogin } from '@/lib/client/liven-return'
+import { profileExtension } from '@/plugins/installed-profile'
 
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
@@ -26,7 +26,7 @@ export default function RecoveryRestorePage() {
         return
       }
       await heard.restoreFromRecoveryKey(recoveryKey)
-      window.location.href = destinationAfterLogin()
+      window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
     } catch (err) {
       console.error('restore failed', err)
       setError('That key did not unlock your account. Check it and try again.')

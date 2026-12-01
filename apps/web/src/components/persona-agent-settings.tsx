@@ -11,7 +11,7 @@ import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { AddDirectChat } from './add-direct-chat'
-import { LivenProfileChoice, readLivenProfileLink } from './liven-profile-choice'
+import { profileExtension } from '@/plugins/installed-profile'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo, type ProfileInfo } from '@/lib/client/profile-cache'
 import { privateProfileRoomId } from '@/lib/client/private-profile-room'
@@ -161,107 +161,9 @@ export function PersonaSettingsOverview({
           <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
         )}
       </SettingsSection>
-      <SettingsSection title="Liven profile">
-        {social && rooms.length ? (
-          <PairedLivenProfile
-            key={JSON.stringify([owner, group.id, social.userId])}
-            owner={owner}
-            direct={rooms[0]}
-            social={social}
-            renderProfile={renderProfile}
-          />
-        ) : (
-          <LivenProfileChoice
-            heard={{ userId: owner }}
-            targetUserId={group.id}
-            targetName={group.name}
-            connectedProfile={renderProfile({ userId: group.id, name: group.name })}
-            managedByYou
-            embedded
-          />
-        )}
-      </SettingsSection>
-    </>
-  )
-}
-
-/** Reuse the account that already holds consent. New paired links belong to the public persona. */
-function PairedLivenProfile({
-  owner,
-  direct,
-  social,
-  renderProfile,
-}: {
-  owner: string
-  direct: ProfileTarget
-  social: ProfileTarget
-  renderProfile: RenderProfile
-}) {
-  const [source, setSource] = useState<'loading' | 'error' | 'direct' | 'social' | 'both'>(
-    'loading',
-  )
-  const [selected, setSelected] = useState<'social' | 'direct'>('social')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    Promise.all([
-      readLivenProfileLink(owner, direct.userId, controller.signal),
-      readLivenProfileLink(owner, social.userId, controller.signal),
-    ])
-      .then(([privateLink, publicLink]) => {
-        if (!controller.signal.aborted)
-          setSource(privateLink.active ? (publicLink.active ? 'both' : 'direct') : 'social')
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setSource('error')
-      })
-    return () => controller.abort()
-  }, [owner, direct.userId, social.userId, attempt])
-  const refresh = () => {
-    setSource('loading')
-    setAttempt((value) => value + 1)
-  }
-  if (source === 'loading')
-    return (
-      <p role="status" className="text-sm">
-        Checking existing profile…
-      </p>
-    )
-  if (source === 'error')
-    return (
-      <div className="text-sm">
-        <p role="alert">Could not check this agent’s existing profiles.</p>
-        <button type="button" className="settings-button" onClick={refresh}>
-          Try again
-        </button>
-      </div>
-    )
-  const target = (source === 'both' ? selected : source) === 'direct' ? direct : social
-  return (
-    <>
-      {source === 'both' && (
-        <label className="text-sm">
-          Two existing profiles are linked. Choose one to manage.
-          <select
-            className="mt-2 block min-h-11 rounded-lg border bg-background px-3 text-base"
-            value={selected}
-            onChange={(event) => setSelected(event.target.value === 'direct' ? 'direct' : 'social')}
-          >
-            <option value="social">Social Chat profile</option>
-            <option value="direct">Direct Chat profile</option>
-          </select>
-        </label>
+      {profileExtension && (
+        <profileExtension.AgentSettings group={group} owner={owner} renderProfile={renderProfile} />
       )}
-      <LivenProfileChoice
-        key={target.userId}
-        heard={{ userId: owner }}
-        targetUserId={target.userId}
-        targetName={target.name}
-        connectedProfile={renderProfile(target)}
-        managedByYou
-        embedded
-        onUnlinked={refresh}
-      />
     </>
   )
 }

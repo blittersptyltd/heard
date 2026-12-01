@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import { POST } from '@/app/api/liven/profile-link/social-connection/route'
-import { profileConnectorBinding } from './liven-connector'
+import { POST } from '@/app/api/agents/bindings/social-connection/route'
+import { profileConnectorBinding } from './agent-connector'
 const mocks = vi.hoisted(() => ({ who: vi.fn(), from: vi.fn() }))
 vi.mock('./matrix-auth', () => ({ whoIs: mocks.who }))
 vi.mock('./supabase-admin', () => ({ createAdminClient: () => ({ from: mocks.from }) }))

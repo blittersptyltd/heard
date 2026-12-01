@@ -15,6 +15,6 @@ git archive --prefix=heard-server/ --format=tar.gz --output="$temporary" HEAD --
   apps/auth-gateway/server.ts apps/homeserver/scripts/register.ts \
   packages/core/src packages/core/test/fixtures packages/core/package.json \
   packages/core/tsconfig.json packages/core/tsconfig.build.json packages/config \
-  supabase/config.toml supabase/migrations deploy docs/operations/federated-servers.md \
+  supabase/config.toml supabase/migrations deploy docs/operations/federated-servers.md docs/operations/profile-plugins.md \
   scripts/check-federation.mjs
 mv "$temporary" "$output"
