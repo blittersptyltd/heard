@@ -607,7 +607,7 @@ function PostTile({
               >
                 <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
                 <RepostAction discussion={remote} heard={heard} />
-                <span className="pointer-events-auto relative inline-flex items-center">
+                <span className="post-like-actions pointer-events-auto">
                   <HeartAction
                     heard={heard}
                     post={post}
@@ -767,7 +767,7 @@ function FeedPost({
         <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
-          <span className="inline-flex items-center">
+          <span className="post-like-actions">
             <HeartAction
               heard={heard}
               post={post}
@@ -796,7 +796,7 @@ function PublicLikes({ room, post }: { room: unknown; post: HeardPost }) {
   return (
     <span
       data-testid="public-likes"
-      className="ml-1 text-sm"
+      className="text-sm"
       aria-label={`${post.publicCounts.likes} likes`}
     >
       {post.publicCounts.likes}
@@ -1247,7 +1247,7 @@ export function PostItem({
                 {count}
               </button>
               <RepostAction discussion={remote} heard={heard} />
-              <span className="inline-flex items-center" data-testid="post-like-control">
+              <span className="post-like-actions" data-testid="post-like-control">
                 {allowEngagement ? (
                   <button
                     type="button"

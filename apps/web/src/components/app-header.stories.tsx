@@ -3,7 +3,8 @@ import { NewMessageMenu } from './new-message-menu'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { AppHeader } from './app-header'
 import { useState } from 'react'
-import { HERD_FEED_FILTERS, type HerdFeedFilter, type HeardClient } from '@heard/core'
+import { HERD_VIEWS, type HerdView } from '@/lib/client/herd-views'
+import type { HeardClient } from '@heard/core'
 import {
   HerdsFeedHeader,
   HerdsNavigation,
@@ -118,14 +119,13 @@ function HerdsWorkspace() {
   const [mediaOnly, setMediaOnly] = useState(false)
   const [humanOnly, setHumanOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(false)
-  const [filter, setFilter] = useState<HerdFeedFilter>('latest')
+  const [filter, setFilter] = useState<HerdView>('latest')
   const [query, setQuery] = useState('')
   const phone = useMediaQuery(SWIPE_QUERY)
   const swipe = useFeedSwipe({
     enabled: phone,
     onSwipe: (direction) => {
-      const next =
-        HERD_FEED_FILTERS[HERD_FEED_FILTERS.indexOf(filter) + (direction === 'left' ? 1 : -1)]
+      const next = HERD_VIEWS[HERD_VIEWS.indexOf(filter) + (direction === 'left' ? 1 : -1)]
       if (next) setFilter(next)
     },
   })

@@ -18,6 +18,7 @@ export const HOME_VIEWS = [
   'main',
   'trending',
   'liked',
+  'saved',
   'following',
   'followed-mix',
   'connections',
@@ -28,6 +29,7 @@ export const HOME_VIEW_LABELS: Record<HomeView, string> = {
   main: 'Latest',
   trending: 'Trending',
   liked: 'Liked',
+  saved: 'Saved',
   'followed-mix': 'Followed Mix',
   following: 'Followed',
   connections: 'Connected',
@@ -61,7 +63,7 @@ export interface HomeRelationships {
  */
 export function homeViewPosts(
   posts: readonly HeardPost[],
-  view: HomeView,
+  view: Exclude<HomeView, 'saved'>,
   me: string,
   relationships: HomeRelationships,
   options: { items?: HerdFeedItem[]; now?: number; seed?: string } = {},

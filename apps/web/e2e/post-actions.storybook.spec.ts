@@ -167,6 +167,13 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await bar.scrollIntoViewIfNeeded()
     await expect(bar.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
     await expect(bar).toHaveText(/^[\s\d]+$/)
+    const likeGap = await bar.locator('.post-like-actions').evaluate((group) => {
+      const heart = group.querySelector('svg')!.getBoundingClientRect()
+      const count = document.createRange()
+      count.selectNodeContents(group.querySelector('[data-testid="like-count"]')!)
+      return count.getBoundingClientRect().left - heart.right
+    })
+    expect(likeGap).toBeCloseTo(4, 0)
     const menu = bar.getByRole('button', { name: 'More post actions' })
     const first = await bar.getByTestId('comments-toggle').boundingBox()
     expect((await menu.boundingBox())!.y).toBeCloseTo(first!.y, 0)
@@ -177,5 +184,31 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(menu).toBeFocused()
     await expect(focused).toBeVisible()
     await bar.screenshot({ path: `/tmp/heard-engagement-toolbar-${width}.png` })
+  })
+}
+
+for (const section of ['people', 'herds']) {
+  test(`Saved ${section} shows the matching card and removes it immediately`, async ({ page }) => {
+    const selected = {
+      room_id: '!owned:heardme.app',
+      event_id: '$owned',
+      author: '@brad:heardme.app',
+      herd: section === 'herds',
+      saved_at: '2026-12-01',
+    }
+    const other = { ...selected, event_id: '$other', herd: !selected.herd }
+    let bookmarks = [selected, other]
+    await page.route('**/api/bookmarks**', async (route) => {
+      if (route.request().method() === 'DELETE') {
+        expect(new URL(route.request().url()).searchParams.get('event')).toBe('$owned')
+        bookmarks = [other]
+        await route.fulfill({ status: 204 })
+      } else await route.fulfill({ json: bookmarks })
+    })
+    await page.goto(`/iframe.html?id=heard-herds-feed--saved-${section}&viewMode=story`)
+    await expect(page.getByTestId('posts')).toContainText('My update')
+    await expect(page.getByText('Saved post links')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Remove from saved posts' }).first().press('Enter')
+    await expect(page.getByRole('status')).toContainText('posts you save will appear here.')
   })
 }

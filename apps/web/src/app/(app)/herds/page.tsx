@@ -2,13 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
-import {
-  acceptGroupHistory,
-  groups,
-  HERD_FEED_FILTERS,
-  isHerdFeedFilter,
-  type HerdFeedFilter,
-} from '@heard/core'
+import { acceptGroupHistory, groups, isHerdFeedFilter } from '@heard/core'
 import { conversationInvites, useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import {
@@ -18,6 +12,8 @@ import {
 } from '@/lib/client/group-directory'
 import { humanOnlyPosts, mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
+import { HERD_VIEWS, type HerdView } from '@/lib/client/herd-views'
+import { SavedFeed } from '@/components/saved-feed'
 import { PostList } from '@/components/post-list'
 import {
   HerdsFeedHeader,
@@ -31,7 +27,7 @@ import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
-const filterHref = (filter: HerdFeedFilter, mediaOnly: boolean, humanOnly: boolean) => {
+const filterHref = (filter: HerdView, mediaOnly: boolean, humanOnly: boolean) => {
   const query = new URLSearchParams()
   if (filter !== 'latest') query.set('filter', filter)
   if (mediaOnly) query.set('media', '1')
@@ -54,14 +50,19 @@ function HerdsContent() {
   const mediaOnly = params.get('media') === '1'
   const humanOnly = params.get('human') === '1'
   const requested = params.get('filter')
-  const filter: HerdFeedFilter = isHerdFeedFilter(requested) ? requested : 'latest'
+  const filter: HerdView =
+    requested === 'saved' || isHerdFeedFilter(requested) ? requested : 'latest'
   const [browseOpen, setBrowseOpen] = useState(false)
   const [seed, setSeed] = useState(newSeed)
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const { followed } = useHerdFollows(heard)
   const router = useRouter()
   const phone = useMediaQuery(SWIPE_QUERY)
-  const { posts, loading, error: feedError } = useHerdFeed(heard, filter, seed, followed)
+  const {
+    posts,
+    loading,
+    error: feedError,
+  } = useHerdFeed(heard, filter === 'saved' ? 'latest' : filter, seed, followed)
   const authors = humanOnly ? humanOnlyPosts(posts) : posts
   const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
   // A new object each time, so searching the same name again refreshes the results.
@@ -125,8 +126,8 @@ function HerdsContent() {
   const swipe = useFeedSwipe({
     enabled: phone,
     onSwipe: (direction) => {
-      const index = HERD_FEED_FILTERS.indexOf(filter)
-      const next = HERD_FEED_FILTERS[index + (direction === 'left' ? 1 : -1)]
+      const index = HERD_VIEWS.indexOf(filter)
+      const next = HERD_VIEWS[index + (direction === 'left' ? 1 : -1)]
       if (next) router.replace(filterHref(next, mediaOnly, humanOnly), { scroll: false })
     },
   })
@@ -261,30 +262,41 @@ function HerdsContent() {
       )}
       {heard ? (
         <div className="home-feed swipe-area" data-testid="herds-feed" {...swipe}>
-          <PostList
-            key={`${filter}:${mediaOnly}:${humanOnly}`}
-            heard={heard}
-            posts={visiblePosts}
-            roomIds={joined.map((room) => room.roomId)}
-            presentation="home"
-            loading={loading}
-            leading={
-              !loading && visiblePosts.length === 0 ? (
-                <p
-                  data-testid="herd-feed-empty"
-                  className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
-                >
-                  {humanOnly
-                    ? mediaOnly
-                      ? 'No photo or video posts from humans in this view. Try turning off a filter.'
-                      : 'No posts from humans in this view. Turn off Human only to see all authors.'
-                    : mediaOnly
-                      ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
-                      : empty}
-                </p>
-              ) : null
-            }
-          />
+          {filter === 'saved' ? (
+            <SavedFeed
+              heard={heard}
+              posts={posts}
+              herd
+              mediaOnly={mediaOnly}
+              humanOnly={humanOnly}
+              loading={loading}
+            />
+          ) : (
+            <PostList
+              key={`${filter}:${mediaOnly}:${humanOnly}`}
+              heard={heard}
+              posts={visiblePosts}
+              roomIds={joined.map((room) => room.roomId)}
+              presentation="home"
+              loading={loading}
+              leading={
+                !loading && visiblePosts.length === 0 ? (
+                  <p
+                    data-testid="herd-feed-empty"
+                    className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
+                  >
+                    {humanOnly
+                      ? mediaOnly
+                        ? 'No photo or video posts from humans in this view. Try turning off a filter.'
+                        : 'No posts from humans in this view. Turn off Human only to see all authors.'
+                      : mediaOnly
+                        ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
+                        : empty}
+                  </p>
+                ) : null
+              }
+            />
+          )}
         </div>
       ) : (
         <div className="px-1 pt-1">

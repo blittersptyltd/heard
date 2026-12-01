@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost, HerdFeedFilter } from '@heard/core'
+import { SavedFeed } from './saved-feed'
 import { PostList } from './post-list'
 import { HerdsFeedHeader } from './herds-feed-header'
 
@@ -254,7 +255,15 @@ export const Markdown: Story = {
   ),
 }
 
-function EditablePost({ herd = false, plain = false }: { herd?: boolean; plain?: boolean }) {
+function EditablePost({
+  herd = false,
+  plain = false,
+  saved = false,
+}: {
+  herd?: boolean
+  plain?: boolean
+  saved?: boolean
+}) {
   const ownPost = post(
     'owned',
     'My herd',
@@ -266,6 +275,7 @@ function EditablePost({ herd = false, plain = false }: { herd?: boolean; plain?:
     0,
     0,
   )
+  if (!herd) delete ownPost.herdName
   const event = {
     getType: () => 'au.heard.post',
     getSender: () => ownPost.author,
@@ -309,13 +319,23 @@ function EditablePost({ herd = false, plain = false }: { herd?: boolean; plain?:
   return (
     <main className="home-shell">
       <div className="home-feed">
-        <PostList
-          heard={ownerClient}
-          posts={[ownPost]}
-          roomIds={[]}
-          allowEngagement={false}
-          presentation="home"
-        />
+        {saved ? (
+          <SavedFeed
+            heard={ownerClient}
+            posts={[ownPost]}
+            herd={herd}
+            mediaOnly={false}
+            humanOnly={false}
+          />
+        ) : (
+          <PostList
+            heard={ownerClient}
+            posts={[ownPost]}
+            roomIds={[]}
+            allowEngagement={false}
+            presentation="home"
+          />
+        )}
       </div>
     </main>
   )
@@ -324,3 +344,6 @@ export const OwnProfilePost: Story = { render: () => <EditablePost /> }
 export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
 
 export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }
+
+export const SavedPeople: Story = { render: () => <EditablePost saved /> }
+export const SavedHerds: Story = { render: () => <EditablePost herd saved /> }

@@ -10,6 +10,7 @@ import { AppHeader } from '@/components/app-header'
 import { useFediverseFollowing } from '@/components/fediverse-following'
 import { usePublicReposts } from '@/lib/client/public-reposts'
 import { followedPeople, localpart } from '@heard/core'
+import { SavedFeed } from '@/components/saved-feed'
 import { PostList } from '@/components/post-list'
 import { useFeed } from '@/lib/client/use-feed'
 import { useRoomsVersion } from '@/lib/client/use-heard'
@@ -88,7 +89,7 @@ export default function HomePage() {
     return heard
       ? homeViewPosts(
           [...posts, ...boosts].sort((a, b) => b.ts - a.ts),
-          view,
+          view === 'saved' ? 'main' : view,
           heard.userId,
           homeRelationships(heard),
           {
@@ -209,7 +210,17 @@ export default function HomePage() {
       <div className="home-feed swipe-area" data-testid="home-feed" data-view={view} {...swipe}>
         {heard ? (
           <div key={view} className="swipe-view" data-entered={entered ?? undefined}>
-            <PostList heard={heard} posts={visiblePosts} presentation="home" />
+            {view === 'saved' ? (
+              <SavedFeed
+                heard={heard}
+                posts={shown}
+                herd={false}
+                mediaOnly={mediaOnly}
+                humanOnly={humanOnly}
+              />
+            ) : (
+              <PostList heard={heard} posts={visiblePosts} presentation="home" />
+            )}
           </div>
         ) : state === 'failed' ? (
           <p role="status" className="p-6">

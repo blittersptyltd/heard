@@ -301,12 +301,13 @@ test('Herd filters default to Latest with no duplicate All view', async ({ page 
     'Latest',
     'Trending',
     'Liked',
+    'Saved',
     'Random',
     'Followed',
     'Followed Mix',
   ])
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
-  for (const name of ['Trending', 'Liked', 'Followed', 'Latest']) {
+  for (const name of ['Trending', 'Liked', 'Saved', 'Followed', 'Latest']) {
     const tab = page.getByRole('tab', { name, exact: true })
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
@@ -383,6 +384,7 @@ test('Home Followed Mix is adjacent and reshuffles on reselect', async ({ page }
     'Latest',
     'Trending',
     'Liked',
+    'Saved',
     'Followed',
     'Followed Mix',
     'Connected',

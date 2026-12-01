@@ -3825,9 +3825,20 @@ dialog[data-pointer-focus] :focus {
   gap: 0 2px;
   font-size: 0.875rem;
 }
-.post-engagement-row [data-testid='like-count'] {
+.post-like-actions {
+  display: inline-flex;
+  align-items: center;
+  column-gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.post-like-actions > button:first-child {
+  justify-items: end;
+  padding-inline-end: 0;
+}
+.post-like-actions [data-testid='like-count'] {
   min-width: 24px;
-  padding-inline: 2px;
+  justify-content: flex-start;
+  padding-inline: 0;
   text-decoration: none;
 }
 .post-engagement-row button:hover,

@@ -6,15 +6,12 @@ import type { PageOption } from './page-options-menu'
 import { ViewTabs } from './view-tabs'
 import { CreatePostDialog } from './create-post-dialog'
 import { PostComposer } from './post-composer'
-import {
-  HERD_FEED_FILTERS,
-  HERD_FEED_FILTER_LABELS,
-  type HerdFeedFilter,
-  type HeardClient,
-} from '@heard/core'
+import type { HeardClient } from '@heard/core'
+import { HERD_VIEWS, HERD_VIEW_LABELS, type HerdView } from '@/lib/client/herd-views'
 
-export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdFeedFilter, string> = {
+export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdView, string> = {
   trending: 'Posts other people are liking and commenting on in the last 48 hours.',
+  saved: 'Herd posts you saved, most recently saved first.',
   liked: 'Posts you liked, most recently liked first.',
   latest: 'Newest posts first.',
   random: 'A shuffle of posts from the last two weeks. Find something new.',
@@ -53,7 +50,7 @@ export function HerdsFeedHeader({
   directoryOnly = false,
   newHerdHref = '/herds?create=1',
 }: {
-  filter: HerdFeedFilter
+  filter: HerdView
   followCount: number
   yourHerds: HerdLink[]
   invitations: HerdLink[]
@@ -126,7 +123,7 @@ export function HerdsFeedHeader({
             data-testid="herd-filters"
             data-swipe-ignore=""
           >
-            {HERD_FEED_FILTERS.map((value) => (
+            {HERD_VIEWS.map((value) => (
               <Link
                 key={value}
                 href={value === 'latest' ? '/herds' : `/herds?filter=${value}`}
@@ -140,7 +137,7 @@ export function HerdsFeedHeader({
                     : 'border-gray-300 dark:border-gray-700'
                 }`}
               >
-                {HERD_FEED_FILTER_LABELS[value]}
+                {HERD_VIEW_LABELS[value]}
                 {value === 'followed' && followCount > 0 ? ` (${followCount})` : ''}
               </Link>
             ))}
@@ -300,8 +297,8 @@ export function HerdsNavigation({
   onBrowse,
   onShuffle,
 }: {
-  filter: HerdFeedFilter
-  onSelect: (filter: HerdFeedFilter) => void
+  filter: HerdView
+  onSelect: (filter: HerdView) => void
   browseOpen: boolean
   mediaOnly: boolean
   onMediaOnlyChange: (checked: boolean) => void
@@ -314,8 +311,8 @@ export function HerdsNavigation({
     <div className="herds-navigation">
       <ViewTabs
         label="Herd feed filters"
-        views={HERD_FEED_FILTERS}
-        labels={HERD_FEED_FILTER_LABELS}
+        views={HERD_VIEWS}
+        labels={HERD_VIEW_LABELS}
         current={filter}
         onSelect={onSelect}
         testId="herd-view-tabs"
@@ -437,7 +434,7 @@ export function herdPageOptions({
   onBrowse,
   onShuffle,
 }: {
-  filter: HerdFeedFilter
+  filter: HerdView
   mediaOnly: boolean
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean

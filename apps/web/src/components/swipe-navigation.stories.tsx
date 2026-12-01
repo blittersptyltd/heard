@@ -1,7 +1,7 @@
 import { CloseIconButton } from './close-icon-button'
 import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { HERD_FEED_FILTERS, HERD_FEED_FILTER_LABELS, type HerdFeedFilter } from '@heard/core'
+import { HERD_VIEWS, HERD_VIEW_LABELS, type HerdView } from '@/lib/client/herd-views'
 import { HeardMark } from '@/components/heard-mark'
 import { HerdDetailsContent } from '@/components/herd-details-panel'
 import { HerdsFeedHeader } from '@/components/herds-feed-header'
@@ -79,6 +79,7 @@ const POSTS: Record<
   { name: string; body: string; private?: boolean; photos?: number }[]
 > = {
   trending: [{ name: 'Salem Silva', body: 'A conversation people are joining today.' }],
+  saved: [{ name: 'Tilly Hargreaves', body: 'A post you saved.' }],
   liked: [{ name: 'Tilly Hargreaves', body: 'A post you liked.' }],
   'followed-mix': [{ name: 'Gav', body: 'From someone you follow.' }],
   main: [
@@ -420,16 +421,16 @@ function HerdsCompact({
   onSelect,
   onMenu,
 }: {
-  filter: HerdFeedFilter
-  onSelect: (filter: HerdFeedFilter) => void
+  filter: HerdView
+  onSelect: (filter: HerdView) => void
   onMenu: () => void
 }) {
   return (
     <div className="herds-compact px-3 pt-1">
       <ViewTabs
         label="Herd feed filters"
-        views={HERD_FEED_FILTERS}
-        labels={HERD_FEED_FILTER_LABELS}
+        views={HERD_VIEWS}
+        labels={HERD_VIEW_LABELS}
         current={filter}
         onSelect={onSelect}
       />
@@ -455,7 +456,7 @@ function HerdsCompact({
 }
 
 /** The Herds panel: the app's Herds card content (compact), with sample herds. */
-function HerdsPanel({ filter, onClose }: { filter: HerdFeedFilter; onClose: () => void }) {
+function HerdsPanel({ filter, onClose }: { filter: HerdView; onClose: () => void }) {
   return (
     <Panel label="Herds" onClose={onClose}>
       <HerdsFeedHeader
@@ -485,11 +486,11 @@ function HerdsFlow({
   details,
   menu = false,
 }: {
-  initialFilter?: HerdFeedFilter
+  initialFilter?: HerdView
   details?: string
   menu?: boolean
 }) {
-  const [filter, setFilter] = useState<HerdFeedFilter>(initialFilter)
+  const [filter, setFilter] = useState<HerdView>(initialFilter)
   const [open, setOpen] = useState<string | null>(details ?? null)
   const [you, setYou] = useState(false)
   const [compose, setCompose] = useState(false)
@@ -497,7 +498,7 @@ function HerdsFlow({
   const swipe = useFeedSwipe({
     enabled: !open && !you && !herds,
     onSwipe: (direction, start) => {
-      if (direction === 'left') return setFilter(nextInCycle(HERD_FEED_FILTERS, filter))
+      if (direction === 'left') return setFilter(nextInCycle(HERD_VIEWS, filter))
       const herd =
         start.target instanceof Element
           ? start.target.closest<HTMLElement>('[data-herd]')?.dataset.herd
@@ -516,11 +517,7 @@ function HerdsFlow({
         }}
       />
       <HerdsCompact filter={filter} onSelect={setFilter} onMenu={() => setHerds(true)} />
-      <section
-        aria-label={`${HERD_FEED_FILTER_LABELS[filter]} herd posts`}
-        className="flex-1"
-        {...swipe}
-      >
+      <section aria-label={`${HERD_VIEW_LABELS[filter]} herd posts`} className="flex-1" {...swipe}>
         {HERD_POSTS.map((p) => (
           <div key={p.body} data-herd={p.herd}>
             <PostCard

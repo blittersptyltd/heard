@@ -44,6 +44,7 @@ describe('Home views', () => {
       'Latest',
       'Trending',
       'Liked',
+      'Saved',
       'Followed',
       'Followed Mix',
       'Connected',
@@ -57,7 +58,8 @@ describe('Home views', () => {
   })
   it('swipe right goes back one view and stops at All', () => {
     expect(homeSwipe('connections', 'right')).toBe('followed-mix')
-    expect(homeSwipe('following', 'right')).toBe('liked')
+    expect(homeSwipe('following', 'right')).toBe('saved')
+    expect(homeSwipe('saved', 'right')).toBe('liked')
     expect(homeSwipe('main', 'right')).toBeNull()
   })
   it('All shows everything', () => {
@@ -217,7 +219,7 @@ describe('private identities stay out of People feeds', () => {
       connected: new Set([...privateIds, publicAuthor, me]),
       privateAgents: new Set([privateIds[2]!]),
     }
-    for (const view of HOME_VIEWS) {
+    for (const view of HOME_VIEWS.filter((view) => view !== 'saved')) {
       const shown = homeViewPosts(all, view, me, relationships)
       expect(shown.some((p) => privateIds.includes(p.author))).toBe(false)
     }
