@@ -407,11 +407,19 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     }
     expect((await comment.boundingBox())!.y).toBeLessThan((await source.boundingBox())!.y)
     await comment.fill('My take')
+    await comment.press('Home')
+    await comment.press('ArrowRight')
+    await comment.press('ArrowRight')
+    await dialog.getByRole('button', { name: 'Add emoji' }).click()
+    const picker = dialog.getByRole('dialog', { name: 'Emoji', exact: true })
+    await picker.getByRole('button', { name: '😀', exact: true }).click()
+    await expect(comment).toHaveValue('My😀 take')
+    await expect(comment).toBeFocused()
     await page.screenshot({ path: `/tmp/heard-quote-composer-${width}.png` })
     await dialog.getByRole('button', { name: 'Post quote' }).click()
     await expect(dialog).toHaveCount(0)
     expect(submitted).toMatchObject({
-      body: 'My take',
+      body: 'My😀 take',
       original: { actor: 'alex', event: '$source' },
     })
   })
@@ -456,5 +464,33 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     expect(Math.round(card.x + card.width - mark.x - mark.width)).toBe(20)
     expect(mark.y - card.y).toBeLessThan(24)
     await header.screenshot({ path: `/tmp/heard-ai-card-header-${width}.png` })
+  })
+}
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`a Connections like appears on the promoted post heart at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/activitypub/discussion/**', (route) =>
+      route.fulfill({ json: { likes: 0, reposts: 0, comments: 0, replies: [] } }),
+    )
+    await page.goto('/iframe.html?id=heard-herds-feed--promoted-post&viewMode=story')
+    const card = page.getByTestId('post').first()
+    await expect(card.getByRole('button', { name: 'Unlike post' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(card.getByTestId('like-count')).toHaveText('1')
+    await card.locator('.feed-open').press('Enter')
+    const focus = page.getByRole('dialog', { name: 'Focused post' })
+    const like = focus.getByRole('button', { name: 'React ❤️', exact: true })
+    await expect(like).toHaveAttribute('aria-pressed', 'true')
+    await expect(focus.getByTestId('like-count')).toHaveText('1')
+    await expect(focus.getByRole('region', { name: 'Connections only' })).toHaveCount(0)
+    await focus.screenshot({ path: `/tmp/heard-promoted-post-like-${width}.png` })
+    await like.click()
+    await expect(like).toHaveAttribute('aria-pressed', 'false')
+    await expect(focus.getByLabel('0 likes')).toBeVisible()
+    await page.goto('/iframe.html?id=heard-herds-feed--promoted-post-non-connection&viewMode=story')
+    await expect(page.getByTestId('post').first().getByLabel('0 likes')).toBeVisible()
   })
 }

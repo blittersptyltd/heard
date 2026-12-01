@@ -111,6 +111,7 @@ export async function loadConnectionsActivity(
   room: Room,
   owner: string,
   eventId: string,
+  includeReplies = true,
 ) {
   if (
     room.getMyMembership() !== 'join' ||
@@ -125,7 +126,10 @@ export async function loadConnectionsActivity(
   await client.decryptEventIfNeeded(parent)
   if (parent.getType() !== HEARD_POST_EVENT_TYPE)
     throw Error('This device could not open the original post.')
-  for (const type of [RelationType.Thread, RelationType.Annotation]) {
+  const types = includeReplies
+    ? [RelationType.Annotation, RelationType.Thread]
+    : [RelationType.Annotation]
+  for (const type of types) {
     let from: string | undefined
     do {
       const page = await client.relations(room.roomId, eventId, type, undefined, {

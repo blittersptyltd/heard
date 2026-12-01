@@ -30,9 +30,6 @@ import {
 } from 'react'
 import {
   profilePostEditions,
-  isProfileRoomOf,
-  loadConnectionsActivity,
-  POST_AUDIENCE_POINTER,
   QUICK_REACTIONS,
   canDeletePost,
   deletePost,
@@ -81,7 +78,7 @@ import {
   RepostAction,
   type RemoteDiscussion,
 } from './federated-discussion'
-import { HeartAction, CommentAction } from './post-engagement'
+import { PostLikeControl, useConnectionsActivity, CommentAction } from './post-engagement'
 import { PostPersonalActions } from './post-personal-actions'
 import { LikePeople } from '@/components/like-people'
 import { ProfileHoverLink } from '@/components/profile-hover-link'
@@ -499,9 +496,18 @@ function PostTile({
   // A herd this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
-  const tallies = room ? reactions(room, post.eventId, heard.userId) : []
+  const archive = useConnectionsActivity(heard, post, false)
   const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
   const canEngage = allowEngagement && room?.getMyMembership() === 'join'
+  const likes = (
+    <PostLikeControl
+      heard={heard}
+      post={post}
+      archive={archive}
+      enabled={canEngage}
+      remoteLikes={remote.likes}
+    />
+  )
   const tile = useRef<HTMLLIElement>(null)
   const photoKey = photo ? attachmentPreviewKey(photo) : ''
   useEffect(() => {
@@ -555,7 +561,7 @@ function PostTile({
               post={post}
               mobile={mobile}
               selected={selected}
-              allowEngagement={canEngage}
+              likes={likes}
               onOpen={onOpen}
             />
           ) : (
@@ -618,21 +624,7 @@ function PostTile({
               >
                 <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
                 <RepostAction discussion={remote} heard={heard} />
-                <span className="post-like-actions pointer-events-auto">
-                  <HeartAction
-                    heard={heard}
-                    post={post}
-                    enabled={canEngage}
-                    pressed={tallies.find((t) => t.key === '❤️')?.mine ?? false}
-                  />
-                  <LikePeople
-                    heard={heard}
-                    roomId={post.roomId}
-                    showZero
-                    remoteLikes={remote.likes}
-                    userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
-                  />
-                </span>
+                {likes}
                 <PostPersonalActions heard={heard} post={post} />
               </div>
             </div>
@@ -649,13 +641,13 @@ function FeedPost({
   post,
   mobile,
   selected,
-  allowEngagement,
+  likes,
   onOpen,
 }: {
   remote: RemoteDiscussion
   mobile: boolean
   selected: boolean
-  allowEngagement: boolean
+  likes: ReactNode
   heard: HeardClient
   post: HeardPost
   onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
@@ -668,9 +660,6 @@ function FeedPost({
   // A herd this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
-  const heart = room
-    ? reactions(room, post.eventId, heard.userId).find((t) => t.key === '❤️')
-    : undefined
   return (
     <MessagePresentation text={post.body} markdown>
       <article
@@ -781,40 +770,11 @@ function FeedPost({
         <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
-          <span className="post-like-actions">
-            <HeartAction
-              heard={heard}
-              post={post}
-              enabled={allowEngagement}
-              pressed={heart?.mine ?? false}
-            />
-            <LikePeople
-              heard={heard}
-              roomId={post.roomId}
-              showZero={!!room || !post.publicCounts?.likes}
-              remoteLikes={remote.likes}
-              userIds={heart?.userIds ?? []}
-            />
-            <PublicLikes room={room} post={post} />
-          </span>
+          {likes}
           <PostPersonalActions heard={heard} post={post} />
         </div>
       </article>
     </MessagePresentation>
-  )
-}
-
-/** Like count from the server for a herd this device has not joined (names stay private). */
-function PublicLikes({ room, post }: { room: unknown; post: HeardPost }) {
-  if (room || !post.publicCounts?.likes) return null
-  return (
-    <span
-      data-testid="public-likes"
-      className="text-sm"
-      aria-label={`${post.publicCounts.likes} likes`}
-    >
-      {post.publicCounts.likes}
-    </span>
   )
 }
 
@@ -951,55 +911,13 @@ export function PostItem({
     disabled: !allowEngagement || busy === 'comment',
     onFiles: addPhotos,
   })
-  const tallies = room ? reactions(room, post.eventId, heard.userId) : []
+  const archive = useConnectionsActivity(heard, post, open)
   // A herd this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const list = room && open ? comments(room, post.eventId) : []
   const group = room ? heardGroupState(room) : null
-  const archivedRoom = post.connectionsThread
-    ? heard.matrix.getRoom(post.connectionsThread.roomId)
-    : post.originalId && !post.wasEncrypted && !post.herdName
-      ? heard.matrix
-          .getRooms()
-          .find(
-            (candidate) =>
-              candidate.getMyMembership() === 'join' && isProfileRoomOf(candidate, post.author),
-          )
-      : null
-  const archivePointer =
-    archivedRoom && post.originalId
-      ? archivedRoom.currentState.getStateEvents(POST_AUDIENCE_POINTER as never, post.originalId)
-      : null
-  const archive =
-    post.connectionsThread ??
-    (archivePointer?.getSender() === post.author && archivedRoom
-      ? { roomId: archivedRoom.roomId, eventId: archivePointer.getContent().event_id as string }
-      : null)
-  const showArchive = !!archive && archivedRoom?.getMyMembership() === 'join'
-  const archivedEventId = archive?.eventId
-  const [archiveStatus, setArchiveStatus] = useState('')
-  useEffect(() => {
-    if (!open || !showArchive || !archivedEventId) return
-    let active = true
-    setArchiveStatus('Loading earlier activity…')
-    loadConnectionsActivity(heard.matrix, archivedRoom, post.author, archivedEventId)
-      .then(() => {
-        if (active) setArchiveStatus('')
-      })
-      .catch(() => {
-        if (active)
-          setArchiveStatus('Some Connections activity could not be loaded on this device.')
-      })
-    return () => {
-      active = false
-    }
-  }, [open, showArchive, heard, post.author, archivedRoom, archivedEventId])
-  const earlierComments = open && showArchive ? comments(archivedRoom, archive.eventId) : []
-  const earlierLikes =
-    open && showArchive
-      ? reactions(archivedRoom, archive.eventId, heard.userId).find((t) => t.key === '❤️')
-      : undefined
+  const earlierComments = open && archive ? comments(archive.room, archive.eventId) : []
   const commentIds = list.map((item) => item.eventId).join(',')
   const article = useRef<HTMLElement>(null)
   const [replyRequest, setReplyRequest] = useState(focusComment ? 1 : 0)
@@ -1043,19 +961,6 @@ export function PostItem({
     return () => cancelAnimationFrame(frame)
   }, [open, post.eventId, room, commentIds])
   const audience = postAudience(post, group)
-
-  async function onReact(key: string): Promise<void> {
-    setBusy(key)
-    setEngagementError('')
-    try {
-      await checkGroupRules(heard, post.roomId)
-      await toggleReaction(heard.matrix, post.roomId, post.eventId, key)
-    } catch {
-      setEngagementError('Could not update your like. Try again.')
-    } finally {
-      setBusy(null)
-    }
-  }
 
   async function onComment(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -1305,31 +1210,14 @@ export function PostItem({
                 {count}
               </button>
               <RepostAction discussion={remote} heard={heard} />
-              <span className="post-like-actions" data-testid="post-like-control">
-                {allowEngagement ? (
-                  <button
-                    type="button"
-                    aria-label="React ❤️"
-                    title="Like post"
-                    aria-pressed={tallies.some((t) => t.key === '❤️' && t.mine)}
-                    disabled={busy === '❤️'}
-                    onClick={() => onReact('❤️')}
-                    className="grid min-h-11 min-w-11 place-items-center"
-                  >
-                    <PostIcon name="like" filled={tallies.some((t) => t.key === '❤️' && t.mine)} />
-                  </button>
-                ) : (
-                  <PostIcon name="like" />
-                )}
-                <LikePeople
-                  heard={heard}
-                  roomId={post.roomId}
-                  remoteLikes={remote.likes}
-                  userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
-                  showZero={!post.publicCounts?.likes || !!room}
-                />
-                <PublicLikes room={room} post={post} />
-              </span>
+              <PostLikeControl
+                heard={heard}
+                post={post}
+                archive={archive}
+                enabled={allowEngagement}
+                remoteLikes={remote.likes}
+                focused
+              />
               <PostPersonalActions heard={heard} post={post} editing={editing} />
             </div>
             {!room && post.publicCounts && (
@@ -1367,27 +1255,17 @@ export function PostItem({
                     {room ? 'No comments yet.' : 'Join the herd to view and add comments.'}
                   </p>
                 )}
-                {showArchive && (archiveStatus || earlierComments.length > 0 || earlierLikes) && (
+                {archive?.error && (
+                  <p role="status" className="text-xs">
+                    Some Connections activity could not be loaded on this device.
+                  </p>
+                )}
+                {earlierComments.length > 0 && (
                   <section
                     className="mb-4 space-y-2 rounded-lg border p-3"
                     aria-label="Connections only"
                   >
-                    <h4 className="text-sm font-medium">Earlier activity · Connections only</h4>
-                    {archiveStatus && (
-                      <p role="status" className="text-xs">
-                        {archiveStatus}
-                      </p>
-                    )}
-                    {earlierLikes && (
-                      <div className="flex items-center gap-1 text-sm">
-                        <PostIcon name="like" filled={earlierLikes.mine} />
-                        <LikePeople
-                          heard={heard}
-                          roomId={archive!.roomId}
-                          userIds={earlierLikes.userIds}
-                        />
-                      </div>
-                    )}
+                    <h4 className="text-sm font-medium">Connections-only replies</h4>
                     {earlierComments.map((comment) => (
                       <CommentItem
                         key={comment.eventId}

@@ -1,10 +1,11 @@
 'use client'
 import { PageOptionsMenu } from './page-options-menu'
 import { CreatePostDialog } from './create-post-dialog'
+import { EmojiPicker } from './emoji-picker'
 import { QuotedPost } from './quoted-post'
 import { PostIcon } from './post-icon'
 import { useEffect, useRef, useState } from 'react'
-import type { HeardClient } from '@heard/core'
+import { MAX_POST_LENGTH, type HeardClient } from '@heard/core'
 
 export function NativeRepost({
   heard,
@@ -25,6 +26,7 @@ export function NativeRepost({
   const [message, setMessage] = useState('')
   const [compose, setCompose] = useState(false)
   const [draft, setDraft] = useState('')
+  const editor = useRef<HTMLTextAreaElement>(null)
   const [quoteError, setQuoteError] = useState('')
   const transaction = useRef<{ body: string; id: string } | null>(null)
   const sending = useRef(false)
@@ -167,16 +169,28 @@ export function NativeRepost({
                 void publish()
               }}
             >
-              <textarea
-                aria-label="Your comment"
-                placeholder="Add your comment"
-                maxLength={25000}
-                rows={3}
-                className="w-full resize-y rounded-lg border border-current/20 p-3 text-base"
-                value={draft}
-                disabled={busy}
-                onChange={(e) => setDraft(e.target.value)}
-              />
+              <div className="relative">
+                <textarea
+                  ref={editor}
+                  aria-label="Your comment"
+                  placeholder="Add your comment"
+                  maxLength={MAX_POST_LENGTH}
+                  rows={3}
+                  className="block w-full resize-y rounded-lg border border-current/20 p-3 pr-12 text-base"
+                  value={draft}
+                  disabled={busy}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <EmojiPicker
+                  target={editor}
+                  value={draft}
+                  onChange={setDraft}
+                  maxLength={MAX_POST_LENGTH}
+                  disabled={busy}
+                  placement="below"
+                  className="!absolute top-0 right-0"
+                />
+              </div>
               <QuotedPost original={{ actor: target, event }} writer={heard.userId} />
               {quoteError && <p role="alert">{quoteError}</p>}
               <button

@@ -263,10 +263,12 @@ function EditablePost({
   herd = false,
   plain = false,
   saved = false,
+  earlierLike,
 }: {
   herd?: boolean
   connectionsOnly?: boolean
   plain?: boolean
+  earlierLike?: 'connected' | 'left'
   saved?: boolean
 }) {
   const ownPost = post(
@@ -280,6 +282,12 @@ function EditablePost({
     0,
     0,
   )
+  const [hasLike, setHasLike] = useState(true)
+  const thread = { roomId: '!connections:test', eventId: '$connections' }
+  if (earlierLike) {
+    ownPost.connectionsThread = thread
+    ownPost.originalId = thread.eventId
+  }
   if (!herd) delete ownPost.herdName
   ownPost.wasEncrypted = connectionsOnly
   const event = {
@@ -315,11 +323,42 @@ function EditablePost({
       }),
     },
   }
+  const like = {
+    getId: () => '$private-like',
+    getSender: () => heard.userId,
+    getRelation: () => ({ key: '❤️' }),
+    isRedacted: () => !hasLike,
+  }
+  const connectionsRoom = {
+    ...room,
+    roomId: thread.roomId,
+    getMyMembership: () => (earlierLike === 'connected' ? 'join' : 'leave'),
+    hasEncryptionStateEvent: () => true,
+    currentState: {
+      getStateEvents: () => ({
+        getSender: () => ownPost.author,
+        getContent: () => ({ kind: 'profile' }),
+      }),
+    },
+    relations: {
+      getChildEventsForEvent: (id: string, relation: string) =>
+        id === thread.eventId && relation === 'm.annotation'
+          ? {
+              getSortedAnnotationsByKey: () => [['❤️', [like]]],
+              getRelations: () => [like],
+            }
+          : null,
+    },
+  }
   const ownerClient = {
     ...heard,
     matrix: {
       ...heard.matrix,
-      getRoom: () => room,
+      getRoom: (id: string) => (earlierLike && id === thread.roomId ? connectionsRoom : room),
+      fetchRoomEvent: async () => ({ sender: ownPost.author, type: 'm.room.encrypted' }),
+      getEventMapper: () => () => event,
+      decryptEventIfNeeded: async () => {},
+      relations: async () => ({ events: [] }),
       getAccountData: () => undefined,
       getRooms: () =>
         connectionsOnly
@@ -340,7 +379,11 @@ function EditablePost({
               },
             ]
           : [room],
-      redactEvent: async () => {
+      redactEvent: async (roomId: string, eventId: string) => {
+        if (earlierLike === 'connected' && roomId === thread.roomId && eventId === like.getId()) {
+          setHasLike(false)
+          return
+        }
         throw Error('Example deletion failed. Try again.')
       },
     },
@@ -361,7 +404,7 @@ function EditablePost({
             heard={ownerClient}
             posts={[ownPost]}
             roomIds={[]}
-            allowEngagement={false}
+            allowEngagement={!!earlierLike}
             presentation="home"
           />
         )}
@@ -370,6 +413,10 @@ function EditablePost({
   )
 }
 export const OwnProfilePost: Story = { render: () => <EditablePost /> }
+export const PromotedPost: Story = { render: () => <EditablePost earlierLike="connected" /> }
+export const PromotedPostNonConnection: Story = {
+  render: () => <EditablePost earlierLike="left" />,
+}
 export const OwnConnectionsPost: Story = { render: () => <EditablePost connectionsOnly /> }
 export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
 
