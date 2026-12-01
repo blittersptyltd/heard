@@ -36,13 +36,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     expect(box!.height).toBeGreaterThanOrEqual(200)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`youtube-${width}.png`), fullPage: true })
-    await card.getByRole('button', { name: 'Stop video' }).click()
-    await expect(frame).toHaveCount(0)
-    await expect(play).toBeFocused()
-    await expect(card.getByRole('link', { name: 'Open on YouTube' })).toHaveAttribute(
-      'target',
-      '_blank',
-    )
+    await expect(card.getByRole('button', { name: 'Stop video' })).toHaveCount(0)
+    await expect(card.getByRole('link', { name: 'Open on YouTube' })).toHaveCount(0)
     const old = page.getByRole('region', { name: 'Older shared video' })
     await old.getByRole('button', { name: 'Play video: YouTube video' }).click()
     await expect(old.locator('iframe')).toBeVisible()

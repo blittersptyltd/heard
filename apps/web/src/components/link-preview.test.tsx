@@ -125,7 +125,7 @@ it('shows a YouTube play button without loading an iframe or third-party thumbna
     <PreviewCard heard={heard} preview={{ ...preview, url: 'https://youtu.be/6kadyV1GkcE' }} />,
   )
   expect(html).toContain('Play video: A story')
-  expect(html).toContain('Open on YouTube')
+  expect(html).not.toContain('Open on YouTube')
   expect(html).not.toContain('<iframe')
   expect(html).not.toContain('src="https://')
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useRef, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
   firstPostLink,
@@ -113,7 +113,6 @@ function YouTubePreview({
   variant: 'post' | 'compact'
 }) {
   const [playing, setPlaying] = useState(false)
-  const playButton = useRef<HTMLButtonElement>(null)
   return (
     <div
       className={`link-preview youtube-preview overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700 ${variant === 'compact' ? 'link-preview-compact' : ''}`}
@@ -131,7 +130,6 @@ function YouTubePreview({
         ) : (
           <button
             type="button"
-            ref={playButton}
             className="group youtube-preview-play"
             aria-label={`Play video: ${preview.title}`}
             onClick={(event) => {
@@ -159,30 +157,6 @@ function YouTubePreview({
         {preview.description && (
           <span className="mt-1 block line-clamp-2 text-sm opacity-75">{preview.description}</span>
         )}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-          <a
-            href={preview.url}
-            target="_blank"
-            rel="noopener noreferrer nofollow ugc"
-            className="inline-flex min-h-11 items-center text-sm underline"
-            onClick={(event) => event.stopPropagation()}
-          >
-            Open on YouTube
-          </a>
-          {playing && (
-            <button
-              type="button"
-              className="min-h-11 text-sm underline"
-              onClick={(event) => {
-                event.stopPropagation()
-                setPlaying(false)
-                requestAnimationFrame(() => playButton.current?.focus())
-              }}
-            >
-              Stop video
-            </button>
-          )}
-        </div>
       </div>
     </div>
   )
