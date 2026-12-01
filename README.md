@@ -4,6 +4,10 @@ A private, messaging-based social platform for family and friends. No advertisin
 
 > Platforms, politics and algorithms should not decide who gets heard.
 
+## Self-host
+
+Run Heard on your own domain with Docker Compose and a dedicated Supabase project. [Deploy your own Heard server](docs/operations/federated-servers.md#deploy-on-a-host-with-docker-compose).
+
 ## What it is
 
 - **Your profile is a group only you post to.** Connections comment and react. Turn on a public profile and anyone on the internet can read the posts you mark "Everyone"; the rest stays with your connections.
@@ -58,10 +62,6 @@ Checks:
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
 pnpm --filter web e2e     # Playwright on an iPhone viewport, needs both stacks up
 ```
-
-## Self-host
-
-Choose a permanent domain before creating accounts. The [independent server guide](docs/operations/federated-servers.md) covers Docker Compose, the Matrix gateway, the Supabase database and Data API, and ActivityPub delivery.
 
 ## Contribute
 
