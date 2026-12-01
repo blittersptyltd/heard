@@ -1,4 +1,5 @@
 'use client'
+import { PostIcon } from './post-icon'
 import { useEffect, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 
@@ -81,18 +82,7 @@ export function NativeRepost({
         onClick={toggle}
         className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-sm"
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="size-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="m2 8 4-4 4 4M6 5v10a3 3 0 0 0 3 3h3m10-2-4 4-4-4m4 3V9a3 3 0 0 0-3-3h-3" />
-        </svg>
+        <PostIcon name="repost" />
         <span>{count}</span>
       </button>
       {message && <span role="status">{message}</span>}

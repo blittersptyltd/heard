@@ -139,3 +139,43 @@ test('public Heard card saves privately, shares its permalink, reposts and undoe
   await card.getByRole('button', { name: 'Share post' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-shared', /\/g\/.+\?post=%24/)
 })
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`focused engagement uses icons and keeps reporting in More at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/activitypub/discussion/**', (route) =>
+      route.fulfill({
+        json: {
+          objectUrl: 'https://heard.example/ap/alex/posts/%24reading',
+          likes: 1,
+          reposts: 2,
+          comments: 0,
+          replies: [],
+        },
+      }),
+    )
+    await page.route('**/api/activitypub/reposts**', (route) =>
+      route.fulfill({ json: { active: false } }),
+    )
+    await page.route('**/api/bookmarks**', (route) => route.fulfill({ json: [] }))
+    await page.goto('/iframe.html?id=heard-post-feed-focus--discussion&viewMode=story')
+    await page.locator('.feed-open').first().press('Enter')
+    const focused = page.getByRole('dialog', { name: 'Focused post' })
+    const bar = focused.getByTestId('reactions')
+    await bar.scrollIntoViewIfNeeded()
+    await expect(bar.getByRole('button', { name: 'Repost', exact: true })).toHaveText('2')
+    await expect(bar).toHaveText(/^[\s\d]+$/)
+    const menu = bar.getByRole('button', { name: 'More post actions' })
+    const first = await bar.getByTestId('comments-toggle').boundingBox()
+    expect((await menu.boundingBox())!.y).toBeCloseTo(first!.y, 0)
+    await menu.press('Enter')
+    await expect(focused.getByRole('menuitem', { name: 'Copy link to post' })).toBeFocused()
+    await expect(focused.getByRole('menuitem', { name: 'Report post' })).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeFocused()
+    await expect(focused).toBeVisible()
+    await bar.screenshot({ path: `/tmp/heard-engagement-toolbar-${width}.png` })
+  })
+}

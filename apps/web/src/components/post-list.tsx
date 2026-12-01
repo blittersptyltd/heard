@@ -67,7 +67,7 @@ import {
 import { PostComposer } from '@/components/post-composer'
 import { AttachmentVideo } from '@/components/attachment-video'
 import { PostImages } from '@/components/post-images'
-import { reportWithPrompt } from '@/lib/client/reports-api'
+import { PostIcon } from './post-icon'
 import { MentionText, CommentMentionInput, activeMentionIds } from '@/components/mention-text'
 import {
   useFederatedDiscussion,
@@ -601,7 +601,10 @@ function PostTile({
               >
                 <FormattedMessage text={previewText(post.body, 800)} />
               </div>
-              <div className="tile-footer pointer-events-none" style={{ zIndex: 20 }}>
+              <div
+                className="tile-footer post-engagement-row pointer-events-none"
+                style={{ zIndex: 20 }}
+              >
                 <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
                 <RepostAction discussion={remote} heard={heard} />
                 <span className="pointer-events-auto relative inline-flex items-center">
@@ -614,6 +617,7 @@ function PostTile({
                   <LikePeople
                     heard={heard}
                     roomId={post.roomId}
+                    showZero
                     remoteLikes={remote.likes}
                     userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
                   />
@@ -760,7 +764,7 @@ function FeedPost({
             ) : null
           }
         </PostLinkPreview>
-        <div className="mobile-post-actions">
+        <div className="mobile-post-actions post-engagement-row">
           <CommentAction count={count} onClick={(button) => onOpen(button, 'comment')} />
           <RepostAction discussion={remote} heard={heard} />
           <span className="inline-flex items-center">
@@ -773,6 +777,7 @@ function FeedPost({
             <LikePeople
               heard={heard}
               roomId={post.roomId}
+              showZero={!!room || !post.publicCounts?.likes}
               remoteLikes={remote.likes}
               userIds={heart?.userIds ?? []}
             />
@@ -1224,92 +1229,60 @@ export function PostItem({
               </>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="reactions">
-              {!allowEngagement && (
-                <span className="inline-flex items-center">
-                  ❤️
-                  <LikePeople
-                    heard={heard}
-                    roomId={post.roomId}
-                    remoteLikes={remote.likes}
-                    userIds={tallies.find((item) => item.key === '❤️')?.userIds ?? []}
-                  />
-                  <PublicLikes room={room} post={post} />
-                </span>
-              )}
-              {!room && post.publicCounts ? (
-                <Link
-                  href={`/g/${encodeURIComponent(post.roomId)}`}
-                  data-testid="join-to-engage"
-                  className="min-h-11 content-center text-sm underline"
-                >
-                  Join the herd to like and comment
-                </Link>
-              ) : null}
-              {allowEngagement &&
-                QUICK_REACTIONS.map((key) => {
-                  const tally = tallies.find((t) => t.key === key)
-                  return (
-                    <span
-                      key={key}
-                      data-testid="post-like-control"
-                      className="inline-flex items-center"
-                    >
-                      <button
-                        type="button"
-                        aria-label={`React ${key}`}
-                        aria-pressed={tally?.mine ?? false}
-                        disabled={busy === key}
-                        onClick={() => onReact(key)}
-                        className={`h-11 min-w-11 rounded-full border px-3 text-sm ${
-                          tally?.mine
-                            ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                            : 'border-gray-300 dark:border-gray-700'
-                        }`}
-                      >
-                        {key}
-                      </button>
-                      <LikePeople
-                        heard={heard}
-                        roomId={post.roomId}
-                        remoteLikes={key === '❤️' ? remote.likes : 0}
-                        userIds={tally?.userIds ?? []}
-                      />
-                    </span>
-                  )
-                })}
-              <RepostAction discussion={remote} heard={heard} />
-              <PostPersonalActions heard={heard} post={post} />
-              {post.author !== heard.userId ? (
-                <button
-                  type="button"
-                  data-testid="report-post"
-                  onClick={() =>
-                    reportWithPrompt(heard, {
-                      roomId: post.roomId,
-                      eventId: post.eventId,
-                      reportedUserId: post.author,
-                    }).catch(() => undefined)
-                  }
-                  className="ml-auto min-h-11 text-xs text-gray-500 underline dark:text-gray-400"
-                >
-                  Report
-                </button>
-              ) : null}
+            <div className="post-engagement-row mt-3" data-testid="reactions">
               <button
                 type="button"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1"
+                data-testid="comments-toggle"
+                title="Reply"
+                aria-label={'Open comments, ' + count}
+                aria-expanded={open}
+                aria-controls={`comments-${post.eventId}`}
                 onClick={() => {
                   setOpen(true)
                   setReplyRequest((value) => value + 1)
                 }}
-                data-testid="comments-toggle"
-                aria-expanded={open}
-                aria-controls={`comments-${post.eventId}`}
-                className={`min-h-11 text-sm underline ${post.author !== heard.userId ? '' : 'ml-auto'}`}
               >
-                {count === 1 ? '1 comment' : `${count} comments`}
+                <PostIcon name="reply" />
+                {count}
               </button>
+              <RepostAction discussion={remote} heard={heard} />
+              <span className="inline-flex items-center" data-testid="post-like-control">
+                {allowEngagement ? (
+                  <button
+                    type="button"
+                    aria-label="React ❤️"
+                    title="Like post"
+                    aria-pressed={tallies.some((t) => t.key === '❤️' && t.mine)}
+                    disabled={busy === '❤️'}
+                    onClick={() => onReact('❤️')}
+                    className="grid min-h-11 min-w-11 place-items-center"
+                  >
+                    <PostIcon name="like" filled={tallies.some((t) => t.key === '❤️' && t.mine)} />
+                  </button>
+                ) : (
+                  <PostIcon name="like" />
+                )}
+                <LikePeople
+                  heard={heard}
+                  roomId={post.roomId}
+                  remoteLikes={remote.likes}
+                  userIds={tallies.find((t) => t.key === '❤️')?.userIds ?? []}
+                  showZero={!post.publicCounts?.likes || !!room}
+                />
+                <PublicLikes room={room} post={post} />
+              </span>
+              <PostPersonalActions heard={heard} post={post} />
             </div>
+            {!room && post.publicCounts && (
+              <Link
+                href={`/g/${encodeURIComponent(post.roomId)}`}
+                data-testid="join-to-engage"
+                className="inline-flex min-h-11 items-center text-sm underline"
+              >
+                Join the herd to like and comment
+              </Link>
+            )}
           </div>
           {open ? (
             <section
@@ -1563,13 +1536,10 @@ function CommentItem({
                     aria-pressed={tally?.mine ?? false}
                     disabled={busy === key}
                     onClick={() => onReact(key)}
-                    className={`h-11 min-w-11 rounded-full border px-2 text-sm ${
-                      tally?.mine
-                        ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-                        : 'border-gray-300 dark:border-gray-700'
-                    }`}
+                    className="grid min-h-11 min-w-11 place-items-center"
+                    title="Like comment"
                   >
-                    {key}
+                    <PostIcon name="like" filled={tally?.mine} />
                   </button>
                   <LikePeople
                     heard={heard}

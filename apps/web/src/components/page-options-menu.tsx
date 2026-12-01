@@ -12,8 +12,13 @@ export interface PageOption {
   onSelect: () => void
 }
 
-/** Page-level mobile actions. Post/card menus keep their own scope. */
-export function PageOptionsMenu({ options }: { options: PageOption[] }) {
+export function PageOptionsMenu({
+  options,
+  label = 'Page options',
+}: {
+  options: PageOption[]
+  label?: string
+}) {
   const menuId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -23,6 +28,7 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
     left: number
     width: number
     height: number
+    portalRoot: Element
     dark: boolean
   } | null>(null)
   const active = options.some((option) => option.checked)
@@ -38,11 +44,16 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
     if (!button) return
     const rect = button.getBoundingClientRect()
     const width = Math.min(288, document.documentElement.clientWidth - 24)
-    const top = rect.bottom + 8
+    const height = Math.min(options.length * 52 + 18, window.innerHeight - 24)
+    const top =
+      rect.bottom + height + 20 <= window.innerHeight
+        ? rect.bottom + 8
+        : Math.max(12, rect.top - height - 8)
     lastOnOpen.current = last
     setPosition({
       top,
       width,
+      portalRoot: button.closest('dialog, [role="dialog"]') ?? document.body,
       left: Math.max(
         12,
         Math.min(rect.right - width, document.documentElement.clientWidth - width - 12),
@@ -111,7 +122,8 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
         ref={trigger}
         type="button"
         className="profile-post-action page-options-trigger"
-        aria-label={active ? 'Page options, filters active' : 'Page options'}
+        aria-label={active ? label + ', filters active' : label}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -138,7 +150,7 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
               ref={panel}
               id={menuId}
               role="menu"
-              aria-label="Page options"
+              aria-label={label}
               className="page-options-menu"
               data-swipe-ignore=""
               style={{
@@ -176,7 +188,7 @@ export function PageOptionsMenu({ options }: { options: PageOption[] }) {
               ))}
             </div>
           </div>,
-          document.body,
+          position.portalRoot,
         )}
     </>
   )

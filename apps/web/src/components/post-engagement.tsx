@@ -1,4 +1,5 @@
 'use client'
+import { PostIcon } from './post-icon'
 import { useState } from 'react'
 import { toggleReaction, type HeardClient, type HeardPost } from '@heard/core'
 import { checkGroupRules } from '@/lib/client/group-rules'
@@ -16,18 +17,7 @@ export function HeartAction({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const icon = (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="size-5"
-      fill={pressed ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth="1.7"
-    >
-      <path d="M20.8 4.9a5.5 5.5 0 0 0-7.8 0L12 6l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.3a5.5 5.5 0 0 0 0-7.8Z" />
-    </svg>
-  )
+  const icon = <PostIcon name="like" filled={pressed} />
   if (!enabled) return <span aria-label="Likes">{icon}</span>
   return (
     <>
@@ -73,16 +63,7 @@ export function CommentAction({
       className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1"
       onClick={(e) => onClick(e.currentTarget)}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="size-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      >
-        <path d="M21 11.5a8.5 8.5 0 0 1-8.6 8.5 10 10 0 0 1-4.3-.9L3 21l1.6-5a8.5 8.5 0 1 1 16.4-4.5Z" />
-      </svg>
+      <PostIcon name="reply" />
       {count}
     </button>
   )

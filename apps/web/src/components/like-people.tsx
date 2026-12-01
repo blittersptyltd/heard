@@ -12,9 +12,11 @@ export function LikePeople({
   roomId,
   userIds,
   remoteLikes = 0,
+  showZero = false,
 }: {
   heard: HeardClient
   roomId: string
+  showZero?: boolean
   remoteLikes?: number
   userIds: string[]
 }) {
@@ -106,7 +108,7 @@ export function LikePeople({
       document.removeEventListener('keydown', escape, true)
     }
   }, [visible])
-  if (!total) return null
+  if (!total) return showZero ? <span aria-label="0 likes">0</span> : null
   return (
     <>
       <button

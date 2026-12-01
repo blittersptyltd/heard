@@ -1,4 +1,6 @@
 'use client'
+import { PageOptionsMenu } from './page-options-menu'
+import { PostIcon } from './post-icon'
 import type { HeardClient } from '@heard/core'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -168,13 +170,15 @@ function PublicReplyForm({
       ) : (
         <button
           type="button"
-          className="min-h-11 underline"
+          className="inline-grid size-11 place-items-center"
+          aria-label="Reply"
+          title="Reply"
           onClick={() => {
             setOpen(true)
             setStatus('')
           }}
         >
-          Reply
+          <PostIcon name="reply" />
         </button>
       )}
       <span role="status" className="ml-2">
@@ -229,14 +233,15 @@ function ReplyModeration({
   }
   return (
     <div className="flex flex-wrap items-center gap-3 text-xs">
-      <button className="min-h-11 underline" onClick={() => void act('report')}>
-        Report
-      </button>
-      {(settings || heard.userId === postAuthor) && (
-        <button className="min-h-11 underline" onClick={() => void act('block')}>
-          Block account
-        </button>
-      )}
+      <PageOptionsMenu
+        label="More reply actions"
+        options={[
+          { id: 'report', label: 'Report reply', onSelect: () => void act('report') },
+          ...(settings || heard.userId === postAuthor
+            ? [{ id: 'block', label: 'Block account', onSelect: () => void act('block') }]
+            : []),
+        ]}
+      />
       <span role="status">{status}</span>
     </div>
   )
@@ -376,25 +381,18 @@ export function RepostAction({
       <button
         type="button"
         aria-haspopup="dialog"
-        className="pointer-events-auto inline-flex min-h-11 items-center gap-1 whitespace-nowrap text-sm"
+        title="Repost"
+        className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1 whitespace-nowrap text-sm"
         onClick={() => dialog.current?.showModal()}
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="size-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <PostIcon name="repost" />
+        <span className="sr-only">Repost</span>
+        <span
+          aria-label={reposts ? reposts + (reposts === 1 ? ' repost' : ' reposts') : undefined}
+          aria-hidden={!reposts}
         >
-          <path d="m2 8 4-4 4 4M6 5v10a3 3 0 0 0 3 3h3m10-2-4 4-4-4m4 3V9a3 3 0 0 0-3-3h-3" />
-        </svg>
-        Repost
-        {reposts > 0 && (
-          <span aria-label={reposts + (reposts === 1 ? ' repost' : ' reposts')}>{reposts}</span>
-        )}
+          {reposts}
+        </span>
       </button>
       <dialog
         ref={dialog}
@@ -452,26 +450,38 @@ export function PublicFederatedDiscussion({
   author?: string
 }) {
   const discussion = useFederatedDiscussion(eventId, roomId, author)
+  const [open, setOpen] = useState(false)
+  const threadId = useId()
+  const disclosure = useRef<HTMLDetailsElement>(null)
   if (!discussion.objectUrl && !discussion.likes && !discussion.comments && !discussion.reposts)
     return null
   return (
-    <section aria-label="Fediverse activity" className="mt-3 space-y-3 text-sm">
-      {discussion.likes > 0 && (
-        <p>
-          ❤️ {discussion.likes} {discussion.likes === 1 ? 'like' : 'likes'}
-        </p>
-      )}
-      <RepostAction discussion={discussion} />
-      {discussion.comments > 0 && (
-        <details>
-          <summary className="cursor-pointer">
-            {discussion.comments} {discussion.comments === 1 ? 'comment' : 'comments'}
-          </summary>
-          <div className="mt-3 space-y-3">
-            <RemoteReplies discussion={discussion} />
-          </div>
-        </details>
-      )}
+    <section aria-label="Fediverse activity" className="mt-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1"
+          title="Replies"
+          aria-label={discussion.comments + ' comments'}
+          aria-expanded={open}
+          aria-controls={threadId}
+          onClick={() => {
+            if (disclosure.current) disclosure.current.open = !disclosure.current.open
+          }}
+        >
+          <PostIcon name="reply" />
+          {discussion.comments}
+        </button>
+        <RepostAction discussion={discussion} />
+        <span className="inline-flex items-center gap-1" aria-label={discussion.likes + ' likes'}>
+          <PostIcon name="like" />
+          {discussion.likes}
+        </span>
+      </div>
+      <details id={threadId} ref={disclosure} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary hidden>Replies</summary>
+        {discussion.comments ? <RemoteReplies discussion={discussion} /> : <p>No comments yet.</p>}
+      </details>
     </section>
   )
 }

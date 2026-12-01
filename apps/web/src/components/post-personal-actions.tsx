@@ -1,5 +1,8 @@
 'use client'
 import { heardGroupState, type HeardClient, type HeardPost } from '@heard/core'
+import { PostIcon } from './post-icon'
+import { PageOptionsMenu } from './page-options-menu'
+import { reportWithPrompt } from '@/lib/client/reports-api'
 import { useState } from 'react'
 import { postPath, refreshBookmarks, setBookmark, useBookmarks } from '@/lib/client/post-bookmarks'
 
@@ -45,52 +48,60 @@ export function PostPersonalActions({ heard, post }: { heard: HeardClient; post:
         setMessage('Could not share the link.')
     }
   }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(new URL(postPath(reference), window.location.origin).href)
+      setMessage('Link copied.')
+    } catch {
+      setMessage('Could not copy the link.')
+    }
+  }
   return (
     <>
-      <button
-        type="button"
-        aria-pressed={saved}
-        aria-label={saved ? 'Remove from saved posts' : 'Save post'}
-        title={saved ? 'Remove from saved posts' : 'Save post'}
-        disabled={pending || !bookmarks}
-        onClick={save}
-        className="pointer-events-auto inline-grid size-11 place-items-center"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="size-5"
-          fill={saved ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
+      <div className="post-personal-actions pointer-events-auto ml-auto inline-flex items-center">
+        <button
+          type="button"
+          aria-label="Share post"
+          title="Share post"
+          onClick={share}
+          className="grid size-11 place-items-center"
         >
-          <path d="M6 4h12v17l-6-4-6 4z" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        aria-label="Share post"
-        title="Share post"
-        onClick={share}
-        className="pointer-events-auto inline-grid size-11 place-items-center"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="size-5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
+          <PostIcon name="share" />
+        </button>
+        <button
+          type="button"
+          aria-pressed={saved}
+          aria-label={saved ? 'Remove from saved posts' : 'Save post'}
+          title={saved ? 'Remove from saved posts' : 'Save post'}
+          disabled={pending || !bookmarks}
+          onClick={save}
+          className="grid size-11 place-items-center"
         >
-          <circle cx="5" cy="12" r="3" />
-          <circle cx="18" cy="5" r="3" />
-          <circle cx="18" cy="19" r="3" />
-          <path d="m8 10.5 7.4-4m-7.4 7 7.4 4" />
-        </svg>
-      </button>
+          <PostIcon name="save" filled={saved} />
+        </button>
+        <PageOptionsMenu
+          label="More post actions"
+          options={[
+            { id: 'copy', label: 'Copy link to post', onSelect: copyLink },
+            ...(post.author !== heard.userId
+              ? [
+                  {
+                    id: 'report',
+                    label: 'Report post',
+                    onSelect: () =>
+                      void reportWithPrompt(heard, {
+                        roomId: post.roomId,
+                        eventId: post.eventId,
+                        reportedUserId: post.author,
+                      }).catch(() => setMessage('Could not report post.')),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </div>
       {message && (
-        <span role="status" className="text-xs">
+        <span role="status" className="basis-full text-xs">
           {message}
         </span>
       )}

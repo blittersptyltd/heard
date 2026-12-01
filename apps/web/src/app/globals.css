@@ -3814,3 +3814,42 @@ dialog[data-pointer-focus] :focus {
   border-radius: 1.25rem;
   padding: 1.25rem;
 }
+
+/* Keep the discussion controls together and the personal actions at the trailing edge. */
+.post-engagement-row,
+.feed-post .post-engagement-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0 2px;
+  font-size: 0.875rem;
+}
+.post-engagement-row [data-testid='like-count'] {
+  min-width: 24px;
+  padding-inline: 2px;
+  text-decoration: none;
+}
+.post-engagement-row button:hover,
+.post-engagement-row button:focus-visible {
+  color: var(--foreground);
+}
+.post-personal-actions .page-options-trigger {
+  background: transparent;
+  border: 0;
+}
+.post-personal-actions .page-options-trigger svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Use the card's side padding for hit targets on narrow phones. */
+@media (max-width: 380px) {
+  .post-focus-main > .post-engagement-row {
+    margin-inline: -10px;
+  }
+  .tile-footer.post-engagement-row,
+  .feed-post .mobile-post-actions.post-engagement-row {
+    padding-inline: 0.5rem;
+  }
+}
