@@ -21,6 +21,12 @@ pnpm --filter web e2e
 
 Commits: one change per commit, message says what and why. Pull requests to `main`.
 
+## Opening a pull request
+
+Fork the repository, create a branch for your change, and open a pull request against `main`. Include the user-visible effect and the checks you ran. For interface changes, include a screenshot using fixture data. Test federation changes with disposable accounts and domains you control.
+
+Contributions use the licence of the component they change. The Heard application uses AGPL-3.0-or-later and `packages/agent-sdk` uses Apache-2.0. Retain existing copyright and licence notices.
+
 ## Reporting a security problem
 
 See `SECURITY.md`. Please do not open a public issue for it.

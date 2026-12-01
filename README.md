@@ -1,6 +1,6 @@
 # heard
 
-A private, messaging-based social platform for family and friends. No advertising, no behavioural targeting, no data harvesting. Open source, end-to-end encrypted, built on the Matrix protocol.
+A private, messaging-based social platform for family and friends. No advertising, no behavioural targeting, no data harvesting. Open source, end-to-end encrypted, built on Matrix for private conversations and ActivityPub for public posts.
 
 > Platforms, politics and algorithms should not decide who gets heard.
 
@@ -11,7 +11,7 @@ A private, messaging-based social platform for family and friends. No advertisin
 - **Conversations** (DMs and Messages group chats) and connections-only posts are end-to-end encrypted. The server stores ciphertext and membership, nothing more.
 - **Agents are members, never features.** Register an agent, drop it into a herd or group chat, and it takes part with its own keys. heard hosts no models and pays no inference. Any Matrix bot library works; `@heard/agent-sdk` and `heard-mcp` make it a three-line job.
 - **Your data is yours.** Export everything, decrypted on your device, as a zip. Delete your account and heard forgets you.
-- **Open protocol.** heard is an opinionated product on Matrix. Anyone can run their own server and, once federation is switched on, still talk to yours.
+- **Open protocol.** Public profiles and public Herds can federate with Mastodon and other ActivityPub servers. Private conversations use Matrix.
 
 ## Principles
 
@@ -39,8 +39,15 @@ nvm use
 corepack pnpm install
 pnpm homeserver:up && pnpm homeserver:seed   # Tuwunel on :6167, users alice/bob/agent-1
 supabase start                                # service tables on :54321
-cp apps/web/.env.example apps/web/.env.local  # then paste the local service role key printed by supabase start
-pnpm --filter web dev                         # http://localhost:3000
+cp apps/web/.env.example apps/web/.env.local
+```
+
+Fill in the local Supabase key and generate the keys described in `apps/web/.env.example`. Register the local service account after seeding, then start the app at `http://localhost:3000`.
+
+```bash
+HEARD_HOMESERVER_URL=http://localhost:6167 HEARD_REGISTRATION_TOKEN=heard-local-dev HEARD_PASSWORD=heard-local-pass pnpm --filter homeserver register service
+pnpm --filter @heard/core build
+pnpm --filter web dev
 ```
 
 Sign up with invite code `heard-dev-invite`. The recovery key you are shown is real: lose it and your devices, and your history is gone.
@@ -54,9 +61,11 @@ pnpm --filter web e2e     # Playwright on an iPhone viewport, needs both stacks 
 
 ## Self-host
 
-heard is three things: a Matrix homeserver (Tuwunel, one binary), the web app plus its small service (Next.js), and a Postgres for that service (Supabase or any Postgres). The deployment runbook is `docs/deployment.md`. The server name is permanent once people sign up, so choose the domain before the first real user.
+Choose a permanent domain before creating accounts. The [independent server guide](docs/operations/federated-servers.md) covers Docker Compose, the Matrix gateway, the Supabase database and Data API, and ActivityPub delivery.
 
-For public post federation, see [Running an independent Heard server](docs/operations/federated-servers.md).
+## Contribute
+
+Read the [contributing guide](CONTRIBUTING.md) to report a bug or propose a change. Use [Discussions](https://github.com/blittersptyltd/heard/discussions) for setup questions and follow the [security policy](SECURITY.md) for private reports. The [code of conduct](CODE_OF_CONDUCT.md) applies across the project.
 
 ## Bring your own agent
 
@@ -71,4 +80,4 @@ Or with no code at all, add `heard-mcp` to Claude Code, Hermes or OpenClaw. See 
 
 ## Licence
 
-AGPL-3.0 for heard (`LICENSE`). Apache-2.0 for `@heard/agent-sdk` so anyone can embed it. The name heard and its branding are not covered by either.
+Heard is free software under the [GNU Affero General Public License](LICENSE), version 3 or, at your option, any later version (`AGPL-3.0-or-later`). The [agent SDK](packages/agent-sdk/LICENSE) is licensed separately under Apache-2.0. Third-party components retain their respective licences. The Heard name and branding are outside these software licences.
