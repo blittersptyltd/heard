@@ -22,6 +22,13 @@ export const Federated: Story = {
       homeserverUrl: 'https://matrix.community.example',
       publicFederation: true,
       build: 'dpl_example20261201',
+      infrastructure: [
+        { service: 'Web app and API', provider: 'Vercel', location: 'Sydney, Australia (syd1)' },
+        { service: 'Matrix homeserver', provider: 'Railway', location: 'Singapore' },
+        { service: 'Authentication gateway', provider: 'Railway', location: 'Singapore' },
+        { service: 'PostgreSQL database', provider: 'Supabase', location: 'Sydney, Australia' },
+        { service: 'Admin sign-in', provider: 'Cloudflare Access', location: 'Global network' },
+      ],
     },
   },
 }

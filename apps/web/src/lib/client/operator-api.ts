@@ -6,6 +6,7 @@ export interface OperatorOverview {
     homeserverUrl: string
     publicFederation: boolean
     build: string | null
+    infrastructure?: { service: string; provider: string; location: string }[]
   }
   authentication?: {
     status: 'configured' | 'incomplete' | 'unconfigured'

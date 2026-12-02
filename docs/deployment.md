@@ -260,3 +260,16 @@ binding, sign in again, verify the independent console, and then clear
 `OPERATOR_USER_IDS` to retire Matrix operator access. `server-only` disables
 both browser paths. Clear the owner binding at the database to revoke all owner
 sessions immediately. Owner sessions expire after at most ten minutes.
+
+### Infrastructure on the admin overview
+
+On Vercel the web app reports its runtime region automatically. For other services,
+set `HEARD_INFRASTRUCTURE` in the web server environment to a JSON array of display
+labels. For example:
+
+```json
+[{ "service": "Matrix homeserver", "provider": "Self-hosted", "location": "London, UK" }]
+```
+
+Update these labels when moving a service. Only the authenticated operator overview
+returns them. Use a distinct service name for each row.
