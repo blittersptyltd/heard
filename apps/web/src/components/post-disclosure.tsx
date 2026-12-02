@@ -76,6 +76,29 @@ export function PostDisclosure(props: DisclosureProps) {
   return <Disclosure key={id} {...props} id={id} />
 }
 
+function RevealLabel({ revealed }: { revealed: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 align-middle">
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        {revealed && <path d="m3 3 18 18" />}
+      </svg>
+      {revealed ? 'Hide' : 'Show'}
+    </span>
+  )
+}
+
 function Disclosure({
   id,
   postId,
@@ -100,37 +123,24 @@ function Disclosure({
   return (
     <>
       {contentWarning && (
-        <div className="relative z-20 mx-3 my-2 flex items-center gap-3 rounded-lg border border-amber-900/15 bg-amber-500/5 px-3 py-1 text-sm dark:border-amber-100/15 dark:bg-amber-200/5">
+        <div className="relative z-20 mx-3 my-2 flex items-center gap-3 rounded-lg border border-amber-700/30 bg-amber-400/15 px-3 py-1 text-sm dark:border-amber-400/35 dark:bg-amber-400/10">
           <div className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
-            <span className="block text-xs font-semibold">Content warning</span>
+            <span className="block text-xs font-semibold text-amber-900 dark:text-amber-300">
+              Content warning
+            </span>
             {contentWarning}
           </div>
           <button
             type="button"
             aria-expanded={expanded}
             aria-label={expanded ? 'Hide post' : 'Show post'}
-            className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded hover:underline underline-offset-2"
+            className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:underline underline-offset-2"
             onClick={(event) => {
               event.stopPropagation()
               set(expanded ? 'covered' : 'caption')
             }}
           >
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-              <circle cx="12" cy="12" r="3" />
-              {expanded && <path d="m3 3 18 18" />}
-            </svg>
-            {expanded ? 'Hide' : 'Show'}
+            <RevealLabel revealed={expanded} />
           </button>
         </div>
       )}
@@ -161,7 +171,7 @@ function Disclosure({
                 >
                   <span className={revealed ? undefined : 'sensitive-cover-label'}>
                     {!revealed && <strong className="block">Sensitive media</strong>}
-                    {revealed ? 'Hide' : 'Show'} {subject}
+                    <RevealLabel revealed={revealed} />
                   </span>
                 </button>
               </div>
