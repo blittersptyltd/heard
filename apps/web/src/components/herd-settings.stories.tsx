@@ -1,13 +1,9 @@
+import { useLocationHash } from '@/lib/client/use-location-hash'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
-import {
-  activeHerdSection,
-  useLocationHash,
-  herdSettingsNav,
-  herdSettingsParts,
-} from './herd-settings'
+import { activeHerdSection, herdSettingsNav, herdSettingsParts } from './herd-settings'
 import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
 import { HerdProfileFields } from './herd-profile'
 import { GroupRulesEditor } from './group-rules'

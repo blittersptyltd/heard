@@ -1,5 +1,6 @@
 'use client'
 
+import { useLocationHash } from '@/lib/client/use-location-hash'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -54,7 +55,6 @@ import {
   activeHerdSection,
   herdSettingsNav,
   herdSettingsParts,
-  useLocationHash,
 } from '@/components/herd-settings'
 import { deleteHerd } from '@/lib/client/delete-herd'
 

@@ -7,6 +7,10 @@ export interface OperatorOverview {
     publicFederation: boolean
     build: string | null
   }
+  authentication?: {
+    status: 'configured' | 'incomplete' | 'unconfigured'
+    clientId?: string | null
+  }
   me: string
   providers: {
     provider: 'resend' | 'kudosity'

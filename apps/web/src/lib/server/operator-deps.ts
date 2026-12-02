@@ -1,6 +1,7 @@
 import 'server-only'
 import { runningBuild } from '../build-id'
 import { federationEnabled } from './activitypub/store'
+import { openIdConfiguration } from './openid-config'
 import { serverEnv } from './env'
 import { matrixPrivilegedFetch } from './matrix-fetch'
 import { z } from 'zod'
@@ -69,7 +70,16 @@ export async function operatorOverview() {
       .limit(100),
   ])
   if (results.some((r) => r.error)) throw new Error('operator_overview_failed')
+  const openId = openIdConfiguration()
   return {
+    authentication: {
+      status: openId
+        ? 'configured'
+        : process.env.HEARD_OPENID_PROVIDER
+          ? 'incomplete'
+          : 'unconfigured',
+      clientId: openId?.provider ?? null,
+    },
     server: {
       domain: process.env.NEXT_PUBLIC_SERVER_NAME || null,
       homeserverUrl: process.env.NEXT_PUBLIC_HOMESERVER_URL ?? 'http://localhost:6167',

@@ -93,7 +93,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
         await route.fulfill({ json: { requests: rows, total: rows.length } })
       }
     })
-    await page.goto('/operator')
+    await page.goto('/operator#accounts')
     const queue = page.getByRole('region', { name: /^Invite requests/ })
     await expect(queue).toContainText('Alex Morgan')
     await page.screenshot({ path: `/tmp/invite-review-${width}.png`, fullPage: true })

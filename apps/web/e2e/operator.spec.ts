@@ -22,7 +22,11 @@ test.beforeEach(async ({ page }) => {
 for (const width of [390, 1440]) {
   test(`operator settings and management at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
+    if (width === 1440) {
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    }
     const data = {
+      authentication: { status: 'unconfigured' },
       me: '@admin:localhost',
       server: {
         domain: 'community.example',
@@ -51,7 +55,15 @@ for (const width of [390, 1440]) {
           created_at: '2026-10-16T00:00:00Z',
         },
       ],
-      audit: [],
+      audit: [
+        {
+          id: 3,
+          actor: '@admin:localhost',
+          target: 'resend',
+          action: 'provider.save',
+          created_at: '2026-10-16T00:00:00Z',
+        },
+      ],
       deliveries: [],
     }
     await page.route('**/api/operator', async (route) => {
@@ -92,7 +104,33 @@ for (const width of [390, 1440]) {
       await expect(server.getByText('https://matrix.community.example')).toBeVisible()
       expect(await server.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
+    await page.getByRole('link', { name: 'View authentication settings' }).click()
+    const nav = page.getByRole('navigation', { name: 'Heard admin sections' })
+    await expect(nav.getByRole('link', { name: 'Authentication' })).toHaveAttribute(
+      'aria-current',
+      'location',
+    )
+    await expect(page.getByRole('heading', { name: 'OpenID Connect' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open Account security' })).toHaveAttribute(
+      'href',
+      '/security',
+    )
+    await expect(page.getByRole('link', { name: 'Open the server setup guide' })).toBeVisible()
+    for (const viewport of width === 390 ? [320, 390] : [820, 1180, 1440]) {
+      await page.setViewportSize({ width: viewport, height: 900 })
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      await page.screenshot({ path: `/tmp/heard-authentication-admin-${viewport}.png` })
+    }
+    await page.goBack()
+    await expect(server).toBeVisible()
     await server.screenshot({ path: `/tmp/heard-server-panel-${width}.png` })
+    const auditLink = nav.getByRole('link', { name: 'Audit history' })
+    await auditLink.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Delivery settings saved · resend')).toBeVisible()
+    await nav.getByRole('link', { name: 'Email and SMS' }).click()
     await page.getByLabel('Sender email', { exact: true }).fill('hello@example.com')
     await page.getByLabel('Resend API key', { exact: true }).fill('private-test-key-12345')
     await page.getByLabel('Enable email', { exact: true }).check()
@@ -101,12 +139,14 @@ for (const width of [390, 1440]) {
     await page.getByLabel('Test email recipient').fill('me@example.com')
     await page.getByRole('button', { name: 'Send test email' }).click()
     await expect(page.getByRole('status')).toContainText('not yet confirmed')
+    await nav.getByRole('link', { name: 'Reports' }).click()
     await page.getByLabel('Resolution for report 1').fill('Reviewed and handled')
     await page.getByRole('button', { name: 'Mark resolved' }).click()
     await expect(page.getByText('Resolved: Reviewed and handled')).toBeVisible()
     page.on('dialog', async (dialog) => {
       await dialog.accept()
     })
+    await nav.getByRole('link', { name: 'Accounts and invitations' }).click()
     await page.getByText('Existing invitations and legacy links', { exact: true }).click()
     await page.getByRole('button', { name: 'Revoke', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Revoke', exact: true })).toBeDisabled()
@@ -164,7 +204,7 @@ test('Kudosity connects with key and secret before sender selection', async ({ p
       },
     })
   })
-  await page.goto('/operator')
+  await page.goto('/operator#delivery')
   await expect(page.getByLabel('Kudosity API secret', { exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'SMS sender', exact: true })).toHaveCount(0)
   await page.getByLabel('Kudosity API key', { exact: true }).fill('test-key')
@@ -212,7 +252,7 @@ for (const width of [390, 820, 1180, 1440]) {
           },
         })
     })
-    await page.goto('/operator')
+    await page.goto('/operator#accounts')
     await page.getByLabel('Username', { exact: true }).fill('salem')
     await page.getByRole('button', { name: 'Look up account' }).click()
     const button = page.getByRole('button', { name: 'Deactivate account', exact: true })
