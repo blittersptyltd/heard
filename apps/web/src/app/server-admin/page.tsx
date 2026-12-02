@@ -14,7 +14,7 @@ export default async function ServerAdminPage() {
   return (
     <>
       <AdminHeader owner={!!owner} />
-      <main className="mx-auto max-w-lg space-y-4 px-5 py-12">
+      <main className="mx-auto max-w-lg space-y-4 px-5 py-12 has-[form]:text-center">
         <h1 className="text-3xl font-semibold">Heard Admin</h1>
         {owner ? (
           <>
