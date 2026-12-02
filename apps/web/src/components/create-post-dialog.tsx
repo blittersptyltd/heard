@@ -99,13 +99,12 @@ export function CreatePostDialog({
         aria-labelledby={titleId}
         aria-describedby={contextId}
         onKeyDown={(event) => event.stopPropagation()}
-        onClose={(event) => {
-          event.stopPropagation()
-          close()
-        }}
+        onClose={(event) => event.stopPropagation()}
         onCancel={(event) => {
           event.stopPropagation()
-          if (closeDisabled) event.preventDefault()
+          // React owns the open state. A queued native close event can arrive after a quick reopen.
+          event.preventDefault()
+          close()
         }}
       >
         <div className="post-editor-heading flex items-start justify-between gap-3">

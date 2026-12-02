@@ -6,6 +6,7 @@ import { type HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { loadSession, subscribeSession } from '@/lib/client/session'
 import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
+import { HomePostAction } from '@/components/home-post-action'
 import { AppHeader } from '@/components/app-header'
 import { useFediverseFollowing } from '@/components/fediverse-following'
 import { usePublicReposts } from '@/lib/client/public-reposts'
@@ -166,6 +167,14 @@ export default function HomePage() {
       <AppHeader
         heard={heard}
         profile={profile}
+        postAction={
+          <HomePostAction
+            key={session.userId}
+            heard={heard}
+            name={profile?.displayName ?? session.userId}
+            failed={state === 'failed'}
+          />
+        }
         pageOptions={[
           {
             id: 'media-only',
