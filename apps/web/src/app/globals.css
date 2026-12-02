@@ -3895,6 +3895,10 @@ dialog[data-pointer-focus] :focus {
   box-shadow: none;
   border: 0;
 }
+.post-personal-actions .page-options-trigger:is(:hover, [aria-expanded='true']) {
+  /* Keep the highlight round inside the narrower desktop hit target. */
+  background: radial-gradient(circle closest-side, #8883 calc(100% - 1px), transparent 100%);
+}
 .post-personal-actions .page-options-trigger svg {
   width: 18px;
   height: 18px;
