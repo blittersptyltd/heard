@@ -43,6 +43,7 @@ export function Field({
   type = 'text',
   autoComplete,
   hint,
+  disabled,
 }: {
   label: string
   id: string
@@ -50,6 +51,7 @@ export function Field({
   onChange: (value: string) => void
   type?: string
   autoComplete?: string
+  disabled?: boolean
   hint?: string
 }) {
   return (
@@ -60,6 +62,7 @@ export function Field({
       <input
         id={id}
         name={id}
+        disabled={disabled}
         aria-describedby={hint ? id + '-hint' : undefined}
         type={type}
         value={value}

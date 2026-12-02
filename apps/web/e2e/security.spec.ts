@@ -347,7 +347,28 @@ test('SMS send arrow rotates until the provider confirms delivery while the code
   await page.getByLabel('Username or email').fill('alice')
   await page.getByLabel('Password', { exact: true }).fill('fixture-password')
   await page.getByRole('button', { name: 'Log in' }).click()
-  await page.getByRole('button', { name: 'Send SMS code' }).click()
+  const method = page.getByRole('combobox', { name: 'Verification method' })
+  const sendButton = page.getByRole('button', { name: 'Send SMS code' })
+  await expect(page.getByTestId('form-error')).toHaveCount(0)
+  await expect(page.getByLabel('Verification code')).toHaveCount(0)
+  await method.selectOption('backup')
+  await expect(page.getByLabel('Backup code', { exact: true })).toBeVisible()
+  await method.selectOption('sms')
+  await expect(page.getByLabel('Verification code')).toHaveCount(0)
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const selectBox = (await method.boundingBox())!
+    const buttonBox = (await sendButton.boundingBox())!
+    expect(buttonBox.x).toBeGreaterThan(selectBox.x + selectBox.width)
+    expect(
+      Math.abs(selectBox.y + selectBox.height / 2 - buttonBox.y - buttonBox.height / 2),
+    ).toBeLessThan(2)
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(width)
+    if (width === 390 || width === 1440)
+      await page.screenshot({ path: `/tmp/heard-factor-row-${width}.png`, scale: 'css' })
+  }
+  await sendButton.click()
+  await expect(page.getByLabel('Verification code')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sending SMS code' })).toHaveAttribute(
     'aria-busy',
     'true',

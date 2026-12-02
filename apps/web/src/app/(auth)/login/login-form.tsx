@@ -72,9 +72,10 @@ export default function LoginForm({ openId }: { openId: boolean }) {
         next === '/home' ? (profileExtension?.destinationAfterLogin() ?? '/home') : next
     } catch (err) {
       if (err instanceof SecurityRequestError) {
-        if (err.methods) {
+        if (err.methods?.length) {
           setMethods(err.methods)
-          setFactor({ type: (err.methods[0] ?? 'totp') as Factor['type'], code: '' })
+          setFactor({ type: err.methods[0] as Factor['type'], code: '' })
+          return
         }
         setError(err.message)
         return
@@ -134,7 +135,15 @@ export default function LoginForm({ openId }: { openId: boolean }) {
           />
         )}
         <FormError message={error} />
-        <PrimaryButton disabled={busy !== null}>{busy ?? 'Log in'}</PrimaryButton>
+        <PrimaryButton
+          disabled={
+            busy !== null ||
+            (methods.length > 0 &&
+              (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId)))
+          }
+        >
+          {busy === 'Sending code…' ? 'Log in' : (busy ?? 'Log in')}
+        </PrimaryButton>
       </form>
       {openId && (
         <form action="/api/auth/openid/start" method="post" className="mt-4">
