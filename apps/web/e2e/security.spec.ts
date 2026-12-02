@@ -259,7 +259,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await page.goto('/security')
   const panel = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'SMS verification', exact: true }) })
+    .filter({ has: page.getByRole('heading', { name: 'Two-step verification', exact: true }) })
     .last()
   await panel.getByRole('button', { name: 'Set up SMS' }).click()
   await panel.getByLabel('Current password').fill('fixture-password')
@@ -271,7 +271,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await expect(panel.getByRole('alert')).toHaveText('Incorrect code.')
   await panel.getByLabel('SMS code').fill('12345678')
   await panel.getByRole('button', { name: 'Verify mobile number' }).click()
-  await expect(panel.getByRole('heading', { name: 'Save your backup codes' })).toBeFocused()
+  await expect(panel.getByRole('heading', { name: 'Backup codes', exact: true })).toBeFocused()
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({
@@ -283,7 +283,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
     ).toBe(true)
     await page.screenshot({ path: `/tmp/heard-sms-flow-${width}.png`, scale: 'css' })
   }
-  await panel.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await panel.getByRole('button', { name: 'Done' }).click()
   await expect(panel.getByRole('button', { name: 'Change mobile number' })).toBeFocused()
   await expect(page.getByText('fixture-backup-code')).toHaveCount(0)
   await page.getByRole('button', { name: 'Generate replacement codes' }).click()
@@ -293,8 +293,10 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await page.getByLabel('Verification code', { exact: true }).fill('22222222')
   await page.getByRole('button', { name: 'Confirm and continue' }).click()
   await page.getByRole('button', { name: 'Replace backup codes' }).click()
+  await expect(panel.getByRole('heading', { name: 'Backup codes', exact: true })).toBeFocused()
+  await expect(panel.getByText(/They replace your previous set/)).toBeVisible()
   await expect(page.getByText('fixture-replacement-code')).toBeVisible()
-  await page.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
   await panel.getByRole('button', { name: 'Change mobile number' }).click()
   await expect(panel.getByLabel('Mobile number')).toBeVisible()
   await expect(panel.getByLabel('Current password')).toHaveCount(0)
@@ -467,7 +469,7 @@ test('replacement explains the selected proof and retries an incorrect saved bac
   await confirm.click()
   await replace.click()
   await expect(page.getByText('fixture-new-code')).toBeVisible()
-  await page.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('fixture-new-code')).toHaveCount(0)
 })
 

@@ -59,11 +59,12 @@ export function AccountSecuritySettings({
       action: 'Generate replacement codes',
     })
 
-  function control(task: Task, label: string) {
+  function control(task: Task, label: string, title?: string) {
     if (editing === task)
       return (
         <SecurityEditor
           task={task}
+          title={title}
           confirmedUntil={confirmedUntil}
           usualMethod={usualMethod}
           onConfirm={(until, method) => {
@@ -111,14 +112,17 @@ export function AccountSecuritySettings({
               .filter(({ task }) => !editing || editing === task)
               .map(({ task, title, status, action }) => (
                 <div key={task} className="space-y-2 py-3 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center justify-between gap-x-4">
-                    <div>
-                      <h3 className="text-sm font-semibold">{title}</h3>
-                      {!editing && <p className="settings-description">{status}</p>}
+                  {editing ? (
+                    control(task, action, title)
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-x-4">
+                      <div>
+                        <h3 className="text-sm font-semibold">{title}</h3>
+                        <p className="settings-description">{status}</p>
+                      </div>
+                      {control(task, action)}
                     </div>
-                    {!editing && control(task, action)}
-                  </div>
-                  {editing && control(task, action)}
+                  )}
                 </div>
               ))}
             {enabled && (!editing || editing === 'disable') && (
@@ -161,6 +165,7 @@ export function AccountSecuritySettings({
 
 function SecurityEditor({
   task,
+  title,
   summary,
   onClose,
   confirmedUntil,
@@ -168,6 +173,7 @@ function SecurityEditor({
   usualMethod,
 }: {
   task: Task
+  title?: string
   summary: SecuritySummary
   confirmedUntil: number
   usualMethod?: Factor['type']
@@ -284,16 +290,13 @@ function SecurityEditor({
       {finished ? (
         <div className="space-y-3">
           <h3 tabIndex={-1} data-step-heading className="font-semibold">
-            {finished.codes ? 'Save your backup codes' : finished.message}
+            {finished.codes ? 'Backup codes' : finished.message}
           </h3>
           {finished.codes && (
             <>
-              <p role="status" className="text-sm">
-                {finished.message}
-              </p>
               <p className="text-sm">
-                Save this one-time list in your password manager. Keep your message recovery key
-                separately.
+                Save these in your password manager before closing.
+                {enabled && ' They replace your previous set.'}
               </p>
               <ul
                 aria-label="New backup codes"
@@ -308,7 +311,7 @@ function SecurityEditor({
             </>
           )}
           <PrimaryButton type="button" onClick={() => onClose(true)}>
-            {finished.codes ? 'I’ve saved these codes' : 'Done'}
+            Done
           </PrimaryButton>
         </div>
       ) : (
@@ -320,6 +323,7 @@ function SecurityEditor({
             if (ready) void run(submit)
           }}
         >
+          {title && <h3 className="text-sm font-semibold">{title}</h3>}
           <fieldset disabled={busy} className="min-w-0 space-y-4">
             {pending ? (
               <>
