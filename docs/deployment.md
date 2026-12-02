@@ -20,8 +20,28 @@ steps below are historical; preserve the gateway boundary on future deploys.
 
 Vercel production has `AUTH_SECURITY_ENABLED=true` and a sensitive
 `AUTH_GATEWAY_KEY` shared with the gateway. Operator-assisted initial recovery
-is separately gated by `OPERATOR_RECOVERY_ENABLED`, defaults off, and must be
-disabled after support use. See the [rollout and recovery procedure](plans/2026-10-23-account-security-rollout.md).
+requires a separate server-only `OPERATOR_RECOVERY_KEY` and an explicit
+`OPERATOR_RECOVERY_ENABLED=true`. Remove the key and disable the flag after use. See the [rollout and recovery procedure](plans/2026-10-23-account-security-rollout.md).
+
+## Server ownership and web administration
+
+New self-hosted configurations use `OPERATOR_ACCESS_MODE=server-only`. This closes
+the operator pages, their browser APIs and the reports list. Members can still
+submit reports. Infrastructure administrators can manage the deployment through
+their existing server and database controls.
+
+Existing deployments with an explicit Matrix allowlist retain their current
+access until cutover. Set `OPERATOR_ACCESS_MODE=server-only` to close browser
+administration even if the allowlist still contains an old operator. Clear
+`OPERATOR_USER_IDS` when retiring those accounts from the operator role.
+
+Provision the intended owner through an infrastructure database connection in
+`heard_admin.primary_owner`. The singleton row records the operator's display
+name, contact email and immutable ID. It starts pending with no issuer, subject
+or activation time. Ordinary sign-up, email recovery and the application
+service role cannot claim or transfer it. Provisioning this row alone does
+not provide an interactive admin login. Before retiring the last working
+operator, verify the new gateway sign-in and recovery using a spare key.
 
 ## Decisions that must be made first
 
@@ -144,7 +164,7 @@ Then, in the dashboard:
    | `SIGNUP_RATE_LIMIT_MAX`                             | Leave unset (default 10 per IP per 15 minutes)                                                        |
    | `HOMESERVER_SERVICE_USER` / `_PASSWORD`             | `service` and its password                                                                            |
    | `APP_ENCRYPTION_KEY`                                | `openssl rand -hex 32`                                                                                |
-   | `OPERATOR_USER_IDS`                                 | `@braddown:heardme.app` only (sole heard app administrator)                                           |
+   | `OPERATOR_USER_IDS`                                 | Explicit legacy web operator IDs during migration                                                     |
    | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `pnpm --filter web exec web-push generate-vapid-keys`, once                                           |
    | `VAPID_SUBJECT`                                     | `mailto:` a real Blitters address                                                                     |
    | `PUSH_GATEWAY_URL`                                  | `https://heardme.app/api/push/_matrix/push/v1/notify`                                                 |
@@ -201,7 +221,7 @@ From the BOS security baseline, applied to heard:
 - [ ] Preview and Production env vars are separate. Previews never see production data.
 - [ ] Registration stays token-only; `TUWUNEL_ALLOW_REGISTRATION` is on only because the heard service registers through the token.
 - [ ] Federation matches the decision above. Off means `TUWUNEL_ALLOW_FEDERATION=false` and the server well-known is inert.
-- [ ] `OPERATOR_USER_IDS` is exactly `@braddown:heardme.app`; other accounts must not access admin APIs.
+- [ ] Verify the intended operator access mode and confirm an ordinary account cannot access admin APIs.
 - [ ] Volume backups scheduled and one restore rehearsed.
 - [ ] Tuwunel image pinned to a release tag.
 - [ ] Smoke test above completed on a phone.
