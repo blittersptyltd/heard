@@ -6,12 +6,14 @@ import { HeardMark } from '@/components/heard-mark'
 
 export function AuthShell({
   title,
+  brand = 'heard',
   hideTitle = false,
   intro,
   leading,
   children,
 }: {
   title: string
+  brand?: 'heard' | 'heard admin'
   /** Keep the page heading accessible when the primary action already labels the form. */
   hideTitle?: boolean
   intro?: string
@@ -23,9 +25,9 @@ export function AuthShell({
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6 lg:p-8">
       {leading ? <div className="mb-6">{leading}</div> : null}
       <div className="mb-8 flex items-center justify-center gap-3 self-center">
-        <HeardMark size={64} />
+        <HeardMark size={64} brand={brand} />
         <span aria-hidden="true" className="text-4xl font-semibold tracking-tight">
-          heard
+          {brand}
         </span>
       </div>
       <h1 className={hideTitle ? 'sr-only' : 'text-lg font-semibold'}>{title}</h1>

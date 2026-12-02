@@ -19,6 +19,13 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Login: Story = {}
+export const AdminLogin: Story = {
+  args: {
+    title: 'heard admin',
+    brand: 'heard admin',
+    children: <PrimaryButton>Sign in with Cloudflare</PrimaryButton>,
+  },
+}
 export const Introduction: Story = {
   args: {
     title: 'Request an invite',
