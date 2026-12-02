@@ -26,6 +26,7 @@ beforeEach(() => {
   }
   rows = new Map()
   deps = {
+    smsDelivery: vi.fn(async () => 'pending' as const),
     hashKey: 'test-key',
     serverName: 'heardme.app',
     now: () => 1_700_000_000_000,
@@ -537,4 +538,56 @@ it('binds OpenID completion to the browser, Matrix user and current factor polic
   expect(await completeOpenIdChallenge(deps, pending, 'finish', factor)).toEqual({ session })
   account.version++
   await expect(completeOpenIdChallenge(deps, pending, 'finish', factor)).rejects.toThrow()
+})
+
+it('checks delivery only for the issued message and within the code lifetime', async () => {
+  account.sms_enabled = true
+  vi.mocked(deps.send).mockResolvedValue(12345)
+  const { deliveryReceipt } = await securityAction(
+    deps,
+    { action: 'login.sms', username: 'alice', password: 'password' },
+    'ip',
+  )
+  const receipt = String(deliveryReceipt)
+  const check = (value: string) =>
+    securityAction(deps, { action: 'sms.delivery', receipt: value }, 'ip')
+  await expect(check(receipt.replace('12345.', '67890.'))).rejects.toMatchObject({ status: 400 })
+  expect(deps.smsDelivery).not.toHaveBeenCalled()
+  await expect(check(receipt)).resolves.toEqual({ status: 'pending' })
+  expect(deps.smsDelivery).toHaveBeenCalledExactlyOnceWith(12345)
+  const issued = deps.now()
+  deps.now = () => issued + 600_001
+  await expect(check(receipt)).resolves.toEqual({ status: 'expired' })
+  expect(deps.smsDelivery).toHaveBeenCalledTimes(1)
+})
+
+it('replaces the backup set only after authorization using an existing backup code', async () => {
+  account.sms_enabled = true
+  const saved = '1234567890abcdefabcdefab'
+  const currentHash = securityHash(deps.hashKey, 'backup:' + USER, saved)
+  account.backup_hashes = [currentHash]
+  vi.mocked(deps.store.authorize).mockImplementation(
+    async (a, proof, _required, _c, _hash, change) => {
+      if (!a.backup_hashes.includes(String(proof.backup_hash))) return false
+      a.backup_hashes = change!.backup_hashes as string[]
+      return true
+    },
+  )
+  const replace = (code: string) =>
+    securityAction(
+      deps,
+      { action: 'backup.regenerate', password: 'password', factor: { type: 'backup', code } },
+      'ip',
+      USER,
+    )
+  await expect(replace('wrong')).rejects.toMatchObject({ status: 400 })
+  expect(account.backup_hashes).toEqual([currentHash])
+  const result = await replace(saved)
+  expect(result.backupCodes).toHaveLength(10)
+  expect(account.backup_hashes).toEqual(
+    (result.backupCodes as string[]).map((code) =>
+      securityHash(deps.hashKey, 'backup:' + USER, code),
+    ),
+  )
+  await expect(replace(saved)).rejects.toMatchObject({ status: 400 })
 })

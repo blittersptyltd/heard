@@ -1,5 +1,8 @@
 /** Shared submit action for messages and posts; the arrow stays visible throughout uploads. */
 export function ComposerSubmitButton({
+  type = 'submit',
+  onClick,
+  id,
   label,
   busyLabel,
   busy,
@@ -7,6 +10,9 @@ export function ComposerSubmitButton({
   className = '',
   describedBy,
 }: {
+  type?: 'button' | 'submit'
+  id?: string
+  onClick?: () => void
   label: string
   busyLabel: string
   busy: boolean
@@ -16,7 +22,9 @@ export function ComposerSubmitButton({
 }) {
   return (
     <button
-      type="submit"
+      type={type}
+      id={id}
+      onClick={onClick}
       aria-label={busy ? busyLabel : label}
       title={busy ? busyLabel : label}
       aria-busy={busy}

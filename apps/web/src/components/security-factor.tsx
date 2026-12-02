@@ -1,6 +1,7 @@
 'use client'
 import { Field } from './auth-form'
-import type { Factor } from '@/lib/client/security-api'
+import { SmsCodeButton } from './sms-code-button'
+import type { Factor, SecurityResult } from '@/lib/client/security-api'
 export function SecurityFactor({
   value,
   onChange,
@@ -11,7 +12,7 @@ export function SecurityFactor({
 }: {
   value: Factor
   onChange: (value: Factor) => void
-  onSendSms: () => Promise<void>
+  onSendSms: () => Promise<SecurityResult | void>
   canSendSms?: boolean
   busy: boolean
   methods?: string[]
@@ -34,17 +35,19 @@ export function SecurityFactor({
         </select>
       </label>
       {value.type === 'sms' && (
-        <button
-          type="button"
+        <SmsCodeButton
           disabled={busy || !canSendSms}
-          className="underline disabled:opacity-50"
-          onClick={() => void onSendSms()}
-        >
-          Send SMS code
-        </button>
+          onSend={onSendSms}
+          challengeId={value.challengeId}
+        />
       )}
       <Field
         label={value.type === 'backup' ? 'Backup code' : 'Verification code'}
+        hint={
+          value.type === 'backup'
+            ? 'Enter one unused code from the set you saved in your password manager or another safe place. If you no longer have it, choose another verification method above.'
+            : undefined
+        }
         id="second-factor-code"
         value={value.code}
         onChange={(code) => onChange({ ...value, code })}

@@ -172,6 +172,10 @@ function ResetPasswordForm() {
                             'Email verified. Enter the SMS code and choose a new password.',
                           )
                           setFactor({ type: 'sms', code: '', challengeId: result.smsChallengeId })
+                          return {
+                            challengeId: result.smsChallengeId,
+                            deliveryReceipt: result.deliveryReceipt,
+                          }
                         } catch (err) {
                           setError(err instanceof Error ? err.message : 'Could not send code.')
                         } finally {

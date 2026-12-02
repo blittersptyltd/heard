@@ -15,6 +15,7 @@ export interface SecurityResult {
   methods?: string[]
   message?: string
   challengeId?: string
+  deliveryReceipt?: string
   smsChallengeId?: string
   code?: string
   secret?: string
@@ -33,12 +34,14 @@ export class SecurityRequestError extends Error {
 export async function securityRequest<T = SecurityResult>(
   body?: Record<string, unknown>,
   authenticated = false,
+  signal?: AbortSignal,
 ): Promise<T> {
   try {
     const token = authenticated ? loadSession()?.accessToken : null
     const response = await fetch(authenticated ? '/api/security' : '/api/auth', {
       method: body ? 'POST' : 'GET',
       cache: 'no-store',
+      signal,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
