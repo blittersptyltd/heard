@@ -2,11 +2,19 @@ import Link from 'next/link'
 import Image from 'next/image'
 
 /** Official heard mark. The UI uses the SVG; favicon and the manifest use the PNGs. */
-export function HeardMark({ size = 48, className }: { size?: number; className?: string }) {
+export function HeardMark({
+  size = 48,
+  className,
+  brand = 'heard',
+}: {
+  size?: number
+  className?: string
+  brand?: 'heard' | 'heard admin'
+}) {
   return (
     <Image
-      src="/heard-mark.svg"
-      alt="heard"
+      src={brand === 'heard admin' ? '/heard-admin-mark.svg' : '/heard-mark.svg'}
+      alt={brand}
       width={size}
       height={size}
       priority
