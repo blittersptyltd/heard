@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { AdminHeader } from '@/components/admin-header'
 import { AdminAuthentication, openIdLabels } from '@/components/admin-authentication'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { useLocationHash } from '@/lib/client/use-location-hash'
@@ -433,16 +433,7 @@ export default function OperatorPage() {
       sections={data ? sections : undefined}
       active={data ? section.href : undefined}
       sectionView
-      header={
-        <div className="mx-auto max-w-7xl pt-3">
-          <Link
-            href="/home"
-            className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline"
-          >
-            ← Home
-          </Link>
-        </div>
-      }
+      header={<AdminHeader />}
       title={section.href === '#overview' || !data ? 'Heard admin' : section.label}
       intro={data ? 'Operator · ' + data.me : undefined}
     >

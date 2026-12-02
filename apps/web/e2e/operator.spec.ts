@@ -1,23 +1,12 @@
 import { expect, test } from '@playwright/test'
+import { mockSignedInAgent } from './fixtures/signed-in-agent'
 
 // UI contract tests. Server authorization and mutations are covered separately.
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/operator/invite-requests?**', (route) =>
     route.fulfill({ json: { requests: [], total: 0 } }),
   )
-  await page.addInitScript(() => {
-    Object.assign(window, {
-      __heard: {
-        isStarted: true,
-        matrix: {
-          getAccessToken: () => 'ui-test-token',
-          getRooms: () => [],
-          on: () => undefined,
-          off: () => undefined,
-        },
-      },
-    })
-  })
+  await mockSignedInAgent(page)
 })
 for (const width of [390, 1440]) {
   test(`operator settings and management at ${width}px`, async ({ page }) => {
@@ -95,6 +84,13 @@ for (const width of [390, 1440]) {
     })
     await page.goto('/operator')
     await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
+    const header = page.getByRole('banner')
+    await expect(header.getByRole('link', { name: 'heard', exact: true })).toHaveAttribute(
+      'href',
+      '/home',
+    )
+    const exit = header.getByRole('link', { name: 'Exit admin and return to Heard' })
+    await expect(exit).toHaveAttribute('href', '/home')
     const server = page.getByRole('region', { name: 'This server' })
     for (const viewport of width === 390 ? [320, 390] : [820, 1180, 1440]) {
       await page.setViewportSize({ width: viewport, height: 1000 })
@@ -154,6 +150,8 @@ for (const width of [390, 1440]) {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
+    await exit.click()
+    await expect(page).toHaveURL(/\/home(?:[?#]|$)/)
   })
 }
 test('forbidden operator page has no settings controls', async ({ page }) => {

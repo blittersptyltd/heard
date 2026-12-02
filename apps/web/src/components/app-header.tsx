@@ -11,7 +11,7 @@ import {
 } from '@heard/core'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { SettingsIcon } from './settings-icon'
-import { HeardMark } from '@/components/heard-mark'
+import { HeardHomeLink } from '@/components/heard-mark'
 import { OperationsLink, useIsOperator } from '@/components/operations-link'
 import { conversationInvites, groupChatInvites, useRoomsVersion } from '@/lib/client/use-heard'
 import { useMediaResource } from '@/lib/client/media'
@@ -80,15 +80,7 @@ export function AppHeader({
     <header className={`app-header${viewNavigation ? ' app-header-with-views' : ''}`}>
       <DeviceApprovalBanner heard={heard} />
       <div className="app-brand">
-        <Link
-          replace={tabs}
-          href="/home"
-          aria-label="heard"
-          className="flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight"
-        >
-          <HeardMark size={24} />
-          <span>heard</span>
-        </Link>
+        <HeardHomeLink replace={tabs} />
         {showOperations && <OperationsLink active={path?.startsWith('/operator') ?? false} />}
       </div>
       <nav ref={navigation} aria-label="Main navigation" className="app-nav">

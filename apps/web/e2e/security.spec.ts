@@ -1,3 +1,4 @@
+import { mockSignedInAgent } from './fixtures/signed-in-agent'
 import { expect, test } from '@playwright/test'
 
 test('assisted recovery link still requires the emailed code and a matching new password', async ({
@@ -192,4 +193,94 @@ test('reset discovers authenticator methods only after valid email proof and cle
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Verification method')).toHaveCount(0)
   await expect(page.getByTestId('form-error')).toHaveCount(0)
+})
+
+test('SMS enrollment stays in one panel through verification and one-time backup codes', async ({
+  page,
+}) => {
+  await mockSignedInAgent(page)
+  let enabled = false
+  await page.route('**/api/security', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          smsEnabled: enabled,
+          phone: enabled ? '+15550100123' : null,
+          totpEnabled: false,
+          email: null,
+          backupCodesRemaining: enabled ? 10 : 0,
+        },
+      })
+    const body = route.request().postDataJSON()
+    if (body.action === 'phone.start') {
+      expect(body).toEqual({
+        action: 'phone.start',
+        phone: '+15550100123',
+        password: 'fixture-password',
+      })
+      return route.fulfill({ json: { challengeId: 'enroll' } })
+    }
+    if (body.action === 'step.sms') {
+      expect(body.password).toBe('fixture-password')
+      return route.fulfill({ json: { challengeId: 'current-number' } })
+    }
+    if (body.action === 'backup.regenerate') {
+      expect(body.factor).toEqual({ type: 'sms', challengeId: 'current-number', code: '22222222' })
+      return route.fulfill({
+        json: {
+          backupCodes: ['fixture-replacement-code'],
+          message: 'Previous backup codes no longer work.',
+        },
+      })
+    }
+    expect(body.action).toBe('phone.verify')
+    if (body.code !== '12345678')
+      return route.fulfill({ status: 400, json: { error: 'Incorrect code.' } })
+    expect(body).toEqual({ action: 'phone.verify', code: '12345678', challengeId: 'enroll' })
+    enabled = true
+    return route.fulfill({
+      json: { backupCodes: ['fixture-backup-code'], message: 'Two-step verification enabled.' },
+    })
+  })
+  await page.goto('/security')
+  const panel = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'SMS verification', exact: true }) })
+    .last()
+  await panel.getByRole('button', { name: 'Set up SMS' }).click()
+  await panel.getByLabel('Mobile number').fill('+15550100123')
+  await panel.getByLabel('Current password').fill('fixture-password')
+  await panel.getByRole('button', { name: 'Send code to mobile number' }).click()
+  await panel.getByLabel('SMS code').fill('00000000')
+  await panel.getByRole('button', { name: 'Verify mobile number' }).click()
+  await expect(panel.getByRole('alert')).toHaveText('Incorrect code.')
+  await panel.getByLabel('SMS code').fill('12345678')
+  await panel.getByRole('button', { name: 'Verify mobile number' }).click()
+  await expect(panel.getByRole('heading', { name: 'Save your backup codes' })).toBeFocused()
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({
+      colorScheme: width === 390 || width === 1440 ? 'dark' : 'light',
+      reducedMotion: 'reduce',
+    })
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    await page.screenshot({ path: `/tmp/heard-sms-flow-${width}.png`, scale: 'css' })
+  }
+  await panel.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await expect(panel.getByRole('button', { name: 'Change mobile number' })).toBeFocused()
+  await expect(page.getByText('fixture-backup-code')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Generate replacement codes' }).click()
+  await page.getByLabel('Current password').fill('fixture-password')
+  await page.getByRole('button', { name: 'Send SMS code' }).click()
+  await expect(page.getByRole('status')).toContainText('current verified number')
+  await page.getByLabel('Verification code', { exact: true }).fill('22222222')
+  await page.getByRole('button', { name: 'Replace backup codes' }).click()
+  await expect(page.getByText('fixture-replacement-code')).toBeVisible()
+  await page.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await panel.getByRole('button', { name: 'Change mobile number' }).click()
+  await expect(panel.getByLabel('Current password')).toHaveValue('')
+  await panel.getByRole('button', { name: 'Cancel' }).click()
+  await expect(panel.getByRole('button', { name: 'Change mobile number' })).toBeFocused()
 })
