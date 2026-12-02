@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ComposerSubmitButton } from './composer-submit-button'
 import { securityRequest, type SecurityResult } from '@/lib/client/security-api'
 
@@ -18,12 +18,14 @@ export function SmsCodeButton({
   disabled,
   onSend,
   challengeId,
+  children,
 }: {
   disabled: boolean
   onSend: () => Promise<SecurityResult | void>
+  children: ReactNode
   challengeId?: string
 }) {
-  const buttonId = useId()
+  const statusId = useId()
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<SecurityResult | null>(null)
   const [status, setStatus] = useState<Delivery>('pending')
@@ -86,36 +88,30 @@ export function SmsCodeButton({
   const label = active ? 'Send another code' : 'Send SMS code'
   const feedback = sending ? 'Sending SMS code…' : active ? messages[status] : ''
   return (
-    <div>
-      <div className="flex items-center gap-3">
-        <ComposerSubmitButton
-          id={buttonId}
-          type="button"
-          onClick={() => void send()}
-          label={label}
-          busyLabel={sending ? 'Sending SMS code' : 'Waiting for delivery confirmation'}
-          busy={sending || waiting}
-          disabled={disabled}
-        />
-        <div className="text-sm">
-          {!sending && !waiting && (
-            <label className="cursor-pointer" htmlFor={buttonId}>
-              {label}
-            </label>
-          )}
-          <p role="status">{feedback}</p>
-        </div>
-      </div>
+    <>
+      <ComposerSubmitButton
+        describedBy={feedback ? statusId : undefined}
+        type="button"
+        onClick={() => void send()}
+        label={label}
+        busyLabel={sending ? 'Sending SMS code' : 'Waiting for delivery confirmation'}
+        busy={sending || waiting}
+        disabled={disabled}
+      />
+      <p id={statusId} role="status" className="col-span-full text-sm empty:sr-only">
+        {feedback}
+      </p>
       {waiting && canResend && (
         <button
           type="button"
           disabled={disabled}
           onClick={() => void send()}
-          className="mt-2 min-h-11 rounded-full border border-current/20 px-4 text-sm"
+          className="col-span-full min-h-11 justify-self-start rounded-full border border-current/20 px-4 text-sm"
         >
           Send another code
         </button>
       )}
-    </div>
+      {(sending || challengeId) && <div className="col-span-full">{children}</div>}
+    </>
   )
 }
