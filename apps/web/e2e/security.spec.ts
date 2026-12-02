@@ -199,6 +199,19 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   page,
 }) => {
   await mockSignedInAgent(page)
+  const codes = ['fixture-backup-code', 'fixture-second-code', 'fixture-third-code']
+  await page.addInitScript(() => {
+    let clipboard = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          clipboard = text
+        },
+        readText: async () => clipboard,
+      },
+    })
+  })
   let enabled = false
   let confirmedUntil = 0
   await page.route('**/api/security', async (route) => {
@@ -253,7 +266,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
     enabled = true
     confirmedUntil = 0 // The next settings visit requires a fresh confirmation.
     return route.fulfill({
-      json: { backupCodes: ['fixture-backup-code'], message: 'Two-step verification enabled.' },
+      json: { backupCodes: codes, message: 'Two-step verification enabled.' },
     })
   })
   await page.goto('/security')
@@ -281,6 +294,11 @@ test('SMS enrollment stays in one panel through verification and one-time backup
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
+    if (width === 390 || width === 1440) {
+      await panel.getByRole('button', { name: /^(Copy all codes|Copied)$/ }).click()
+      await expect(panel.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(codes.join('\n'))
+    }
     await page.screenshot({ path: `/tmp/heard-sms-flow-${width}.png`, scale: 'css' })
   }
   await panel.getByRole('button', { name: 'Done' }).click()
@@ -296,6 +314,15 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await expect(panel.getByRole('heading', { name: 'Backup codes', exact: true })).toBeFocused()
   await expect(panel.getByText(/They replace your previous set/)).toBeVisible()
   await expect(page.getByText('fixture-replacement-code')).toBeVisible()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await panel.getByRole('button', { name: 'Copy all codes' }).click()
+  const manual = panel.getByRole('textbox', { name: 'Copy the selected codes manually.' })
+  await expect(manual).toBeFocused()
+  expect(
+    await manual.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toBe('fixture-replacement-code')
   await page.getByRole('button', { name: 'Done' }).click()
   await panel.getByRole('button', { name: 'Change mobile number' }).click()
   await expect(panel.getByLabel('Mobile number')).toBeVisible()
