@@ -209,7 +209,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
           confirmedUntil,
           phone: enabled ? '+15550100123' : null,
           totpEnabled: false,
-          email: null,
+          email: 'alice@example.org',
           backupCodesRemaining: enabled ? 10 : 0,
         },
       })
@@ -317,6 +317,12 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(disable).toBeVisible()
+    const emailButton = page.getByRole('button', { name: 'Change recovery email' })
+    const right = await emailButton.evaluate((el) => el.getBoundingClientRect().right)
+    const rowRight = await emailButton.evaluate(
+      (el) => el.closest('.settings-section-body')!.getBoundingClientRect().right,
+    )
+    expect(Math.abs(right - rowRight)).toBeLessThan(1)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
@@ -450,7 +456,7 @@ test('replacement explains the selected proof and retries an incorrect saved bac
   await page.getByRole('button', { name: 'Generate replacement codes' }).click()
   const replace = page.getByRole('button', { name: 'Replace backup codes' })
   const confirm = page.getByRole('button', { name: 'Confirm and continue' })
-  await page.getByRole('button', { name: 'Use another method' }).click()
+  await expect(page.getByLabel('Verification method')).toHaveValue('sms')
   await page.getByLabel('Verification method').selectOption('backup')
   await expect(confirm).toBeDisabled()
   const field = page.getByLabel('Backup code', { exact: true })
@@ -501,7 +507,7 @@ test('recent sign-in opens the settings directly and a server expiry asks once w
   await page.getByRole('button', { name: 'Change mobile number' }).click()
   await page.getByLabel('Mobile number').fill('+15550100456')
   await page.getByRole('button', { name: 'Send code to mobile number' }).click()
-  await expect(page.getByText('Use your authenticator app')).toBeVisible()
+  await expect(page.getByLabel('Verification method')).toHaveValue('totp')
   await expect(page.getByLabel('Current password')).toHaveCount(0)
   await page.getByLabel('Verification code').fill('123456')
   await page.getByRole('button', { name: 'Confirm and continue' }).click()
