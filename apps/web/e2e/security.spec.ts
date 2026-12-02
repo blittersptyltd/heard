@@ -283,4 +283,33 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await expect(panel.getByLabel('Current password')).toHaveValue('')
   await panel.getByRole('button', { name: 'Cancel' }).click()
   await expect(panel.getByRole('button', { name: 'Change mobile number' })).toBeFocused()
+  const group = page
+    .locator('section')
+    .filter({
+      has: page.getByRole('heading', { name: 'Two-step verification', exact: true }),
+    })
+    .last()
+  await expect(group.getByRole('heading')).toHaveText([
+    'Two-step verification',
+    'SMS verification',
+    'Authenticator app',
+    'Backup codes',
+  ])
+  await expect(group.getByRole('heading', { name: 'Recovery email' })).toHaveCount(0)
+  const disable = group.getByRole('button', { name: 'Turn off two-step verification' })
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(disable).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    if (width === 390 || width === 1440)
+      await page.screenshot({ path: `/tmp/heard-grouped-mfa-${width}.png`, scale: 'css' })
+  }
+  await disable.click()
+  await expect(group.getByText(/revokes all backup codes/)).toBeVisible()
+  await expect(group.getByRole('button', { name: 'Confirm and turn off' })).toBeDisabled()
+  await group.getByRole('button', { name: 'Cancel' }).click()
+  await expect(disable).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Recovery email' })).toBeVisible()
 })
