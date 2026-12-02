@@ -2,6 +2,10 @@ import 'server-only'
 import { z } from 'zod'
 
 const schema = z.object({
+  HEARD_OPENID_PROVIDER: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional(),
   HOMESERVER_URL: z.string().url(),
   HOMESERVER_REGISTRATION_TOKEN: z.string().min(8),
   SUPABASE_URL: z.string().url(),

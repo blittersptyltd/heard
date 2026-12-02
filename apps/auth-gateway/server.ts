@@ -8,6 +8,7 @@ import { z } from 'zod'
 import {
   gatewayConfig,
   routeRequest,
+  isOpenIdBrowserRoute,
   trustedHeader,
   matrixLogin,
   agentWriteKind,
@@ -43,7 +44,14 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
           : undefined,
         config.AUTH_GATEWAY_KEY,
       )
-      const route = routeRequest(req.url ?? '', req.method ?? '', trusted)
+      const route = isOpenIdBrowserRoute(
+        req.url ?? '',
+        req.method ?? '',
+        config.HEARD_OPENID_PROVIDER,
+        config.HEARD_OPENID_APP_ORIGIN,
+      )
+        ? 'proxy'
+        : routeRequest(req.url ?? '', req.method ?? '', trusted)
       if (route === 'health') {
         reply(200, { ok: true })
         return

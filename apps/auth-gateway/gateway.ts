@@ -4,12 +4,36 @@ export const gatewayConfig = z.object({
   MATRIX_UPSTREAM: z.string().url(),
   HEARD_AUTH_URL: z.string().url(),
   AUTH_GATEWAY_KEY: z.string().min(32),
+  HEARD_OPENID_PROVIDER: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional(),
+  HEARD_OPENID_APP_ORIGIN: z.string().url().optional(),
   PORT: z.coerce.number().int().positive().default(8008),
 })
 export function trustedHeader(value: string | undefined, key: string): boolean {
   const a = Buffer.from(value ?? ''),
     b = Buffer.from(key)
   return a.length === b.length && timingSafeEqual(a, b)
+}
+/** Only this instance's registered SSO return address can receive a login token. */
+export function isOpenIdBrowserRoute(
+  raw: string,
+  method: string,
+  provider?: string,
+  appOrigin?: string,
+) {
+  if (method !== 'GET' || !provider || !appOrigin) return false
+  const separator = raw.indexOf('?')
+  const path = separator === -1 ? raw : raw.slice(0, separator)
+  const query = separator === -1 ? '' : raw.slice(separator + 1)
+  if (path === `/_tuwunel/sso/callback/${provider}`) return true
+  if (path !== `/_matrix/client/v3/login/sso/redirect/${provider}`) return false
+  const params = new URLSearchParams(query)
+  const redirect = params.get('redirectUrl')
+  if (params.size !== 1 || !redirect) return false
+  const prefix = new URL('/api/auth/openid/callback', appOrigin).href + '?state='
+  return redirect.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(redirect.slice(prefix.length))
 }
 export function routeRequest(
   raw: string,
