@@ -307,7 +307,7 @@ function SecurityEditor({
             <>
               <p className="text-sm">
                 Save these in your password manager before closing.
-                {enabled && ' They replace your previous set.'}
+                {task === 'backup' && ' They replace your previous set.'}
               </p>
               {copyState === 'manual' ? (
                 <label className="block text-sm">
