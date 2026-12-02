@@ -1,7 +1,7 @@
 'use client'
 
 import { AdminHeader } from '@/components/admin-header'
-import { AdminAuthentication, openIdLabels } from '@/components/admin-authentication'
+import { AdminAuthentication } from '@/components/admin-authentication'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { useLocationHash } from '@/lib/client/use-location-hash'
 import { AdminPersonaApplications } from '@/components/admin-persona-applications'
@@ -462,28 +462,16 @@ export function OperatorConsole({
         <>
           <div hidden={section.href !== '#overview'} id="overview" className="space-y-4">
             {data.server && <AdminServerInfo server={data.server} />}
-            <div className={PANEL}>
-              <h2 className="text-lg font-semibold">Sign-in methods</h2>
-              <p className="mt-1 text-sm">
-                OpenID Connect ·{' '}
-                {data.authentication
-                  ? openIdLabels[data.authentication.status]
-                  : 'Status unavailable'}
-              </p>
-              <a
-                className="inline-flex min-h-11 items-center text-sm underline"
-                href="#authentication"
-              >
-                View authentication settings
-              </a>
-            </div>
           </div>
           <div
             hidden={section.href !== '#authentication'}
             id="authentication"
             className="space-y-4"
           >
-            <AdminAuthentication configuration={data.authentication} />
+            <AdminAuthentication
+              configuration={data.authentication}
+              adminSignIn={ownerName ? 'cloudflare' : 'heard'}
+            />
           </div>
           <div hidden={section.href !== '#accounts'} id="accounts" className="space-y-4">
             {ready && <AdminInviteRequests heard={heard} />}
