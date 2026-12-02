@@ -1,6 +1,7 @@
 import 'server-only'
 import type { NextRequest } from 'next/server'
 import { serverEnv } from './env'
+import { operatorSso, SESSION, readOwnerSession } from './operator-sso'
 import { whoIs } from './matrix-auth'
 import { isOperator, OperatorError } from './operator'
 
@@ -9,6 +10,19 @@ export async function authorizeOperator(req: NextRequest): Promise<string> {
   const env = serverEnv()
   if (env.OPERATOR_ACCESS_MODE === 'server-only')
     throw new OperatorError(404, 'This area is unavailable.')
+  const session = req.cookies.get(SESSION)?.value
+  if (session && !req.headers.has('authorization')) {
+    const settings = operatorSso()
+    if (
+      !settings ||
+      req.nextUrl.origin !== settings.origin ||
+      (req.method !== 'GET' && req.headers.get('origin') !== settings.origin)
+    )
+      throw new OperatorError(403, 'Owner sign-in required.')
+    const owner = await readOwnerSession(settings, session).catch(() => null)
+    if (!owner?.active) throw new OperatorError(403, 'Sign in to Heard Admin again.')
+    return 'owner:' + owner.owner_id
+  }
   const actor = await whoIs(req)
   if (!actor) throw new OperatorError(401, 'Please sign in.')
   if (!isOperator(actor, env.OPERATOR_USER_IDS))

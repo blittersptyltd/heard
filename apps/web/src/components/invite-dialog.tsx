@@ -6,7 +6,13 @@ import type { HeardClient } from '@heard/core'
 import { sendEmailInvite } from '@/lib/client/invites-api'
 import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 
-export function InviteContent({ heard }: { heard: HeardClient | null }) {
+export function InviteContent({
+  heard,
+  owner = false,
+}: {
+  heard: HeardClient | null
+  owner?: boolean
+}) {
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -17,7 +23,7 @@ export function InviteContent({ heard }: { heard: HeardClient | null }) {
 
   async function send(event: React.FormEvent) {
     event.preventDefault()
-    if (!heard || sending.current) return
+    if ((!heard && !owner) || sending.current) return
     const recipient = email.trim()
     sending.current = true
     setBusy(true)
@@ -66,7 +72,7 @@ export function InviteContent({ heard }: { heard: HeardClient | null }) {
           Invitation sent to {sentTo}.
         </p>
       )}
-      <PrimaryButton disabled={busy || !heard || !email.trim()}>
+      <PrimaryButton disabled={busy || (!heard && !owner) || !email.trim()}>
         {busy ? 'Sending…' : 'Send invite'}
       </PrimaryButton>
     </form>

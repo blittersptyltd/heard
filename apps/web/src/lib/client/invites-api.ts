@@ -37,14 +37,14 @@ export function inviteLink(code: string): string {
 }
 
 export async function sendEmailInvite(
-  heard: HeardClient,
+  heard: HeardClient | null,
   email: string,
   requestId: string,
 ): Promise<void> {
   try {
-    const response = await fetch('/api/invites', {
+    const response = await fetch(heard ? '/api/invites' : '/api/operator/email-invite', {
       method: 'POST',
-      headers: { ...headers(heard), 'Content-Type': 'application/json' },
+      headers: { ...(heard ? headers(heard) : {}), 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), requestId }),
     })
     if (!response.headers.get('content-type')?.includes('application/json'))

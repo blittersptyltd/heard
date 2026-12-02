@@ -22,6 +22,15 @@ const schema = z.object({
   CRON_SECRET: z.string().min(32).optional(),
   /** Comma-separated Matrix user ids who may access admin settings and reports. */
   OPERATOR_ACCESS_MODE: z.enum(['server-only', 'matrix-allowlist']).default('matrix-allowlist'),
+  OPERATOR_CF_TEAM: z
+    .string()
+    .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/)
+    .optional(),
+  OPERATOR_CF_CLIENT_ID: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,256}$/)
+    .optional(),
+  OPERATOR_CF_CLIENT_SECRET: z.string().min(32).optional(),
   OPERATOR_USER_IDS: z.string().default(''),
   /** Server-only Matrix administration for account lookup and verified password recovery. */
   HOMESERVER_ADMIN_ACCESS_TOKEN: z.string().trim().min(1).optional(),

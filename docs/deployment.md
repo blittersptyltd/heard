@@ -230,3 +230,33 @@ From the BOS security baseline, applied to heard:
 ## Local development stays separate
 
 `apps/homeserver` is the local Tuwunel, server name `localhost`, and never production. The dev push gateway address (`172.17.0.1`) and the cleared `ip_range_denylist` there are local-only.
+
+### Cloudflare Access owner sign-in
+
+Create a dedicated SaaS OIDC application in Cloudflare One. Register the exact
+HTTPS redirect URL `https://<instance>/api/operator/sso/callback`, enable S256
+PKCE and request the `openid` and `email` scopes. Allow only the intended
+operator's verified mailbox. Require WebAuthn on this application and enroll a
+second key. Test each key in a fresh Access session. Scope the policy to this
+application so the social login at `/login` keeps working during enrollment.
+
+Set server-only variables `OPERATOR_CF_TEAM` (team name), `OPERATOR_CF_CLIENT_ID`
+and `OPERATOR_CF_CLIENT_SECRET`. The redirect origin comes from
+`ACCOUNT_SECURITY_APP_URL`. Use `/server-admin` for the independent sign-in.
+An exact email match to the pending owner permits an enrollment screen only.
+Compare the subject from both successful key tests. The infrastructure operator
+can then bind the directory row to the exact issuer and subject. In a database
+console use bound parameters for this conditional update:
+
+```sql
+update heard_admin.primary_owner
+set issuer = $1, subject = $2, activated_at = now()
+where email = $3 and activated_at is null
+returning id;
+```
+
+Use the app-specific Cloudflare issuer shown in its OIDC settings. After the
+binding, sign in again, verify the independent console, and then clear
+`OPERATOR_USER_IDS` to retire Matrix operator access. `server-only` disables
+both browser paths. Clear the owner binding at the database to revoke all owner
+sessions immediately. Owner sessions expire after at most ten minutes.

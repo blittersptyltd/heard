@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { operatorHeaders } from '@/lib/client/operator-api'
 import type { HeardClient } from '@heard/core'
 import type { InviteRequest, InviteRequestPage } from '@/lib/invite-request-schema'
 import { FormError } from './auth-form'
@@ -82,7 +83,7 @@ export function InviteRequestQueue({
   )
 }
 
-export function AdminInviteRequests({ heard }: { heard: HeardClient }) {
+export function AdminInviteRequests({ heard }: { heard: HeardClient | null }) {
   const [data, setData] = useState<InviteRequestPage | null>(null)
   const [history, setHistory] = useState(false)
   const [page, setPage] = useState(0)
@@ -100,7 +101,7 @@ export function AdminInviteRequests({ heard }: { heard: HeardClient }) {
           method: body ? 'POST' : 'GET',
           cache: 'no-store',
           headers: {
-            Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+            ...operatorHeaders(heard),
             'Content-Type': 'application/json',
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
