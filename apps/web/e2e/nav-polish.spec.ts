@@ -72,7 +72,7 @@ async function post(page: Page, text: string, photo = false): Promise<void> {
   ).toBeVisible({
     timeout: 30_000,
   })
-  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await expect(page).toHaveURL(/\/home$/)
 }
 
 async function seed(page: Page, stamp: string) {

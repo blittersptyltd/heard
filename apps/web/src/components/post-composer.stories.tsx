@@ -1,11 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { HeardClient } from '@heard/core'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { PostComposer } from './post-composer'
+import { HomePostAction } from './home-post-action'
 import { CreatePostDialog } from './create-post-dialog'
 
 /** Real preparation, upload and submit flow with local synthetic transport endpoints. */
-function PostingFixture() {
+function PostingFixture({ fromHome = false }: { fromHome?: boolean }) {
+  const [connected, setConnected] = useState(false)
+  useEffect(() => {
+    if (!fromHome) return
+    const timer = window.setTimeout(() => setConnected(true), 5000)
+    return () => window.clearTimeout(timer)
+  }, [fromHome])
   const [posted, setPosted] = useState(false)
   const heard = useMemo(() => {
     const room = {
@@ -14,9 +21,11 @@ function PostingFixture() {
     }
     return {
       userId: '@alex:fixture.test',
+      profileRoomId: '!connections:fixture.test',
       matrix: {
         getRoom: () => room,
         getRooms: () => [],
+        getAccountData: () => undefined,
         getUserId: () => '@alex:fixture.test',
         getMediaConfig: async () => ({ 'm.upload.size': 24 * 1024 * 1024 }),
         uploadContent: async (body: Blob) => {
@@ -35,6 +44,8 @@ function PostingFixture() {
       },
     } as unknown as HeardClient
   }, [])
+  if (fromHome)
+    return <HomePostAction heard={connected ? heard : null} name="Alex" failed={false} />
   return (
     <>
       <CreatePostDialog context="Your profile">
@@ -65,6 +76,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Images: Story = {}
+export const FromHome: Story = { args: { fromHome: true } }
 
 function EditAssistantPostFixture() {
   const [saved, setSaved] = useState(false)
