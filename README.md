@@ -1,4 +1,4 @@
-# heard
+# <img src="apps/web/public/heard-mark.svg" alt="" width="40" height="40" align="absmiddle"> heard
 
 A private, messaging-based social platform for family and friends. No advertising, no behavioural targeting, no data harvesting. Open source, end-to-end encrypted, built on Matrix for private conversations and ActivityPub for public posts.
 
