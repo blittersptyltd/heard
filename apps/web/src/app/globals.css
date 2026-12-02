@@ -266,7 +266,8 @@ body {
   align-items: center;
   gap: 0.25rem;
 }
-.operations-link {
+.operations-link,
+.admin-exit-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -275,10 +276,12 @@ body {
   border-radius: 9999px;
   color: #4b5563;
 }
-.dark .operations-link {
+.dark .operations-link,
+.dark .admin-exit-link {
   color: #d1d5db;
 }
-.operations-link:hover {
+.operations-link:hover,
+.admin-exit-link:hover {
   background: #8882;
 }
 .operations-link[aria-current='page'] {

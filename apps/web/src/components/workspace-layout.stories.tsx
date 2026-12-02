@@ -1,3 +1,4 @@
+import { AccountSecuritySettings } from './account-security-settings'
 import { SessionConnectionError } from './session-connection-error'
 import { AppHeader } from './app-header'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
@@ -172,44 +173,39 @@ export const Security: Story = {
   args: {
     title: 'Account security',
     active: '/security',
-    intro:
-      'Verify a recovery email and choose how to protect new logins. Your message recovery key stays separate.',
+    intro: 'Manage how you sign in and recover your account.',
     children: (
-      <div className="workspace-form space-y-6">
-        <SettingsSection
-          title="Confirm it’s you"
-          layout="split"
-          description="Enter your current password to unlock the changes below."
-        >
-          <Field
-            label="Current password"
-            id="security-password"
-            type="password"
-            value=""
-            onChange={() => undefined}
-          />
-          <p className="text-sm">
-            Changing security settings requires your password and, when enabled, a fresh
-            verification code.
-          </p>
-        </SettingsSection>
-        <SettingsSection
-          title="Recovery email"
-          layout="split"
-          description="Use a verified email to recover access to your account."
-        >
-          <Field
-            label="Recovery email"
-            id="recovery-email"
-            type="email"
-            value="alex@example.com"
-            onChange={() => undefined}
-          />
-          <PrimaryButton disabled>Verify email</PrimaryButton>
-        </SettingsSection>
-      </div>
+      <AccountSecuritySettings
+        summary={{
+          email: 'alex@example.org',
+          phone: null,
+          smsEnabled: false,
+          totpEnabled: false,
+          backupCodesRemaining: 0,
+        }}
+        refresh={() => undefined}
+      />
     ),
   },
+}
+export const SecurityWithSms: Story = {
+  ...Security,
+  args: {
+    ...Security.args,
+    children: (
+      <AccountSecuritySettings
+        summary={{
+          email: 'alex@example.org',
+          phone: '+15550100123',
+          smsEnabled: true,
+          totpEnabled: false,
+          backupCodesRemaining: 10,
+        }}
+        refresh={() => undefined}
+      />
+    ),
+  },
+  globals: { viewport: { value: 'phone' }, theme: 'dark' },
 }
 export const YourData: Story = {
   args: {

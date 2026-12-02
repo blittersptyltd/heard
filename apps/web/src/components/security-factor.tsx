@@ -6,11 +6,13 @@ export function SecurityFactor({
   onChange,
   onSendSms,
   busy,
+  canSendSms = true,
   methods = ['totp', 'sms', 'backup'],
 }: {
   value: Factor
   onChange: (value: Factor) => void
   onSendSms: () => Promise<void>
+  canSendSms?: boolean
   busy: boolean
   methods?: string[]
 }) {
@@ -34,7 +36,7 @@ export function SecurityFactor({
       {value.type === 'sms' && (
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !canSendSms}
           className="underline disabled:opacity-50"
           onClick={() => void onSendSms()}
         >

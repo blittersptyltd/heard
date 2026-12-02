@@ -1,0 +1,361 @@
+'use client'
+
+import Image from 'next/image'
+import QRCode from 'qrcode'
+import { useEffect, useRef, useState } from 'react'
+import { Field, FormError, PrimaryButton } from './auth-form'
+import { SecurityFactor } from './security-factor'
+import { SettingsSection } from './workspace-layout'
+import { securityRequest, type Factor, type SecuritySummary } from '@/lib/client/security-api'
+
+type Task = 'phone' | 'email' | 'totp' | 'backup' | 'disable'
+type Pending = { id: string; qr?: string; secret?: string }
+const actionStyle = 'min-h-11 self-start text-left text-sm font-medium underline underline-offset-4'
+
+export function AccountSecuritySettings({
+  summary,
+  refresh,
+}: {
+  summary: SecuritySummary
+  refresh: (returnFocus: string) => void
+}) {
+  const [editing, setEditing] = useState<Task | null>(null)
+  const triggers = useRef<Partial<Record<Task, HTMLButtonElement | null>>>({})
+  const enabled = summary.smsEnabled || summary.totpEnabled
+  const methods: { task: Task; title: string; status: string; action: string }[] = [
+    {
+      task: 'phone',
+      title: 'SMS verification',
+      status: summary.smsEnabled
+        ? 'Enabled' + (summary.phone ? ' · ending in ' + summary.phone.slice(-4) : '')
+        : 'Receive a sign-in code by text message.',
+      action: summary.smsEnabled ? 'Change mobile number' : 'Set up SMS',
+    },
+    {
+      task: 'totp',
+      title: 'Authenticator app',
+      status: summary.totpEnabled ? 'Enabled' : 'Get sign-in codes from your authenticator app.',
+      action: summary.totpEnabled ? 'Replace authenticator' : 'Set up authenticator',
+    },
+    {
+      task: 'email',
+      title: 'Recovery email',
+      status: summary.email
+        ? 'Verified · ' + summary.email
+        : 'Add a verified email to recover your account.',
+      action: summary.email ? 'Change recovery email' : 'Add recovery email',
+    },
+  ]
+  if (enabled)
+    methods.push(
+      {
+        task: 'backup',
+        title: 'Backup codes',
+        status: `${summary.backupCodesRemaining} unused. Each code can be used once to sign in.`,
+        action: 'Generate replacement codes',
+      },
+      {
+        task: 'disable',
+        title: 'Turn off two-step verification',
+        status:
+          'This turns off both SMS and authenticator verification and revokes your backup codes.',
+        action: 'Turn off two-step verification',
+      },
+    )
+  return (
+    <div className="workspace-form space-y-4">
+      {methods.map(
+        ({ task, title, status, action }) =>
+          (!editing || editing === task) && (
+            <SettingsSection
+              key={task}
+              layout="split"
+              title={title}
+              description={editing === task && task !== 'disable' ? undefined : status}
+            >
+              {editing === task ? (
+                <SecurityEditor
+                  task={task}
+                  summary={summary}
+                  onClose={(changed) => {
+                    setEditing(null)
+                    if (changed) refresh(task === 'disable' ? 'manage-phone' : 'manage-' + task)
+                    else
+                      requestAnimationFrame(() =>
+                        (triggers.current[task] ?? triggers.current.phone)?.focus(),
+                      )
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  id={'manage-' + task}
+                  className={actionStyle}
+                  ref={(el) => {
+                    triggers.current[task] = el
+                  }}
+                  onClick={() => setEditing(task)}
+                >
+                  {action}
+                </button>
+              )}
+            </SettingsSection>
+          ),
+      )}
+    </div>
+  )
+}
+
+function SecurityEditor({
+  task,
+  summary,
+  onClose,
+}: {
+  task: Task
+  summary: SecuritySummary
+  onClose: (refresh: boolean) => void
+}) {
+  const [password, setPassword] = useState('')
+  const [destination, setDestination] = useState(task === 'email' ? (summary.email ?? '') : '')
+  const [factor, setFactor] = useState<Factor>({
+    type: summary.totpEnabled ? 'totp' : 'sms',
+    code: '',
+  })
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [code, setCode] = useState('')
+  const [finished, setFinished] = useState<{ message: string; codes?: string[] } | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const enabled = summary.smsEnabled || summary.totpEnabled
+  const isDestination = task === 'phone' || task === 'email'
+  const needsFactor =
+    enabled && (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId))
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>('[data-step-heading], input')?.focus()
+  }, [pending, finished])
+
+  async function submit() {
+    const proof = { password, ...(enabled ? { factor } : {}) }
+    const body = pending
+      ? { action: task + '.verify', challengeId: pending.id, code }
+      : task === 'backup'
+        ? { action: 'backup.regenerate', ...proof }
+        : task === 'disable'
+          ? { action: 'mfa.disable', ...proof }
+          : {
+              action: task + '.start',
+              ...proof,
+              ...(isDestination ? { [task]: destination.trim() } : {}),
+            }
+    const result = await securityRequest(body, true)
+    setPassword('')
+    setFactor({ type: factor.type, code: '' })
+    setCode('')
+    if (pending || task === 'backup' || task === 'disable') {
+      setPending(null)
+      setFinished({
+        message: result.message ?? 'Security settings updated.',
+        codes: result.backupCodes,
+      })
+    } else {
+      let qr: string | undefined
+      if (result.uri) qr = await QRCode.toDataURL(result.uri).catch(() => undefined)
+      setPending({ id: result.challengeId!, secret: result.secret, qr })
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update security settings.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitLabel = pending
+    ? task === 'phone'
+      ? 'Verify mobile number'
+      : 'Verify code'
+    : task === 'phone'
+      ? 'Send code to mobile number'
+      : task === 'email'
+        ? 'Send email code'
+        : task === 'totp'
+          ? 'Connect authenticator'
+          : task === 'disable'
+            ? 'Confirm and turn off'
+            : 'Replace backup codes'
+
+  const ready = pending
+    ? !!code.trim()
+    : !!password && !needsFactor && (!isDestination || !!destination.trim())
+  return (
+    <div ref={root}>
+      {finished ? (
+        <div className="space-y-3">
+          <h3 tabIndex={-1} data-step-heading className="font-semibold">
+            {finished.codes ? 'Save your backup codes' : finished.message}
+          </h3>
+          {finished.codes && (
+            <>
+              <p role="status" className="text-sm">
+                {finished.message}
+              </p>
+              <p className="text-sm">
+                Save this one-time list in your password manager. Keep your message recovery key
+                separately.
+              </p>
+              <ul
+                aria-label="New backup codes"
+                className="grid gap-x-4 gap-y-2 rounded-lg border border-current/15 p-3 font-mono text-sm sm:grid-cols-2"
+              >
+                {finished.codes.map((value) => (
+                  <li className="break-all select-all" key={value}>
+                    {value}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <PrimaryButton type="button" onClick={() => onClose(true)}>
+            {finished.codes ? 'I’ve saved these codes' : 'Done'}
+          </PrimaryButton>
+        </div>
+      ) : (
+        <form
+          method="post"
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (ready) void run(submit)
+          }}
+        >
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            {pending ? (
+              <>
+                <h3 data-step-heading tabIndex={-1} className="font-medium">
+                  {task === 'totp' ? 'Add Heard to your authenticator' : 'Enter the code we sent'}
+                </h3>
+                {task === 'totp' ? (
+                  <>
+                    {pending.qr && (
+                      <Image
+                        unoptimized
+                        src={pending.qr}
+                        alt="Authenticator setup QR code"
+                        width={220}
+                        height={220}
+                      />
+                    )}
+                    <p className="text-sm">You can also enter this setup key manually.</p>
+                    <p className="break-all font-mono text-sm">{pending.secret}</p>
+                  </>
+                ) : (
+                  <p className="text-sm">Sent to {destination.trim()}.</p>
+                )}
+                <Field
+                  id="enrollment-code"
+                  label={
+                    task === 'totp'
+                      ? 'Authenticator code'
+                      : task === 'phone'
+                        ? 'SMS code'
+                        : 'Email code'
+                  }
+                  value={code}
+                  onChange={setCode}
+                  autoComplete="one-time-code"
+                />
+              </>
+            ) : (
+              <>
+                {isDestination && (
+                  <Field
+                    id="security-destination"
+                    label={task === 'phone' ? 'Mobile number' : 'Recovery email'}
+                    type={task === 'phone' ? 'tel' : 'email'}
+                    autoComplete={task === 'phone' ? 'tel' : 'email'}
+                    value={destination}
+                    onChange={setDestination}
+                    hint={
+                      task === 'phone'
+                        ? 'Include the country code, for example +61412345678.'
+                        : undefined
+                    }
+                  />
+                )}
+                {task === 'backup' && (
+                  <p className="text-sm">
+                    Generating a new set immediately invalidates your previous backup codes.
+                  </p>
+                )}
+                <Field
+                  id="security-password"
+                  label="Current password"
+                  value={password}
+                  onChange={setPassword}
+                  type="password"
+                  autoComplete="current-password"
+                />
+                {enabled && (
+                  <>
+                    <p className="text-sm">
+                      Confirm this change with an existing verification method.
+                    </p>
+                    <SecurityFactor
+                      value={factor}
+                      onChange={(value) => {
+                        setFactor(value)
+                        if (value.type !== factor.type) setNotice('')
+                      }}
+                      busy={busy}
+                      canSendSms={!!password}
+                      methods={[
+                        ...(summary.totpEnabled ? ['totp'] : []),
+                        ...(summary.smsEnabled ? ['sms'] : []),
+                        'backup',
+                      ]}
+                      onSendSms={() =>
+                        run(async () => {
+                          const result = await securityRequest(
+                            { action: 'step.sms', password },
+                            true,
+                          )
+                          setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                          setNotice('Code sent to your current verified number.')
+                        })
+                      }
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </fieldset>
+          {notice && (
+            <p role="status" className="text-sm">
+              {notice}
+            </p>
+          )}
+          <FormError message={error} />
+          <PrimaryButton disabled={busy || !ready}>{busy ? 'Working…' : submitLabel}</PrimaryButton>
+          <button
+            className={actionStyle}
+            type="button"
+            disabled={busy}
+            onClick={() => onClose(!!pending)}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+    </div>
+  )
+}
