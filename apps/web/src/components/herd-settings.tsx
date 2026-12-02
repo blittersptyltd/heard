@@ -1,6 +1,5 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
 import type { WorkspaceSection } from './workspace-layout'
 
 /** One part of Herd settings: its in-page anchor and nav label. */
@@ -60,18 +59,4 @@ export function activeHerdSection(parts: HerdSettingsPart[], hash: string): stri
   const id = hash.replace(/^#/, '')
   const part = parts.find((p) => p.id === id) ?? parts[0]
   return part ? `#${part.id}` : undefined
-}
-
-function subscribeHash(onChange: () => void) {
-  window.addEventListener('hashchange', onChange)
-  return () => window.removeEventListener('hashchange', onChange)
-}
-
-/** The URL hash, kept current as in-page nav links are used. */
-export function useLocationHash(): string {
-  return useSyncExternalStore(
-    subscribeHash,
-    () => window.location.hash,
-    () => '',
-  )
 }

@@ -1,6 +1,9 @@
 'use client'
 
 import Link from 'next/link'
+import { AdminAuthentication, openIdLabels } from '@/components/admin-authentication'
+import { WorkspaceLayout } from '@/components/workspace-layout'
+import { useLocationHash } from '@/lib/client/use-location-hash'
 import { AdminPersonaApplications } from '@/components/admin-persona-applications'
 import { AdminServerInfo } from '@/components/admin-server-info'
 import { AdminInviteRequests } from '@/components/admin-invite-requests'
@@ -14,10 +17,33 @@ import { operatorRequest, type OperatorOverview } from '@/lib/client/operator-ap
 const PANEL =
   'rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-950'
 const INPUT =
-  'mt-1 w-full rounded-lg border border-gray-300 bg-transparent p-3 dark:border-gray-600'
+  'mt-1 w-full rounded-lg border border-gray-300 bg-transparent p-3 text-base dark:border-gray-600'
 const BUTTON =
   'rounded-lg bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900'
 const LABEL = 'block text-sm font-medium'
+const sections = [
+  { href: '#overview', label: 'Overview' },
+  { href: '#authentication', label: 'Authentication' },
+  { href: '#accounts', label: 'Accounts and invitations' },
+  { href: '#delivery', label: 'Email and SMS' },
+  { href: '#reports', label: 'Reports' },
+  { href: '#audit', label: 'Audit history' },
+]
+const auditLabels: Record<string, string> = {
+  'delivery.test': 'Test delivery requested',
+  'provider.save': 'Delivery settings saved',
+  'kudosity.connect': 'Kudosity connected',
+  'persona-application.approve': 'AI account request approved',
+  'persona-application.reject': 'AI account request declined',
+  'account.deactivate.completed': 'Account deactivated',
+  'account.deactivate.requested': 'Account deactivation requested',
+  'account.lookup': 'Account status checked',
+  'security.updated': 'Account security updated',
+  'security.operator_recovery': 'Operator recovery requested',
+  'avatar_animation.save': 'Avatar animation settings saved',
+  'report.resolve': 'Report resolved',
+  'invite.revoke': 'Invitation revoked',
+}
 type Act = (body: unknown) => Promise<boolean>
 
 function ProviderForm({
@@ -43,7 +69,7 @@ function ProviderForm({
   return (
     <section className={PANEL} aria-label={email ? 'Resend email' : 'Kudosity SMS'}>
       <h2 className="text-lg font-semibold">{email ? 'Email · Resend' : 'SMS · Kudosity'}</h2>
-      <p className="mt-1 text-sm text-gray-500">
+      <p className="mt-1 text-sm text-muted-foreground">
         {saved ? (saved.enabled ? 'Enabled' : 'Disabled') : 'Not configured'}
       </p>
       <form onSubmit={save} className="mt-5 space-y-4">
@@ -164,8 +190,12 @@ function SmsForm({
   return (
     <section className={PANEL} aria-label="Kudosity SMS">
       <h2 className="text-lg font-semibold">SMS · Kudosity</h2>
-      <p className="mt-1 text-sm text-gray-500">
-        Connect your account first, then choose a sender.
+      <p className="mt-1 text-sm text-muted-foreground">
+        {saved
+          ? saved.enabled
+            ? 'Enabled'
+            : 'Connected · SMS disabled'
+          : 'Connect your account, then choose a sender.'}
       </p>
       <form
         className="mt-5 space-y-4"
@@ -299,6 +329,8 @@ function SmsForm({
 }
 
 export default function OperatorPage() {
+  const hash = useLocationHash()
+  const section = sections.find((item) => item.href === hash) ?? sections[0]!
   const { heard, error: connectionError } = useHeard()
   const [data, setData] = useState<OperatorOverview | null>(null)
   const [error, setError] = useState('')
@@ -396,14 +428,24 @@ export default function OperatorPage() {
     }
   }
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-6xl p-5 sm:p-8">
-      <Link href="/home" className="text-sm text-gray-500 underline">
-        ← Home
-      </Link>
-      <h1 className="mt-6 text-3xl font-semibold">heard admin</h1>
-      <p className="mt-2 text-sm text-gray-500">
-        Server information, delivery settings, invitations and reports.
-      </p>
+    <WorkspaceLayout
+      navLabel="Heard admin"
+      sections={data ? sections : undefined}
+      active={data ? section.href : undefined}
+      sectionView
+      header={
+        <div className="mx-auto max-w-7xl pt-3">
+          <Link
+            href="/home"
+            className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline"
+          >
+            ← Home
+          </Link>
+        </div>
+      }
+      title={section.href === '#overview' || !data ? 'Heard admin' : section.label}
+      intro={data ? 'Operator · ' + data.me : undefined}
+    >
       {(error || connectionError) && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">
           {error || connectionError}
@@ -420,223 +462,257 @@ export default function OperatorPage() {
       {!data && !error && !connectionError && <p className="mt-6">Checking operator access…</p>}
       {data && (
         <>
-          <p className="mt-3 break-all text-xs text-gray-500">Operator: {data.me}</p>
-          {data.server && <AdminServerInfo server={data.server} />}
-          {heard && <AdminInviteRequests heard={heard} />}
-          {heard && <AdminPersonaApplications heard={heard} />}
-          <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Account status</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Look up an account without accessing private messages or encryption keys.
-            </p>
-            <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={lookupAccount}>
-              <label className={LABEL}>
-                Username
-                <input
-                  className={INPUT}
-                  required
-                  placeholder="braddown"
-                  value={accountId}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setAccountId(e.target.value)
-                    setAccount(null)
-                    setConfirmation('')
-                  }}
-                />
-              </label>
-              <button className={BUTTON} disabled={busy}>
-                Look up account
-              </button>
-            </form>
-            {account && (
-              <p className="mt-4 break-all text-sm">
-                {account.displayName ?? account.userId} · <span>{account.userId}</span> ·{' '}
-                {account.deactivated ? 'Deactivated' : account.locked ? 'Locked' : 'Active'} ·{' '}
-                {account.admin ? 'Server admin' : 'Member'}
+          <div hidden={section.href !== '#overview'} id="overview" className="space-y-4">
+            {data.server && <AdminServerInfo server={data.server} />}
+            <div className={PANEL}>
+              <h2 className="text-lg font-semibold">Sign-in methods</h2>
+              <p className="mt-1 text-sm">
+                OpenID Connect ·{' '}
+                {data.authentication
+                  ? openIdLabels[data.authentication.status]
+                  : 'Status unavailable'}
               </p>
-            )}
-            {account && !account.admin && account.userId !== data.me && (
-              <form onSubmit={deactivateAccount} className="mt-4 space-y-3 max-w-xl">
-                <p className="text-sm">
-                  Deactivation ends this account’s access and room memberships and removes it from
-                  AI discovery. Historical posts, messages and linked agent registrations are
-                  retained.
-                  {account.deactivated &&
-                    ' This account is already deactivated. You can retry to finish discovery cleanup.'}
-                </p>
+              <a
+                className="inline-flex min-h-11 items-center text-sm underline"
+                href="#authentication"
+              >
+                View authentication settings
+              </a>
+            </div>
+          </div>
+          <div
+            hidden={section.href !== '#authentication'}
+            id="authentication"
+            className="space-y-4"
+          >
+            <AdminAuthentication configuration={data.authentication} />
+          </div>
+          <div hidden={section.href !== '#accounts'} id="accounts" className="space-y-4">
+            {heard && <AdminInviteRequests heard={heard} />}
+            {heard && <AdminPersonaApplications heard={heard} />}
+            <section className={PANEL}>
+              <h2 className="text-lg font-semibold">Account status</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Look up an account without accessing private messages or encryption keys.
+              </p>
+              <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={lookupAccount}>
                 <label className={LABEL}>
-                  Confirm account ID
+                  Username
                   <input
-                    className={`${INPUT} text-base`}
-                    value={confirmation}
+                    className={INPUT}
+                    required
+                    placeholder="braddown"
+                    value={accountId}
                     disabled={busy}
-                    onChange={(e) => setConfirmation(e.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
+                    onChange={(e) => {
+                      setAccountId(e.target.value)
+                      setAccount(null)
+                      setConfirmation('')
+                    }}
                   />
                 </label>
-                <button
-                  className={`${BUTTON} min-h-11`}
-                  disabled={busy || confirmation.trim() !== account.userId}
-                >
-                  {busy ? 'Working…' : 'Deactivate account'}
+                <button className={BUTTON} disabled={busy}>
+                  Look up account
                 </button>
               </form>
-            )}
-          </section>
-          <div className="mt-6 grid gap-5 lg:grid-cols-2">
-            <ProviderForm
-              provider="resend"
-              saved={data.providers.find((p) => p.provider === 'resend')}
-              act={act}
-              busy={busy}
-            />
-            {heard && (
-              <SmsForm
-                heard={heard}
-                saved={data.providers.find((p) => p.provider === 'kudosity')}
+              {account && (
+                <p className="mt-4 break-all text-sm">
+                  {account.displayName ?? account.userId} · <span>{account.userId}</span> ·{' '}
+                  {account.deactivated ? 'Deactivated' : account.locked ? 'Locked' : 'Active'} ·{' '}
+                  {account.admin ? 'Server admin' : 'Member'}
+                </p>
+              )}
+              {account && !account.admin && account.userId !== data.me && (
+                <form onSubmit={deactivateAccount} className="mt-4 space-y-3 max-w-xl">
+                  <p className="text-sm">
+                    Deactivation ends this account’s access and room memberships and removes it from
+                    AI discovery. Historical posts, messages and linked agent registrations are
+                    retained.
+                    {account.deactivated &&
+                      ' This account is already deactivated. You can retry to finish discovery cleanup.'}
+                  </p>
+                  <label className={LABEL}>
+                    Confirm account ID
+                    <input
+                      className={`${INPUT} text-base`}
+                      value={confirmation}
+                      disabled={busy}
+                      onChange={(e) => setConfirmation(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                  <button
+                    className={`${BUTTON} min-h-11`}
+                    disabled={busy || confirmation.trim() !== account.userId}
+                  >
+                    {busy ? 'Working…' : 'Deactivate account'}
+                  </button>
+                </form>
+              )}
+            </section>
+            <PersonaRegistration heard={heard!} />
+            <section className={PANEL}>
+              <h2 className="text-lg font-semibold">Invite someone</h2>
+              <div className="mt-4 max-w-xl">
+                <InviteContent heard={heard} />
+              </div>
+              <details className="mt-6">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                  Existing invitations and legacy links
+                </summary>
+                <p className="mt-2 text-sm text-gray-500">
+                  Latest 100 invitations. Existing links still work until used, expired or revoked.
+                </p>
+                <ul className="mt-4 divide-y divide-current/10">
+                  {data.invites.map((i) => (
+                    <li
+                      key={i.code}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="break-all font-mono">{i.code}</p>
+                        <p className="break-all text-xs text-gray-500">
+                          {i.created_by ?? 'Operator seed'} · {i.uses_left} uses left ·{' '}
+                          {i.expires_at
+                            ? `expires ${new Date(i.expires_at).toLocaleDateString()}`
+                            : 'no expiry'}
+                        </p>
+                      </div>
+                      <button
+                        className={BUTTON}
+                        disabled={busy || i.uses_left === 0}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Revoke this invitation? Existing accounts will keep access.',
+                            )
+                          )
+                            void act({ action: 'invite.revoke', code: i.code })
+                        }}
+                      >
+                        Revoke
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </section>
+          </div>
+          <div hidden={section.href !== '#delivery'} id="delivery" className="space-y-4">
+            <div className="grid gap-4 xl:grid-cols-2">
+              <ProviderForm
+                provider="resend"
+                saved={data.providers.find((p) => p.provider === 'resend')}
                 act={act}
                 busy={busy}
               />
-            )}
-          </div>
-          <PersonaRegistration heard={heard!} />
-          <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Delivery checks</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Latest 100. Accepted means the provider received the request; it does not confirm
-              inbox or handset delivery.
-            </p>
-            {!data.deliveries.length && <p className="mt-4 text-sm">No checks yet.</p>}
-            <ul className="divide-y divide-gray-200">
-              {data.deliveries.map((d) => (
-                <li key={d.id} className="py-3 text-sm">
-                  <strong>
-                    {d.provider} · {d.status}
-                  </strong>
-                  <p>
-                    {d.result ?? 'No final result recorded. Check the provider before retrying.'}
-                  </p>
-                  <p className="text-xs text-gray-500">{new Date(d.created_at).toLocaleString()}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Invite someone</h2>
-            <div className="mt-4 max-w-xl">
-              <InviteContent heard={heard} />
+              {heard && (
+                <SmsForm
+                  heard={heard}
+                  saved={data.providers.find((p) => p.provider === 'kudosity')}
+                  act={act}
+                  busy={busy}
+                />
+              )}
             </div>
-            <details className="mt-6">
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
-                Existing invitations and legacy links
-              </summary>
-              <p className="mt-2 text-sm text-gray-500">
-                Latest 100 invitations. Existing links still work until used, expired or revoked.
+            <section className={PANEL}>
+              <h2 className="text-lg font-semibold">Delivery checks</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Latest 100. Accepted means the provider received the request; it does not confirm
+                inbox or handset delivery.
               </p>
-              <ul className="mt-4 divide-y divide-gray-200">
-                {data.invites.map((i) => (
-                  <li
-                    key={i.code}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <p className="break-all font-mono">{i.code}</p>
-                      <p className="break-all text-xs text-gray-500">
-                        {i.created_by ?? 'Operator seed'} · {i.uses_left} uses left ·{' '}
-                        {i.expires_at
-                          ? `expires ${new Date(i.expires_at).toLocaleDateString()}`
-                          : 'no expiry'}
-                      </p>
-                    </div>
-                    <button
-                      className={BUTTON}
-                      disabled={busy || i.uses_left === 0}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            'Revoke this invitation? Existing accounts will keep access.',
-                          )
-                        )
-                          void act({ action: 'invite.revoke', code: i.code })
-                      }}
-                    >
-                      Revoke
-                    </button>
+              {!data.deliveries.length && <p className="mt-4 text-sm">No checks yet.</p>}
+              <ul className="divide-y divide-current/10">
+                {data.deliveries.map((d) => (
+                  <li key={d.id} className="py-3 text-sm">
+                    <strong>
+                      {d.provider} · {d.status}
+                    </strong>
+                    <p>
+                      {d.result ?? 'No final result recorded. Check the provider before retrying.'}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {new Date(d.created_at).toLocaleString()}
+                    </p>
                   </li>
                 ))}
               </ul>
-            </details>
-          </section>
-          <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Reports</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Latest 100. Only submitted reasons and account IDs are shown.
-            </p>
-            {!data.reports.length && <p className="mt-4 text-sm">No reports.</p>}
-            <ul className="divide-y divide-gray-200">
-              {data.reports.map((r) => (
-                <li key={r.id} className="py-4 text-sm">
-                  <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-                  <p className="mt-1 break-all text-xs text-gray-500">
-                    {r.reported_user_id} · reported by {r.reporter_user_id}
-                  </p>
-                  {r.resolved_at ? (
-                    <p className="mt-2">Resolved: {r.resolution}</p>
-                  ) : (
-                    <form
-                      className="mt-3 space-y-2"
-                      onSubmit={async (e) => {
-                        e.preventDefault()
-                        await act({
-                          action: 'report.resolve',
-                          id: r.id,
-                          resolution: resolutions[r.id] ?? '',
-                        })
-                      }}
-                    >
-                      <label className={LABEL}>
-                        Resolution for report {r.id}
-                        <textarea
-                          required
-                          maxLength={1000}
-                          className={INPUT}
-                          value={resolutions[r.id] ?? ''}
-                          onChange={(e) =>
-                            setResolutions({ ...resolutions, [r.id]: e.target.value })
-                          }
-                        />
-                      </label>
-                      <button className={BUTTON} disabled={busy}>
-                        Mark resolved
-                      </button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className={`${PANEL} mt-6`}>
-            <h2 className="text-lg font-semibold">Audit history</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Latest 100 admin actions. Credentials and test recipients are excluded.
-            </p>
-            <ul className="divide-y divide-gray-200">
-              {data.audit.map((a) => (
-                <li key={a.id} className="break-words py-3 text-sm">
-                  <p>
-                    {a.action} · {a.target}
-                  </p>
-                  <p className="break-all text-xs text-gray-500">
-                    {a.actor} · {new Date(a.created_at).toLocaleString()}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
+            </section>
+          </div>
+          <div hidden={section.href !== '#reports'} id="reports">
+            <section className={PANEL}>
+              <h2 className="text-lg font-semibold">Reports</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Latest 100. Only submitted reasons and account IDs are shown.
+              </p>
+              {!data.reports.length && <p className="mt-4 text-sm">No reports.</p>}
+              <ul className="divide-y divide-current/10">
+                {data.reports.map((r) => (
+                  <li key={r.id} className="py-4 text-sm">
+                    <p className="whitespace-pre-wrap break-words">{r.reason}</p>
+                    <p className="mt-1 break-all text-xs text-gray-500">
+                      {r.reported_user_id} · reported by {r.reporter_user_id}
+                    </p>
+                    {r.resolved_at ? (
+                      <p className="mt-2">Resolved: {r.resolution}</p>
+                    ) : (
+                      <form
+                        className="mt-3 space-y-2"
+                        onSubmit={async (e) => {
+                          e.preventDefault()
+                          await act({
+                            action: 'report.resolve',
+                            id: r.id,
+                            resolution: resolutions[r.id] ?? '',
+                          })
+                        }}
+                      >
+                        <label className={LABEL}>
+                          Resolution for report {r.id}
+                          <textarea
+                            required
+                            maxLength={1000}
+                            className={INPUT}
+                            value={resolutions[r.id] ?? ''}
+                            onChange={(e) =>
+                              setResolutions({ ...resolutions, [r.id]: e.target.value })
+                            }
+                          />
+                        </label>
+                        <button className={BUTTON} disabled={busy}>
+                          Mark resolved
+                        </button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+          <div hidden={section.href !== '#audit'} id="audit">
+            <section className={PANEL}>
+              <h2 className="text-lg font-semibold">Audit history</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Latest 100 admin actions. Credentials and test recipients are excluded.
+              </p>
+              {!data.audit.length && <p className="mt-4 text-sm">No admin actions recorded.</p>}
+              <ul className="divide-y divide-current/10">
+                {data.audit.map((a) => (
+                  <li key={a.id} className="break-words py-3 text-sm">
+                    <p>
+                      {auditLabels[a.action] ?? a.action} · {a.target}
+                    </p>
+                    <p className="break-all text-xs text-gray-500">
+                      {a.actor} · {new Date(a.created_at).toLocaleString()}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
         </>
       )}
-    </main>
+    </WorkspaceLayout>
   )
 }

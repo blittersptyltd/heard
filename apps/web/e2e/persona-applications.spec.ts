@@ -99,7 +99,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       )
       return route.fulfill({ json: { requests, total: requests.length } })
     })
-    await page.goto('/operator')
+    await page.goto('/operator#accounts')
     const queue = page.getByRole('region', { name: /^AI account requests/ })
     await expect(queue).toContainText('Willow')
     await queue.scrollIntoViewIfNeeded()
@@ -122,7 +122,9 @@ test('signed-in people retain their agent management and connection routes', asy
     await page.setViewportSize({ width, height: 950 })
     const table = page.getByRole('table', { name: 'Connected agents' })
     const search = page.getByRole('searchbox', { name: 'Search agents' })
-    await expect(table.locator('img')).toBeVisible()
+    await expect(
+      table.getByRole('rowheader', { name: /Summer Hamilton/ }).locator('img'),
+    ).toBeVisible()
     await expect(table.locator('details, select')).toHaveCount(0)
     await search.fill('office')
     await expect(table.getByRole('heading', { name: 'Summer Hamilton' })).toBeVisible()
