@@ -570,6 +570,95 @@ it('checks delivery only for the issued message and within the code lifetime', a
   expect(deps.smsDelivery).toHaveBeenCalledTimes(1)
 })
 
+it.each(['phone', 'totp'] as const)(
+  'issues backup codes only for first enrollment via %s',
+  async (method) => {
+    const start = await securityAction(
+      deps,
+      method === 'phone'
+        ? { action: 'phone.start', phone: '+15555550123', password: 'password' }
+        : { action: 'totp.start', password: 'password' },
+      'ip',
+      USER,
+    )
+    const code =
+      method === 'phone'
+        ? vi.mocked(deps.send).mock.calls[0]![2]
+        : totpCode(String(start.secret), Math.floor(deps.now() / 30000))
+    const verify = { action: method + '.verify', challengeId: start.challengeId, code }
+    const result = await securityAction(deps, verify, 'ip', USER)
+    const codes = result.backupCodes as string[]
+    expect(codes).toHaveLength(10)
+    const hashes = codes.map((value) => securityHash(deps.hashKey, 'backup:' + USER, value))
+    expect(vi.mocked(deps.store.authorize).mock.lastCall?.[5]).toMatchObject({
+      backup_hashes: hashes,
+    })
+  },
+)
+
+it.each([
+  ['phone', 'totp', 3],
+  ['totp', 'phone', 3],
+  ['phone', 'phone', 3],
+  ['totp', 'totp', 3],
+  ['phone', 'totp', 0],
+  ['totp', 'phone', 0],
+] as const)(
+  'preserves %s enrollment backup state when verifying %s with %i unused codes',
+  async (existing, method, count) => {
+    account.sms_enabled = existing === 'phone'
+    if (existing === 'totp') account.totp_secret = 'encrypted:' + SECRET
+    account.backup_hashes = Array.from({ length: count }, (_, index) => 'existing-hash-' + index)
+    const browser = { token: 'settings-session' }
+    const factor =
+      existing === 'phone'
+        ? {
+            type: 'sms',
+            challengeId: (await securityAction(deps, { action: 'step.sms' }, 'ip', USER, browser))
+              .challengeId,
+            code: vi.mocked(deps.send).mock.lastCall![2],
+          }
+        : { type: 'totp', code: totpCode(SECRET, Math.floor(deps.now() / 30000)) }
+    const confirmed = await securityAction(
+      deps,
+      { action: 'settings.confirm', factor },
+      'ip',
+      USER,
+      browser,
+    )
+    const session = { ...browser, cookie: String(confirmed.settingsCookie) }
+    const start = await securityAction(
+      deps,
+      method === 'phone'
+        ? { action: 'phone.start', phone: '+15555550123' }
+        : { action: 'totp.start' },
+      'ip',
+      USER,
+      session,
+    )
+    const code =
+      method === 'phone'
+        ? vi.mocked(deps.send).mock.lastCall![2]
+        : totpCode(String(start.secret), Math.floor(deps.now() / 30000))
+    const result = await securityAction(
+      deps,
+      { action: method + '.verify', challengeId: start.challengeId, code },
+      'ip',
+      USER,
+      session,
+    )
+    expect(result).not.toHaveProperty('backupCodes')
+    expect(result.settingsCookie).toEqual(expect.any(String))
+    const change = vi.mocked(deps.store.authorize).mock.lastCall![5]
+    expect(change).toMatchObject(
+      method === 'phone'
+        ? { phone: '+15555550123', sms_enabled: true }
+        : { totp_secret: 'encrypted:' + start.secret },
+    )
+    expect(change).not.toHaveProperty('backup_hashes')
+  },
+)
+
 it('replaces the backup set only after authorization using an existing backup code', async () => {
   account.sms_enabled = true
   const saved = '1234567890abcdefabcdefab'

@@ -563,33 +563,31 @@ export async function securityAction(
     const { c, a: current } = await getChallenge(deps, data.challengeId, purpose, actor)
     if (!c.payload) throw new SecurityError(400, INVALID)
     const value = deps.decrypt(c.payload)
-    let change: Record<string, unknown>, codes: string[] | undefined
+    let change: Record<string, unknown>
+    let message: string
     let codeHash = hash(deps, c.id, data.code)
     if (data.action === 'totp.verify') {
       const step = verifyTotp(value, data.code, deps.now())
       // Incorrect authenticator codes still consume a bounded challenge attempt.
       codeHash = step === null ? 'invalid' : c.code_hash
-      const backups = makeBackup(deps, actor)
-      codes = backups.codes
-      change = {
-        totp_secret: deps.encrypt(value),
-        totp_step: step ?? -1,
-        backup_hashes: backups.hashes,
-      }
+      change = { totp_secret: deps.encrypt(value), totp_step: step ?? -1 }
+      message = 'Authenticator connected.'
     } else if (data.action === 'phone.verify') {
-      const backups = makeBackup(deps, actor)
-      codes = backups.codes
-      change = { phone: value, sms_enabled: true, backup_hashes: backups.hashes }
-    } else change = { email: value }
+      change = { phone: value, sms_enabled: true }
+      message = 'Mobile number verified.'
+    } else {
+      change = { email: value }
+      message = 'Recovery email verified.'
+    }
+    const enrolling = data.action !== 'email.verify'
+    const backups = enrolling && methods(current).length === 0 ? makeBackup(deps, actor) : undefined
+    if (backups) change.backup_hashes = backups.hashes
     if (!(await deps.store.authorize(current, {}, false, c, codeHash, change)))
       throw new SecurityError(400, INVALID)
     return {
-      message:
-        data.action === 'email.verify'
-          ? 'Recovery email verified.'
-          : 'Two-step verification enabled. Save your new backup codes; previous backup codes no longer work.',
-      ...(codes ? { backupCodes: codes } : {}),
-      ...(codes && current.version === a.version ? carryProof() : {}),
+      message,
+      ...(backups ? { backupCodes: backups.codes } : {}),
+      ...(enrolling && current.version === a.version ? carryProof() : {}),
     }
   }
   if (data.action === 'step.sms') {
