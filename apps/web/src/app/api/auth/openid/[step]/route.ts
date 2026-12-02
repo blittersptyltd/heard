@@ -1,3 +1,4 @@
+import { securityResponse } from '@/lib/server/settings-confirmation'
 import { randomBytes } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
@@ -140,7 +141,8 @@ export async function POST(req: NextRequest, ctx: Route) {
       body.data.factor,
     )
     if (body.data.action !== 'finish') return json(data)
-    const result = json(data)
+    const result = securityResponse(data)
+    result.headers.set('Referrer-Policy', 'no-referrer')
     result.cookies.set(PENDING, '', { ...cookie, maxAge: 0 })
     return result
   } catch (err) {

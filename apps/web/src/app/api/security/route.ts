@@ -3,6 +3,7 @@ import { whoIs } from '@/lib/server/matrix-auth'
 import { serverEnv } from '@/lib/server/env'
 import { securityAction, securitySummary, SecurityError } from '@/lib/server/security'
 import { securityDeps } from '@/lib/server/security-deps'
+import { CONFIRMATION_COOKIE, securityResponse } from '@/lib/server/settings-confirmation'
 const HEADERS = { 'Cache-Control': 'no-store' }
 async function handle(req: NextRequest, mutate: boolean) {
   try {
@@ -11,8 +12,14 @@ async function handle(req: NextRequest, mutate: boolean) {
       throw new SecurityError(503, 'Account security is not enabled yet.')
     const me = await whoIs(req)
     if (!me) throw new SecurityError(401, 'Please sign in.')
+    const browser = {
+      token: req.headers.get('authorization')!.slice(7).trim(),
+      cookie: req.cookies.get(CONFIRMATION_COOKIE)?.value,
+    }
     if (!mutate)
-      return NextResponse.json(await securitySummary(securityDeps(), me), { headers: HEADERS })
+      return NextResponse.json(await securitySummary(securityDeps(), me, browser), {
+        headers: HEADERS,
+      })
     if (!req.headers.get('content-type')?.includes('application/json'))
       throw new SecurityError(415, 'JSON is required.')
     const raw = await req.text()
@@ -23,9 +30,14 @@ async function handle(req: NextRequest, mutate: boolean) {
     } catch {
       throw new SecurityError(400, 'Invalid request.')
     }
-    return NextResponse.json(
-      await securityAction(securityDeps(), data, req.headers.get('x-real-ip') ?? 'unknown', me),
-      { headers: HEADERS },
+    return securityResponse(
+      await securityAction(
+        securityDeps(),
+        data,
+        req.headers.get('x-real-ip') ?? 'unknown',
+        me,
+        browser,
+      ),
     )
   } catch (error) {
     if (error instanceof SecurityError)

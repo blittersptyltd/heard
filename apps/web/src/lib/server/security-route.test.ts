@@ -64,3 +64,39 @@ it('rejects malformed JSON and marks authentication responses non-cacheable', as
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(mocks.action).not.toHaveBeenCalled()
 })
+
+it('transports settings proof in an HttpOnly cookie and binds settings to the verified bearer', async () => {
+  mocks.enabled = 'true'
+  mocks.action.mockResolvedValueOnce({
+    session: { access_token: 'one-device' },
+    settingsCookie: 'signed-proof',
+  })
+  const signedIn = await POST(request('login'))
+  expect(await signedIn.json()).toEqual({ session: { access_token: 'one-device' } })
+  expect(signedIn.cookies.get('heard_mfa_settings')).toMatchObject({
+    path: '/api/security',
+    value: 'signed-proof',
+    httpOnly: true,
+    sameSite: 'strict',
+  })
+  mocks.whoIs.mockResolvedValue('@alice:heardme.app')
+  const result = await settings(
+    new NextRequest('http://localhost/api/security', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer one-device',
+        cookie: 'heard_mfa_settings=signed-proof',
+      },
+      body: JSON.stringify({ action: 'totp.start' }),
+    }),
+  )
+  expect(result.status).toBe(200)
+  expect(mocks.action).toHaveBeenLastCalledWith(
+    undefined,
+    { action: 'totp.start' },
+    'unknown',
+    '@alice:heardme.app',
+    { token: 'one-device', cookie: 'signed-proof' },
+  )
+})

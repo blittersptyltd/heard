@@ -6,7 +6,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Field, FormError, PrimaryButton, SecondaryButton } from './auth-form'
 import { SecurityFactor } from './security-factor'
 import { SettingsSection } from './workspace-layout'
-import { securityRequest, type Factor, type SecuritySummary } from '@/lib/client/security-api'
+import {
+  SecurityRequestError,
+  securityRequest,
+  type Factor,
+  type SecuritySummary,
+} from '@/lib/client/security-api'
 
 type Task = 'phone' | 'email' | 'totp' | 'backup' | 'disable'
 type Pending = { id: string; qr?: string; secret?: string }
@@ -21,6 +26,13 @@ export function AccountSecuritySettings({
   refresh: (returnFocus: string) => void
 }) {
   const [editing, setEditing] = useState<Task | null>(null)
+  const [usualMethod, setUsualMethod] = useState(summary.usualMethod)
+  const [confirmedUntil, setConfirmedUntil] = useState(summary.confirmedUntil ?? 0)
+  useEffect(() => {
+    if (!confirmedUntil) return
+    const timer = setTimeout(() => setConfirmedUntil(0), Math.max(0, confirmedUntil - Date.now()))
+    return () => clearTimeout(timer)
+  }, [confirmedUntil])
   const triggers = useRef<Partial<Record<Task, HTMLButtonElement | null>>>({})
   const enabled = summary.smsEnabled || summary.totpEnabled
   const methods: { task: Task; title: string; status: string; action: string }[] = [
@@ -52,6 +64,12 @@ export function AccountSecuritySettings({
       return (
         <SecurityEditor
           task={task}
+          confirmedUntil={confirmedUntil}
+          usualMethod={usualMethod}
+          onConfirm={(until, method) => {
+            setConfirmedUntil(until)
+            if (method === 'sms' || method === 'totp') setUsualMethod(method)
+          }}
           summary={summary}
           onClose={(changed) => {
             setEditing(null)
@@ -143,15 +161,21 @@ function SecurityEditor({
   task,
   summary,
   onClose,
+  confirmedUntil,
+  onConfirm,
+  usualMethod,
 }: {
   task: Task
   summary: SecuritySummary
+  confirmedUntil: number
+  usualMethod?: Factor['type']
+  onConfirm: (until: number, method?: Factor['type']) => void
   onClose: (refresh: boolean) => void
 }) {
   const [password, setPassword] = useState('')
   const [destination, setDestination] = useState(task === 'email' ? (summary.email ?? '') : '')
   const [factor, setFactor] = useState<Factor>({
-    type: summary.totpEnabled ? 'totp' : 'sms',
+    type: usualMethod ?? (summary.totpEnabled ? 'totp' : 'sms'),
     code: '',
   })
   const [pending, setPending] = useState<Pending | null>(null)
@@ -161,15 +185,33 @@ function SecurityEditor({
   const [busy, setBusy] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const enabled = summary.smsEnabled || summary.totpEnabled
+  const email = task === 'email'
+  const confirming = !email && !confirmedUntil && !pending && !finished
+  const showPassword = !pending && (email || (confirming && !enabled))
+  const showFactor = enabled && (email || confirming)
   const isDestination = task === 'phone' || task === 'email'
   const needsFactor =
     enabled && (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId))
   useEffect(() => {
-    root.current?.querySelector<HTMLElement>('[data-step-heading], input')?.focus()
-  }, [pending, finished])
+    const target =
+      root.current?.querySelector<HTMLElement>('[data-step-heading], input') ??
+      root.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    target?.focus()
+  }, [pending, finished, confirming])
 
   async function submit() {
-    const proof = { password, ...(enabled ? { factor } : {}) }
+    if (confirming) {
+      const result = await securityRequest(
+        { action: 'settings.confirm', ...(enabled ? { factor } : { password }) },
+        true,
+      )
+      if (!result.confirmedUntil) throw new Error('Could not confirm your identity.')
+      setPassword('')
+      setFactor({ type: factor.type, code: '' })
+      onConfirm(result.confirmedUntil, enabled ? factor.type : undefined)
+      return
+    }
+    const proof = email ? { password, ...(enabled ? { factor } : {}) } : {}
     const body = pending
       ? { action: task + '.verify', challengeId: pending.id, code }
       : task === 'backup'
@@ -205,29 +247,36 @@ function SecurityEditor({
     try {
       return await action()
     } catch (err) {
+      if (err instanceof SecurityRequestError && err.status === 428) onConfirm(0)
       setError(err instanceof Error ? err.message : 'Could not update security settings.')
     } finally {
       setBusy(false)
     }
   }
 
-  const submitLabel = pending
-    ? task === 'phone'
-      ? 'Verify mobile number'
-      : 'Verify code'
-    : task === 'phone'
-      ? 'Send code to mobile number'
-      : task === 'email'
-        ? 'Send email code'
-        : task === 'totp'
-          ? 'Connect authenticator'
-          : task === 'disable'
-            ? 'Confirm and turn off'
-            : 'Replace backup codes'
+  const submitLabel = confirming
+    ? 'Confirm and continue'
+    : pending
+      ? task === 'phone'
+        ? 'Verify mobile number'
+        : 'Verify code'
+      : task === 'phone'
+        ? 'Send code to mobile number'
+        : task === 'email'
+          ? 'Send email code'
+          : task === 'totp'
+            ? 'Connect authenticator'
+            : task === 'disable'
+              ? 'Confirm and turn off'
+              : 'Replace backup codes'
 
-  const ready = pending
-    ? !!code.trim()
-    : !!password && !needsFactor && (!isDestination || !!destination.trim())
+  const ready = confirming
+    ? enabled
+      ? !needsFactor
+      : !!password
+    : pending
+      ? !!code.trim()
+      : (!email || (!!password && !needsFactor)) && (!isDestination || !!destination.trim())
   return (
     <div ref={root}>
       {finished ? (
@@ -308,7 +357,7 @@ function SecurityEditor({
               </>
             ) : (
               <>
-                {isDestination && (
+                {!confirming && isDestination && (
                   <Field
                     id="security-destination"
                     label={task === 'phone' ? 'Mobile number' : 'Recovery email'}
@@ -323,23 +372,29 @@ function SecurityEditor({
                     }
                   />
                 )}
-                {task === 'backup' && (
+                {!confirming && task === 'backup' && (
                   <p className="text-sm">
-                    Enter your current password and verify with one of the methods below. Replacing
-                    your codes invalidates the old set immediately.
+                    Replacing your backup codes invalidates the old set immediately.
                   </p>
                 )}
-                <Field
-                  id="security-password"
-                  label="Current password"
-                  value={password}
-                  onChange={setPassword}
-                  type="password"
-                  autoComplete="current-password"
-                />
-                {enabled && (
+                {showPassword && (
+                  <Field
+                    hint={
+                      confirming
+                        ? 'Confirm your identity before setting up your first verification method.'
+                        : undefined
+                    }
+                    id="security-password"
+                    label="Current password"
+                    value={password}
+                    onChange={setPassword}
+                    type="password"
+                    autoComplete="current-password"
+                  />
+                )}
+                {showFactor && (
                   <>
-                    {task !== 'backup' && (
+                    {email && (
                       <p className="text-sm">
                         Confirm this change with an existing verification method.
                       </p>
@@ -348,7 +403,8 @@ function SecurityEditor({
                       value={factor}
                       onChange={setFactor}
                       busy={busy}
-                      canSendSms={!!password}
+                      confirmation={confirming}
+                      canSendSms={!showPassword || !!password}
                       methods={[
                         ...(summary.totpEnabled ? ['totp'] : []),
                         ...(summary.smsEnabled ? ['sms'] : []),
@@ -357,7 +413,7 @@ function SecurityEditor({
                       onSendSms={() =>
                         run(async () => {
                           const result = await securityRequest(
-                            { action: 'step.sms', password },
+                            { action: 'step.sms', ...(showPassword ? { password } : {}) },
                             true,
                           )
                           setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
@@ -371,17 +427,6 @@ function SecurityEditor({
             )}
           </fieldset>
           <FormError message={error} />
-          {task === 'backup' && !ready && (
-            <p className="settings-description" role="status">
-              {!password
-                ? 'Enter your current password to continue.'
-                : factor.type === 'backup'
-                  ? 'Enter one unused backup code to enable replacement.'
-                  : factor.type === 'sms' && !factor.challengeId
-                    ? 'Send an SMS code to your verified number first.'
-                    : 'Enter the verification code to enable replacement.'}
-            </p>
-          )}
           <div className="flex flex-wrap items-center gap-3">
             <PrimaryButton disabled={busy || !ready}>
               {busy ? 'Working…' : submitLabel}
