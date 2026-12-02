@@ -14,6 +14,10 @@ async function run(path) {
 }
 while (true) {
   const started = Date.now()
-  await Promise.all([run('/api/activitypub/deliver'), run('/api/agents/events/retry')])
+  await Promise.all([
+    run('/api/activitypub/deliver'),
+    run('/api/agents/events/retry'),
+    run('/api/auth/openid/cleanup'),
+  ])
   await sleep(Math.max(1000, started + 60000 - Date.now()))
 }

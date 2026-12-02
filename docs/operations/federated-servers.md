@@ -72,3 +72,5 @@ From a maintainer checkout run `scripts/package-server.sh /absolute/path/heard-s
 ## Optional integrations
 
 Operators can add a profile provider to their own deployment. See [optional profile plugins](profile-plugins.md) for installation boundaries and existing Liven deployments.
+
+Instances can also offer [OpenID Connect sign-in](openid-sign-in.md) for existing human accounts.

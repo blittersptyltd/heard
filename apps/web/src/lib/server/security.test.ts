@@ -1,5 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { securityAction, startOperatorRecovery, type SecurityDeps } from './security'
+import {
+  beginOpenIdChallenge,
+  completeOpenIdChallenge,
+  securityAction,
+  startOperatorRecovery,
+  type SecurityDeps,
+} from './security'
 import { securityHash, totpCode } from './security-crypto'
 import type { SecurityAccount, SecurityChallenge } from './security-store'
 const USER = '@alice:heardme.app'
@@ -509,4 +515,26 @@ it('fails closed if the verified email lookup is unavailable', async () => {
     ),
   ).rejects.toThrow('security_store_unavailable')
   expect(deps.login).not.toHaveBeenCalled()
+})
+
+it('binds OpenID completion to the browser, Matrix user and current factor policy', async () => {
+  account.totp_secret = 'encrypted:' + SECRET
+  const session = { user_id: USER, device_id: 'new-device', access_token: 'test-session' }
+  const pending = { ...(await beginOpenIdChallenge(deps, USER, session)), user: USER }
+  expect(await completeOpenIdChallenge(deps, pending, 'status')).toEqual({ methods: ['totp'] })
+  await expect(
+    completeOpenIdChallenge(deps, { ...pending, secret: 'different' }, 'finish'),
+  ).rejects.toThrow()
+  await expect(
+    completeOpenIdChallenge(deps, { ...pending, user: '@other:heardme.app' }, 'status'),
+  ).rejects.toThrow()
+  await expect(completeOpenIdChallenge(deps, pending, 'finish')).rejects.toMatchObject({
+    status: 401,
+  })
+  const factor = { type: 'totp' as const, code: totpCode(SECRET, Math.floor(deps.now() / 30000)) }
+  vi.mocked(deps.store.authorize).mockResolvedValueOnce(false)
+  await expect(completeOpenIdChallenge(deps, pending, 'finish', factor)).rejects.toThrow()
+  expect(await completeOpenIdChallenge(deps, pending, 'finish', factor)).toEqual({ session })
+  account.version++
+  await expect(completeOpenIdChallenge(deps, pending, 'finish', factor)).rejects.toThrow()
 })

@@ -1,7 +1,14 @@
 import { test } from 'node:test'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { routeRequest, trustedHeader, agentWriteKind, AgentWriteLimiter } from './gateway.ts'
+import {
+  isOpenIdBrowserRoute,
+  matrixLogin,
+  routeRequest,
+  trustedHeader,
+  agentWriteKind,
+  AgentWriteLimiter,
+} from './gateway.ts'
 test('meters outer writes while leaving sync, encryption keys, typing and standard receipts available', () => {
   assert.equal(
     agentWriteKind('/_matrix/client/v3/rooms/%21abc%3Alocal/send/m.room.encrypted/task', 'PUT'),
@@ -243,4 +250,28 @@ test('allows opaque encoded push rule IDs without weakening route guards', () =>
     '/_matrix/client/v3/account/%2570assword',
   ])
     assert.equal(routeRequest(path, 'PUT', false), 'deny')
+})
+
+test('limits provider redirects to the configured Heard callback and leaves token exchange private', () => {
+  const provider = 'heard-web',
+    app = 'https://heard.example'
+  const state = 'A'.repeat(43)
+  const callback = app + '/api/auth/openid/callback?state=' + state
+  const start = '/_matrix/client/v3/login/sso/redirect/' + provider
+  const target = (url: string) => start + '?' + new URLSearchParams({ redirectUrl: url })
+  assert.equal(isOpenIdBrowserRoute(target(callback), 'GET', provider, app), true)
+  assert.equal(isOpenIdBrowserRoute(target(callback), 'GET'), false)
+  for (const url of [
+    'https://other.example/callback',
+    callback + '&next=elsewhere',
+    app + '/other',
+  ]) {
+    assert.equal(isOpenIdBrowserRoute(target(url), 'GET', provider, app), false)
+  }
+  const brokerCallback = '/_tuwunel/sso/callback/heard-web'
+  assert.equal(isOpenIdBrowserRoute(brokerCallback, 'GET', provider, app), true)
+  assert.equal(isOpenIdBrowserRoute(brokerCallback, 'POST', provider, app), false)
+  assert.equal(isOpenIdBrowserRoute(brokerCallback + '/extra', 'GET', provider, app), false)
+  assert.equal(routeRequest('/_matrix/client/v3/login', 'POST', false), 'login')
+  assert.equal(matrixLogin.safeParse({ type: 'm.login.token', token: 'test-only' }).success, false)
 })

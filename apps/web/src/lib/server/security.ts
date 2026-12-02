@@ -8,7 +8,7 @@ const PASSWORD = z.string().min(1).max(1024)
 const NEW_PASSWORD = z.string().min(12).max(1024)
 const CODE = z.string().trim().min(1).max(128)
 const USERNAME = z.string().trim().min(1).max(255)
-const FACTOR = z
+export const FACTOR = z
   .object({
     type: z.enum(['totp', 'sms', 'backup']),
     code: CODE,
@@ -273,6 +273,58 @@ async function authorize(
     change,
   )
   if (!ok) throw new SecurityError(400, INVALID)
+}
+
+/** The cookie secret and the enrolled factor are verified in the same database transaction. */
+export async function beginOpenIdChallenge(
+  deps: SecurityDeps,
+  user: string,
+  session: { user_id: string; device_id: string; access_token: string },
+) {
+  await limit(deps, 'login:' + user, 20)
+  const account = await deps.store.account(user, true)
+  if (!account) throw new Error('security_account_missing')
+  const id = randomUUID()
+  const secret = randomBytes(32).toString('base64url')
+  await deps.store.createChallenge({
+    id,
+    user_id: user,
+    version: account.version,
+    purpose: 'openid_login',
+    code_hash: hash(deps, id, secret),
+    payload: deps.encrypt(JSON.stringify(session)),
+    expires_at: new Date(deps.now() + 300_000).toISOString(),
+  })
+  return { id, secret }
+}
+
+export async function completeOpenIdChallenge(
+  deps: SecurityDeps,
+  pending: { id: string; secret: string; user: string },
+  action: 'status' | 'sms' | 'finish',
+  factor?: Factor,
+) {
+  const { a, c } = await getChallenge(deps, pending.id, 'openid_login', pending.user)
+  if (hash(deps, c.id, pending.secret) !== c.code_hash) throw new SecurityError(401, INVALID)
+  const available = methods(a)
+  if (action === 'status') return { methods: available }
+  if (action === 'sms') {
+    if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is unavailable.')
+    return { challengeId: await challenge(deps, a, 'openid_sms', null, 'sms', a.phone) }
+  }
+  if (factor) await limit(deps, 'openid-factor:' + a.user_id, 10)
+  if (available.length && !factor)
+    throw new SecurityError(401, 'Enter your verification code.', available)
+  if (!c.payload) throw new SecurityError(401, INVALID)
+  const session = z
+    .object({
+      user_id: z.literal(a.user_id),
+      device_id: z.string().min(1),
+      access_token: z.string().min(1),
+    })
+    .parse(JSON.parse(deps.decrypt(c.payload)))
+  await authorize(deps, a, factor, 'openid_sms', {}, c, pending.secret)
+  return { session }
 }
 
 export async function securityAction(
