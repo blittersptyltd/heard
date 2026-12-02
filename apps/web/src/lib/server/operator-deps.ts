@@ -1,4 +1,5 @@
 import 'server-only'
+import { operatorInfrastructure } from './operator-infrastructure'
 import { runningBuild } from '../build-id'
 import { federationEnabled } from './activitypub/store'
 import { openIdConfiguration } from './openid-config'
@@ -85,6 +86,7 @@ export async function operatorOverview() {
       homeserverUrl: process.env.NEXT_PUBLIC_HOMESERVER_URL ?? 'http://localhost:6167',
       publicFederation: federationEnabled(),
       build: runningBuild() || null,
+      infrastructure: operatorInfrastructure(),
     },
     providers: results[0]?.data ?? [],
     invites: results[1]?.data ?? [],
