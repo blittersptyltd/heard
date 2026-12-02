@@ -3,17 +3,43 @@ import type { OperatorOverview } from '@/lib/client/operator-api'
 import { SettingsSection } from './workspace-layout'
 
 type Configuration = NonNullable<OperatorOverview['authentication']>
-export const openIdLabels = {
+const openIdLabels = {
   unconfigured: 'Not configured',
   incomplete: 'Setup incomplete',
   configured: 'Configured in Heard',
 }
 
-export function AdminAuthentication({ configuration }: { configuration?: Configuration }) {
+export function AdminAuthentication({
+  configuration,
+  adminSignIn,
+}: {
+  configuration?: Configuration
+  adminSignIn: 'cloudflare' | 'heard'
+}) {
   return (
     <>
+      <SettingsSection title="Admin sign-in">
+        {adminSignIn === 'cloudflare' ? (
+          <>
+            <p className="text-sm">You signed in with Cloudflare Access.</p>
+            <a
+              className="inline-flex min-h-11 items-center text-sm underline"
+              href="https://one.dash.cloudflare.com/"
+            >
+              Open Cloudflare Zero Trust
+            </a>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">You signed in with your Heard account.</p>
+            <Link className="inline-flex min-h-11 items-center text-sm underline" href="/security">
+              Open Account security
+            </Link>
+          </>
+        )}
+      </SettingsSection>
       <SettingsSection
-        title="OpenID Connect"
+        title="Member sign-in with OpenID Connect"
         action={
           <span className="rounded-full border border-current/20 px-3 py-1 text-xs font-medium">
             {configuration ? openIdLabels[configuration.status] : 'Status unavailable'}
@@ -59,15 +85,6 @@ export function AdminAuthentication({ configuration }: { configuration?: Configu
             Open the server setup guide
           </a>
         </details>
-      </SettingsSection>
-      <SettingsSection title="Your operator sign-in">
-        <p className="text-sm">
-          Operators sign in with their Heard password. Manage your authenticator, SMS verification
-          and recovery email in Account security. Provider passkeys apply to linked member accounts.
-        </p>
-        <Link className="mt-2 inline-flex min-h-11 items-center text-sm underline" href="/security">
-          Open Account security
-        </Link>
       </SettingsSection>
     </>
   )

@@ -100,13 +100,16 @@ for (const width of [390, 1440]) {
       await expect(server.getByText('https://matrix.community.example')).toBeVisible()
       expect(await server.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
-    await page.getByRole('link', { name: 'View authentication settings' }).click()
     const nav = page.getByRole('navigation', { name: 'Heard admin sections' })
+    await expect(page.getByRole('heading', { name: 'Sign-in methods' })).toHaveCount(0)
+    await nav.getByRole('link', { name: 'Authentication' }).click()
     await expect(nav.getByRole('link', { name: 'Authentication' })).toHaveAttribute(
       'aria-current',
       'location',
     )
-    await expect(page.getByRole('heading', { name: 'OpenID Connect' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Member sign-in with OpenID Connect' }),
+    ).toBeVisible()
     await expect(page.getByRole('link', { name: 'Open Account security' })).toHaveAttribute(
       'href',
       '/security',
