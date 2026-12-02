@@ -3,6 +3,7 @@ import { AppHeader } from './app-header'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { WorkspaceLayout, SettingsSection } from './workspace-layout'
 import { Field, PrimaryButton, FormError } from './auth-form'
+import { DeveloperResources } from './developer-resources'
 import { AppearanceSelector } from './appearance'
 import { ShareLink } from './share-link'
 import { NotificationSettings } from './notifications-toggle'
@@ -68,6 +69,7 @@ export const Overview: Story = {
             Sign out
           </button>
         </SettingsSection>
+        <DeveloperResources />
       </div>
     ),
   },
