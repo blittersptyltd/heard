@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { serverEnv } from './env'
 import { encryptSecret, decryptSecret } from './secrets'
 import { operatorDeps } from './operator-deps'
-import { kudosityAuthorization } from './kudosity'
+import { kudosityAuthorization, kudosityDelivery } from './kudosity'
 import { matrixServerFetch } from './matrix-fetch'
 import { securityStore } from './security-store'
 import { createAdminClient } from './supabase-admin'
@@ -68,6 +68,11 @@ export function securityDeps(): SecurityDeps {
       )
       if (!response.ok) throw new Error('matrix_password_reset_failed')
     },
+    async smsDelivery(messageId) {
+      const config = await operatorDeps().provider('kudosity')
+      if (!config?.enabled) throw new SecurityError(503, 'SMS delivery status unavailable.')
+      return kudosityDelivery(JSON.parse(decryptSecret(config.encrypted_key)), messageId)
+    },
     async send(channel, to, code, resetChallengeId) {
       const config = await operatorDeps().provider(channel === 'email' ? 'resend' : 'kudosity')
       if (!config?.enabled)
@@ -121,6 +126,10 @@ export function securityDeps(): SecurityDeps {
           ? z.object({ id: z.string().min(1) }).safeParse(data).success
           : z.object({ error: z.object({ code: z.literal('SUCCESS') }) }).safeParse(data).success
       if (!accepted) throw new SecurityError(503, 'Could not send a code. Try again later.')
+      if (channel === 'sms') {
+        const receipt = z.object({ message_id: z.number().int().positive().safe() }).safeParse(data)
+        return receipt.success ? receipt.data.message_id : undefined
+      }
     },
   }
 }

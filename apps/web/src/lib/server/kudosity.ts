@@ -116,3 +116,30 @@ export async function kudositySenders(
     'The Kudosity number list exceeded the supported page limit.',
   )
 }
+
+/** Each security code is sent to exactly one recipient. Only expose its delivery state. */
+export async function kudosityDelivery(credentials: unknown, messageId: number, fetcher = fetch) {
+  const response = await fetcher('https://api.transmitsms.com/get-sms.json', {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      Authorization: kudosityAuthorization(credentials),
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({ message_id: String(messageId) }),
+  })
+  if (!response.ok) throw new Error('sms_delivery_unavailable')
+  const result = z
+    .object({
+      message_id: z.literal(messageId),
+      error: z.object({ code: z.literal('SUCCESS') }),
+      delivery_stats: z.object({ delivered: z.number(), bounced: z.number(), pending: z.number() }),
+    })
+    .parse(await response.json())
+  if (result.delivery_stats.delivered === 1) return 'delivered'
+  if (result.delivery_stats.bounced === 1) return 'failed'
+  return 'pending'
+}

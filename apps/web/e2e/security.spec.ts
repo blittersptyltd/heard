@@ -274,7 +274,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await page.getByRole('button', { name: 'Generate replacement codes' }).click()
   await page.getByLabel('Current password').fill('fixture-password')
   await page.getByRole('button', { name: 'Send SMS code' }).click()
-  await expect(page.getByRole('status')).toContainText('current verified number')
+  await expect(page.getByText(/Code sent. Delivery is unconfirmed/)).toBeVisible()
   await page.getByLabel('Verification code', { exact: true }).fill('22222222')
   await page.getByRole('button', { name: 'Replace backup codes' }).click()
   await expect(page.getByText('fixture-replacement-code')).toBeVisible()
@@ -312,4 +312,107 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await group.getByRole('button', { name: 'Cancel' }).click()
   await expect(disable).toBeFocused()
   await expect(page.getByRole('heading', { name: 'Recovery email' })).toBeVisible()
+})
+
+test('SMS send arrow rotates until the provider confirms delivery while the code stays editable', async ({
+  page,
+}) => {
+  let accept!: () => void, deliver!: () => void
+  const accepted = new Promise<void>((resolve) => {
+    accept = resolve
+  })
+  const delivered = new Promise<void>((resolve) => {
+    deliver = resolve
+  })
+  let polls = 0
+  await page.route('**/api/auth', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } })
+    const body = route.request().postDataJSON()
+    if (body.action === 'login.sms') {
+      await accepted
+      return route.fulfill({ json: { challengeId: 'sms-test', deliveryReceipt: 'receipt-test' } })
+    }
+    if (body.action === 'sms.delivery') {
+      expect(body).toEqual({ action: 'sms.delivery', receipt: 'receipt-test' })
+      if (++polls === 1) return route.fulfill({ json: { status: 'pending' } })
+      await delivered
+      return route.fulfill({ json: { status: 'delivered' } })
+    }
+    return route.fulfill({
+      status: 401,
+      json: { error: 'Enter your verification code.', methods: ['sms', 'backup'] },
+    })
+  })
+  await page.goto('/login')
+  await page.getByLabel('Username or email').fill('alice')
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await page.getByRole('button', { name: 'Send SMS code' }).click()
+  await expect(page.getByRole('button', { name: 'Sending SMS code' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  )
+  accept()
+  const pending = page.getByRole('button', { name: 'Waiting for delivery confirmation' })
+  await expect(pending).toHaveAttribute('aria-busy', 'true')
+  await page.getByLabel('Verification code').fill('12345678')
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled()
+  await expect.poll(() => polls).toBe(1)
+  await expect(pending).toBeVisible()
+  await page.screenshot({ path: '/tmp/heard-sms-dlr-pending.png', scale: 'css' })
+  deliver()
+  await expect(page.getByRole('status')).toContainText('SMS delivery confirmed', { timeout: 15000 })
+  await expect(page.getByRole('button', { name: 'Send another code' })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  )
+  await expect(page.getByLabel('Verification code')).toHaveValue('12345678')
+})
+
+test('replacement explains the selected proof and retries an incorrect saved backup code', async ({
+  page,
+}) => {
+  await mockSignedInAgent(page)
+  await page.route('**/api/security', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          smsEnabled: true,
+          phone: '+15550100123',
+          email: null,
+          totpEnabled: false,
+          backupCodesRemaining: 10,
+        },
+      })
+    const body = route.request().postDataJSON()
+    expect(body.action).toBe('backup.regenerate')
+    expect(body.password).toBe('fixture-password')
+    expect(body.factor.type).toBe('backup')
+    if (body.factor.code !== 'fixture-saved-code')
+      return route.fulfill({
+        status: 400,
+        json: {
+          error: 'The code is incorrect, expired, or already used. Request a new code if needed.',
+        },
+      })
+    return route.fulfill({
+      json: { backupCodes: ['fixture-new-code'], message: 'Previous backup codes no longer work.' },
+    })
+  })
+  await page.goto('/security')
+  await page.getByRole('button', { name: 'Generate replacement codes' }).click()
+  const replace = page.getByRole('button', { name: 'Replace backup codes' })
+  await page.getByLabel('Current password').fill('fixture-password')
+  await page.getByLabel('Verification method').selectOption('backup')
+  await expect(page.getByText('Enter one unused backup code to enable replacement.')).toBeVisible()
+  await expect(replace).toBeDisabled()
+  const field = page.getByLabel('Backup code', { exact: true })
+  await field.fill('wrong')
+  await replace.click()
+  await expect(page.getByTestId('form-error')).toContainText('incorrect')
+  await field.fill('fixture-saved-code')
+  await replace.click()
+  await expect(page.getByText('fixture-new-code')).toBeVisible()
+  await page.getByRole('button', { name: 'I’ve saved these codes' }).click()
+  await expect(page.getByText('fixture-new-code')).toHaveCount(0)
 })

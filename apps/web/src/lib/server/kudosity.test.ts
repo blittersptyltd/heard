@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest'
-import { kudositySenders } from './kudosity'
+import { kudosityDelivery, kudositySenders } from './kudosity'
 it('collects owned numbers across pages and normalizes numeric values', async () => {
   const fetcher = vi
     .fn()
@@ -84,4 +84,25 @@ it('accepts account-approved alphanumeric senders alongside numeric senders', as
   expect(result).toHaveLength(24)
   expect(result).toContain('Heard')
   expect(result).toContain('+61412345678')
+})
+
+it.each([
+  [{ delivered: 0, pending: 1, bounced: 0 }, 'pending'],
+  [{ delivered: 1, pending: 0, bounced: 0 }, 'delivered'],
+  [{ delivered: 0, pending: 0, bounced: 1 }, 'failed'],
+] as const)('reads the single-recipient delivery report %j', async (delivery_stats, expected) => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      message_id: 321,
+      error: { code: 'SUCCESS' },
+      delivery_stats,
+    }),
+  )
+  expect(await kudosityDelivery({ apiKey: 'key', apiSecret: 'secret' }, 321, fetcher)).toBe(
+    expected,
+  )
+  expect(fetcher).toHaveBeenCalledWith(
+    'https://api.transmitsms.com/get-sms.json',
+    expect.objectContaining({ method: 'POST', body: new URLSearchParams({ message_id: '321' }) }),
+  )
 })

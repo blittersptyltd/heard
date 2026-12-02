@@ -103,8 +103,9 @@ export default function OpenIdLogin() {
               setBusy(true)
               setError(null)
               try {
-                const { challengeId } = await request('sms')
-                setFactor({ type: 'sms', code: '', challengeId })
+                const result = await request('sms')
+                setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                return result
               } catch (e) {
                 setError(e instanceof Error ? e.message : 'Could not send code.')
               } finally {

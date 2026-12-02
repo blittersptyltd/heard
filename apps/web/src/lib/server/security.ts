@@ -1,7 +1,14 @@
 import 'server-only'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { backupCodes, emailCode, securityHash, verifyTotp, totpSecret } from './security-crypto'
+import {
+  backupCodes,
+  equalSecret,
+  emailCode,
+  securityHash,
+  verifyTotp,
+  totpSecret,
+} from './security-crypto'
 import type { SecurityAccount, SecurityChallenge, SecurityStore } from './security-store'
 
 const PASSWORD = z.string().min(1).max(1024)
@@ -26,6 +33,7 @@ export const SECURITY_ACTION = z.discriminatedUnion('action', [
       factor: FACTOR.optional(),
     })
     .strict(),
+  z.object({ action: z.literal('sms.delivery'), receipt: z.string().max(128) }).strict(),
   z.object({ action: z.literal('login.sms'), username: USERNAME, password: PASSWORD }).strict(),
   z
     .object({
@@ -103,7 +111,13 @@ export interface SecurityDeps {
   logout(token: string): Promise<void>
   auditRecovery(userId: string): Promise<void>
   resetPassword(userId: string, password: string): Promise<void>
-  send(channel: 'email' | 'sms', to: string, code: string, resetChallengeId?: string): Promise<void>
+  send(
+    channel: 'email' | 'sms',
+    to: string,
+    code: string,
+    resetChallengeId?: string,
+  ): Promise<number | void>
+  smsDelivery(messageId: number): Promise<'pending' | 'delivered' | 'failed'>
 }
 const INVALID = 'The code is incorrect, expired, or already used. Request a new code if needed.'
 export function securityUser(username: string, serverName: string): string {
@@ -148,7 +162,7 @@ export async function startOperatorRecovery(
   if (a.email || a.phone || methods(a).length)
     throw new SecurityError(409, 'This account already has recovery or verification configured.')
   await deps.auditRecovery(user)
-  const challengeId = await challenge(deps, a, 'reset', email, 'email', email)
+  const { challengeId } = await challenge(deps, a, 'reset', email, 'email', email)
   return { challengeId, message: 'Enter the emailed code to choose a new password.' }
 }
 async function limit(deps: SecurityDeps, bucket: string, max = 10, seconds = 900) {
@@ -187,13 +201,25 @@ async function challenge(
   await deps.store.createChallenge(row)
   if (channel && recipient) {
     try {
-      await deps.send(channel, recipient, code, purpose === 'reset' ? id : undefined)
+      const messageId = await deps.send(
+        channel,
+        recipient,
+        code,
+        purpose === 'reset' ? id : undefined,
+      )
+      if (channel === 'sms' && messageId) {
+        const scope = messageId + '.' + Date.parse(row.expires_at)
+        return {
+          challengeId: id,
+          deliveryReceipt: scope + '.' + hash(deps, 'sms-delivery-v1', scope),
+        }
+      }
     } catch (error) {
       await deps.store.invalidate(id)
       throw error
     }
   }
-  return id
+  return { challengeId: id }
 }
 async function getChallenge(deps: SecurityDeps, id: string, purpose: string, user?: string) {
   const c = await deps.store.challenge(id)
@@ -310,7 +336,7 @@ export async function completeOpenIdChallenge(
   if (action === 'status') return { methods: available }
   if (action === 'sms') {
     if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is unavailable.')
-    return { challengeId: await challenge(deps, a, 'openid_sms', null, 'sms', a.phone) }
+    return challenge(deps, a, 'openid_sms', null, 'sms', a.phone)
   }
   if (factor) await limit(deps, 'openid-factor:' + a.user_id, 10)
   if (available.length && !factor)
@@ -337,6 +363,16 @@ export async function securityAction(
   if (!parsed.success)
     throw new SecurityError(400, 'Check the fields. New passwords need at least 12 characters.')
   const data = parsed.data
+  if (data.action === 'sms.delivery') {
+    // Reading one receipt confers no authority to verify a code or access an account.
+    const parts = /^(\d{1,16})\.(\d{13})\.([a-f0-9]{64})$/.exec(data.receipt)
+    if (!parts || !equalSecret(parts[3]!, hash(deps, 'sms-delivery-v1', parts[1] + '.' + parts[2])))
+      throw new SecurityError(400, 'Invalid delivery receipt.')
+    if (Number(parts[2]) <= deps.now()) return { status: 'expired' }
+    // Keep polling independent of the sign-in and second-factor attempt limits.
+    await limit(deps, 'sms-delivery:' + parts[1], 12, 60)
+    return { status: await deps.smsDelivery(Number(parts[1])) }
+  }
   await limit(deps, `ip:${ip}`, 60)
   if (data.action === 'login' || data.action === 'login.sms') {
     const identifier = data.username.trim().toLowerCase()
@@ -361,7 +397,7 @@ export async function securityAction(
     if (data.action === 'login.sms') {
       if (!a.sms_enabled || !a.phone)
         throw new SecurityError(400, 'SMS verification is not enabled.')
-      return { challengeId: await challenge(deps, a, 'login_sms', null, 'sms', a.phone) }
+      return challenge(deps, a, 'login_sms', null, 'sms', a.phone)
     }
     if (!data.factor) throw new SecurityError(401, 'Enter your second-factor code.', methods(a))
     await authorize(deps, a, data.factor, 'login_sms')
@@ -374,7 +410,7 @@ export async function securityAction(
     let id = randomUUID()
     if (a?.email === data.email.toLowerCase()) {
       try {
-        id = await challenge(deps, a, 'reset', null, 'email', a.email)
+        id = (await challenge(deps, a, 'reset', null, 'email', a.email)).challengeId
       } catch {
         /* Same public response whether no binding or delivery failed. */
       }
@@ -403,9 +439,19 @@ export async function securityAction(
       if (!a.sms_enabled || !a.phone)
         throw new SecurityError(400, 'SMS verification is not enabled.')
       await authorize(deps, a, undefined, 'reset_sms', {}, c, data.code, false)
+      const continuation = await resetContinuation(deps, c)
+      const { challengeId: smsChallengeId, ...tracking } = await challenge(
+        deps,
+        a,
+        'reset_sms',
+        null,
+        'sms',
+        a.phone,
+      )
       return {
-        ...(await resetContinuation(deps, c)),
-        smsChallengeId: await challenge(deps, a, 'reset_sms', null, 'sms', a.phone),
+        ...continuation,
+        smsChallengeId,
+        ...tracking,
       }
     }
     // Invalidate all outstanding recovery/enrollment challenges after recovery.
@@ -465,7 +511,7 @@ export async function securityAction(
   await passwordCheck(deps, actor, data.password)
   if (data.action === 'step.sms') {
     if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is not enabled.')
-    return { challengeId: await challenge(deps, a, 'step_sms', null, 'sms', a.phone) }
+    return challenge(deps, a, 'step_sms', null, 'sms', a.phone)
   }
   if (data.action === 'mfa.disable') {
     await authorize(deps, a, data.factor, 'step_sms', { disable: true })
@@ -482,21 +528,12 @@ export async function securityAction(
   }
   await authorize(deps, a, data.factor, 'step_sms')
   if (data.action === 'email.start')
-    return {
-      challengeId: await challenge(
-        deps,
-        a,
-        'email',
-        data.email.toLowerCase(),
-        'email',
-        data.email.toLowerCase(),
-      ),
-    }
+    return challenge(deps, a, 'email', data.email.toLowerCase(), 'email', data.email.toLowerCase())
   if (data.action === 'phone.start')
-    return { challengeId: await challenge(deps, a, 'phone', data.phone, 'sms', data.phone) }
+    return challenge(deps, a, 'phone', data.phone, 'sms', data.phone)
   const secret = totpSecret()
   return {
-    challengeId: await challenge(deps, a, 'totp', secret),
+    ...(await challenge(deps, a, 'totp', secret)),
     secret,
     uri: `otpauth://totp/${encodeURIComponent(`heard:${actor}`)}?secret=${secret}&issuer=heard&algorithm=SHA1&digits=6&period=30`,
   }

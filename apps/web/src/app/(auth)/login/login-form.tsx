@@ -124,6 +124,7 @@ export default function LoginForm({ openId }: { openId: boolean }) {
               try {
                 const result = await securityRequest({ action: 'login.sms', username, password })
                 setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                return result
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Could not send code.')
               } finally {

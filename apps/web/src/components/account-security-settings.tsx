@@ -3,14 +3,15 @@
 import Image from 'next/image'
 import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
-import { Field, FormError, PrimaryButton } from './auth-form'
+import { Field, FormError, PrimaryButton, SecondaryButton } from './auth-form'
 import { SecurityFactor } from './security-factor'
 import { SettingsSection } from './workspace-layout'
 import { securityRequest, type Factor, type SecuritySummary } from '@/lib/client/security-api'
 
 type Task = 'phone' | 'email' | 'totp' | 'backup' | 'disable'
 type Pending = { id: string; qr?: string; secret?: string }
-const actionStyle = 'min-h-11 self-start text-left text-sm font-medium underline underline-offset-4'
+const actionStyle =
+  'settings-secondary self-start rounded-full border border-current/20 px-4 text-sm font-medium hover:bg-current/5'
 
 export function AccountSecuritySettings({
   summary,
@@ -157,7 +158,6 @@ function SecurityEditor({
   const [code, setCode] = useState('')
   const [finished, setFinished] = useState<{ message: string; codes?: string[] } | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const enabled = summary.smsEnabled || summary.totpEnabled
@@ -198,13 +198,12 @@ function SecurityEditor({
     }
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run<T>(action: () => Promise<T>) {
     if (busy) return
     setBusy(true)
     setError('')
-    setNotice('')
     try {
-      await action()
+      return await action()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update security settings.')
     } finally {
@@ -326,7 +325,8 @@ function SecurityEditor({
                 )}
                 {task === 'backup' && (
                   <p className="text-sm">
-                    Generating a new set immediately invalidates your previous backup codes.
+                    Enter your current password and verify with one of the methods below. Replacing
+                    your codes invalidates the old set immediately.
                   </p>
                 )}
                 <Field
@@ -339,21 +339,20 @@ function SecurityEditor({
                 />
                 {enabled && (
                   <>
-                    <p className="text-sm">
-                      Confirm this change with an existing verification method.
-                    </p>
+                    {task !== 'backup' && (
+                      <p className="text-sm">
+                        Confirm this change with an existing verification method.
+                      </p>
+                    )}
                     <SecurityFactor
                       value={factor}
-                      onChange={(value) => {
-                        setFactor(value)
-                        if (value.type !== factor.type) setNotice('')
-                      }}
+                      onChange={setFactor}
                       busy={busy}
                       canSendSms={!!password}
                       methods={[
                         ...(summary.totpEnabled ? ['totp'] : []),
                         ...(summary.smsEnabled ? ['sms'] : []),
-                        'backup',
+                        ...(summary.backupCodesRemaining ? ['backup'] : []),
                       ]}
                       onSendSms={() =>
                         run(async () => {
@@ -362,7 +361,7 @@ function SecurityEditor({
                             true,
                           )
                           setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
-                          setNotice('Code sent to your current verified number.')
+                          return result
                         })
                       }
                     />
@@ -371,21 +370,26 @@ function SecurityEditor({
               </>
             )}
           </fieldset>
-          {notice && (
-            <p role="status" className="text-sm">
-              {notice}
+          <FormError message={error} />
+          {task === 'backup' && !ready && (
+            <p className="settings-description" role="status">
+              {!password
+                ? 'Enter your current password to continue.'
+                : factor.type === 'backup'
+                  ? 'Enter one unused backup code to enable replacement.'
+                  : factor.type === 'sms' && !factor.challengeId
+                    ? 'Send an SMS code to your verified number first.'
+                    : 'Enter the verification code to enable replacement.'}
             </p>
           )}
-          <FormError message={error} />
-          <PrimaryButton disabled={busy || !ready}>{busy ? 'Working…' : submitLabel}</PrimaryButton>
-          <button
-            className={actionStyle}
-            type="button"
-            disabled={busy}
-            onClick={() => onClose(!!pending)}
-          >
-            Cancel
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <PrimaryButton disabled={busy || !ready}>
+              {busy ? 'Working…' : submitLabel}
+            </PrimaryButton>
+            <SecondaryButton disabled={busy} onClick={() => onClose(!!pending)}>
+              Cancel
+            </SecondaryButton>
+          </div>
         </form>
       )}
     </div>

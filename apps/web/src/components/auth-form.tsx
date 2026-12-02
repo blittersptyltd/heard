@@ -60,6 +60,7 @@ export function Field({
       <input
         id={id}
         name={id}
+        aria-describedby={hint ? id + '-hint' : undefined}
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -69,7 +70,11 @@ export function Field({
         spellCheck={false}
         className="mt-1 h-12 w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
       />
-      {hint ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p> : null}
+      {hint ? (
+        <p id={id + '-hint'} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {hint}
+        </p>
+      ) : null}
     </div>
   )
 }
