@@ -150,7 +150,9 @@ export function AccountSecuritySettings({
                 : 'Add a verified email to recover your account.'
           }
         >
-          {control('email', summary.email ? 'Change recovery email' : 'Add recovery email')}
+          <div className={editing ? undefined : 'flex justify-end'}>
+            {control('email', summary.email ? 'Change recovery email' : 'Add recovery email')}
+          </div>
         </SettingsSection>
       )}
     </div>
@@ -194,7 +196,7 @@ function SecurityEditor({
     enabled && (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId))
   useEffect(() => {
     const target =
-      root.current?.querySelector<HTMLElement>('[data-step-heading], input') ??
+      root.current?.querySelector<HTMLElement>('[data-step-heading], input, select') ??
       root.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     target?.focus()
   }, [pending, finished, confirming])
