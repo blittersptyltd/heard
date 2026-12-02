@@ -92,8 +92,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       typeof input === 'object' &&
       'action' in input &&
       input.action === 'account.deactivate'
-    )
-      return reply(await deactivateOperatorAccount(accountDeactivationDeps(), me, input))
+    ) {
+      const deps = accountDeactivationDeps()
+      // The independent owner has already passed the signed session and directory checks.
+      if (me.startsWith('owner:')) deps.operators = [deps.operators, me].join(',')
+      return reply(await deactivateOperatorAccount(deps, me, input))
+    }
     return reply(await operatorAction(operatorDeps(), me, input))
   } catch (error) {
     return failure(error)

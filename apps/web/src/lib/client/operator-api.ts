@@ -44,8 +44,11 @@ export interface OperatorOverview {
     created_at: string
   }[]
 }
+export function operatorHeaders(heard: HeardClient | null): Record<string, string> {
+  return heard ? { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` } : {}
+}
 export async function operatorRequest<T>(
-  heard: HeardClient,
+  heard: HeardClient | null,
   body?: unknown,
   accessOnly = false,
   userId?: string,
@@ -58,7 +61,7 @@ export async function operatorRequest<T>(
         method: body ? 'POST' : 'GET',
         cache: 'no-store',
         headers: {
-          Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+          ...operatorHeaders(heard),
           'Content-Type': 'application/json',
         },
         ...(body ? { body: JSON.stringify(body) } : {}),

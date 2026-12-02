@@ -1,9 +1,10 @@
 'use client'
 import { useState } from 'react'
+import { operatorHeaders } from '@/lib/client/operator-api'
 import type { HeardClient } from '@heard/core'
 import { AGENT_SDK_INSTALL, AGENT_SDK_MIN_NODE } from '@/lib/agent-sdk-release'
 
-export function PersonaRegistration({ heard }: { heard: HeardClient }) {
+export function PersonaRegistration({ heard }: { heard: HeardClient | null }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +32,7 @@ Use find_profile and connect with a name, handle or Matrix id; room ids are retu
           try {
             const response = await fetch('/api/operator/personas', {
               method: 'POST',
-              headers: { Authorization: `Bearer ${heard.matrix.getAccessToken()}` },
+              headers: operatorHeaders(heard),
             })
             if (!response.headers.get('content-type')?.includes('application/json'))
               throw new Error('Could not reach heard.')

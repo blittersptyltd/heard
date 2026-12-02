@@ -1,11 +1,16 @@
 import Link from 'next/link'
 import { HeardHomeLink } from './heard-mark'
 
-export function AdminHeader() {
+export function AdminHeader({ owner = false }: { owner?: boolean }) {
   return (
     <header className="app-header">
       <div className="app-brand">
         <HeardHomeLink />
+        {owner && (
+          <form method="post" action="/api/operator/sso/logout">
+            <button className="min-h-11 px-3 text-sm">Sign out of admin</button>
+          </form>
+        )}
         <Link
           href="/home"
           className="admin-exit-link"

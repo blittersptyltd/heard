@@ -1,0 +1,105 @@
+import 'server-only'
+import { hkdfSync } from 'node:crypto'
+import { EncryptJWT, jwtDecrypt } from 'jose'
+import * as oidc from 'openid-client'
+import { z } from 'zod'
+import { createAdminClient } from './supabase-admin'
+import { serverEnv } from './env'
+
+export const SESSION = '__Host-heard-owner'
+export const FLOW = '__Host-heard-owner-login'
+export const cookieOptions = { secure: true, httpOnly: true, sameSite: 'lax', path: '/' } as const
+export const identitySchema = z.object({
+  sub: z.string().min(1).max(512),
+  email: z.string().email(),
+  exp: z.number().int(),
+})
+
+export function operatorSso() {
+  const env = serverEnv()
+  const {
+    OPERATOR_CF_TEAM: team,
+    OPERATOR_CF_CLIENT_ID: id,
+    OPERATOR_CF_CLIENT_SECRET: secret,
+  } = env
+  if (
+    !team ||
+    !id ||
+    !secret ||
+    !env.ACCOUNT_SECURITY_APP_URL ||
+    env.OPERATOR_ACCESS_MODE === 'server-only'
+  )
+    return null
+  const origin = new URL(env.ACCOUNT_SECURITY_APP_URL).origin
+  if (!origin.startsWith('https://')) return null
+  const issuer = 'https://' + team + '.cloudflareaccess.com/cdn-cgi/access/sso/oidc/' + id
+  const config = new oidc.Configuration(
+    {
+      issuer,
+      authorization_endpoint: issuer + '/authorization',
+      token_endpoint: issuer + '/token',
+      jwks_uri: issuer + '/jwks',
+    },
+    id,
+    { client_secret: secret, id_token_signed_response_alg: 'RS256' },
+  )
+  oidc.enableNonRepudiationChecks(config)
+  const key = new Uint8Array(
+    hkdfSync(
+      'sha256',
+      Buffer.from(env.APP_ENCRYPTION_KEY, 'hex'),
+      issuer,
+      'heard-operator-cookie-v1',
+      32,
+    ),
+  )
+  return { origin, issuer, config, key, callback: origin + '/api/operator/sso/callback' }
+}
+type Settings = NonNullable<ReturnType<typeof operatorSso>>
+
+export function seal(
+  settings: Settings,
+  purpose: string,
+  data: Record<string, unknown>,
+  exp: number,
+) {
+  return new EncryptJWT(data)
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setAudience(purpose)
+    .setIssuer(settings.issuer)
+    .setIssuedAt()
+    .setExpirationTime(exp)
+    .encrypt(settings.key)
+}
+export async function unseal(settings: Settings, purpose: string, value: string) {
+  const { payload } = await jwtDecrypt(value, settings.key, {
+    issuer: settings.issuer,
+    audience: purpose,
+    keyManagementAlgorithms: ['dir'],
+    contentEncryptionAlgorithms: ['A256GCM'],
+    requiredClaims: ['iat', 'exp'],
+  })
+  return payload
+}
+export async function lookupOwner(settings: Settings, identity: { email: string; sub: string }) {
+  const { data, error } = await createAdminClient()
+    .rpc('resolve_instance_owner', {
+      p_email: identity.email,
+      p_issuer: settings.issuer,
+      p_subject: identity.sub,
+    })
+    .maybeSingle()
+  if (error) throw new Error('Owner directory unavailable')
+  return data
+    ? z
+        .object({ owner_id: z.string().uuid(), display_name: z.string(), active: z.boolean() })
+        .parse(data)
+    : null
+}
+export async function readOwnerSession(settings: Settings, value: string) {
+  const claims = await unseal(settings, SESSION, value)
+  const identity = identitySchema.parse(claims)
+  const owner = await lookupOwner(settings, identity)
+  if (!owner) return null
+  return { ...owner, active: owner.active && claims['enrolled'] === true, subject: identity.sub }
+}

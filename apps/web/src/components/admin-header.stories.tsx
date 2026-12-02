@@ -4,6 +4,7 @@ import { AdminHeader } from './admin-header'
 const meta = {
   title: 'Heard/Admin/Header',
   component: AdminHeader,
+  args: { owner: false },
   decorators: [
     (Story) => (
       <div className="workspace-shell">
@@ -17,3 +18,5 @@ export const Desktop: StoryObj<typeof meta> = { globals: { viewport: { value: 'd
 export const PhoneDark: StoryObj<typeof meta> = {
   globals: { viewport: { value: 'phone' }, theme: 'dark' },
 }
+
+export const ServerOwner: StoryObj<typeof meta> = { args: { owner: true } }

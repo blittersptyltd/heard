@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { operatorHeaders } from '@/lib/client/operator-api'
 import type { HeardClient } from '@heard/core'
 import type { PersonaApplicationPage } from '@/lib/persona-application-schema'
 import { FormError } from './auth-form'
@@ -79,7 +80,7 @@ export function PersonaApplicationQueue({
   )
 }
 
-export function AdminPersonaApplications({ heard }: { heard: HeardClient }) {
+export function AdminPersonaApplications({ heard }: { heard: HeardClient | null }) {
   const [data, setData] = useState<PersonaApplicationPage | null>(null)
   const [history, setHistory] = useState(false)
   const [page, setPage] = useState(0)
@@ -96,7 +97,7 @@ export function AdminPersonaApplications({ heard }: { heard: HeardClient }) {
           method: body ? 'POST' : 'GET',
           cache: 'no-store',
           headers: {
-            Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+            ...operatorHeaders(heard),
             'Content-Type': 'application/json',
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
