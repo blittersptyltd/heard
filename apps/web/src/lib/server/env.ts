@@ -21,6 +21,7 @@ const schema = z.object({
   /** Vercel sends this bearer token to the agent-event retry cron route. */
   CRON_SECRET: z.string().min(32).optional(),
   /** Comma-separated Matrix user ids who may access admin settings and reports. */
+  OPERATOR_ACCESS_MODE: z.enum(['server-only', 'matrix-allowlist']).default('matrix-allowlist'),
   OPERATOR_USER_IDS: z.string().default(''),
   /** Server-only Matrix administration for account lookup and verified password recovery. */
   HOMESERVER_ADMIN_ACCESS_TOKEN: z.string().trim().min(1).optional(),
@@ -30,6 +31,7 @@ const schema = z.object({
   /** Trusted web origin for recovery-email links; never derived from request headers. */
   ACCOUNT_SECURITY_APP_URL: z.string().url().optional(),
   /** Temporary infrastructure-authorized recovery for an unenrolled operator only. */
+  OPERATOR_RECOVERY_KEY: z.string().min(32).optional(),
   OPERATOR_RECOVERY_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),

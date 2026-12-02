@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
-import { isOperator } from '@/lib/server/operator'
+import { OperatorError } from '@/lib/server/operator'
 import { whoIs } from '@/lib/server/matrix-auth'
-import { serverEnv } from '@/lib/server/env'
+import { authorizeOperator } from '@/lib/server/operator-access'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 
 const REPORT = z.object({
@@ -38,19 +38,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
 /** Operators only. */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const me = await whoIs(req)
-  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
-  if (!isOperator(me, serverEnv().OPERATOR_USER_IDS))
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   try {
+    await authorizeOperator(req)
     const { data, error } = await createAdminClient()
       .from('reports')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(200)
     if (error) throw new Error(error.message)
-    return NextResponse.json({ reports: data ?? [] })
+    return NextResponse.json({ reports: data ?? [] }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
+    if (error instanceof OperatorError)
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { 'Cache-Control': 'no-store' } },
+      )
     console.error('reports list failed', error instanceof Error ? error.message : error)
     return NextResponse.json({ error: 'server_error' }, { status: 500 })
   }

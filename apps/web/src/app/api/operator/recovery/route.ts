@@ -20,8 +20,9 @@ export async function POST(req: NextRequest) {
     if (env.OPERATOR_RECOVERY_ENABLED !== 'true' || env.AUTH_SECURITY_ENABLED !== 'true')
       return reply({ error: 'Operator recovery is unavailable.' }, 404)
     if (
-      !env.AUTH_GATEWAY_KEY ||
-      !equalSecret(req.headers.get('x-heard-gateway-key') ?? '', env.AUTH_GATEWAY_KEY)
+      !env.OPERATOR_RECOVERY_KEY ||
+      env.OPERATOR_RECOVERY_KEY === env.AUTH_GATEWAY_KEY ||
+      !equalSecret(req.headers.get('x-heard-recovery-key') ?? '', env.OPERATOR_RECOVERY_KEY)
     )
       return reply({ error: 'Unauthorised.' }, 403)
     if (!req.headers.get('content-type')?.includes('application/json'))

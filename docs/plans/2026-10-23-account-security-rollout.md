@@ -37,7 +37,8 @@ an email typed into the public reset form is not proof of account ownership.
 Brad confirmed that the operator password was forgotten while a device remained
 signed in. A separate `POST /api/operator/recovery` support endpoint is disabled
 unless `OPERATOR_RECOVERY_ENABLED=true` and account security is enabled. It
-requires the infrastructure gateway secret, accepts only a configured operator,
+requires a dedicated temporary `OPERATOR_RECOVERY_KEY` (at least 32 characters)
+in the `x-heard-recovery-key` header. Keep it off the Matrix gateway. It accepts only a configured operator,
 and rejects any account with an existing email, phone, MFA factor or backup codes.
 A browser access token does not authorize this endpoint.
 
