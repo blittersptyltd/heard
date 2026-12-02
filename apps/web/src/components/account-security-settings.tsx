@@ -188,6 +188,7 @@ function SecurityEditor({
   })
   const [pending, setPending] = useState<Pending | null>(null)
   const [code, setCode] = useState('')
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle')
   const [finished, setFinished] = useState<{ message: string; codes?: string[] } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -206,6 +207,16 @@ function SecurityEditor({
       root.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     target?.focus()
   }, [pending, finished, confirming])
+
+  async function copyCodes() {
+    if (!finished?.codes) return
+    try {
+      await navigator.clipboard.writeText(finished.codes.join('\n'))
+      setCopyState('copied')
+    } catch {
+      setCopyState('manual')
+    }
+  }
 
   async function submit() {
     if (confirming) {
@@ -298,21 +309,48 @@ function SecurityEditor({
                 Save these in your password manager before closing.
                 {enabled && ' They replace your previous set.'}
               </p>
-              <ul
-                aria-label="New backup codes"
-                className="grid gap-x-4 gap-y-2 rounded-lg border border-current/15 p-3 font-mono text-sm sm:grid-cols-2"
-              >
-                {finished.codes.map((value) => (
-                  <li className="break-all select-all" key={value}>
-                    {value}
-                  </li>
-                ))}
-              </ul>
+              {copyState === 'manual' ? (
+                <label className="block text-sm">
+                  Copy the selected codes manually.
+                  <textarea
+                    readOnly
+                    rows={finished.codes.length}
+                    value={finished.codes.join('\n')}
+                    ref={(field) => {
+                      if (field) {
+                        field.focus()
+                        field.select()
+                      }
+                    }}
+                    className="mt-2 block w-full rounded-lg border border-current/15 p-3 font-mono"
+                  />
+                </label>
+              ) : (
+                <ul
+                  aria-label="New backup codes"
+                  className="grid gap-x-4 gap-y-2 rounded-lg border border-current/15 p-3 font-mono text-sm sm:grid-cols-2"
+                >
+                  {finished.codes.map((value) => (
+                    <li className="break-all" key={value}>
+                      {value}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </>
           )}
-          <PrimaryButton type="button" onClick={() => onClose(true)}>
-            Done
-          </PrimaryButton>
+          <div className="flex flex-wrap items-center gap-3">
+            {finished.codes && (
+              <SecondaryButton onClick={copyCodes}>
+                <span aria-live="polite">
+                  {copyState === 'copied' ? 'Copied' : 'Copy all codes'}
+                </span>
+              </SecondaryButton>
+            )}
+            <PrimaryButton type="button" onClick={() => onClose(true)}>
+              Done
+            </PrimaryButton>
+          </div>
         </div>
       ) : (
         <form
