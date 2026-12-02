@@ -10,6 +10,7 @@ import { SessionConnectionError } from '@/components/session-connection-error'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
 import { ShareLink } from '@/components/share-link'
+import { DeveloperResources } from '@/components/developer-resources'
 import { AppearanceSelector } from '@/components/appearance'
 import { setAiDirectoryVisibility } from '@/lib/client/ai-directory'
 
@@ -139,6 +140,7 @@ export default function SettingsPage() {
             {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </SettingsSection>
+        <DeveloperResources />
       </div>
     </SettingsShell>
   )
