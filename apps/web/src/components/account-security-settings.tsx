@@ -37,70 +37,102 @@ export function AccountSecuritySettings({
       status: summary.totpEnabled ? 'Enabled' : 'Get sign-in codes from your authenticator app.',
       action: summary.totpEnabled ? 'Replace authenticator' : 'Set up authenticator',
     },
-    {
-      task: 'email',
-      title: 'Recovery email',
-      status: summary.email
-        ? 'Verified · ' + summary.email
-        : 'Add a verified email to recover your account.',
-      action: summary.email ? 'Change recovery email' : 'Add recovery email',
-    },
   ]
   if (enabled)
-    methods.push(
-      {
-        task: 'backup',
-        title: 'Backup codes',
-        status: `${summary.backupCodesRemaining} unused. Each code can be used once to sign in.`,
-        action: 'Generate replacement codes',
-      },
-      {
-        task: 'disable',
-        title: 'Turn off two-step verification',
-        status:
-          'This turns off both SMS and authenticator verification and revokes your backup codes.',
-        action: 'Turn off two-step verification',
-      },
+    methods.push({
+      task: 'backup',
+      title: 'Backup codes',
+      status: `${summary.backupCodesRemaining} unused. Each code can be used once to sign in.`,
+      action: 'Generate replacement codes',
+    })
+
+  function control(task: Task, label: string) {
+    if (editing === task)
+      return (
+        <SecurityEditor
+          task={task}
+          summary={summary}
+          onClose={(changed) => {
+            setEditing(null)
+            if (changed) refresh(task === 'disable' ? 'manage-phone' : 'manage-' + task)
+            else requestAnimationFrame(() => triggers.current[task]?.focus())
+          }}
+        />
+      )
+    return (
+      <button
+        type="button"
+        id={'manage-' + task}
+        className={actionStyle}
+        ref={(el) => {
+          triggers.current[task] = el
+        }}
+        onClick={() => setEditing(task)}
+      >
+        {label}
+      </button>
     )
+  }
+
   return (
     <div className="workspace-form space-y-4">
-      {methods.map(
-        ({ task, title, status, action }) =>
-          (!editing || editing === task) && (
-            <SettingsSection
-              key={task}
-              layout="split"
-              title={title}
-              description={editing === task && task !== 'disable' ? undefined : status}
-            >
-              {editing === task ? (
-                <SecurityEditor
-                  task={task}
-                  summary={summary}
-                  onClose={(changed) => {
-                    setEditing(null)
-                    if (changed) refresh(task === 'disable' ? 'manage-phone' : 'manage-' + task)
-                    else
-                      requestAnimationFrame(() =>
-                        (triggers.current[task] ?? triggers.current.phone)?.focus(),
-                      )
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  id={'manage-' + task}
-                  className={actionStyle}
-                  ref={(el) => {
-                    triggers.current[task] = el
-                  }}
-                  onClick={() => setEditing(task)}
-                >
-                  {action}
-                </button>
-              )}
-            </SettingsSection>
-          ),
+      {editing !== 'email' && (
+        <SettingsSection
+          title="Two-step verification"
+          description={
+            editing
+              ? undefined
+              : enabled
+                ? 'On for this account.'
+                : 'Off. Set up a sign-in method below.'
+          }
+        >
+          <div className="divide-y divide-current/15">
+            {methods
+              .filter(({ task }) => !editing || editing === task)
+              .map(({ task, title, status, action }) => (
+                <div key={task} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4">
+                    <div>
+                      <h3 className="text-sm font-semibold">{title}</h3>
+                      {!editing && <p className="settings-description">{status}</p>}
+                    </div>
+                    {!editing && control(task, action)}
+                  </div>
+                  {editing && control(task, action)}
+                </div>
+              ))}
+            {enabled && (!editing || editing === 'disable') && (
+              <div className="pt-3 first:pt-0">
+                {editing === 'disable' && (
+                  <>
+                    <h3 className="text-sm font-semibold">Turn off two-step verification</h3>
+                    <p className="settings-description mb-4">
+                      This turns off SMS and authenticator verification and revokes all backup
+                      codes.
+                    </p>
+                  </>
+                )}
+                {control('disable', 'Turn off two-step verification')}
+              </div>
+            )}
+          </div>
+        </SettingsSection>
+      )}
+      {(!editing || editing === 'email') && (
+        <SettingsSection
+          layout="split"
+          title="Recovery email"
+          description={
+            editing
+              ? undefined
+              : summary.email
+                ? 'Verified · ' + summary.email
+                : 'Add a verified email to recover your account.'
+          }
+        >
+          {control('email', summary.email ? 'Change recovery email' : 'Add recovery email')}
+        </SettingsSection>
       )}
     </div>
   )
