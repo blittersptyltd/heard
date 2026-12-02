@@ -146,7 +146,7 @@ function Disclosure({
       )}
       {expanded && (
         <>
-          {sensitive && (
+          {sensitive && (!revealed || !contentWarning) && (
             <>
               {!revealed && caption}
               <div className={`relative z-20 mx-3 my-2 ${revealed ? '' : 'sensitive-cover'}`}>
