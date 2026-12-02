@@ -207,6 +207,25 @@ export const SecurityWithSms: Story = {
   },
   globals: { viewport: { value: 'phone' }, theme: 'dark' },
 }
+export const SecurityAfterTwoFactorLogin: Story = {
+  ...Security,
+  render: (args) => (
+    <WorkspaceLayout {...args}>
+      <AccountSecuritySettings
+        summary={{
+          confirmedUntil: Date.now() + 300_000,
+          usualMethod: 'sms',
+          email: 'alex@example.org',
+          phone: '+15550100123',
+          smsEnabled: true,
+          totpEnabled: true,
+          backupCodesRemaining: 10,
+        }}
+        refresh={() => undefined}
+      />
+    </WorkspaceLayout>
+  ),
+}
 export const YourData: Story = {
   args: {
     title: 'Your data',

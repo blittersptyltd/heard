@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { serverEnv } from '@/lib/server/env'
 import { securityAction, SecurityError } from '@/lib/server/security'
 import { securityDeps } from '@/lib/server/security-deps'
+import { securityResponse } from '@/lib/server/settings-confirmation'
 import { equalSecret } from '@/lib/server/security-crypto'
 
 export async function POST(req: NextRequest) {
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
       : (req.headers.get('x-real-ip') ?? 'unknown')
     // This endpoint deliberately has no bearer authority; settings use /api/security.
     const result = await securityAction(securityDeps(), data, ip)
-    return NextResponse.json(result, { headers })
+    return securityResponse(result)
   } catch (error) {
     if (error instanceof SecurityError)
       return NextResponse.json(

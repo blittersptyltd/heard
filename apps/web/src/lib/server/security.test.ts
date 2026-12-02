@@ -3,9 +3,11 @@ import {
   beginOpenIdChallenge,
   completeOpenIdChallenge,
   securityAction,
+  securitySummary,
   startOperatorRecovery,
   type SecurityDeps,
 } from './security'
+import { CONFIRMATION_MS, securityResponse } from './settings-confirmation'
 import { securityHash, totpCode } from './security-crypto'
 import type { SecurityAccount, SecurityChallenge } from './security-store'
 const USER = '@alice:heardme.app'
@@ -535,7 +537,14 @@ it('binds OpenID completion to the browser, Matrix user and current factor polic
   const factor = { type: 'totp' as const, code: totpCode(SECRET, Math.floor(deps.now() / 30000)) }
   vi.mocked(deps.store.authorize).mockResolvedValueOnce(false)
   await expect(completeOpenIdChallenge(deps, pending, 'finish', factor)).rejects.toThrow()
-  expect(await completeOpenIdChallenge(deps, pending, 'finish', factor)).toEqual({ session })
+  const completed = await completeOpenIdChallenge(deps, pending, 'finish', factor)
+  expect(completed).toMatchObject({ session })
+  expect(
+    await securitySummary(deps, USER, {
+      token: session.access_token,
+      cookie: 'settingsCookie' in completed ? completed.settingsCookie : undefined,
+    }),
+  ).toMatchObject({ usualMethod: 'totp', confirmedUntil: deps.now() + CONFIRMATION_MS })
   account.version++
   await expect(completeOpenIdChallenge(deps, pending, 'finish', factor)).rejects.toThrow()
 })
@@ -590,4 +599,146 @@ it('replaces the backup set only after authorization using an existing backup co
     ),
   )
   await expect(replace(saved)).rejects.toMatchObject({ status: 400 })
+})
+
+it('reuses a verified login on its exact session, preserves its deadline across edits, and expires', async () => {
+  account.totp_secret = 'encrypted:' + SECRET
+  const until = deps.now() + CONFIRMATION_MS
+  const login = await securityAction(
+    deps,
+    {
+      action: 'login',
+      username: 'alice',
+      password: 'password',
+      factor: { type: 'totp', code: totpCode(SECRET, Math.floor(deps.now() / 30000)) },
+    },
+    'ip',
+  )
+  const browser = { token: 'token', cookie: String(login.settingsCookie) }
+  const response = securityResponse(login)
+  expect(await response.json()).toEqual({ session: login.session })
+  expect(response.headers.get('set-cookie')).toContain('HttpOnly')
+  expect(response.headers.get('set-cookie')).toContain('Path=/api/security')
+  expect(await securitySummary(deps, USER, browser)).toMatchObject({ confirmedUntil: until })
+  const edit = { action: 'backup.regenerate' }
+  vi.mocked(deps.store.authorize).mockClear()
+  for (const session of [
+    { ...browser, token: 'other-device' },
+    { ...browser, cookie: browser.cookie + '0' },
+    { token: browser.token },
+  ])
+    await expect(securityAction(deps, edit, 'ip', USER, session)).rejects.toMatchObject({
+      status: 428,
+    })
+  await expect(
+    securityAction(deps, edit, 'ip', '@other:heardme.app', browser),
+  ).rejects.toMatchObject({ status: 428 })
+  expect(deps.store.authorize).not.toHaveBeenCalled()
+  deps.now = () => until - 1
+  const edited = await securityAction(deps, edit, 'ip', USER, browser)
+  expect(edited.backupCodes).toHaveLength(10)
+  expect(deps.store.authorize).toHaveBeenCalledWith(account, {}, false, null, null, {
+    backup_hashes: expect.any(Array),
+  })
+  account.version++
+  await expect(securityAction(deps, edit, 'ip', USER, browser)).rejects.toMatchObject({
+    status: 428,
+  })
+  browser.cookie = String(edited.settingsCookie)
+  expect(await securitySummary(deps, USER, browser)).toMatchObject({ confirmedUntil: until })
+  deps.now = () => until
+  expect(await securitySummary(deps, USER, browser)).toMatchObject({
+    confirmedUntil: 0,
+    usualMethod: 'totp',
+  })
+  await expect(securityAction(deps, edit, 'ip', USER, browser)).rejects.toMatchObject({
+    status: 428,
+  })
+})
+
+it('confirms an authenticated session once with an enrolled method and rejects failed proof', async () => {
+  account.sms_enabled = true
+  account.totp_secret = 'encrypted:' + SECRET
+  const browser = { token: 'device' }
+  await expect(
+    securityAction(deps, { action: 'settings.confirm', password: 'password' }, 'ip', USER, browser),
+  ).rejects.toMatchObject({ status: 400 })
+  const { challengeId } = await securityAction(deps, { action: 'step.sms' }, 'ip', USER, browser)
+  const code = vi.mocked(deps.send).mock.calls[0]![2]
+  const confirm = { action: 'settings.confirm', factor: { type: 'sms', code, challengeId } }
+  vi.mocked(deps.store.authorize).mockResolvedValueOnce(false)
+  await expect(securityAction(deps, confirm, 'ip', USER, browser)).rejects.toMatchObject({
+    status: 400,
+  })
+  const result = await securityAction(deps, confirm, 'ip', USER, browser)
+  const session = { ...browser, cookie: String(result.settingsCookie) }
+  expect(deps.store.authorize).toHaveBeenLastCalledWith(
+    account,
+    {
+      sms_id: challengeId,
+      sms_hash: securityHash(deps.hashKey, String(challengeId), code),
+      sms_purpose: 'step_sms',
+    },
+    true,
+    null,
+    null,
+    {},
+  )
+  expect(await securitySummary(deps, USER, session)).toMatchObject({
+    usualMethod: 'sms',
+    confirmedUntil: result.confirmedUntil,
+  })
+  expect(deps.login).not.toHaveBeenCalled()
+  await expect(
+    securityAction(deps, { action: 'email.start', email: 'new@example.com' }, 'ip', USER, session),
+  ).rejects.toMatchObject({ status: 428 })
+})
+
+it('requires a password for first enrollment and grants no settings confirmation on password-only login', async () => {
+  const ordinary = await securityAction(
+    deps,
+    {
+      action: 'login',
+      username: 'alice',
+      password: 'password',
+      factor: { type: 'backup', code: 'unused' },
+    },
+    'ip',
+  )
+  expect(ordinary.settingsCookie).toBeUndefined()
+  const browser = { token: 'current-device' }
+  await expect(
+    securityAction(deps, { action: 'settings.confirm' }, 'ip', USER, browser),
+  ).rejects.toMatchObject({ status: 400 })
+  await expect(
+    securityAction(deps, { action: 'settings.confirm', password: 'password' }, 'ip'),
+  ).rejects.toMatchObject({ status: 401 })
+  const result = await securityAction(
+    deps,
+    { action: 'settings.confirm', password: 'password' },
+    'ip',
+    USER,
+    browser,
+  )
+  expect(result.confirmedUntil).toBe(deps.now() + CONFIRMATION_MS)
+  expect(deps.logout).toHaveBeenCalledWith('token')
+  const session = { ...browser, cookie: String(result.settingsCookie) }
+  const started = await securityAction(
+    deps,
+    { action: 'phone.start', phone: '+15555550123' },
+    'ip',
+    USER,
+    session,
+  )
+  expect(started.challengeId).toBeTruthy()
+  vi.mocked(deps.store.authorize).mockResolvedValueOnce(false)
+  await expect(
+    securityAction(
+      deps,
+      { action: 'phone.verify', challengeId: started.challengeId, code: '00000000' },
+      'ip',
+      USER,
+      session,
+    ),
+  ).rejects.toMatchObject({ status: 400 })
 })

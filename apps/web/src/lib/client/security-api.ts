@@ -5,6 +5,8 @@ export interface Factor {
   challengeId?: string
 }
 export interface SecuritySummary {
+  confirmedUntil?: number
+  usualMethod?: Factor['type']
   email: string | null
   phone: string | null
   totpEnabled: boolean
@@ -12,6 +14,7 @@ export interface SecuritySummary {
   backupCodesRemaining: number
 }
 export interface SecurityResult {
+  confirmedUntil?: number
   methods?: string[]
   message?: string
   challengeId?: string
@@ -27,6 +30,7 @@ export class SecurityRequestError extends Error {
   constructor(
     message: string,
     readonly methods?: string[],
+    readonly status?: number,
   ) {
     super(message)
   }
@@ -55,6 +59,7 @@ export async function securityRequest<T = SecurityResult>(
       throw new SecurityRequestError(
         typeof data.error === 'string' ? data.error : 'Could not complete the request.',
         data.methods,
+        response.status,
       )
     return data as T
   } catch (error) {
