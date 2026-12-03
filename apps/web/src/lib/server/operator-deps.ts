@@ -48,7 +48,10 @@ export async function operatorOverview() {
   const db = createAdminClient()
   const results = await Promise.all([
     // Explicit projection: encrypted keys must never be returned to the browser.
-    db.from('delivery_providers').select('provider, sender, enabled, updated_at').order('provider'),
+    db
+      .from('delivery_providers')
+      .select('provider, account_label, sender, enabled, updated_at')
+      .order('provider'),
     db
       .from('invites')
       .select('code, created_by, uses_left, expires_at, created_at')

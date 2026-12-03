@@ -15,6 +15,7 @@ export interface OperatorOverview {
   me: string
   providers: {
     provider: 'resend' | 'kudosity'
+    account_label?: string | null
     sender: string
     enabled: boolean
     updated_at: string

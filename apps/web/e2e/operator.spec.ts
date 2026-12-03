@@ -23,7 +23,13 @@ for (const width of [390, 1440]) {
         publicFederation: true,
         build: 'dpl_example',
       },
-      providers: [] as { provider: string; sender: string; enabled: boolean; updated_at: string }[],
+      providers: [] as {
+        provider: string
+        sender: string
+        account_label?: string
+        enabled: boolean
+        updated_at: string
+      }[],
       invites: [
         {
           code: 'test-invite',
@@ -63,6 +69,7 @@ for (const width of [390, 1440]) {
             {
               provider: action.provider,
               sender: action.sender,
+              account_label: action.accountLabel,
               enabled: action.enabled,
               updated_at: new Date().toISOString(),
             },
@@ -130,11 +137,27 @@ for (const width of [390, 1440]) {
     await page.keyboard.press('Enter')
     await expect(page.getByText('Delivery settings saved · resend')).toBeVisible()
     await nav.getByRole('link', { name: 'Email and SMS' }).click()
+    const resend = page.getByRole('region', { name: 'Resend email' })
+    await resend.getByLabel('Account label (optional)').fill('Heard workspace')
     await page.getByLabel('Sender email', { exact: true }).fill('hello@example.com')
     await page.getByLabel('Resend API key', { exact: true }).fill('private-test-key-12345')
     await page.getByLabel('Enable email', { exact: true }).check()
     await page.getByRole('button', { name: 'Save email settings' }).click()
-    await expect(page.getByLabel('Resend API key', { exact: true })).toHaveValue('')
+    await expect(page.getByLabel('Resend API key', { exact: true })).toHaveCount(0)
+    await expect(resend.getByText('Connected', { exact: true })).toBeVisible()
+    await expect(resend.getByText('Heard workspace')).toBeVisible()
+    await expect(resend.getByText('hello@example.com')).toBeVisible()
+    await resend.getByRole('button', { name: 'Manage connection' }).click()
+    await expect(resend.getByLabel('Resend API key')).toHaveValue('')
+    await resend.getByLabel('Account label (optional)').fill('Unsaved draft')
+    await resend.getByRole('button', { name: 'Cancel' }).click()
+    await expect(resend.getByText('Heard workspace')).toBeVisible()
+    for (const viewport of width === 390 ? [320, 390] : [820, 1180, 1440]) {
+      await page.setViewportSize({ width: viewport, height: 900 })
+      expect(await resend.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await resend.screenshot({ path: `/tmp/heard-provider-card-${viewport}.png` })
+    }
+    await resend.getByRole('button', { name: 'Test email', exact: true }).click()
     await page.getByLabel('Test email recipient').fill('me@example.com')
     await page.getByRole('button', { name: 'Send test email' }).click()
     await expect(page.getByRole('status')).toContainText('not yet confirmed')
@@ -211,10 +234,14 @@ test('Kudosity connects with key and secret before sender selection', async ({ p
   await page.getByLabel('Kudosity API key', { exact: true }).fill('test-key')
   await page.getByLabel('Kudosity API secret', { exact: true }).fill('test-secret')
   await page.getByRole('button', { name: 'Connect Kudosity' }).click()
-  await expect(page.getByLabel('Kudosity API secret', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('Kudosity API secret', { exact: true })).toHaveCount(0)
   await page.getByRole('combobox', { name: 'SMS sender', exact: true }).selectOption('61412345678')
   await page.getByLabel('Enable SMS', { exact: true }).check()
   await page.getByRole('button', { name: 'Save SMS settings' }).click()
+  const sms = page.getByRole('region', { name: 'Kudosity SMS' })
+  await expect(sms.getByText('Connected', { exact: true })).toBeVisible()
+  await expect(sms.getByText('61412345678', { exact: true })).toBeVisible()
+  await sms.getByRole('button', { name: 'Test SMS', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Send test SMS', exact: true })).toBeEnabled()
   await expect(page.getByLabel('Username', { exact: true })).toHaveAttribute(
     'placeholder',
