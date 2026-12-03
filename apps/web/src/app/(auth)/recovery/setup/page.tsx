@@ -1,4 +1,5 @@
 'use client'
+import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
 import { useRouter } from 'next/navigation'
@@ -17,7 +18,8 @@ export default function RecoverySetupPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading sessionStorage once on mount
     setRecoveryKey(pending)
     if (pending === null)
-      window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
+      window.location.href =
+        resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
   }, [router])
 
   if (!recoveryKey) return null
@@ -64,7 +66,8 @@ export default function RecoverySetupPage() {
           disabled={!saved}
           onClick={() => {
             clearPendingRecoveryKey()
-            const destination = profileExtension?.destinationAfterLogin() ?? '/home'
+            const destination =
+              resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
             window.location.href = destination === '/home' ? '/welcome' : destination
           }}
         >

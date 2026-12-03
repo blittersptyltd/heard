@@ -1,5 +1,7 @@
 'use client'
 
+import { LivenProposal } from '@/components/liven-proposal'
+import { memberOAuth } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
@@ -23,6 +25,8 @@ export default function WelcomePage() {
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
   const [canLeave, setCanLeave] = useState(false)
   const [profileLoaded, setProfileLoaded] = useState(false)
+  const [reviewId, setReviewId] = useState<string | null>(null),
+    [appliedId, setAppliedId] = useState<string | null>(null)
   const [photo, setPhoto] = useState<File | null>(null)
   const [identityDirty, setIdentityDirty] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
@@ -102,6 +106,15 @@ export default function WelcomePage() {
           setPreview(null)
         }
         setMessage('Profile saved.')
+        if (reviewId) {
+          try {
+            await memberOAuth({ action: 'dismiss', id: reviewId })
+            setAppliedId(reviewId)
+          } catch {
+            setMessage('Profile saved. You can dismiss the suggestion above.')
+          }
+          setReviewId(null)
+        }
       } else {
         router.replace('/home')
       }
@@ -127,6 +140,27 @@ export default function WelcomePage() {
       title={showEditWorkspace ? 'Profile' : 'Welcome to heard'}
       intro="This is how family and friends will see you."
     >
+      {editing && heard && location.origin === 'https://heardme.app' && (
+        <LivenProposal
+          userId={heard.userId}
+          ready={profileLoaded && profileEditorReady && !externallyManaged}
+          appliedId={appliedId}
+          onReview={(draft, id) => {
+            if (externallyManaged) return
+            nameTyped.current = true
+            setDisplayName(draft.displayName)
+            setIdentityDirty(true)
+            setReviewId(id)
+            if (draft.bio !== undefined) profileEditor.current?.proposeBio(draft.bio)
+            if (draft.image) {
+              const bytes = Uint8Array.from(atob(draft.image), (c) => c.charCodeAt(0))
+              choosePhoto(new File([bytes], 'liven-avatar.png', { type: 'image/png' }))
+            }
+            setMessage('Review the suggested changes, then save your profile.')
+            document.getElementById('displayName')?.focus()
+          }}
+        />
+      )}
       {externallyManaged && (
         <p className="text-sm text-gray-500 dark:text-gray-400">
           {profileExtension?.managedDescription}

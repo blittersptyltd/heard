@@ -1,4 +1,5 @@
 'use client'
+import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
 import Link from 'next/link'
@@ -27,7 +28,8 @@ export default function DeviceApprovePage() {
       await deferDeviceVerification(session.userId, session.deviceId).catch(() => undefined)
     }
     // Full navigation so Home reads the skip from a fresh load.
-    window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
+    window.location.href =
+      resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
   }
 
   useEffect(() => {
@@ -87,7 +89,8 @@ export default function DeviceApprovePage() {
             .catch(() => undefined)
         }
         setState('done')
-        window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
+        window.location.href =
+          resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
       })
       .catch((err: Error) => setState(/in time/.test(err.message) ? 'timeout' : 'error'))
   }, [router, attempt])

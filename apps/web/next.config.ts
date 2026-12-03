@@ -20,6 +20,14 @@ const nextConfig: NextConfig = {
       { key: 'Access-Control-Expose-Headers', value: 'Retry-After' },
     ]
     return [
+      {
+        source: '/oauth/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
       { source: '/api/v1/:path*', headers: developerCors },
       { source: '/.well-known/heard', headers: developerCors },
       {
