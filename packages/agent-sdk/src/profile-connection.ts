@@ -1,6 +1,7 @@
 import type { HeardAgent } from './agent.js'
 import { isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { refreshCharacter } from './liven-context.js'
 import { PersonaActions } from './persona.js'
 
 export interface ProfileWorker {
@@ -19,6 +20,7 @@ export type ProfileWorkerFactory = (
 /** Account discovery continues to work on servers without a profile provider. */
 export class ProfileConnection implements ProfileWorker {
   private nextRegistration = 0
+  private nextCharacterRefresh = 0
   private provider?: ProfileWorker
   private attemptedLoad = false
 
@@ -69,6 +71,12 @@ export class ProfileConnection implements ProfileWorker {
       })
       if (!response.ok) throw new Error('Could not register agent binding')
       this.nextRegistration = Date.now() + 30000
+    }
+    if (Date.now() >= this.nextCharacterRefresh && (await this.authorised())) {
+      this.nextCharacterRefresh = Date.now() + 60_000
+      await refreshCharacter(this.agent, this.appUrl).catch(() => {
+        console.error('Liven refresh unavailable. The connector will retry.')
+      })
     }
     await this.loadProvider()
     await this.provider?.tick()

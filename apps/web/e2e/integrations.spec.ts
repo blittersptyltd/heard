@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/integrations/liven/member', (route) =>
+    route.fulfill({ json: { connected: false } }),
+  )
   await page.addInitScript(() => {
     Object.assign(window, { __heardStarting: new Promise(() => {}) })
     localStorage.setItem(
@@ -32,10 +35,7 @@ for (const width of [320, 390, 820, 1180, 1440])
       'aria-current',
       'page',
     )
-    await expect(page.getByRole('link', { name: 'Open Liven' })).toHaveAttribute(
-      'href',
-      'https://livenme.app/',
-    )
+    await expect(page.getByRole('button', { name: 'Connect Liven', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Disconnect Liven' })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (width === 390 || width === 1440)
@@ -67,10 +67,56 @@ test('pending proposals can be reviewed, dismissed and disconnected', async ({ p
   await expect(page).toHaveURL(/\/settings\/profile#liven-suggestion$/)
   await page.goBack()
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
-  await expect(
-    page.getByText('Liven needs your approval to send another suggestion.'),
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Disconnect Liven' }).click()
-  await expect(page.getByRole('link', { name: 'Open Liven' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Disconnect Liven' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Review suggestion' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Connect Liven', exact: true })).toBeVisible()
+})
+
+test('pairs an unmatched character with an online agent', async ({ page }) => {
+  const id = '@ai.summer:heardme.app',
+    name = 'Summer Hamilton'
+  const links: {
+    agent_id: string
+    character_id: string
+    mode: string
+    sync_profile: boolean
+    last_read: null
+  }[] = []
+  await page.route('**/api/security/oauth?view=summary', (r) =>
+    r.fulfill({ json: { grant: null } }),
+  )
+  await page.route('**/api/integrations/liven/member', (r) => {
+    if (r.request().method() === 'POST') {
+      expect(r.request().postDataJSON()).toEqual({
+        action: 'pair',
+        character: 'summer',
+        agent: id,
+        id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
+      })
+      links.push({
+        agent_id: id,
+        character_id: 'summer',
+        mode: 'compact',
+        sync_profile: false,
+        last_read: null,
+      })
+      return r.fulfill({ json: { ok: true } })
+    }
+    return r.fulfill({
+      json: {
+        connected: true,
+        id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
+        account: 'owner@example.test',
+        characters: [{ id: 'summer', name }],
+        agents: [id],
+        links,
+      },
+    })
+  })
+  await page.goto('/settings/integrations')
+  await page.getByRole('combobox', { name }).selectOption(id)
+  await page.getByRole('button', { name: 'Pair agent' }).click()
+  await expect(page.getByRole('link', { name: 'Agent settings' })).toHaveAttribute(
+    'href',
+    '/settings/agents/' + encodeURIComponent(id),
+  )
 })

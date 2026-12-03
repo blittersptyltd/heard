@@ -1,0 +1,42 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { LivenAccountCard, LivenAgentPanel } from './liven-account-settings'
+const meta = {
+  title: 'Heard/Settings/Liven account',
+  component: LivenAccountCard,
+  args: { account: { connected: false }, busy: false, act: () => {} },
+} satisfies Meta<typeof LivenAccountCard>
+export default meta
+type Story = StoryObj<typeof meta>
+const link = {
+  character_id: 'summer',
+  agent_id: '@ai.summer:example.test',
+  mode: 'compact' as const,
+  sync_profile: false,
+  last_read: null,
+}
+const account = {
+  connected: true as const,
+  id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
+  account: 'owner@example.test',
+  characters: [
+    { id: 'summer', name: 'Summer Hamilton' },
+    { id: 'nova', name: 'Nova' },
+  ],
+  links: [link],
+  agents: [link.agent_id, '@ai.nova:example.test'],
+}
+export const Available: Story = {}
+export const Connected: Story = { args: { account } }
+export const Compact: Story = {
+  render: () => <LivenAgentPanel account={account} link={link} busy={false} act={() => {}} />,
+}
+export const OnDemand: Story = {
+  render: () => (
+    <LivenAgentPanel
+      account={account}
+      link={{ ...link, mode: 'on-demand' }}
+      busy={false}
+      act={() => {}}
+    />
+  ),
+}

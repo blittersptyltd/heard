@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react'
 import { SettingsSection } from './workspace-layout'
 import { memberOAuth, MemberOAuthError } from '@/lib/client/profile-oauth'
 
-type Status = 'available' | 'authorized' | 'pending' | 'inactive'
+type Status = 'authorized' | 'pending'
 type Summary = { proposal_id: string | null; authorizedUntil: string | null }
-export function LivenIntegration() {
+export function PersonalProfileSuggestion() {
   const [grant, setGrant] = useState<Summary | null>()
   const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState('')
@@ -53,7 +53,7 @@ export function LivenIntegration() {
       setBusy(false)
     }
   }
-  if (unavailable) return <p>No integrations are available on this server.</p>
+  if (unavailable) return null
   if (grant === undefined)
     return error ? (
       <div>
@@ -78,6 +78,7 @@ export function LivenIntegration() {
       : grant
         ? 'inactive'
         : 'available'
+  if (status === 'available' || status === 'inactive') return null
   return <LivenIntegrationCard status={status} busy={busy} error={error} onRemove={remove} />
 }
 
@@ -93,14 +94,15 @@ export function LivenIntegrationCard({
   onRemove: (action: 'dismiss' | 'revoke') => void
 }) {
   const descriptions = {
-    available:
-      'In Liven, open a character’s Heard tab to suggest a name, bio or photo for your profile.',
     authorized: 'Liven has permission to send one profile suggestion.',
     pending: 'A profile suggestion is ready to review.',
-    inactive: 'Liven needs your approval to send another suggestion.',
   }
   return (
-    <SettingsSection title="Liven" description={descriptions[status]} layout="split">
+    <SettingsSection
+      title="Personal profile suggestion"
+      description={descriptions[status]}
+      layout="split"
+    >
       <div className="flex flex-wrap items-center gap-2">
         {status === 'pending' ? (
           <>
@@ -111,16 +113,12 @@ export function LivenIntegrationCard({
               Dismiss
             </button>
           </>
-        ) : (
-          <a className="settings-button" href="https://livenme.app/">
-            Open Liven
-          </a>
-        )}
-        {status !== 'available' && (
+        ) : null}
+        {
           <button className="settings-button" disabled={busy} onClick={() => onRemove('revoke')}>
-            Disconnect Liven
+            Revoke profile suggestion
           </button>
-        )}
+        }
       </div>
       {error && <p role="alert">{error}</p>}
     </SettingsSection>

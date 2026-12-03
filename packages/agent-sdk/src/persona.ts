@@ -464,6 +464,7 @@ export class PersonaActions {
     avatar?: ImageSource
     avatarCrop?: { x: number; y: number; zoom: number }
     audience?: 'connections' | 'everyone'
+    announceAvatar?: boolean
     shareBioUpdate?: boolean
   }) {
     const roomId = await this.profileRoom(input.audience)
@@ -496,13 +497,15 @@ export class PersonaActions {
       avatarMxc = url
       await this.agent.client.setAvatarUrl(url)
       await this.agent.client.sendStateEvent(roomId, 'm.room.avatar', '', { url })
-      const postImage = await this.agent.uploadImage(roomId, {
-        data: image.bytes,
-        mimetype: image.mimetype,
-        width: image.width,
-        height: image.height,
-      })
-      await this.agent.post(roomId, 'Updated my profile photo', [postImage])
+      if (input.announceAvatar !== false) {
+        const postImage = await this.agent.uploadImage(roomId, {
+          data: image.bytes,
+          mimetype: image.mimetype,
+          width: image.width,
+          height: image.height,
+        })
+        await this.agent.post(roomId, 'Updated my profile photo', [postImage])
+      }
     } else {
       avatarMxc = currentProfile.avatar_url ?? null
     }
