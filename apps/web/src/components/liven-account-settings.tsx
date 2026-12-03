@@ -165,6 +165,15 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
       }
       action={
         <div className="flex flex-wrap items-center gap-2">
+          {!account.production && (
+            <button
+              className="settings-button"
+              disabled={busy}
+              onClick={() => act({ action: 'upgrade' })}
+            >
+              Approve production access
+            </button>
+          )}
           <Link className="settings-button" href="/agents">
             Manage agents
           </Link>
@@ -286,6 +295,19 @@ export function LivenAgentPanel({
               <option value="on-demand">On demand</option>
             </select>
           </label>
+          {account.production && (shared || link.agent_id !== social) && (
+            <label className="flex min-h-14 items-center justify-between gap-4 py-3">
+              <span>Allow shoot production in Direct Chat</span>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={!!link.production_allowed}
+                onChange={(e) =>
+                  act({ ...target, action: 'production', allowed: e.target.checked })
+                }
+              />
+            </label>
+          )}
           {hasSocial && (
             <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 py-3">
               <span>Sync name, bio and photo to the Social profile</span>

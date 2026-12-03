@@ -27,6 +27,7 @@ const link = {
 }
 const account = {
   connected: true as const,
+  production: true,
   id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
   account: 'owner@example.test',
   characters: [

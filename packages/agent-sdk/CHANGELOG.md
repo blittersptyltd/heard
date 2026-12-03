@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.40
+
+- Private Hermes profiles can discover and use production tools from a character’s authorized Liven integration.
+
 ## 0.3.39
 
 - Direct Chat can use its linked Liven character for private turns. Hermes reuses the character reference within a session. Profile sync belongs to Social Chat.

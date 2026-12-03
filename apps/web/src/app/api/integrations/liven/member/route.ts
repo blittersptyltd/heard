@@ -9,6 +9,7 @@ import {
   ConnectionError,
   disconnect,
   finish,
+  hasProduction,
   liveRead,
   start,
   summary,
@@ -22,6 +23,8 @@ const target = {
 }
 const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('connect') }),
+  z.strictObject({ action: z.literal('upgrade'), id: z.uuid() }),
+  z.strictObject({ action: z.literal('production'), ...target, allowed: z.boolean() }),
   z.strictObject({ action: z.literal('disconnect'), id: z.uuid() }),
   z.strictObject({ action: z.literal('finish'), state: opaque, code: opaque }),
   z.strictObject({ action: z.literal('unpair'), ...target }),
@@ -52,6 +55,7 @@ async function handle(req: NextRequest) {
   if (!body.success) return oauthResponse({ error: 'Invalid request.' }, 400)
   const v = body.data
   if (v.action === 'connect') return oauthResponse(await start(owner))
+  if (v.action === 'upgrade') return oauthResponse(await start(owner, v.id))
   if (v.action === 'finish') return oauthResponse(await finish(owner, v.state, v.code))
   if (v.action === 'disconnect') return oauthResponse(await disconnect(owner, v.id))
   if (!('agent' in v)) throw new Error('Invalid action')
@@ -61,7 +65,27 @@ async function handle(req: NextRequest) {
   const rows = createAdminClient().from('liven_character_agents'),
     match = { connection_id: c.id, character_id: v.character, agent_id: v.agent }
   if (v.action === 'unpair') await rows.delete().match(match).throwOnError()
-  else {
+  else if (v.action === 'production') {
+    if (v.allowed) {
+      const { data: chats } = await createAdminClient()
+        .from('liven_character_chats')
+        .select('agent_id,chat')
+        .match({ connection_id: c.id, character_id: v.character })
+        .throwOnError()
+      const roles = await agentsFor(owner)
+      if (
+        !hasProduction(c.credentials) ||
+        !chats?.some((row) => permittedChat(chats, row.agent_id, roles) === 'direct')
+      )
+        throw new ConnectionError(403, 'Approve production access and connect Direct Chat first.')
+    }
+    await rows
+      .update({ production_allowed: v.allowed })
+      .match(match)
+      .select('agent_id')
+      .single()
+      .throwOnError()
+  } else {
     const dir = await liveRead(c, { action: 'list' })
     const roles = await agentsFor(owner)
     if (!roles.has(v.agent) || !dir.characters.some((x: { id: string }) => x.id === v.character))

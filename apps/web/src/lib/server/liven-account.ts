@@ -9,7 +9,12 @@ export const liven = 'https://livenme.app'
 const client = 'heard-agents'
 const callback = 'https://heardme.app/settings/integrations/liven/callback'
 const resource = liven + '/mcp'
-const scope = 'draft:read'
+const productionScope = 'draft:read draft:write assets:write assets:read'
+const fullScope = (value: string) =>
+  [...new Set(value.split(' '))].sort().join(' ') === productionScope.split(' ').sort().join(' ')
+export function hasProduction(credentials: string) {
+  return fullScope(tokens.parse(JSON.parse(decryptSecret(credentials))).scope)
+}
 const db = () => createAdminClient()
 const now = () => new Date().toISOString()
 export class ConnectionError extends Error {
@@ -55,7 +60,7 @@ async function provider(
 const tokens = z.object({
   access_token: z.string().regex(/^lva_[\w-]{43}$/),
   refresh_token: z.string().regex(/^lvr_[\w-]{43}$/),
-  scope: z.literal(scope),
+  scope: z.string().refine((value) => value === 'draft:read' || fullScope(value)),
   token_type: z.literal('Bearer'),
   expires_in: z.number().positive(),
 })
@@ -78,9 +83,10 @@ export function connection(owner: string) {
     .throwOnError()
     .then((r) => r.data)
 }
-export async function start(owner: string) {
-  if (await connection(owner))
-    throw new ConnectionError(409, 'Disconnect the current Liven account first.')
+export async function start(owner: string, upgradeId?: string) {
+  const existing = await connection(owner)
+  if ((existing?.id ?? null) !== (upgradeId ?? null))
+    throw new ConnectionError(409, 'Connection changed. Reload integrations.')
   const state = secret(),
     verifier = secret()
   await db()
@@ -88,13 +94,14 @@ export async function start(owner: string) {
     .upsert({
       owner_id: owner,
       state_hash: digest(state),
+      upgrade_id: upgradeId ?? null,
       verifier: encryptSecret(verifier),
       expires_at: new Date(Date.now() + 600000).toISOString(),
     })
     .throwOnError()
   const params = new URLSearchParams({
     client_id: client,
-    scope,
+    scope: productionScope,
     resource,
     redirect_uri: callback,
     response_type: 'code',
@@ -184,7 +191,7 @@ export async function finish(owner: string, state: string, code: string) {
     .delete()
     .match({ owner_id: owner, state_hash: digest(state) })
     .gt('expires_at', now())
-    .select('verifier')
+    .select('verifier,upgrade_id')
     .maybeSingle()
     .throwOnError()
   if (!a) throw new ConnectionError(400, 'This connection request expired. Start again.')
@@ -194,16 +201,52 @@ export async function finish(owner: string, state: string, code: string) {
     redirect_uri: callback,
     code_verifier: decryptSecret(a.verifier),
   })
-  const data = await catalog(grant.access)
-  const { error } = await db().rpc('connect_liven_account', {
-    p_owner: owner,
-    p_account: data.account,
-    p_credentials: grant.credentials,
-    p_expires: grant.expires_at,
-    p_pairs: [],
-  })
-  if (error) throw new ConnectionError(409, 'Connection changed. Reload integrations.')
-  return { ok: true }
+  const revoke = (credentials: string) =>
+    provider(
+      '/oauth/revoke',
+      new URLSearchParams({
+        client_id: client,
+        token: tokens.parse(JSON.parse(decryptSecret(credentials))).refresh_token,
+      }),
+    )
+  try {
+    const data = await catalog(grant.access)
+    if (a.upgrade_id) {
+      const existing = await connection(owner)
+      if (!existing || existing.id !== a.upgrade_id || existing.liven_account !== data.account)
+        throw new ConnectionError(409, 'Choose the same Liven account to update this connection.')
+      const { data: replaced } = await db()
+        .from('liven_account_connections')
+        .update({
+          credentials: grant.credentials,
+          expires_at: grant.expires_at,
+          refresh_lease: now(),
+        })
+        .match({ id: existing.id, owner_id: owner, credentials: existing.credentials })
+        .select('id')
+        .maybeSingle()
+        .throwOnError()
+      if (!replaced) throw new ConnectionError(409, 'Connection changed. Try again.')
+      await revoke(existing.credentials).catch(() => undefined)
+      return { ok: true }
+    }
+    const { error } = await db().rpc('connect_liven_account', {
+      p_owner: owner,
+      p_account: data.account,
+      p_credentials: grant.credentials,
+      p_expires: grant.expires_at,
+      p_pairs: [],
+    })
+    if (error) throw new ConnectionError(409, 'Connection changed. Reload integrations.')
+    return { ok: true }
+  } catch (error) {
+    // A lost database response can follow a committed change. Do not revoke a
+    // credential that the connection now uses, or whose state we cannot read.
+    const saved = await Promise.resolve(connection(owner)).catch(() => undefined)
+    if (saved !== undefined && saved?.credentials !== grant.credentials)
+      await revoke(grant.credentials).catch(() => undefined)
+    throw error
+  }
 }
 type StoredConnection = {
   id: string
@@ -213,7 +256,7 @@ type StoredConnection = {
 }
 const refreshLeaseMs = 25_000
 
-async function currentGrant(initial: StoredConnection) {
+export async function currentGrant(initial: StoredConnection) {
   let current = initial
   const deadline = Date.now() + refreshLeaseMs + 2000
   let delayMs = 120
@@ -275,7 +318,7 @@ export async function characterLinks(id: string) {
   const { data } = await db()
     .from('liven_character_agents')
     .select(
-      'character_id,agent_id,mode,sync_profile,last_read,chats:liven_character_chats(agent_id,chat)',
+      'character_id,agent_id,mode,sync_profile,production_allowed,last_read,chats:liven_character_chats(agent_id,chat)',
     )
     .eq('connection_id', id)
     .throwOnError()
@@ -299,6 +342,7 @@ export async function summary(owner: string) {
     connected: true,
     id: c.id,
     expired: !data,
+    production: hasProduction(c.credentials),
     access: data?.access,
     account: data?.label ?? c.liven_account,
     agents: [...agents.keys()],

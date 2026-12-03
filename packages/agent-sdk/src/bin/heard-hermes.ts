@@ -41,6 +41,14 @@ function diagnostic(error: unknown) {
 async function main() {
   process.umask(0o077)
   const command = process.argv[2]
+  if (command === 'integrations') {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { connection: { type: 'string' } },
+    })
+    const { serveIntegrationTools } = await import('../hermes-integrations.js')
+    return serveIntegrationTools(z.string().min(1).parse(values.connection))
+  }
   if (command === 'ensure') {
     const { values } = parseArgs({
       args: process.argv.slice(3),
