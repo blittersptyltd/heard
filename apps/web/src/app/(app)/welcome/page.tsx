@@ -111,7 +111,7 @@ export default function WelcomePage() {
             await memberOAuth({ action: 'dismiss', id: reviewId })
             setAppliedId(reviewId)
           } catch {
-            setMessage('Profile saved. You can dismiss the suggestion above.')
+            setMessage('Profile saved. You can dismiss the suggestion in Integrations.')
           }
           setReviewId(null)
         }

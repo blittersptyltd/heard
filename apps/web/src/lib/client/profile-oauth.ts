@@ -26,8 +26,16 @@ export interface MemberGrant {
   proposal: ProfileProposal | null
   token_expires_at: string | null
 }
-export async function memberOAuth<T>(body?: Record<string, unknown>): Promise<T> {
-  const res = await fetch('/api/security/oauth', {
+export class MemberOAuthError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+export async function memberOAuth<T>(body?: Record<string, unknown>, view?: 'summary'): Promise<T> {
+  const res = await fetch(view ? '/api/security/oauth?view=summary' : '/api/security/oauth', {
     method: body ? 'POST' : 'GET',
     cache: 'no-store',
     headers: {
@@ -37,6 +45,6 @@ export async function memberOAuth<T>(body?: Record<string, unknown>): Promise<T>
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   const data = await res.json()
-  if (!res.ok) throw new Error(data.error || 'Connection unavailable.')
+  if (!res.ok) throw new MemberOAuthError(data.error || 'Connection unavailable.', res.status)
   return data
 }
