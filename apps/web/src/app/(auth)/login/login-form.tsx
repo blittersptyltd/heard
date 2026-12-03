@@ -119,12 +119,16 @@ export default function LoginForm({ openId }: { openId: boolean }) {
             onChange={setFactor}
             busy={busy !== null}
             methods={methods}
-            onSendSms={async () => {
+            onSendCode={async () => {
               setBusy('Sending code…')
               setError(null)
               try {
-                const result = await securityRequest({ action: 'login.sms', username, password })
-                setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                const result = await securityRequest({
+                  action: factor.type === 'email' ? 'login.email' : 'login.sms',
+                  username,
+                  password,
+                })
+                setFactor({ type: factor.type, code: '', challengeId: result.challengeId })
                 return result
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Could not send code.')
@@ -139,7 +143,8 @@ export default function LoginForm({ openId }: { openId: boolean }) {
           disabled={
             busy !== null ||
             (methods.length > 0 &&
-              (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId)))
+              (!factor.code.trim() ||
+                ((factor.type === 'sms' || factor.type === 'email') && !factor.challengeId)))
           }
         >
           {busy === 'Sending code…' ? 'Log in' : (busy ?? 'Log in')}

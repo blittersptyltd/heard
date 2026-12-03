@@ -338,6 +338,7 @@ test('SMS enrollment stays in one panel through verification and one-time backup
   await expect(group.getByRole('heading')).toHaveText([
     'Two-step verification',
     'SMS verification',
+    'Email verification',
     'Authenticator app',
     'Backup codes',
   ])
@@ -542,4 +543,86 @@ test('recent sign-in opens the settings directly and a server expiry asks once w
   await page.getByRole('button', { name: 'Confirm and continue' }).click()
   await expect(page.getByLabel('Mobile number')).toHaveValue('+15550100456')
   await expect(page.getByRole('button', { name: 'Send code to mobile number' })).toBeEnabled()
+})
+
+test('a member can request an email sign-in code and submit it with the password', async ({
+  page,
+}) => {
+  await page.route('**/api/auth', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } })
+    const body = route.request().postDataJSON()
+    if (body.action === 'login.email') return route.fulfill({ json: { challengeId: 'email-test' } })
+    if (body.factor) {
+      expect(body.factor).toEqual({ type: 'email', code: '12345678', challengeId: 'email-test' })
+      return route.fulfill({ status: 400, json: { error: 'Fixture verification complete.' } })
+    }
+    return route.fulfill({
+      status: 401,
+      json: { error: 'Verification required.', methods: ['email', 'backup'] },
+    })
+  })
+  await page.goto('/login')
+  await page.getByLabel('Username or email').fill('alice')
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  const send = page.getByRole('button', { name: 'Send email code' })
+  for (const width of [320, 390, 820, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(send).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  }
+  await expect(page.getByLabel('Verification code')).toHaveCount(0)
+  await send.click()
+  await expect(page.getByRole('status')).toContainText('Check your inbox')
+  await page.getByLabel('Verification code').fill('12345678')
+  await page.screenshot({ path: '/tmp/heard-member-email-login.png', scale: 'css' })
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.getByTestId('form-error')).toHaveText('Fixture verification complete.')
+})
+
+test('email setup verifies the destination and shows backup codes on first enrollment', async ({
+  page,
+}) => {
+  await mockSignedInAgent(page)
+  let enrolled = false
+  await page.route('**/api/security', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          email: 'alice@example.org',
+          emailEnabled: enrolled,
+          smsEnabled: false,
+          totpEnabled: false,
+          phone: null,
+          backupCodesRemaining: enrolled ? 1 : 0,
+        },
+      })
+    const body = route.request().postDataJSON()
+    if (body.action === 'settings.confirm') {
+      expect(body.password).toBe('fixture-password')
+      return route.fulfill({ json: { confirmedUntil: Date.now() + 300000 } })
+    }
+    if (body.action === 'emailFactor.start')
+      return route.fulfill({ json: { challengeId: 'enroll-email' } })
+    expect(body).toEqual({
+      action: 'emailFactor.verify',
+      challengeId: 'enroll-email',
+      code: '12345678',
+    })
+    enrolled = true
+    return route.fulfill({ json: { backupCodes: ['fixture-recovery-code'] } })
+  })
+  await page.goto('/security')
+  await page.getByRole('button', { name: 'Set up email codes' }).click()
+  await page.getByLabel('Current password').fill('fixture-password')
+  await page.getByRole('button', { name: 'Confirm and continue' }).click()
+  await page.getByRole('button', { name: 'Send email code' }).click()
+  await expect(page.getByText('Sent to alice@example.org.')).toBeVisible()
+  await page.getByLabel('Email code', { exact: true }).fill('12345678')
+  await page.getByRole('button', { name: 'Verify code' }).click()
+  await expect(page.getByText('fixture-recovery-code')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Enabled · alice@example.org')).toBeVisible()
 })

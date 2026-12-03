@@ -23,6 +23,7 @@ beforeEach(() => {
     phone: '+61400000000',
     totp_secret: null,
     totp_last_step: -1,
+    email_enabled: false,
     sms_enabled: false,
     backup_hashes: [],
   }
@@ -830,4 +831,91 @@ it('requires a password for first enrollment and grants no settings confirmation
       session,
     ),
   ).rejects.toMatchObject({ status: 400 })
+})
+
+it('only sends member sign-in codes after opt-in and password verification', async () => {
+  const request = { action: 'login.email', username: 'alice', password: 'password' }
+  await expect(securityAction(deps, request, 'ip')).rejects.toThrow('not enabled')
+  expect(deps.send).not.toHaveBeenCalled()
+  account.email_enabled = true
+  vi.mocked(deps.login).mockRejectedValueOnce(new Error('Wrong password'))
+  await expect(securityAction(deps, request, 'ip')).rejects.toThrow('Wrong password')
+  expect(deps.send).not.toHaveBeenCalled()
+  const { challengeId } = await securityAction(deps, request, 'ip')
+  const [channel, to, code] = vi.mocked(deps.send).mock.calls[0]!
+  expect([channel, to]).toEqual(['email', account.email])
+  expect(rows.get(challengeId as string)?.purpose).toBe('login_email')
+  await expect(securityAction(deps, { ...request, action: 'login' }, 'ip')).rejects.toMatchObject({
+    methods: ['email'],
+  })
+  const result = await securityAction(
+    deps,
+    { ...request, action: 'login', factor: { type: 'email', challengeId, code } },
+    'ip',
+  )
+  expect(result.session).toBeDefined()
+  expect(result.settingsCookie).toEqual(expect.stringContaining('.email.'))
+})
+
+it('enrolls email against the verified address and preserves existing backup codes', async () => {
+  account.sms_enabled = true
+  account.backup_hashes = ['saved']
+  const browser = { token: 'token' }
+  const { settingsCookie } = await securityAction(
+    deps,
+    { action: 'settings.confirm', factor: { type: 'backup', code: 'saved' } },
+    'ip',
+    USER,
+    browser,
+  )
+  const { challengeId } = await securityAction(deps, { action: 'emailFactor.start' }, 'ip', USER, {
+    ...browser,
+    cookie: settingsCookie as string,
+  })
+  const result = await securityAction(
+    deps,
+    { action: 'emailFactor.verify', challengeId, code: vi.mocked(deps.send).mock.calls[0]![2] },
+    'ip',
+    USER,
+    browser,
+  )
+  expect(result.backupCodes).toBeUndefined()
+  expect(deps.store.authorize).toHaveBeenLastCalledWith(
+    account,
+    {},
+    false,
+    expect.objectContaining({ purpose: 'emailFactor' }),
+    expect.any(String),
+    { email_enabled: true },
+  )
+})
+
+it('requires independent proof when resetting a password protected by email codes', async () => {
+  account.email_enabled = true
+  account.backup_hashes = ['saved']
+  const { challengeId } = await securityAction(
+    deps,
+    { action: 'reset.start', username: 'alice', email: account.email },
+    'ip',
+  )
+  const verified = await securityAction(
+    deps,
+    { action: 'reset.verify', challengeId, code: vi.mocked(deps.send).mock.calls[0]![2] },
+    'ip',
+  )
+  expect(verified.methods).toEqual(['backup'])
+  await expect(
+    securityAction(
+      deps,
+      {
+        action: 'reset.finish',
+        challengeId: verified.challengeId,
+        code: verified.code,
+        newPassword: 'a long new password',
+        factor: { type: 'email', code: '12345678', challengeId },
+      },
+      'ip',
+    ),
+  ).rejects.toThrow('another verification method')
+  expect(deps.resetPassword).not.toHaveBeenCalled()
 })

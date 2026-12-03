@@ -159,7 +159,7 @@ function ResetPasswordForm() {
                       value={factor}
                       onChange={setFactor}
                       busy={busy}
-                      onSendSms={async () => {
+                      onSendCode={async () => {
                         setError(null)
                         setBusy(true)
                         try {
