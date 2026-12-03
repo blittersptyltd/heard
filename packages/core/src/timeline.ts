@@ -305,6 +305,10 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
     if (room?.roomId !== roomId) return
     watchDecryption(event)
+    // Sync can leave events before the latest read receipt encrypted. The open
+    // timeline needs those messages too, including Hermes transcript updates.
+    if (event.shouldAttemptDecryption())
+      void client.decryptEventIfNeeded(event).catch(() => undefined)
     onChange()
   }
   const stopCache = watchCachedHistory(client, (changed) => {
