@@ -17,6 +17,7 @@ export function isOperator(userId: string, allowlist: string): boolean {
 }
 
 const PROVIDER = z.enum(['resend', 'kudosity'])
+const ACCOUNT_LABEL = z.string().trim().max(100).optional()
 const EMAIL = z.string().trim().email().max(254)
 const PHONE = z
   .string()
@@ -26,6 +27,7 @@ export const OPERATOR_ACTION = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('kudosity.connect'),
+      accountLabel: ACCOUNT_LABEL,
       apiKey: z.string().trim().min(1).max(512),
       apiSecret: z.string().trim().min(1).max(512),
     })
@@ -33,6 +35,7 @@ export const OPERATOR_ACTION = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('provider.save'),
+      accountLabel: ACCOUNT_LABEL,
       provider: PROVIDER,
       sender: z.string().trim().max(254),
       apiKey: z.string().trim().max(512).optional(),
@@ -117,6 +120,7 @@ export async function operatorAction(
         provider: 'kudosity',
         sender: '',
         enabled: false,
+        ...(data.accountLabel !== undefined && { account_label: data.accountLabel }),
         encrypted_key: deps.encrypt(JSON.stringify(credentials)),
       })
     } catch {
@@ -159,6 +163,7 @@ export async function operatorAction(
       provider: data.provider,
       sender: data.sender,
       enabled: data.enabled,
+      ...(data.accountLabel !== undefined && { account_label: data.accountLabel }),
       encrypted_key: data.apiKey ? deps.encrypt(data.apiKey) : null,
     })
     return { message: 'Provider settings saved.' }

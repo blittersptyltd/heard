@@ -28,6 +28,7 @@ describe('operator security and delivery', () => {
       action: 'provider.save',
       provider: 'resend' as const,
       sender: ' hello@heardme.app ',
+      accountLabel: ' Team Heard ',
       apiKey: ' secret-key-123456789 ',
       enabled: true,
     })
@@ -37,6 +38,7 @@ describe('operator security and delivery', () => {
       sender: 'hello@heardme.app',
       enabled: true,
       encrypted_key: 'encrypted',
+      account_label: 'Team Heard',
     })
     expect(JSON.stringify(result)).not.toContain('secret-key')
   })
