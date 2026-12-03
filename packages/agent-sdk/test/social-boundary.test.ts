@@ -611,7 +611,8 @@ it('lists only social tools on a social connection, everything on management', a
     expect(socialNames).not.toContain(name)
   // Permission inspection adds a read-only tool; owner writes remain management-only.
   expect(socialNames).toContain('assistant_access')
-  expect(socialNames).toHaveLength(48)
+  expect(socialNames).toContain('read_liven_context')
+  expect(socialNames).toHaveLength(49)
   expect(managementNames).toContain('delete_group')
   expect(managementNames).toEqual(expect.arrayContaining(socialNames))
   expect(managementNames.length).toBeGreaterThan(socialNames.length)

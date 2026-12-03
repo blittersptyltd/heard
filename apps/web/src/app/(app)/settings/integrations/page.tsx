@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { loadSession, subscribeSession } from '@/lib/client/session'
 import { SettingsShell } from '@/components/settings-shell'
-import { LivenIntegration } from '@/components/liven-integration'
+import { LivenIntegration } from '@/components/liven-account-settings'
 import { useHeard } from '@/lib/client/use-heard'
 
 export default function IntegrationsPage() {

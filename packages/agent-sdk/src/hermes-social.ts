@@ -1,3 +1,4 @@
+import { taskCharacterContext } from './liven-context.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -105,7 +106,9 @@ export class HermesSocialRuntime implements RuntimeAdapter {
     const save = () => store.set(key, checkpoint!)
     if (!checkpoint) {
       // Only owner-selected identity and this DM's bounded history enter the isolated turn.
-      const identity = (await readFile(this.config.soulPath, 'utf8')).slice(0, 16_000)
+      const identity =
+        (await readFile(this.config.soulPath, 'utf8')).slice(0, 16_000) +
+        (await taskCharacterContext(this.agent, this.config.appUrl, 'voice'))
       const history = (await this.agent.history(item.roomId, 16))
         .filter((entry) => entry.ts <= item.ts && entry.eventId !== item.eventId)
         .map((entry) => ({

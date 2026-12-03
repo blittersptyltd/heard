@@ -1,0 +1,93 @@
+import type { NextRequest } from 'next/server'
+import { z } from 'zod'
+import { oauthMember, issuerEnabled, oauthResponse, boundedText } from '@/lib/server/profile-oauth'
+import {
+  agentsFor,
+  connection,
+  ConnectionError,
+  disconnect,
+  finish,
+  liveRead,
+  start,
+  summary,
+} from '@/lib/server/liven-account'
+import { createAdminClient } from '@/lib/server/supabase-admin'
+const opaque = z.string().regex(/^[\w-]{43}$/)
+const target = {
+  id: z.uuid(),
+  character: z.string().min(1).max(128),
+  agent: z.string().startsWith('@ai.').max(255),
+}
+const action = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('connect') }),
+  z.strictObject({ action: z.literal('disconnect'), id: z.uuid() }),
+  z.strictObject({ action: z.literal('finish'), state: opaque, code: opaque }),
+  z.strictObject({ action: z.enum(['pair', 'unpair']), ...target }),
+  z.strictObject({
+    action: z.literal('settings'),
+    ...target,
+    mode: z.enum(['compact', 'on-demand']),
+    syncProfile: z.boolean(),
+  }),
+])
+async function handle(req: NextRequest) {
+  if (!issuerEnabled(req))
+    return oauthResponse({ error: 'Liven is unavailable on this server.' }, 404)
+  const owner = await oauthMember(req)
+  if (!owner) return oauthResponse({ error: 'Sign in to Heard to manage integrations.' }, 401)
+  if (req.method === 'GET') return oauthResponse(await summary(owner))
+  if (
+    req.headers.get('origin') !== req.nextUrl.origin ||
+    !req.headers.get('content-type')?.startsWith('application/json')
+  )
+    return oauthResponse({ error: 'Invalid request.' }, 400)
+  const body = action.safeParse(JSON.parse((await boundedText(req, 4096)) || 'null'))
+  if (!body.success) return oauthResponse({ error: 'Invalid request.' }, 400)
+  const v = body.data
+  if (v.action === 'connect') return oauthResponse(await start(owner))
+  if (v.action === 'finish') return oauthResponse(await finish(owner, v.state, v.code))
+  if (v.action === 'disconnect') return oauthResponse(await disconnect(owner, v.id))
+  if (!('agent' in v)) throw new Error('Invalid action')
+  const c = await connection(owner)
+  if (!c || c.id !== v.id)
+    throw new ConnectionError(409, 'Connection changed. Reload integrations.')
+  const rows = createAdminClient().from('liven_character_agents'),
+    match = { connection_id: c.id, character_id: v.character, agent_id: v.agent }
+  if (v.action === 'unpair') await rows.delete().match(match).throwOnError()
+  else {
+    const dir = await liveRead(c, { action: 'list' })
+    if (
+      !(await agentsFor(owner)).includes(v.agent) ||
+      !dir.characters.some((x: { id: string }) => x.id === v.character)
+    )
+      throw new ConnectionError(
+        403,
+        'The agent must be online and the character must be authorized.',
+      )
+    if (v.action === 'pair') {
+      const { error } = await rows.insert(match)
+      if (error) throw new ConnectionError(409, 'This character or agent is already paired.')
+    } else if (v.action === 'settings') {
+      if (v.syncProfile && v.agent.startsWith('@ai.hm_'))
+        throw new ConnectionError(400, 'Choose a social profile to sync public details.')
+      await rows
+        .update({ mode: v.mode, sync_profile: v.syncProfile })
+        .match(match)
+        .select('agent_id')
+        .single()
+        .throwOnError()
+    }
+  }
+  return oauthResponse({ ok: true })
+}
+export async function GET(req: NextRequest) {
+  try {
+    return await handle(req)
+  } catch (e) {
+    return oauthResponse(
+      { error: e instanceof ConnectionError ? e.message : 'Could not load Liven. Try again.' },
+      e instanceof ConnectionError ? e.status : 503,
+    )
+  }
+}
+export const POST = GET

@@ -1,3 +1,4 @@
+import { characterRequest, detailSection, localCharacterContext } from '../liven-context.js'
 import type { AssistantChat } from '../assistant-chat.js'
 import { assistantAccess, updateOwnerProfile } from '../owner-access.js'
 import { readFileSync } from 'node:fs'
@@ -348,6 +349,8 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
       const claim = context.grokBot.claim(jobId, claimToken)
       if (claim.status === 'claimed' && claim.work.type === 'task') {
+        const card = localCharacterContext(agent.activity.store, agent.userId)
+        if (card) claim.work.instructions += card
         // A read receipt describes actual receipt of work by the persona, not webhook acceptance.
         await agent.markDmsRead(claim.work.activity).catch(() => undefined)
         // Honest "typing": the persona's runner is working on this conversation right now.
@@ -1741,6 +1744,22 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       text(await persona.service('/api/security', { action: 'email.verify', challengeId, code })),
   )
 
+  registerTool(
+    'read_liven_context',
+    {
+      description:
+        'Read one section of the linked character from Liven when on-demand context is enabled.',
+      inputSchema: { section: detailSection },
+    },
+    async ({ section }) => {
+      const result = await characterRequest(agent, context?.appUrl ?? 'https://heardme.app', {
+        action: 'detail',
+        section,
+      })
+      if (!result.linked) throw new Error('On-demand context is unavailable for this agent.')
+      return text(result.fields)
+    },
+  )
   const soulPath = context?.soulPath
   if (soulPath) {
     registerTool(
@@ -1749,7 +1768,11 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         description:
           'Read the local soul/user file (voice, the person you post for, posting rules). Creates a starter template if the file is missing. Stays on this machine.',
       },
-      async () => text(await readSoul(soulPath)),
+      async () => {
+        const soul = await readSoul(soulPath)
+        const character = localCharacterContext(agent.activity.store, agent.userId)
+        return text(character ? { ...soul, character } : soul)
+      },
     )
 
     registerTool(

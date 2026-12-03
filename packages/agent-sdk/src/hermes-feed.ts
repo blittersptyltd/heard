@@ -1,3 +1,4 @@
+import { taskCharacterContext } from './liven-context.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -124,7 +125,10 @@ export class HermesFeedRuntime {
   }
 
   private async identity() {
-    return (await readFile(this.config.soulPath, 'utf8')).slice(0, 8000)
+    return (
+      (await readFile(this.config.soulPath, 'utf8')).slice(0, 8000) +
+      (await taskCharacterContext(this.agent, this.config.appUrl, 'personality'))
+    )
   }
 
   /** Reuse the publisher capability, including kill switch, cap, quiet hours and post audit. */

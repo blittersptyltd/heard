@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.38
+
+- Linked agents can keep a compact Liven persona card locally, retrieve character details on demand, and sync an approved public profile when enabled by their manager.
+
 ## 0.3.37
 
 - Renew Direct Chat and social account bindings independently of profile sync. Operators can install a local profile companion with `HEARD_PROFILE_PLUGIN`. Configure the Liven companion before upgrading a connector that needs Liven sync.

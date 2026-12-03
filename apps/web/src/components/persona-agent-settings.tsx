@@ -11,6 +11,7 @@ import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
 import { AddDirectChat } from './add-direct-chat'
+import { LivenAgentSettings } from './liven-account-settings'
 import { profileExtension } from '@/plugins/installed-profile'
 import { cachedAiListing } from '@/lib/client/ai-directory'
 import { cachedProfileInfo, type ProfileInfo } from '@/lib/client/profile-cache'
@@ -161,6 +162,10 @@ export function PersonaSettingsOverview({
           <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
         )}
       </SettingsSection>
+      <LivenAgentSettings
+        key={group.id}
+        agents={[...(social ? [social.userId] : []), ...rooms.map((room) => room.userId)]}
+      />
       {profileExtension && (
         <profileExtension.AgentSettings group={group} owner={owner} renderProfile={renderProfile} />
       )}
