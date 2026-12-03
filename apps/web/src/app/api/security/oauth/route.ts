@@ -38,6 +38,26 @@ async function manage(req: NextRequest) {
   const db = createAdminClient()
   const grant = { owner_id: member, issuer: PROFILE_ISSUER, client_id: 'liven' }
   if (req.method === 'GET') {
+    if (req.nextUrl.searchParams.get('view') === 'summary') {
+      const { data } = await db
+        .from('profile_oauth_grants')
+        .select('proposal_id,exchanged,code_expires_at,token_expires_at,token_hash')
+        .match(grant)
+        .maybeSingle()
+        .throwOnError()
+      return oauthResponse({
+        grant: data
+          ? {
+              proposal_id: data.proposal_id,
+              authorizedUntil: data.exchanged
+                ? data.token_hash
+                  ? data.token_expires_at
+                  : null
+                : data.code_expires_at,
+            }
+          : null,
+      })
+    }
     const { data } = await db
       .from('profile_oauth_grants')
       .select('proposal_id,proposal,token_expires_at')

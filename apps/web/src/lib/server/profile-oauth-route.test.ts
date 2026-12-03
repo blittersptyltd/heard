@@ -1,13 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createHash } from 'node:crypto'
-import { POST as consent } from '@/app/api/security/oauth/route'
+import { GET as readGrant, POST as consent } from '@/app/api/security/oauth/route'
 import { POST as exchange } from '@/app/oauth/token/route'
 import { PROFILE_CALLBACK, PROFILE_ISSUER, PROFILE_RESOURCE } from '../profile-oauth'
 const mocked = vi.hoisted(() => ({
   member: vi.fn(),
   summary: vi.fn(),
   upsert: vi.fn(),
+  select: vi.fn(),
   rpc: vi.fn(),
 }))
 vi.mock('./matrix-auth', () => ({ whoIsDevice: mocked.member }))
@@ -20,7 +21,10 @@ vi.mock('./env', () => ({
   }),
 }))
 vi.mock('./supabase-admin', () => ({
-  createAdminClient: () => ({ from: () => ({ upsert: mocked.upsert }), rpc: mocked.rpc }),
+  createAdminClient: () => ({
+    from: () => ({ upsert: mocked.upsert, select: mocked.select }),
+    rpc: mocked.rpc,
+  }),
 }))
 const user = '@member:heardme.app',
   verifier = 'a'.repeat(43)
@@ -96,5 +100,30 @@ it('exchanges the consent code using the same PKCE, registration and resource bi
     p_token: digest(token.access_token),
     p_code: row.code_hash,
     p_challenge: row.challenge,
+  })
+})
+
+it('lists only the signed-in member’s proposal ID and authorization expiry', async () => {
+  const match = vi.fn().mockReturnValue({
+    maybeSingle: () => ({
+      throwOnError: async () => ({
+        data: {
+          proposal_id: null,
+          exchanged: true,
+          token_hash: 'fixture-hash',
+          token_expires_at: '2026-12-03T00:00:00Z',
+        },
+      }),
+    }),
+  })
+  mocked.select.mockReturnValue({ match })
+  const response = await readGrant(
+    new NextRequest(PROFILE_ISSUER + '/api/security/oauth?view=summary', {
+      headers: { Authorization: 'Bearer synthetic' },
+    }),
+  )
+  expect(match).toHaveBeenCalledWith({ owner_id: user, client_id: 'liven', issuer: PROFILE_ISSUER })
+  expect(await response.json()).toEqual({
+    grant: { proposal_id: null, authorizedUntil: '2026-12-03T00:00:00Z' },
   })
 })
