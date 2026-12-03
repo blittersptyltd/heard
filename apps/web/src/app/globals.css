@@ -3960,3 +3960,27 @@ dialog[data-pointer-focus] :focus {
   text-align: center;
   font-size: 0.875rem;
 }
+
+.settings-section-body:empty {
+  display: none;
+}
+
+/* Shared inset for single-choice dropdowns. List boxes and controls with an
+   explicit icon retain their own rendering. */
+select:not([multiple], [size], .appearance-none) {
+  appearance: none;
+  padding-inline-end: 2.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23667080' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-size: 1rem 1rem;
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+}
+:dir(rtl):is(select:not([multiple], [size], .appearance-none)) {
+  background-position: left 0.875rem center;
+}
+@media (forced-colors: active) {
+  select:not([multiple], [size], .appearance-none) {
+    appearance: auto;
+    background-image: none;
+  }
+}

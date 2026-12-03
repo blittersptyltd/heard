@@ -13,9 +13,10 @@ import {
 function useAccount() {
   const [account, setAccount] = useState<LivenAccount>(),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false)
+    [pending, setPending] = useState('')
   const sequence = useRef(0)
   const reload = useCallback(async () => {
+    setError('')
     const seq = ++sequence.current
     try {
       const next = await livenAccount<LivenAccount>()
@@ -35,7 +36,7 @@ function useAccount() {
     }
   }, [reload])
   async function act(body: Record<string, unknown>) {
-    setBusy(true)
+    setPending(String(body.action))
     setError('')
     try {
       const result = await livenAccount<{ redirect?: string; state?: string }>({
@@ -49,13 +50,26 @@ function useAccount() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update Liven.')
     } finally {
-      setBusy(false)
+      setPending('')
     }
   }
-  return { account, error, busy, act, reload }
+  return { account, error, busy: !!pending, pending, act, reload }
 }
 type Connected = Extract<LivenAccount, { connected: true }>
 type Control = { busy: boolean; act: (v: Record<string, unknown>) => void }
+export function LivenLoadingCard({ title = 'Liven profile and context' }: { title?: string }) {
+  return (
+    <SettingsSection title={title}>
+      <div role="status">
+        <span className="sr-only">Loading {title}…</span>
+        <div aria-hidden="true" className="grid max-w-lg gap-3">
+          <span className="skeleton-block h-3 w-36 rounded-full" />
+          <span className="skeleton-block h-11 rounded-xl" />
+        </div>
+      </div>
+    </SettingsSection>
+  )
+}
 export function LivenCharacterPicker({
   account,
   agent,
@@ -77,8 +91,8 @@ export function LivenCharacterPicker({
       ) : !available.length ? (
         <p>No unlinked characters are available from this Liven account.</p>
       ) : (
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1">
+        <div className="flex max-w-2xl flex-wrap items-end gap-3">
+          <label className="min-w-0 grow basis-52">
             Liven character
             <select
               className="mt-1 block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
@@ -99,7 +113,8 @@ export function LivenCharacterPicker({
             disabled={busy || !available.some((c) => c.id === selected)}
             onClick={() => act({ action: 'pair', character: selected, agent })}
           >
-            Link character
+            {busy && <span className="spinner me-2 inline-block align-middle" aria-hidden="true" />}
+            <span aria-live="polite">{busy ? 'Linking…' : 'Link character'}</span>
           </button>
         </div>
       )}
@@ -129,21 +144,25 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
     <SettingsSection
       title="Liven"
       description={
-        account.expired ? 'Access expired. Disconnect and reconnect Liven.' : account.account
+        account.expired
+          ? 'Access expired. Disconnect and reconnect Liven.'
+          : `Connected as ${account.account}`
       }
       action={
-        <button
-          className="settings-button"
-          disabled={busy}
-          onClick={() => act({ action: 'disconnect' })}
-        >
-          Disconnect Liven
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link className="settings-button" href="/agents">
+            Manage agents
+          </Link>
+          <button
+            className="settings-button"
+            disabled={busy}
+            onClick={() => act({ action: 'disconnect' })}
+          >
+            Disconnect Liven
+          </button>
+        </div>
       }
     >
-      <Link className="settings-button" href="/settings/agents">
-        Manage agents
-      </Link>
       {account.access === 'characters' && !account.expired && (
         <p className="mt-2 text-sm">
           This connection covers previously selected characters. To access your full Liven account,
@@ -160,7 +179,7 @@ export function LivenIntegration() {
       {account ? (
         <LivenAccountCard account={account} busy={busy} act={act} />
       ) : (
-        !error && <p role="status">Loading integrations…</p>
+        !error && <LivenLoadingCard title="Liven" />
       )}
       {error && (
         <div>
@@ -177,9 +196,10 @@ export function LivenIntegration() {
 export function LivenAgentPanel({
   account,
   link,
+  pending,
   busy,
   act,
-}: { account: Connected; link: AgentLink } & Control) {
+}: { account: Connected; link: AgentLink; pending?: string } & Control) {
   const character = account.characters.find((c) => c.id === link.character_id)
   const target = { character: link.character_id, agent: link.agent_id }
   const update = (mode: string, syncProfile: boolean) =>
@@ -187,23 +207,35 @@ export function LivenAgentPanel({
   return (
     <SettingsSection
       title="Liven profile and context"
-      description={character?.name ?? 'Character access was removed.'}
+      description={character ? `Linked to ${character.name}` : 'Character access was removed.'}
       action={
         <button
           className="settings-button"
           disabled={busy}
           onClick={() => act({ ...target, action: 'unpair' })}
         >
-          Unlink character
+          {pending === 'unpair' ? 'Unlinking…' : 'Unlink character'}
         </button>
       }
     >
       {character && (
-        <div className="grid gap-3">
-          <label>
-            Context delivery
+        <div className="divide-y divide-[var(--workspace-border,#8883)] border-t border-[var(--workspace-border,#8883)]">
+          <label className="grid items-center gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,17rem)]">
+            <span>
+              <span className="block font-medium">Context delivery</span>
+              <span
+                id={`context-hint-${link.agent_id}`}
+                className="settings-description block text-sm"
+              >
+                {link.mode === 'compact'
+                  ? 'Keeps a short character card with this agent.'
+                  : 'Fetches character details when the agent requests them.'}
+              </span>
+            </span>
             <select
-              className="mt-1 block min-h-11 max-w-full rounded-lg border bg-background px-3 text-base"
+              aria-label="Context delivery"
+              aria-describedby={`context-hint-${link.agent_id}`}
+              className="block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
               value={link.mode}
               disabled={busy}
               onChange={(e) => update(e.target.value, link.sync_profile)}
@@ -212,26 +244,23 @@ export function LivenAgentPanel({
               <option value="on-demand">On demand</option>
             </select>
           </label>
-          <p className="text-sm">
-            {link.mode === 'compact'
-              ? 'Keeps a short character card with this agent.'
-              : 'Fetches character details when the agent requests them.'}
-          </p>
           {!link.agent_id.startsWith('@ai.hm_') && (
-            <label className="flex min-h-11 items-center gap-2">
+            <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 py-3">
+              <span>Sync approved public name, bio and photo</span>
               <input
                 type="checkbox"
                 disabled={busy}
                 checked={link.sync_profile}
                 onChange={(e) => update(link.mode, e.target.checked)}
               />
-              Sync approved public name, bio and photo
             </label>
           )}
-          <p className="text-sm">
-            {link.last_read
-              ? 'Last retrieved ' + new Date(link.last_read).toLocaleString()
-              : 'Waiting for the agent’s first context request.'}
+          <p className="pt-3 text-sm text-muted-foreground" role="status">
+            {pending === 'settings'
+              ? 'Saving settings…'
+              : link.last_read
+                ? 'Last retrieved ' + new Date(link.last_read).toLocaleString()
+                : 'Waiting for the agent’s first context request.'}
           </p>
         </div>
       )}
@@ -239,16 +268,18 @@ export function LivenAgentPanel({
   )
 }
 export function LivenAgentSettings({ agents }: { agents: string[] }) {
-  const { account, error, busy, act, reload } = useAccount()
+  const { account, error, busy, pending, act, reload } = useAccount()
   const links = account?.connected ? account.links.filter((l) => agents.includes(l.agent_id)) : []
   return (
     <>
+      {!account && !error && <LivenLoadingCard />}
       {account?.connected &&
         links.map((link) => (
           <LivenAgentPanel
             key={link.agent_id}
             account={account}
             link={link}
+            pending={pending}
             busy={busy}
             act={act}
           />

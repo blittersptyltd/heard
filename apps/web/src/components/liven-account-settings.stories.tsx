@@ -1,5 +1,12 @@
+import { LivenConnectionStatus } from './liven-connection-status'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { LivenAccountCard, LivenAgentPanel, LivenCharacterPicker, LivenAgentSettings } from './liven-account-settings'
+import {
+  LivenAccountCard,
+  LivenAgentPanel,
+  LivenCharacterPicker,
+  LivenAgentSettings,
+  LivenLoadingCard,
+} from './liven-account-settings'
 const meta = {
   title: 'Heard/Settings/Liven account',
   component: LivenAccountCard,
@@ -55,4 +62,20 @@ export const ChooseCharacter: Story = {
 export const AgentProfile: Story = {
   render: () => <LivenAgentSettings agents={['@ai.nova:example.test']} />,
   parameters: { docs: { disable: true } },
+}
+
+export const ReturningFromLiven: Story = { render: () => <LivenConnectionStatus /> }
+export const ConnectionError: Story = {
+  render: () => <LivenConnectionStatus error="Your connection request expired." />,
+}
+export const LoadingAgent: Story = { render: () => <LivenLoadingCard /> }
+export const LinkingCharacter: Story = {
+  render: () => (
+    <LivenCharacterPicker
+      account={account}
+      agent="@ai.nova:example.test"
+      busy={true}
+      act={() => {}}
+    />
+  ),
 }
