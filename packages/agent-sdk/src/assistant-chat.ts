@@ -1,3 +1,4 @@
+import { taskCharacterContext } from './liven-context.js'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { HeardAgent } from './agent.js'
 import { assistantAccess } from './owner-access.js'
@@ -338,7 +339,9 @@ export class AssistantChat {
       eventId: current.eventId,
       body: current.body,
       images: current.images,
-      instructions: ASSISTANT_CHAT_INSTRUCTIONS,
+      instructions:
+        ASSISTANT_CHAT_INSTRUCTIONS +
+        (await taskCharacterContext(this.agent, this.options.appUrl, 'voice').catch(() => '')),
     }
   }
   async complete(id: string, lease: string, reply: string, retryAfterMs?: number) {

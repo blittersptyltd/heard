@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.39
+
+- Direct Chat can use its linked Liven character for private turns. Hermes reuses the character reference within a session. Profile sync belongs to Social Chat.
+
 ## 0.3.38
 
 - Linked agents can keep a compact Liven persona card locally, retrieve character details on demand, and sync an approved public profile when enabled by their manager.

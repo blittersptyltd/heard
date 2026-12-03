@@ -49,6 +49,7 @@ export type ControlPhase =
   | 'uncertain'
   | 'done'
 export interface ControlRoom {
+  characterReference?(): Promise<string>
   readImage?(eventId: string, index: number): Promise<{ bytes: Uint8Array; mimetype: string }>
   mirrorImage?(
     data: string,
@@ -88,6 +89,7 @@ type Job = {
   unsupportedMedia?: boolean
   images?: HermesImage[]
   preparationAttempts?: number
+  characterReference?: string
   firstAttempt?: number
   runId?: string
   mirroredResult?: boolean
@@ -474,6 +476,15 @@ export class HermesControl {
         }
         if (job.state !== 'finished') {
           if (!(await this.room.authorised())) return
+          // Snapshot once so an uncertain retry has the exact same submission payload.
+          const referenceKey = 'hermes-liven-reference:' + job.sessionId
+          if (!job.firstAttempt && this.room.characterReference) {
+            const reference = await this.room.characterReference().catch(() => '')
+            if (!reference) this.store.set(referenceKey, null)
+            else if (this.store.get<string>(referenceKey) !== keyFor(reference))
+              job.characterReference = reference
+            if (!(await this.room.authorised())) return
+          }
           job.firstAttempt ??= this.now()
           job.state = 'submitting'
           this.save(job) // durable before the network: same idempotency key on uncertain delivery
@@ -487,10 +498,16 @@ export class HermesControl {
           )
           const run = await this.hermes.submit(
             job.sessionId!,
-            job.body,
+            job.characterReference
+              ? job.characterReference + '\n\nOwner message:\n' + job.body
+              : job.body,
             `heard-${job.id}`,
             job.images,
           )
+          if (job.characterReference) {
+            this.store.set(referenceKey, keyFor(job.characterReference))
+            delete job.characterReference
+          }
           job.runId = run.run_id
           job.state = 'running'
           this.save(job)

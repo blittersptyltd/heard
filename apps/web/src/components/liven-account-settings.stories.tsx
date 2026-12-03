@@ -20,6 +20,10 @@ const link = {
   mode: 'compact' as const,
   sync_profile: false,
   last_read: null,
+  chats: [
+    { agent_id: '@ai.summer:example.test', chat: 'original' as const },
+    { agent_id: '@ai.hm_0123456789abcdef0123:example.test', chat: 'direct' as const },
+  ],
 }
 const account = {
   connected: true as const,
@@ -60,7 +64,12 @@ export const ChooseCharacter: Story = {
 }
 
 export const AgentProfile: Story = {
-  render: () => <LivenAgentSettings agents={['@ai.nova:example.test']} />,
+  render: () => (
+    <LivenAgentSettings
+      social="@ai.nova:example.test"
+      agents={['@ai.nova:example.test', '@ai.hm_0123456789abcdef0123:example.test']}
+    />
+  ),
   parameters: { docs: { disable: true } },
 }
 

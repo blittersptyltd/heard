@@ -31,15 +31,31 @@ it('refreshes only the local card, switches to bounded on-demand reads and clear
   expect(request).toHaveBeenCalledTimes(1)
   request.mockResolvedValueOnce(Response.json({ ...base, unchanged: true }))
   await refreshCharacter(agent, app)
-  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'refresh', revision })
+  expect(JSON.parse(request.mock.calls[1]![1].body)).toEqual({ action: 'refresh', revision })
   expect(localCharacterContext(agent.activity.store, agent.userId)).toContain('An authored voice.')
   request.mockResolvedValueOnce(Response.json({ ...base, mode: 'on-demand' }))
   await refreshCharacter(agent, app)
   expect(localCharacterContext(agent.activity.store, agent.userId)).toBe('')
   request.mockResolvedValueOnce(Response.json({ linked: true, fields: { voice: 'Thoughtful' } }))
   expect(await taskCharacterContext(agent, app, 'voice')).toContain('Thoughtful')
-  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ action: 'detail', section: 'voice' })
+  expect(JSON.parse(request.mock.calls[3]![1].body)).toEqual({ action: 'detail', section: 'voice' })
   request.mockResolvedValueOnce(new Response(null, { status: 403 }))
   await refreshCharacter(agent, app)
   expect(await taskCharacterContext(agent, app, 'voice')).toBe('')
+})
+
+it('a private connector ignores a public profile sync flag', async () => {
+  const agent = {
+    userId: '@ai.hm_0123456789abcdef0123:example.test',
+    accessToken: 'fixture',
+    activity: { store: new Map() },
+  } as unknown as HeardAgent
+  const request = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ linked: true, character: 'summer', mode: 'on-demand', syncProfile: true }),
+    )
+  vi.stubGlobal('fetch', request)
+  await refreshCharacter(agent, 'https://heard.test')
+  expect(request).toHaveBeenCalledTimes(1)
 })

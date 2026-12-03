@@ -5,6 +5,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     page,
   }) => {
     const agent = '@ai.nova:example.test'
+    const companion = '@ai.hm_0123456789abcdef0123:example.test'
     const id = 'f8e58385-6385-4fc9-8e56-99185a20722e'
     let paired = false
     let showAccount!: () => void
@@ -18,7 +19,13 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.route('**/api/integrations/liven/member', async (r) => {
       if (r.request().method() === 'POST') {
         const action = paired ? 'unpair' : 'pair'
-        expect(r.request().postDataJSON()).toEqual({ action, character: 'nova', agent, id })
+        expect(r.request().postDataJSON()).toEqual({
+          action,
+          character: 'nova',
+          agent,
+          id,
+          ...(action === 'pair' ? { companion } : {}),
+        })
         if (action === 'pair') await linking
         paired = !paired
         return r.fulfill({ json: { ok: true } })
@@ -29,7 +36,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
           connected: true,
           account: 'owner@example.test',
           id,
-          agents: [agent],
+          agents: [agent, companion],
           characters: [{ id: 'nova', name: 'Nova' }],
           links: paired
             ? [
@@ -37,6 +44,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
                   agent_id: agent,
                   character_id: 'nova',
                   mode: 'compact',
+                  chats: [
+                    { agent_id: agent, chat: 'original' },
+                    { agent_id: companion, chat: 'direct' },
+                  ],
                   sync_profile: false,
                   last_read: null,
                 },
@@ -67,6 +78,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await expect(page.getByRole('button', { name: 'Linking…' })).toBeDisabled()
     finishLink()
     const delivery = page.getByRole('combobox', { name: 'Context delivery' })
+    await expect(
+      page.getByText('Direct and Social Chat use this character’s context.', { exact: false }),
+    ).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: /Social profile/ })).toBeVisible()
     await expect(delivery).toHaveValue('compact')
     await expect(delivery).toHaveCSS('padding-inline-end', '44px')
     if (width === 390 || width === 1180)

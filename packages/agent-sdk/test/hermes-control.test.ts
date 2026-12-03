@@ -851,3 +851,33 @@ it('waits for mirrored delivery, retains submission provenance and never posts a
   const submission = (x.hermes.submit.mock.calls as unknown as [string, string, string][])[0]![2]
   expect(x.store.get(`hermes_submission:${submission}`)).toEqual([message.eventId])
 })
+
+it('uses a character reference once in a private session without sending message text to the context reader', async () => {
+  const x = setup()
+  const characterReference = vi.fn(async () => 'Character reference: enjoys painting.')
+  const c = new HermesControl(
+    x.store,
+    config,
+    x.hermes,
+    { ...x.room, characterReference },
+    () => 2000,
+  )
+  c.accept(message)
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledWith(
+    config.sessionId,
+    expect.stringContaining('enjoys painting.'),
+    expect.any(String),
+    undefined,
+  )
+  await c.tick()
+  c.accept({ ...message, eventId: '$second', ts: 1002, body: 'My private follow-up' })
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenLastCalledWith(
+    config.sessionId,
+    'My private follow-up',
+    expect.any(String),
+    undefined,
+  )
+  expect(characterReference.mock.calls).toEqual([[], []])
+})
