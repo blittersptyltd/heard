@@ -106,11 +106,11 @@ export async function start(owner: string) {
 const directory = z.object({
   account: z.uuid(),
   label: z.string(),
+  access: z.enum(['account', 'characters']).default('characters'),
   characters: z.array(
     z.object({
       id: z.string().min(1).max(128),
       name: z.string(),
-      targets: z.array(z.object({ id: z.string(), link: z.string() })),
     }),
   ),
 })
@@ -146,24 +146,6 @@ export async function agentsFor(owner: string) {
       ),
   )
 }
-export function matchingAgentPairs(
-  characters: z.infer<typeof directory>['characters'],
-  verified: { target: string; link: string; agent: string }[],
-) {
-  const matches = characters.map((c) => ({
-    character: c.id,
-    agents: verified
-      .filter((t) => c.targets.some((v) => v.id === t.target && v.link === t.link))
-      .map((t) => t.agent),
-  }))
-  return matches
-    .filter(
-      (m) =>
-        m.agents.length === 1 &&
-        matches.filter((other) => other.agents.includes(m.agents[0])).length === 1,
-    )
-    .map((m) => ({ character_id: m.character, agent_id: m.agents[0] }))
-}
 export async function finish(owner: string, state: string, code: string) {
   const { data: a } = await db()
     .from('liven_account_attempts')
@@ -180,45 +162,13 @@ export async function finish(owner: string, state: string, code: string) {
     redirect_uri: callback,
     code_verifier: decryptSecret(a.verifier),
   })
-  const data = await catalog(grant.access),
-    agents = await agentsFor(owner)
-  const targets = agents.length
-    ? (
-        await db()
-          .from('liven_profile_targets')
-          .select('id,matrix_user_id,active_intent_id')
-          .not('active_intent_id', 'is', null)
-          .in('matrix_user_id', agents)
-          .throwOnError()
-      ).data
-    : []
-  const ids = (targets ?? []).map((t) => t.active_intent_id)
-  const intents = ids.length
-    ? ((
-        await db()
-          .from('liven_profile_intents')
-          .select('id,target_id,secret_ciphertext')
-          .eq('actor_user_id', owner)
-          .eq('status', 'candidate')
-          .in('id', ids)
-          .throwOnError()
-      ).data ?? [])
-    : []
-  const verified = (targets ?? []).flatMap((t) => {
-    const intent = intents.find((i) => i.id === t.active_intent_id && i.target_id === t.id)
-    if (!intent?.secret_ciphertext) return []
-    const saved = JSON.parse(decryptSecret(intent.secret_ciphertext))
-    if (saved.targetUserId !== t.matrix_user_id || saved.tokens?.link?.target?.accountId !== t.id)
-      return []
-    return [{ target: t.id, link: saved.tokens.link.id, agent: t.matrix_user_id }]
-  })
-  const pairs = matchingAgentPairs(data.characters, verified)
+  const data = await catalog(grant.access)
   const { error } = await db().rpc('connect_liven_account', {
     p_owner: owner,
     p_account: data.account,
     p_credentials: grant.credentials,
     p_expires: grant.expires_at,
-    p_pairs: pairs,
+    p_pairs: [],
   })
   if (error) throw new ConnectionError(409, 'Connection changed. Reload integrations.')
   return { ok: true }
@@ -277,6 +227,7 @@ export async function summary(owner: string) {
     connected: true,
     id: c.id,
     expired: !data,
+    access: data?.access,
     account: data?.label ?? c.liven_account,
     agents,
     characters: (data?.characters ?? []).map(({ id, name }) => ({ id, name })),

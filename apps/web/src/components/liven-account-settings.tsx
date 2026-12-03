@@ -56,38 +56,54 @@ function useAccount() {
 }
 type Connected = Extract<LivenAccount, { connected: true }>
 type Control = { busy: boolean; act: (v: Record<string, unknown>) => void }
-function PairCharacter({
-  character,
-  agents,
+export function LivenCharacterPicker({
+  account,
+  agent,
   busy,
   act,
-}: { character: { id: string; name: string }; agents: string[] } & Control) {
+}: { account: Connected; agent?: string } & Control) {
   const [selected, choose] = useState('')
+  const available = account.characters.filter(
+    (c) => !account.links.some((l) => l.character_id === c.id),
+  )
   return (
-    <div className="flex flex-wrap items-end gap-2 py-2">
-      <label className="min-w-0 flex-1">
-        {character.name}
-        <select
-          className="mt-1 block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
-          value={selected}
-          onChange={(e) => choose(e.target.value)}
-        >
-          <option value="">Choose a Heard agent</option>
-          {agents.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        className="settings-button"
-        disabled={busy || !agents.includes(selected)}
-        onClick={() => act({ action: 'pair', character: character.id, agent: selected })}
-      >
-        Pair agent
-      </button>
-    </div>
+    <SettingsSection title="Liven profile and context" description={account.account}>
+      {account.expired ? (
+        <Link className="settings-button" href="/settings/integrations">
+          Reconnect Liven in Integrations
+        </Link>
+      ) : !agent ? (
+        <p>Bring this agent online to link a character.</p>
+      ) : !available.length ? (
+        <p>No unlinked characters are available from this Liven account.</p>
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-0 flex-1">
+            Liven character
+            <select
+              className="mt-1 block min-h-11 w-full rounded-lg border bg-background px-3 text-base"
+              value={selected}
+              disabled={busy}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="">Choose a character</option>
+              {available.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="settings-button"
+            disabled={busy || !available.some((c) => c.id === selected)}
+            onClick={() => act({ action: 'pair', character: selected, agent })}
+          >
+            Link character
+          </button>
+        </div>
+      )}
+    </SettingsSection>
   )
 }
 export function LivenAccountCard({ account, busy, act }: { account: LivenAccount } & Control) {
@@ -95,7 +111,7 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
     return (
       <SettingsSection
         title="Liven"
-        description="Connect your characters to their Heard agents."
+        description="Connect your Liven account to Heard."
         action={
           <button
             className="settings-button"
@@ -109,15 +125,11 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
         {null}
       </SettingsSection>
     )
-  const { characters, links } = account
-  const available = account.agents.filter((id) => !links.some((l) => l.agent_id === id))
   return (
     <SettingsSection
       title="Liven"
       description={
-        account.expired
-          ? 'Access expired. Disconnect and connect again to choose your characters.'
-          : `${account.account} · ${links.length} paired ${links.length === 1 ? 'agent' : 'agents'}`
+        account.expired ? 'Access expired. Disconnect and reconnect Liven.' : account.account
       }
       action={
         <button
@@ -129,24 +141,14 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
         </button>
       }
     >
-      {characters.map((c) => {
-        const link = links.find((l) => l.character_id === c.id)
-        return link ? (
-          <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span>{c.name}</span>
-            <Link
-              className="settings-button"
-              href={'/settings/agents/' + encodeURIComponent(link.agent_id)}
-            >
-              Agent settings
-            </Link>
-          </div>
-        ) : (
-          <PairCharacter key={c.id} character={c} agents={available} busy={busy} act={act} />
-        )
-      })}
-      {characters.some((c) => !links.some((l) => l.character_id === c.id)) && !available.length && (
-        <p>Bring the corresponding Heard agent online to pair it.</p>
+      <Link className="settings-button" href="/settings/agents">
+        Manage agents
+      </Link>
+      {account.access === 'characters' && !account.expired && (
+        <p className="mt-2 text-sm">
+          This connection covers previously selected characters. To access your full Liven account,
+          disconnect and reconnect.
+        </p>
       )}
     </SettingsSection>
   )
@@ -192,7 +194,7 @@ export function LivenAgentPanel({
           disabled={busy}
           onClick={() => act({ ...target, action: 'unpair' })}
         >
-          Disconnect agent
+          Unlink character
         </button>
       }
     >
@@ -251,6 +253,14 @@ export function LivenAgentSettings({ agents }: { agents: string[] }) {
             act={act}
           />
         ))}
+      {account?.connected && links.length === 0 && (
+        <LivenCharacterPicker
+          account={account}
+          agent={agents.find((id) => account.agents.includes(id))}
+          busy={busy}
+          act={act}
+        />
+      )}
       {error && (
         <div role="alert">
           {error}{' '}
