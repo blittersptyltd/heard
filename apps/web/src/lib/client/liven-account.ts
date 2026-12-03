@@ -3,6 +3,7 @@ export type LivenMode = 'compact' | 'on-demand'
 export type AgentLink = {
   character_id: string
   agent_id: string
+  chats?: { agent_id: string; chat: 'original' | 'direct' | 'social' }[]
   mode: LivenMode
   sync_profile: boolean
   last_read: string | null

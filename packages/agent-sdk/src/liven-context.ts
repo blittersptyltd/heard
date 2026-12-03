@@ -82,7 +82,7 @@ export async function refreshCharacter(agent: HeardAgent, app: string) {
       until: Date.now() + 15 * 60_000,
     } satisfies Cache)
   } else store.set(cacheKey, null)
-  if (result.syncProfile) {
+  if (result.syncProfile && !/^@ai\.hm_[a-f0-9]{20}:/.test(agent.userId)) {
     const key = 'liven-profile-revision:' + agent.userId
     const profile = await characterRequest(agent, app, {
       action: 'profile',

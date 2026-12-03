@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { oauthMember, issuerEnabled, oauthResponse, boundedText } from '@/lib/server/profile-oauth'
 import {
   agentsFor,
+  permittedChat,
   connection,
   ConnectionError,
   disconnect,
@@ -22,7 +23,12 @@ const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('connect') }),
   z.strictObject({ action: z.literal('disconnect'), id: z.uuid() }),
   z.strictObject({ action: z.literal('finish'), state: opaque, code: opaque }),
-  z.strictObject({ action: z.enum(['pair', 'unpair']), ...target }),
+  z.strictObject({ action: z.literal('unpair'), ...target }),
+  z.strictObject({
+    action: z.enum(['pair', 'share']),
+    ...target,
+    companion: target.agent.optional(),
+  }),
   z.strictObject({
     action: z.literal('settings'),
     ...target,
@@ -56,20 +62,35 @@ async function handle(req: NextRequest) {
   if (v.action === 'unpair') await rows.delete().match(match).throwOnError()
   else {
     const dir = await liveRead(c, { action: 'list' })
-    if (
-      !(await agentsFor(owner)).includes(v.agent) ||
-      !dir.characters.some((x: { id: string }) => x.id === v.character)
-    )
+    const roles = await agentsFor(owner)
+    if (!roles.has(v.agent) || !dir.characters.some((x: { id: string }) => x.id === v.character))
       throw new ConnectionError(
         403,
         'The agent must be online and the character must be authorized.',
       )
-    if (v.action === 'pair') {
-      const { error } = await rows.insert(match)
+    if (v.action === 'pair' || v.action === 'share') {
+      const chat = v.companion ? roles.get(v.companion) : null
+      if ((v.action === 'share' || v.companion) && (!chat || chat === roles.get(v.agent)))
+        throw new ConnectionError(409, 'Bring both Direct and Social Chat online to share context.')
+      const { error } = await createAdminClient().rpc('link_liven_chats', {
+        p_connection: c.id,
+        p_character: v.character,
+        p_original: v.agent,
+        p_companion: v.companion ?? null,
+        p_chat: chat,
+        p_existing: v.action === 'share',
+      })
       if (error) throw new ConnectionError(409, 'This character or agent is already paired.')
     } else if (v.action === 'settings') {
-      if (v.syncProfile && v.agent.startsWith('@ai.hm_'))
-        throw new ConnectionError(400, 'Choose a social profile to sync public details.')
+      if (v.syncProfile) {
+        const { data: chats } = await createAdminClient()
+          .from('liven_character_chats')
+          .select('agent_id,chat')
+          .match({ connection_id: c.id, character_id: v.character })
+          .throwOnError()
+        if (!chats?.some((row) => permittedChat(chats, row.agent_id, roles) === 'social'))
+          throw new ConnectionError(400, 'Bring Social Chat online to sync its public profile.')
+      }
       await rows
         .update({ mode: v.mode, sync_profile: v.syncProfile })
         .match(match)

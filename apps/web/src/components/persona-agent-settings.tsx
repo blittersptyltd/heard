@@ -164,6 +164,7 @@ export function PersonaSettingsOverview({
       </SettingsSection>
       <LivenAgentSettings
         key={group.id}
+        social={social?.userId}
         agents={[...(social ? [social.userId] : []), ...rooms.map((room) => room.userId)]}
       />
       {profileExtension && (

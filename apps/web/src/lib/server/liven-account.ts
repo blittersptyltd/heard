@@ -1,5 +1,6 @@
 import 'server-only'
 import { z } from 'zod'
+import { isPrivateConnectorAccount } from '../agent-role'
 import { createAdminClient } from './supabase-admin'
 import { encryptSecret, decryptSecret } from './secrets'
 import { digest, secret } from './profile-oauth'
@@ -116,14 +117,30 @@ const directory = z.object({
 })
 const catalog = async (token: string) =>
   directory.parse(await provider('/agent/heard', { action: 'list' }, token))
-export async function agentsFor(owner: string) {
-  const eligible = (table: string) =>
-    db()
+type Chat = { agent_id: string; chat: 'original' | 'social' | 'direct' }
+export function permittedChat(chats: Chat[], id: string, roles: Map<string, 'direct' | 'social'>) {
+  const assigned = chats.find((chat) => chat.agent_id === id)
+  const role = roles.get(id)
+  if (!assigned || !role) return undefined
+  const companion = chats.find((chat) => chat.chat !== 'original')
+  if (!companion) return role
+  const expected =
+    assigned.chat === 'original'
+      ? companion.chat === 'social'
+        ? 'direct'
+        : 'social'
+      : assigned.chat
+  return expected === role ? role : undefined
+}
+export async function agentsFor(owner: string, target?: string) {
+  const eligible = (table: string) => {
+    const query = db()
       .from(table)
       .select('target_user_id')
       .eq('owner_user_id', owner)
       .gt('verified_until', now())
-      .throwOnError()
+    return (target ? query.eq('target_user_id', target) : query).throwOnError()
+  }
   const [direct, social] = await Promise.all([
     eligible('liven_connector_bindings'),
     eligible('liven_social_bindings'),
@@ -133,18 +150,33 @@ export async function agentsFor(owner: string) {
       [...(direct.data ?? []), ...(social.data ?? [])].map((row) => row.target_user_id),
     ),
   ].filter((id) => id.startsWith('@ai.'))
-  if (!ids.length) return ids
+  if (!ids.length) return new Map<string, 'direct' | 'social'>()
   const { data: managed } = await db()
     .from('agents')
     .select('matrix_user_id,revoked_at,owner_user_id')
     .in('matrix_user_id', ids)
     .throwOnError()
-  return ids.filter(
+  const allowed = ids.filter(
     (id) =>
       !(managed ?? []).some(
         (row) => row.matrix_user_id === id && (row.owner_user_id !== owner || row.revoked_at),
       ),
   )
+  if (!allowed.length) return new Map<string, 'direct' | 'social'>()
+  // A private-room registration takes precedence, including when its heartbeat expires.
+  const { data: privateBindings } = await db()
+    .from('liven_connector_bindings')
+    .select('target_user_id')
+    .in('target_user_id', allowed)
+    .throwOnError()
+  const privateIds = new Set(privateBindings?.map((row) => row.target_user_id))
+  const directIds = new Set(direct.data?.map((row) => row.target_user_id))
+  const roles = new Map<string, 'direct' | 'social'>()
+  for (const id of allowed) {
+    if (directIds.has(id)) roles.set(id, 'direct')
+    else if (!isPrivateConnectorAccount(id) && !privateIds.has(id)) roles.set(id, 'social')
+  }
+  return roles
 }
 export async function finish(owner: string, state: string, code: string) {
   const { data: a } = await db()
@@ -219,7 +251,9 @@ export async function summary(owner: string) {
     agentsFor(owner),
     db()
       .from('liven_character_agents')
-      .select('character_id,agent_id,mode,sync_profile,last_read')
+      .select(
+        'character_id,agent_id,mode,sync_profile,last_read,chats:liven_character_chats(agent_id,chat)',
+      )
       .eq('connection_id', c.id)
       .throwOnError(),
   ])
@@ -229,7 +263,7 @@ export async function summary(owner: string) {
     expired: !data,
     access: data?.access,
     account: data?.label ?? c.liven_account,
-    agents,
+    agents: [...agents.keys()],
     characters: (data?.characters ?? []).map(({ id, name }) => ({ id, name })),
     links: links.data,
   }

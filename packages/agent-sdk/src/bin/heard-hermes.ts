@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
+import { taskCharacterContext } from '../liven-context.js'
 import { ProfileConnection } from '../profile-connection.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
@@ -310,6 +311,12 @@ async function main() {
     let lastMirrorAt = 0
     let liveUntil = 0
     const controlRoom = {
+      characterReference: () =>
+        taskCharacterContext(
+          connectedAgent,
+          process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+          'voice',
+        ),
       ...(desktopSyncEnabled
         ? {
             mirrorCaughtUp(after: number) {
