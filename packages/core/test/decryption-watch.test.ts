@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { MatrixEventEvent } from 'matrix-js-sdk'
+import { MatrixEvent, MatrixEventEvent, RoomEvent } from 'matrix-js-sdk'
 import { fixture, roomId } from './fixtures/hermes-chat.js'
 import { watchRoom, watchRooms } from '../src/timeline.js'
 
@@ -23,4 +23,31 @@ it('shares decryption subscriptions and releases them when all consumers leave',
   expect(event.listenerCount(MatrixEventEvent.Decrypted)).toBe(before)
   event.emit(MatrixEventEvent.Decrypted, event)
   for (const callback of callbacks) expect(callback).toHaveBeenCalledOnce()
+})
+
+it('decrypts a live reply in the open room even when sync leaves it encrypted', async () => {
+  const client = fixture().heard.matrix
+  const room = client.getRoom(roomId)!
+  const event = new MatrixEvent({
+    room_id: roomId,
+    event_id: '$new-reply',
+    sender: '@ai.helper:example.test',
+    type: 'm.room.encrypted',
+    content: { algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'fixture' },
+  })
+  client.decryptEventIfNeeded = vi.fn(async (pending) => {
+    await Promise.resolve()
+    pending.emit(MatrixEventEvent.Decrypted, pending)
+  })
+  const refresh = vi.fn()
+  const stop = watchRoom(client, roomId, refresh)
+  client.emit(RoomEvent.Timeline, event, room, false, false, {
+    liveEvent: true,
+    timeline: room.getLiveTimeline(),
+  })
+  expect(client.decryptEventIfNeeded).toHaveBeenCalledWith(event)
+  refresh.mockClear()
+  await Promise.resolve()
+  expect(refresh).toHaveBeenCalledOnce()
+  stop()
 })
