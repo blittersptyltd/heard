@@ -7,7 +7,21 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     const agent = '@ai.nova:example.test'
     const companion = '@ai.hm_0123456789abcdef0123:example.test'
     const id = 'f8e58385-6385-4fc9-8e56-99185a20722e'
+    const savedLinks = [
+      {
+        agent_id: agent,
+        character_id: 'nova',
+        mode: 'compact',
+        chats: [
+          { agent_id: agent, chat: 'original' },
+          { agent_id: companion, chat: 'direct' },
+        ],
+        sync_profile: false,
+        last_read: null,
+      },
+    ]
     let paired = false
+    let wrote = false
     let showAccount!: () => void
     let finishLink!: () => void
     const loading = new Promise<void>((resolve) => {
@@ -28,8 +42,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
         })
         if (action === 'pair') await linking
         paired = !paired
-        return r.fulfill({ json: { ok: true } })
+        wrote = true
+        return r.fulfill({ json: { id, ok: true, links: paired ? savedLinks : [] } })
       }
+      if (wrote) return r.fulfill({ status: 503, json: { error: 'Unexpected account reload' } })
       await loading
       return r.fulfill({
         json: {
@@ -38,21 +54,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
           id,
           agents: [agent, companion],
           characters: [{ id: 'nova', name: 'Nova' }],
-          links: paired
-            ? [
-                {
-                  agent_id: agent,
-                  character_id: 'nova',
-                  mode: 'compact',
-                  chats: [
-                    { agent_id: agent, chat: 'original' },
-                    { agent_id: companion, chat: 'direct' },
-                  ],
-                  sync_profile: false,
-                  last_read: null,
-                },
-              ]
-            : [],
+          links: [],
         },
       })
     })
@@ -88,5 +90,6 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       await page.screenshot({ path: '/tmp/heard-liven-feedback-' + width + '.png' })
     await page.getByRole('button', { name: 'Unlink character' }).click()
     await expect(select).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
   })
 }
