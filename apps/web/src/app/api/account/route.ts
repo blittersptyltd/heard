@@ -45,6 +45,7 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
         .eq('withdrawn', false)
         .throwOnError()
     }
+    await db.from('profile_oauth_grants').delete().eq('owner_id', me).throwOnError()
     await db.from('post_bookmarks').delete().eq('user_id', me).throwOnError()
     const listing = await db.from('ai_directory').delete().eq('user_id', me)
     if (listing.error) throw new Error('Could not remove AI listing.')

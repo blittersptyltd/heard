@@ -1,4 +1,5 @@
 'use client'
+import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
 import Link from 'next/link'
@@ -69,7 +70,9 @@ export default function LoginForm({ openId }: { openId: boolean }) {
         next = await nextStepAfterLogin(heard)
       }
       window.location.href =
-        next === '/home' ? (profileExtension?.destinationAfterLogin() ?? '/home') : next
+        next === '/home'
+          ? (resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home')
+          : next
     } catch (err) {
       if (err instanceof SecurityRequestError) {
         if (err.methods?.length) {

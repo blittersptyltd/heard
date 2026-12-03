@@ -7,6 +7,7 @@ import { HOMESERVER_URL, getHeardClient, nextStepAfterLogin } from '@/lib/client
 import { requestPersistentStorage, rememberDevice } from '@/lib/client/device-installation'
 import { saveSession } from '@/lib/client/session'
 import type { Factor, SecurityResult } from '@/lib/client/security-api'
+import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
 async function request(
@@ -74,7 +75,9 @@ export default function OpenIdLogin() {
       issuedToken = undefined
       await rememberDevice(HOMESERVER_URL, result.user_id.split(':')[0]!.slice(1), session)
       window.location.href =
-        next === '/home' ? (profileExtension?.destinationAfterLogin() ?? next) : next
+        next === '/home'
+          ? (resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? next)
+          : next
     } catch (e) {
       if (issuedToken) {
         // A delivered challenge cannot be retried. Revoke this specific device if

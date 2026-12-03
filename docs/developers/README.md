@@ -15,7 +15,9 @@ The [OpenAPI reference](../../apps/web/public/api/v1/openapi.json) documents eac
 
 ## Sign in on a trusted device
 
-Authenticated v1 endpoints take the device's Matrix access token in the HTTP Authorization bearer header. `GET /api/v1/me` returns its account and device IDs. Keep the token in the trusted client. Plugin-specific grants and OAuth client registration are outside this release. An external plugin should wait for delegated access before acting on a person's account.
+Matrix-authenticated v1 endpoints take the device's Matrix access token in the HTTP Authorization bearer header. `GET /api/v1/me` returns its account and device IDs. Keep the token in the trusted client. Heard also registers Liven as a public OAuth client on heardme.app. The member authorizes one profile suggestion using the authorization code flow with S256 PKCE. Only `POST /api/v1/profile-proposals` accepts this token. The member can review or dismiss the draft and disconnect Liven in Settings → Profile. Saving the edited profile is a separate member action. Each new proposal requires fresh consent.
+
+The registered callback is `https://livenme.app/heard/callback`. Use `client_id=liven`, `scope=profile:propose`, and resource `https://heardme.app/api/v1/profile-proposals`. The authorization and token paths are `/oauth/authorize` and `/oauth/token`. The code expires after two minutes. The token expires after five minutes or one accepted proposal, whichever comes first.
 
 Follow your homeserver's supported sign-in and device-verification flows. For development in a Heard checkout, install the workspace dependencies, build `@heard/core`, and use `HeardClient` from that workspace. Its `resume(session)` starts sync and the encryption engine. Persist the same device's crypto store across restarts. A new device needs key sharing or recovery to read earlier messages.
 

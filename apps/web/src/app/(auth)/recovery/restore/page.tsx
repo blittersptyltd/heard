@@ -1,4 +1,5 @@
 'use client'
+import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
 import { useRouter } from 'next/navigation'
@@ -26,7 +27,8 @@ export default function RecoveryRestorePage() {
         return
       }
       await heard.restoreFromRecoveryKey(recoveryKey)
-      window.location.href = profileExtension?.destinationAfterLogin() ?? '/home'
+      window.location.href =
+        resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
     } catch (err) {
       console.error('restore failed', err)
       setError('That key did not unlock your account. Check it and try again.')

@@ -24,6 +24,7 @@ type Media = Attachment | UploadInput | null
 const isUpload = (media: Exclude<Media, null>): media is UploadInput => 'blob' in media
 
 export interface ProfileEditorHandle {
+  proposeBio: (bio: string) => void
   save: () => Promise<boolean>
 }
 
@@ -153,7 +154,13 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
         setBusy(false)
       }
     }
-    useImperativeHandle(ref, () => ({ save }))
+    useImperativeHandle(ref, () => ({
+      save,
+      proposeBio(value: string) {
+        setBio(value)
+        setDirty(true)
+      },
+    }))
     return (
       <SettingsSection
         title="Your introduction"

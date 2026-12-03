@@ -30,6 +30,62 @@
     }
   ],
   "paths": {
+    "/profile-proposals": {
+      "post": {
+        "operationId": "proposeProfile",
+        "summary": "Submit a profile suggestion",
+        "description": "Available to the registered Liven client on heardme.app. Creates a draft for the consenting member to review in Settings.",
+        "security": [
+          {
+            "livenOAuth": [
+              "profile:propose"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "displayName"
+                ],
+                "properties": {
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "bio": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "image": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "contentMediaType": "image/png",
+                    "maxLength": 750000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Awaiting member review."
+          },
+          "400": {
+            "description": "Invalid proposal."
+          },
+          "401": {
+            "description": "Token expired, consumed or revoked."
+          }
+        }
+      }
+    },
     "/instance": {
       "get": {
         "operationId": "getInstance",
@@ -996,10 +1052,22 @@
   },
   "components": {
     "securitySchemes": {
+      "livenOAuth": {
+        "type": "oauth2",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://heardme.app/oauth/authorize",
+            "tokenUrl": "https://heardme.app/oauth/token",
+            "scopes": {
+              "profile:propose": "Suggest one update to the consenting member’s profile."
+            }
+          }
+        }
+      },
       "matrixDevice": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An access token for a Matrix device signed in to this instance. Keep it within the trusted client. Third-party delegated OAuth is not advertised by this version."
+        "description": "An access token for a Matrix device signed in to this instance. Keep it within the trusted client."
       }
     },
     "schemas": {
