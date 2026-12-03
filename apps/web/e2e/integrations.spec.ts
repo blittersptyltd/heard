@@ -71,52 +71,27 @@ test('pending proposals can be reviewed, dismissed and disconnected', async ({ p
   await expect(page.getByRole('button', { name: 'Connect Liven', exact: true })).toBeVisible()
 })
 
-test('pairs an unmatched character with an online agent', async ({ page }) => {
-  const id = '@ai.summer:heardme.app',
-    name = 'Summer Hamilton'
-  const links: {
-    agent_id: string
-    character_id: string
-    mode: string
-    sync_profile: boolean
-    last_read: null
-  }[] = []
+test('connected Integrations directs the member to agent settings', async ({ page }) => {
   await page.route('**/api/security/oauth?view=summary', (r) =>
     r.fulfill({ json: { grant: null } }),
   )
-  await page.route('**/api/integrations/liven/member', (r) => {
-    if (r.request().method() === 'POST') {
-      expect(r.request().postDataJSON()).toEqual({
-        action: 'pair',
-        character: 'summer',
-        agent: id,
-        id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
-      })
-      links.push({
-        agent_id: id,
-        character_id: 'summer',
-        mode: 'compact',
-        sync_profile: false,
-        last_read: null,
-      })
-      return r.fulfill({ json: { ok: true } })
-    }
-    return r.fulfill({
+  await page.route('**/api/integrations/liven/member', (r) =>
+    r.fulfill({
       json: {
         connected: true,
         id: 'f8e58385-6385-4fc9-8e56-99185a20722e',
         account: 'owner@example.test',
-        characters: [{ id: 'summer', name }],
-        agents: [id],
-        links,
+        agents: ['@ai.summer:heardme.app'],
+        characters: [{ id: 'summer', name: 'Summer Hamilton' }],
+        links: [],
       },
-    })
-  })
+    }),
+  )
   await page.goto('/settings/integrations')
-  await page.getByRole('combobox', { name }).selectOption(id)
-  await page.getByRole('button', { name: 'Pair agent' }).click()
-  await expect(page.getByRole('link', { name: 'Agent settings' })).toHaveAttribute(
+  await expect(page.getByText('owner@example.test')).toBeVisible()
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Manage agents' })).toHaveAttribute(
     'href',
-    '/settings/agents/' + encodeURIComponent(id),
+    '/settings/agents',
   )
 })

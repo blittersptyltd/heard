@@ -12,6 +12,7 @@ export type LivenAccount =
   | {
       connected: true
       id: string
+      access?: 'account' | 'characters'
       expired?: boolean
       account: string
       characters: { id: string; name: string }[]

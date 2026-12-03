@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { LivenAccountCard, LivenAgentPanel } from './liven-account-settings'
+import { LivenAccountCard, LivenAgentPanel, LivenCharacterPicker, LivenAgentSettings } from './liven-account-settings'
 const meta = {
   title: 'Heard/Settings/Liven account',
   component: LivenAccountCard,
@@ -39,4 +39,20 @@ export const OnDemand: Story = {
       act={() => {}}
     />
   ),
+}
+
+export const ChooseCharacter: Story = {
+  render: () => (
+    <LivenCharacterPicker
+      account={account}
+      agent="@ai.nova:example.test"
+      busy={false}
+      act={() => {}}
+    />
+  ),
+}
+
+export const AgentProfile: Story = {
+  render: () => <LivenAgentSettings agents={['@ai.nova:example.test']} />,
+  parameters: { docs: { disable: true } },
 }
