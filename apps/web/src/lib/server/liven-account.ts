@@ -205,39 +205,83 @@ export async function finish(owner: string, state: string, code: string) {
   if (error) throw new ConnectionError(409, 'Connection changed. Reload integrations.')
   return { ok: true }
 }
-export async function liveRead(
-  c: { id: string; credentials: string; expires_at: string },
-  body: Record<string, unknown>,
-) {
-  let token = tokens.parse(JSON.parse(decryptSecret(c.credentials))).access_token
-  if (Date.parse(c.expires_at) < Date.now() + 30000) {
-    const lease = new Date(Date.now() + 25000).toISOString()
-    const { data: lock } = await db()
-      .from('liven_account_connections')
-      .update({ refresh_lease: lease })
-      .eq('id', c.id)
-      .eq('credentials', c.credentials)
-      .lt('refresh_lease', now())
-      .select('id')
+type StoredConnection = {
+  id: string
+  credentials: string
+  expires_at: string
+  refresh_lease: string
+}
+const refreshLeaseMs = 25_000
+
+async function currentGrant(initial: StoredConnection) {
+  let current = initial
+  const deadline = Date.now() + refreshLeaseMs + 2000
+  let delayMs = 120
+  while (true) {
+    const grant = tokens.parse(JSON.parse(decryptSecret(current.credentials)))
+    // A completed rotation may have only seconds left on the overall authorization.
+    // Let all its waiters use that access token until it expires.
+    const margin = current.credentials === initial.credentials ? 30_000 : 0
+    if (Date.parse(current.expires_at) > Date.now() + margin) return grant.access_token
+    const rows = db().from('liven_account_connections')
+    if (!(Date.parse(current.refresh_lease) > Date.now())) {
+      const lease = new Date(Date.now() + refreshLeaseMs).toISOString()
+      const { data: lock } = await rows
+        .update({ refresh_lease: lease })
+        .eq('id', current.id)
+        .eq('credentials', current.credentials)
+        .lte('refresh_lease', now())
+        .select('id')
+        .maybeSingle()
+        .throwOnError()
+      if (lock) {
+        const next = await exchange({
+          grant_type: 'refresh_token',
+          refresh_token: grant.refresh_token,
+        })
+        await rows
+          .update({
+            credentials: next.credentials,
+            expires_at: next.expires_at,
+            refresh_lease: now(),
+          })
+          .match({ id: current.id, refresh_lease: lease })
+          .select('id')
+          .single()
+          .throwOnError()
+        return next.access
+      }
+    }
+    // Another server may own the rotation. Read its committed grant by connection ID,
+    // so a concurrent disconnect/reconnect can never substitute a different account.
+    if (Date.now() >= deadline)
+      throw new ConnectionError(503, 'Liven took too long to respond. Try again.')
+    await new Promise((resolve) => setTimeout(resolve, delayMs))
+    delayMs = Math.min(delayMs * 2, 1000)
+    const { data } = await rows
+      .select('id,credentials,expires_at,refresh_lease')
+      .eq('id', initial.id)
       .maybeSingle()
       .throwOnError()
-    if (!lock) throw new ConnectionError(409, 'Liven is refreshing. Try again in a moment.')
-    const previous = tokens.parse(JSON.parse(decryptSecret(c.credentials)))
-    const next = await exchange({
-      grant_type: 'refresh_token',
-      refresh_token: previous.refresh_token,
-    })
-    await db()
-      .from('liven_account_connections')
-      .update({ credentials: next.credentials, expires_at: next.expires_at, refresh_lease: now() })
-      .match({ id: c.id, refresh_lease: lease })
-      .select('id')
-      .single()
-      .throwOnError()
-    token = next.access
+    if (!data) throw new ConnectionError(409, 'This connection changed. Reload integrations.')
+    current = data
   }
-  return provider('/agent/heard', body, token)
 }
+
+export async function liveRead(c: StoredConnection, body: Record<string, unknown>) {
+  return provider('/agent/heard', body, await currentGrant(c))
+}
+export async function characterLinks(id: string) {
+  const { data } = await db()
+    .from('liven_character_agents')
+    .select(
+      'character_id,agent_id,mode,sync_profile,last_read,chats:liven_character_chats(agent_id,chat)',
+    )
+    .eq('connection_id', id)
+    .throwOnError()
+  return data ?? []
+}
+
 export async function summary(owner: string) {
   const c = await connection(owner)
   if (!c) return { connected: false }
@@ -249,13 +293,7 @@ export async function summary(owner: string) {
         throw e
       }),
     agentsFor(owner),
-    db()
-      .from('liven_character_agents')
-      .select(
-        'character_id,agent_id,mode,sync_profile,last_read,chats:liven_character_chats(agent_id,chat)',
-      )
-      .eq('connection_id', c.id)
-      .throwOnError(),
+    characterLinks(c.id),
   ])
   return {
     connected: true,
@@ -265,7 +303,7 @@ export async function summary(owner: string) {
     account: data?.label ?? c.liven_account,
     agents: [...agents.keys()],
     characters: (data?.characters ?? []).map(({ id, name }) => ({ id, name })),
-    links: links.data,
+    links,
   }
 }
 export async function disconnect(owner: string, id: string) {

@@ -39,13 +39,24 @@ function useAccount() {
     setPending(String(body.action))
     setError('')
     try {
-      const result = await livenAccount<{ redirect?: string; state?: string }>({
+      const result = await livenAccount<{
+        redirect?: string
+        state?: string
+        id?: string
+        links?: AgentLink[]
+      }>({
         ...body,
         ...(account?.connected ? { id: account.id } : {}),
       })
       if (result.redirect && result.state) {
         sessionStorage.setItem(pendingLiven, result.state)
         location.assign(result.redirect)
+      } else if (result.links && account?.connected && result.id === account.id) {
+        const { id, links } = result
+        sequence.current++
+        setAccount((previous) =>
+          previous?.connected && previous.id === id ? { ...previous, links } : previous,
+        )
       } else await reload()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update Liven.')

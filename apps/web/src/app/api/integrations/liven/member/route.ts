@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { oauthMember, issuerEnabled, oauthResponse, boundedText } from '@/lib/server/profile-oauth'
 import {
   agentsFor,
+  characterLinks,
   permittedChat,
   connection,
   ConnectionError,
@@ -99,7 +100,7 @@ async function handle(req: NextRequest) {
         .throwOnError()
     }
   }
-  return oauthResponse({ ok: true })
+  return oauthResponse({ id: c.id, ok: true, links: await characterLinks(c.id) })
 }
 export async function GET(req: NextRequest) {
   try {
