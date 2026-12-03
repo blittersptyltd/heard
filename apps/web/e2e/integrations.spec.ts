@@ -88,10 +88,26 @@ test('connected Integrations directs the member to agent settings', async ({ pag
     }),
   )
   await page.goto('/settings/integrations')
-  await expect(page.getByText('owner@example.test')).toBeVisible()
+  await expect(page.getByText('Connected as owner@example.test')).toBeVisible()
   await expect(page.getByRole('combobox')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Manage agents' })).toHaveAttribute(
-    'href',
-    '/settings/agents',
+  await expect(page.getByRole('link', { name: 'Manage agents' })).toHaveAttribute('href', '/agents')
+})
+
+test('OAuth return shows progress then returns to Integrations', async ({ page }) => {
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  await page.addInitScript(() => sessionStorage.setItem('heard.liven.account-state', 'fixture'))
+  await page.route('**/api/integrations/liven/member', async (r) => {
+    if (r.request().method() === 'POST') await pending
+    return r.fulfill({ json: { connected: false } })
+  })
+  await page.goto(
+    '/settings/integrations/liven/callback?iss=https%3A%2F%2Flivenme.app&state=fixture&code=fixture',
   )
+  await expect(page.getByRole('heading', { name: 'Connecting your Liven account' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Finishing sign-in…')
+  finish()
+  await expect(page).toHaveURL(/\/settings\/integrations$/)
 })
