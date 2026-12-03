@@ -5,6 +5,7 @@ export type AgentLink = {
   agent_id: string
   chats?: { agent_id: string; chat: 'original' | 'direct' | 'social' }[]
   mode: LivenMode
+  production_allowed?: boolean
   sync_profile: boolean
   last_read: string | null
 }
@@ -14,6 +15,7 @@ export type LivenAccount =
       connected: true
       id: string
       access?: 'account' | 'characters'
+      production?: boolean
       expired?: boolean
       account: string
       characters: { id: string; name: string }[]

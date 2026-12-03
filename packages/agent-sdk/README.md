@@ -803,3 +803,9 @@ activity. This exercises native staging/submission/model handling, not the full 
 Heard roundtrip. That roundtrip and physical-device acceptance remain release checks. No personal
 attachments were used. Deploy the connector capability before enabling the new composer in production:
 older text-only connectors must not receive image bundles and silently discard them.
+
+### Liven production in Direct Chat
+
+In Heard, connect Liven under **Settings → Integrations**. For an existing read-only connection, choose **Approve production access**. Open the agent’s settings, link its character and enable **Allow shoot production in Direct Chat**.
+
+Add `heard-hermes integrations --connection /path/to/hermes-connection.json` as a stdio MCP server in the private Hermes profile. It uses the connector’s existing Heard identity. Use `integration_tools` to search the catalog or read one tool’s arguments, then `integration_call` to run it. Both take `integration: "liven"`. Keep this transport in the trusted management profile. Social sessions use their existing isolated toolset.

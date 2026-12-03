@@ -1,5 +1,10 @@
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
+import {
+  discoverProduction,
+  callProduction,
+  productionRequest,
+} from '@/lib/server/liven-production'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { oauthResponse, boundedText, issuerEnabled } from '@/lib/server/profile-oauth'
 import {
@@ -10,7 +15,10 @@ import {
   liveRead,
 } from '@/lib/server/liven-account'
 import { createAdminClient } from '@/lib/server/supabase-admin'
+export const maxDuration = 60
 const request = z.discriminatedUnion('action', [
+  discoverProduction,
+  callProduction,
   z.strictObject({
     action: z.literal('refresh'),
     revision: z
@@ -29,7 +37,7 @@ export async function POST(req: NextRequest) {
     if (!issuerEnabled(req)) return oauthResponse({ linked: false }, 404)
     const agent = await whoIs(req)
     if (!agent?.startsWith('@ai.')) return oauthResponse({ error: 'Agent session required.' }, 403)
-    const v = request.safeParse(JSON.parse((await boundedText(req, 2048)) || 'null'))
+    const v = request.safeParse(JSON.parse((await boundedText(req, 128 * 1024)) || 'null'))
     if (!v.success) return oauthResponse({ error: 'Invalid request.' }, 400)
     const rows = createAdminClient().from('liven_character_agents')
     const { data: link } = await rows
@@ -60,7 +68,12 @@ export async function POST(req: NextRequest) {
       character: link.character_id,
     }
     let data
-    if (action === 'refresh' && link.mode === 'on-demand') {
+    const production = v.data.action === 'tools' || v.data.action === 'call'
+    if (v.data.action === 'tools' || v.data.action === 'call') {
+      if (role !== 'direct' || !link.production_allowed)
+        throw new ConnectionError(403, 'Production is disabled for this chat.')
+      data = await productionRequest(c, link, v.data)
+    } else if (action === 'refresh' && link.mode === 'on-demand') {
       await liveRead(c, { action: 'status', character: link.character_id })
     } else if (v.data.action === 'refresh')
       data = await liveRead(c, {
@@ -77,6 +90,9 @@ export async function POST(req: NextRequest) {
         agent_id: link.agent_id,
         mode: link.mode,
         sync_profile: link.sync_profile,
+        ...(production
+          ? { production_pair_id: link.production_pair_id, production_allowed: true }
+          : {}),
       })
       .select('agent_id,recipient:liven_character_chats!inner(agent_id,chat)')
       .eq('recipient.agent_id', agent)
@@ -90,7 +106,7 @@ export async function POST(req: NextRequest) {
     )
   } catch (e) {
     return oauthResponse(
-      { error: 'Liven context is unavailable.' },
+      { error: e instanceof ConnectionError ? e.message : 'Liven is unavailable.' },
       e instanceof ConnectionError ? e.status : 503,
     )
   }
