@@ -214,7 +214,8 @@ export const SecurityAfterTwoFactorLogin: Story = {
       <AccountSecuritySettings
         summary={{
           confirmedUntil: Date.now() + 300_000,
-          usualMethod: 'sms',
+          usualMethod: 'email',
+          emailEnabled: true,
           email: 'alex@example.org',
           phone: '+15550100123',
           smsEnabled: true,

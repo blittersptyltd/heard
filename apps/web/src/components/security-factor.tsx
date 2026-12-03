@@ -1,25 +1,25 @@
 'use client'
 import { Field } from './auth-form'
-import { SmsCodeButton } from './sms-code-button'
+import { VerificationCodeButton } from './verification-code-button'
 import type { Factor, SecurityResult } from '@/lib/client/security-api'
 export function SecurityFactor({
   value,
   onChange,
-  onSendSms,
+  onSendCode,
   busy,
-  canSendSms = true,
+  canSendCode = true,
   confirmation = false,
   methods = ['totp', 'sms', 'backup'],
 }: {
   value: Factor
   onChange: (value: Factor) => void
-  onSendSms: () => Promise<SecurityResult | void>
+  onSendCode: () => Promise<SecurityResult | void>
   confirmation?: boolean
-  canSendSms?: boolean
+  canSendCode?: boolean
   busy: boolean
   methods?: string[]
 }) {
-  const sms = value.type === 'sms'
+  const deliveredCode = value.type === 'sms' || value.type === 'email'
   const codeField = (
     <Field
       label={value.type === 'backup' ? 'Backup code' : 'Verification code'}
@@ -32,7 +32,7 @@ export function SecurityFactor({
       value={value.code}
       onChange={(code) => onChange({ ...value, code })}
       autoComplete="one-time-code"
-      disabled={sms && busy}
+      disabled={deliveredCode && busy}
     />
   )
   return (
@@ -41,7 +41,7 @@ export function SecurityFactor({
         {confirmation ? 'Confirm it’s you' : 'Two-step verification'}
       </legend>
       <div
-        className={`grid items-end gap-x-3 gap-y-3 ${sms ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1'}`}
+        className={`grid items-end gap-x-3 gap-y-3 ${deliveredCode ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1'}`}
       >
         <label className="min-w-0 text-sm">
           Verification method
@@ -54,6 +54,7 @@ export function SecurityFactor({
             >
               {methods.includes('totp') && <option value="totp">Authenticator app</option>}
               {methods.includes('sms') && <option value="sms">Text message</option>}
+              {methods.includes('email') && <option value="email">Email</option>}
               {methods.includes('backup') && <option value="backup">Backup code</option>}
             </select>
             <svg
@@ -70,14 +71,16 @@ export function SecurityFactor({
             </svg>
           </span>
         </label>
-        {sms ? (
-          <SmsCodeButton
-            disabled={busy || !canSendSms}
-            onSend={onSendSms}
+        {deliveredCode ? (
+          <VerificationCodeButton
+            key={value.type}
+            channel={value.type === 'email' ? 'email' : 'sms'}
+            disabled={busy || !canSendCode}
+            onSend={onSendCode}
             challengeId={value.challengeId}
           >
             {codeField}
-          </SmsCodeButton>
+          </VerificationCodeButton>
         ) : (
           codeField
         )}

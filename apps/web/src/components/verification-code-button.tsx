@@ -14,12 +14,14 @@ const messages: Record<Delivery, string> = {
   unknown: 'Code sent. Delivery is unconfirmed. Enter the code if it arrives.',
 }
 
-export function SmsCodeButton({
+export function VerificationCodeButton({
+  channel = 'sms',
   disabled,
   onSend,
   challengeId,
   children,
 }: {
+  channel?: 'email' | 'sms'
   disabled: boolean
   onSend: () => Promise<SecurityResult | void>
   children: ReactNode
@@ -85,8 +87,15 @@ export function SmsCodeButton({
     }
   }
   const waiting = active && (status === 'pending' || status === 'delayed')
-  const label = active ? 'Send another code' : 'Send SMS code'
-  const feedback = sending ? 'Sending SMS code…' : active ? messages[status] : ''
+  const medium = channel === 'email' ? 'email' : 'SMS'
+  const label = active ? 'Send another code' : `Send ${medium} code`
+  const feedback = sending
+    ? `Sending ${medium} code…`
+    : active
+      ? channel === 'email'
+        ? 'Check your inbox for the code.'
+        : messages[status]
+      : ''
   return (
     <>
       <ComposerSubmitButton
@@ -94,7 +103,7 @@ export function SmsCodeButton({
         type="button"
         onClick={() => void send()}
         label={label}
-        busyLabel={sending ? 'Sending SMS code' : 'Waiting for delivery confirmation'}
+        busyLabel={sending ? `Sending ${medium} code` : 'Waiting for delivery confirmation'}
         busy={sending || waiting}
         disabled={disabled}
       />

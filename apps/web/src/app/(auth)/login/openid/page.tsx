@@ -99,7 +99,7 @@ export default function OpenIdLogin() {
             onChange={setFactor}
             methods={methods!}
             busy={busy}
-            onSendSms={async () => {
+            onSendCode={async () => {
               setBusy(true)
               setError(null)
               try {

@@ -8,6 +8,7 @@ export interface SecurityAccount {
   phone: string | null
   totp_secret: string | null
   totp_last_step: number
+  email_enabled: boolean
   sms_enabled: boolean
   backup_hashes: string[]
 }

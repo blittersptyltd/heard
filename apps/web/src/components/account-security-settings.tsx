@@ -13,7 +13,7 @@ import {
   type SecuritySummary,
 } from '@/lib/client/security-api'
 
-type Task = 'phone' | 'email' | 'totp' | 'backup' | 'disable'
+type Task = 'emailFactor' | 'phone' | 'email' | 'totp' | 'backup' | 'disable'
 type Pending = { id: string; qr?: string; secret?: string }
 const actionStyle =
   'settings-secondary self-start rounded-full border border-current/20 px-4 text-sm font-medium hover:bg-current/5'
@@ -34,7 +34,7 @@ export function AccountSecuritySettings({
     return () => clearTimeout(timer)
   }, [confirmedUntil])
   const triggers = useRef<Partial<Record<Task, HTMLButtonElement | null>>>({})
-  const enabled = summary.smsEnabled || summary.totpEnabled
+  const enabled = summary.smsEnabled || summary.totpEnabled || !!summary.emailEnabled
   const methods: { task: Task; title: string; status: string; action: string }[] = [
     {
       task: 'phone',
@@ -43,6 +43,22 @@ export function AccountSecuritySettings({
         ? 'Enabled' + (summary.phone ? ' · ending in ' + summary.phone.slice(-4) : '')
         : 'Receive a sign-in code by text message.',
       action: summary.smsEnabled ? 'Change mobile number' : 'Set up SMS',
+    },
+    {
+      task: 'emailFactor',
+      title: 'Email verification',
+      status: summary.emailEnabled
+        ? 'Enabled · ' + summary.email
+        : summary.email
+          ? 'Receive a sign-in code at your verified email.'
+          : 'Verify your recovery email to use it for sign-in.',
+      action: summary.emailEnabled
+        ? summary.smsEnabled || summary.totpEnabled
+          ? 'Turn off email codes'
+          : ''
+        : summary.email
+          ? 'Set up email codes'
+          : 'Verify recovery email',
     },
     {
       task: 'totp',
@@ -69,12 +85,15 @@ export function AccountSecuritySettings({
           usualMethod={usualMethod}
           onConfirm={(until, method) => {
             setConfirmedUntil(until)
-            if (method === 'sms' || method === 'totp') setUsualMethod(method)
+            if (method === 'sms' || method === 'totp' || method === 'email') setUsualMethod(method)
           }}
           summary={summary}
           onClose={(changed) => {
             setEditing(null)
-            if (changed) refresh(task === 'disable' ? 'manage-phone' : 'manage-' + task)
+            if (changed)
+              refresh(
+                task === 'disable' || task === 'emailFactor' ? 'manage-phone' : 'manage-' + task,
+              )
             else requestAnimationFrame(() => triggers.current[task]?.focus())
           }}
         />
@@ -120,7 +139,18 @@ export function AccountSecuritySettings({
                         <h3 className="text-sm font-semibold">{title}</h3>
                         <p className="settings-description">{status}</p>
                       </div>
-                      {control(task, action)}
+                      {action &&
+                        (task === 'emailFactor' && !summary.email ? (
+                          <button
+                            type="button"
+                            className={actionStyle}
+                            onClick={() => setEditing('email')}
+                          >
+                            {action}
+                          </button>
+                        ) : (
+                          control(task, action)
+                        ))}
                     </div>
                   )}
                 </div>
@@ -131,8 +161,7 @@ export function AccountSecuritySettings({
                   <>
                     <h3 className="text-sm font-semibold">Turn off two-step verification</h3>
                     <p className="settings-description mb-4">
-                      This turns off SMS and authenticator verification and revokes all backup
-                      codes.
+                      This turns off all sign-in codes and revokes all backup codes.
                     </p>
                   </>
                 )}
@@ -183,7 +212,7 @@ function SecurityEditor({
   const [password, setPassword] = useState('')
   const [destination, setDestination] = useState(task === 'email' ? (summary.email ?? '') : '')
   const [factor, setFactor] = useState<Factor>({
-    type: usualMethod ?? (summary.totpEnabled ? 'totp' : 'sms'),
+    type: usualMethod ?? (summary.totpEnabled ? 'totp' : summary.smsEnabled ? 'sms' : 'email'),
     code: '',
   })
   const [pending, setPending] = useState<Pending | null>(null)
@@ -193,14 +222,16 @@ function SecurityEditor({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  const enabled = summary.smsEnabled || summary.totpEnabled
+  const enabled = summary.smsEnabled || summary.totpEnabled || !!summary.emailEnabled
   const email = task === 'email'
   const confirming = !email && !confirmedUntil && !pending && !finished
   const showPassword = !pending && (email || (confirming && !enabled))
   const showFactor = enabled && (email || confirming)
   const isDestination = task === 'phone' || task === 'email'
   const needsFactor =
-    enabled && (!factor.code.trim() || (factor.type === 'sms' && !factor.challengeId))
+    enabled &&
+    (!factor.code.trim() ||
+      ((factor.type === 'sms' || factor.type === 'email') && !factor.challengeId))
   useEffect(() => {
     const target =
       root.current?.querySelector<HTMLElement>('[data-step-heading], input, select') ??
@@ -235,18 +266,25 @@ function SecurityEditor({
       ? { action: task + '.verify', challengeId: pending.id, code }
       : task === 'backup'
         ? { action: 'backup.regenerate', ...proof }
-        : task === 'disable'
-          ? { action: 'mfa.disable', ...proof }
-          : {
-              action: task + '.start',
-              ...proof,
-              ...(isDestination ? { [task]: destination.trim() } : {}),
-            }
+        : task === 'emailFactor' && summary.emailEnabled
+          ? { action: 'emailFactor.disable', ...proof }
+          : task === 'disable'
+            ? { action: 'mfa.disable', ...proof }
+            : {
+                action: task + '.start',
+                ...proof,
+                ...(isDestination ? { [task]: destination.trim() } : {}),
+              }
     const result = await securityRequest(body, true)
     setPassword('')
     setFactor({ type: factor.type, code: '' })
     setCode('')
-    if (pending || task === 'backup' || task === 'disable') {
+    if (
+      pending ||
+      task === 'backup' ||
+      task === 'disable' ||
+      (task === 'emailFactor' && summary.emailEnabled)
+    ) {
       setPending(null)
       setFinished({
         message: result.message ?? 'Security settings updated.',
@@ -281,13 +319,15 @@ function SecurityEditor({
         : 'Verify code'
       : task === 'phone'
         ? 'Send code to mobile number'
-        : task === 'email'
-          ? 'Send email code'
-          : task === 'totp'
-            ? 'Connect authenticator'
-            : task === 'disable'
-              ? 'Confirm and turn off'
-              : 'Replace backup codes'
+        : task === 'emailFactor' && summary.emailEnabled
+          ? 'Turn off email codes'
+          : task === 'email' || task === 'emailFactor'
+            ? 'Send email code'
+            : task === 'totp'
+              ? 'Connect authenticator'
+              : task === 'disable'
+                ? 'Confirm and turn off'
+                : 'Replace backup codes'
 
   const ready = confirming
     ? enabled
@@ -383,7 +423,9 @@ function SecurityEditor({
                     <p className="break-all font-mono text-sm">{pending.secret}</p>
                   </>
                 ) : (
-                  <p className="text-sm">Sent to {destination.trim()}.</p>
+                  <p className="text-sm">
+                    Sent to {task === 'emailFactor' ? summary.email : destination.trim()}.
+                  </p>
                 )}
                 <Field
                   id="enrollment-code"
@@ -415,6 +457,12 @@ function SecurityEditor({
                         : undefined
                     }
                   />
+                )}
+                {!confirming && task === 'emailFactor' && !summary.emailEnabled && (
+                  <p className="text-sm">
+                    Send a code to {summary.email} to enable email verification. Keep a backup code
+                    for password recovery.
+                  </p>
                 )}
                 {!confirming && task === 'backup' && (
                   <p className="text-sm">
@@ -448,19 +496,27 @@ function SecurityEditor({
                       onChange={setFactor}
                       busy={busy}
                       confirmation={confirming}
-                      canSendSms={!showPassword || !!password}
+                      canSendCode={!showPassword || !!password}
                       methods={[
                         ...(summary.totpEnabled ? ['totp'] : []),
                         ...(summary.smsEnabled ? ['sms'] : []),
+                        ...(summary.emailEnabled ? ['email'] : []),
                         ...(summary.backupCodesRemaining ? ['backup'] : []),
                       ]}
-                      onSendSms={() =>
+                      onSendCode={() =>
                         run(async () => {
                           const result = await securityRequest(
-                            { action: 'step.sms', ...(showPassword ? { password } : {}) },
+                            {
+                              action: factor.type === 'email' ? 'step.email' : 'step.sms',
+                              ...(showPassword ? { password } : {}),
+                            },
                             true,
                           )
-                          setFactor({ type: 'sms', code: '', challengeId: result.challengeId })
+                          setFactor({
+                            type: factor.type,
+                            code: '',
+                            challengeId: result.challengeId,
+                          })
                           return result
                         })
                       }

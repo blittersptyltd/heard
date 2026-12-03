@@ -1,6 +1,6 @@
 import { loadSession } from './session'
 export interface Factor {
-  type: 'totp' | 'sms' | 'backup'
+  type: 'totp' | 'sms' | 'email' | 'backup'
   code: string
   challengeId?: string
 }
@@ -10,6 +10,7 @@ export interface SecuritySummary {
   email: string | null
   phone: string | null
   totpEnabled: boolean
+  emailEnabled?: boolean
   smsEnabled: boolean
   backupCodesRemaining: number
 }

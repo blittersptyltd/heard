@@ -24,7 +24,7 @@ const CODE = z.string().trim().min(1).max(128)
 const USERNAME = z.string().trim().min(1).max(255)
 export const FACTOR = z
   .object({
-    type: z.enum(['totp', 'sms', 'backup']),
+    type: z.enum(['totp', 'sms', 'email', 'backup']),
     code: CODE,
     challengeId: z.string().uuid().optional(),
   })
@@ -42,6 +42,7 @@ export const SECURITY_ACTION = z.discriminatedUnion('action', [
     .strict(),
   z.object({ action: z.literal('sms.delivery'), receipt: z.string().max(128) }).strict(),
   z.object({ action: z.literal('login.sms'), username: USERNAME, password: PASSWORD }).strict(),
+  z.object({ action: z.literal('login.email'), username: USERNAME, password: PASSWORD }).strict(),
   z
     .object({
       action: z.literal('reset.start'),
@@ -85,11 +86,16 @@ export const SECURITY_ACTION = z.discriminatedUnion('action', [
   z
     .object({ action: z.literal('phone.verify'), challengeId: z.string().uuid(), code: CODE })
     .strict(),
+  z.object({ action: z.enum(['emailFactor.start', 'emailFactor.disable']), ...STEP }).strict(),
+  z
+    .object({ action: z.literal('emailFactor.verify'), challengeId: z.string().uuid(), code: CODE })
+    .strict(),
   z.object({ action: z.literal('totp.start'), ...STEP }).strict(),
   z
     .object({ action: z.literal('totp.verify'), challengeId: z.string().uuid(), code: CODE })
     .strict(),
   z.object({ action: z.literal('step.sms'), password: PASSWORD.optional() }).strict(),
+  z.object({ action: z.literal('step.email'), password: PASSWORD.optional() }).strict(),
   z.object({ action: z.literal('settings.confirm'), ...STEP }).strict(),
   z.object({ action: z.literal('mfa.disable'), ...STEP }).strict(),
   z.object({ action: z.literal('backup.regenerate'), ...STEP }).strict(),
@@ -140,6 +146,7 @@ function methods(a: SecurityAccount): string[] {
   return [
     ...(a.totp_secret ? ['totp'] : []),
     ...(a.sms_enabled ? ['sms'] : []),
+    ...(a.email_enabled ? ['email'] : []),
     ...(a.backup_hashes.length ? ['backup'] : []),
   ]
 }
@@ -152,13 +159,15 @@ export async function securitySummary(deps: SecurityDeps, user: string, session?
   return {
     confirmedUntil: proof && proof.until > deps.now() ? proof.until : 0,
     usualMethod:
-      (lastMethod === 'sms' || lastMethod === 'totp') && available.includes(lastMethod)
+      (lastMethod === 'sms' || lastMethod === 'totp' || lastMethod === 'email') &&
+      available.includes(lastMethod)
         ? lastMethod
         : available[0],
     email: a.email,
     phone: a.phone,
     totpEnabled: !!a.totp_secret,
     smsEnabled: a.sms_enabled,
+    emailEnabled: a.email_enabled,
     backupCodesRemaining: a.backup_hashes.length,
   }
 }
@@ -237,6 +246,16 @@ async function challenge(
   }
   return { challengeId: id }
 }
+async function sendEmailFactor(
+  deps: SecurityDeps,
+  account: SecurityAccount,
+  purpose: 'login_email' | 'step_email',
+) {
+  if (!account.email_enabled || !account.email)
+    throw new SecurityError(400, 'Email verification is not enabled.')
+  return challenge(deps, account, purpose, null, 'email', account.email)
+}
+
 async function getChallenge(deps: SecurityDeps, id: string, purpose: string, user?: string) {
   const c = await deps.store.challenge(id)
   if (
@@ -284,6 +303,19 @@ function proof(
         factor.code.toLowerCase().replace(/[-\s]/g, ''),
       ),
     }
+  if (factor?.type === 'email') {
+    if (
+      !a.email_enabled ||
+      !factor.challengeId ||
+      (purpose !== 'login_sms' && purpose !== 'step_sms')
+    )
+      throw new SecurityError(400, 'Use another verification method.')
+    return {
+      email_id: factor.challengeId,
+      email_hash: hash(deps, factor.challengeId, factor.code),
+      email_purpose: purpose === 'login_sms' ? 'login_email' : 'step_email',
+    }
+  }
   if (factor?.type === 'sms' && factor.challengeId)
     return {
       sms_id: factor.challengeId,
@@ -348,7 +380,10 @@ export async function completeOpenIdChallenge(
 ) {
   const { a, c } = await getChallenge(deps, pending.id, 'openid_login', pending.user)
   if (hash(deps, c.id, pending.secret) !== c.code_hash) throw new SecurityError(401, INVALID)
-  const available = methods(a)
+  // The external provider may itself use email as its first factor.
+  const available = methods(a).filter((method) => method !== 'email')
+  if (a.email_enabled && !available.length)
+    throw new SecurityError(403, 'Use your Heard password to sign in with an email code.')
   if (action === 'status') return { methods: available }
   if (action === 'sms') {
     if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is unavailable.')
@@ -368,7 +403,7 @@ export async function completeOpenIdChallenge(
   await authorize(deps, a, factor, 'openid_sms', {}, c, pending.secret)
   return {
     session,
-    ...((a.sms_enabled || a.totp_secret) && factor
+    ...((a.sms_enabled || a.totp_secret || a.email_enabled) && factor
       ? {
           settingsCookie: settingsProof(
             deps.hashKey,
@@ -405,7 +440,7 @@ export async function securityAction(
     return { status: await deps.smsDelivery(Number(parts[1])) }
   }
   await limit(deps, `ip:${ip}`, 60)
-  if (data.action === 'login' || data.action === 'login.sms') {
+  if (data.action === 'login' || data.action === 'login.sms' || data.action === 'login.email') {
     const identifier = data.username.trim().toLowerCase()
     let user: string
     if (!identifier.startsWith('@') && identifier.includes('@')) {
@@ -424,7 +459,8 @@ export async function securityAction(
     if (data.action === 'login' && (!a || !methods(a).length))
       return { session: await deps.login(user, data.password, data.deviceId) }
     await passwordCheck(deps, user, data.password)
-    if (!a) throw new SecurityError(400, 'SMS verification is not enabled.')
+    if (!a) throw new SecurityError(400, 'This verification method is unavailable.')
+    if (data.action === 'login.email') return sendEmailFactor(deps, a, 'login_email')
     if (data.action === 'login.sms') {
       if (!a.sms_enabled || !a.phone)
         throw new SecurityError(400, 'SMS verification is not enabled.')
@@ -433,7 +469,7 @@ export async function securityAction(
     if (!data.factor) throw new SecurityError(401, 'Enter your second-factor code.', methods(a))
     await authorize(deps, a, data.factor, 'login_sms')
     const session = await deps.login(user, data.password, data.deviceId)
-    if (!a.sms_enabled && !a.totp_secret) return { session }
+    if (!a.sms_enabled && !a.totp_secret && !a.email_enabled) return { session }
     return {
       session,
       settingsCookie: settingsProof(
@@ -474,7 +510,13 @@ export async function securityAction(
       // Reveal enrolled methods only after atomically consuming a valid email proof.
       // The replacement proof retains the original expiry and account version.
       await authorize(deps, a, undefined, 'reset_sms', {}, c, data.code, false)
-      return { ...(await resetContinuation(deps, c)), methods: methods(a) }
+      const independent = methods(a).filter((method) => method !== 'email')
+      if (a.email_enabled && !independent.length)
+        throw new SecurityError(
+          403,
+          'Password recovery requires an unused backup code or another enrolled method.',
+        )
+      return { ...(await resetContinuation(deps, c)), methods: independent }
     }
     if (data.action === 'reset.sms') {
       // Atomically consume the email challenge before sending an SMS. Issue a
@@ -516,7 +558,7 @@ export async function securityAction(
   if (!a) throw new Error('security_account_missing')
   const saved = readSettingsProof(deps.hashKey, actor, browser, a.version)
   const recent = saved && saved.until > deps.now() ? saved : undefined
-  const enrolled = !!(a.totp_secret || a.sms_enabled)
+  const enrolled = !!(a.totp_secret || a.sms_enabled || a.email_enabled)
   // All configuration changes increment the version inside security_authorize.
   const carryProof = () =>
     browser && recent
@@ -556,6 +598,7 @@ export async function securityAction(
   }
   if (
     data.action === 'email.verify' ||
+    data.action === 'emailFactor.verify' ||
     data.action === 'phone.verify' ||
     data.action === 'totp.verify'
   ) {
@@ -572,6 +615,10 @@ export async function securityAction(
       codeHash = step === null ? 'invalid' : c.code_hash
       change = { totp_secret: deps.encrypt(value), totp_step: step ?? -1 }
       message = 'Authenticator connected.'
+    } else if (data.action === 'emailFactor.verify') {
+      if (value !== current.email) throw new SecurityError(400, INVALID)
+      change = { email_enabled: true }
+      message = 'Email sign-in codes enabled.'
     } else if (data.action === 'phone.verify') {
       change = { phone: value, sms_enabled: true }
       message = 'Mobile number verified.'
@@ -590,9 +637,10 @@ export async function securityAction(
       ...(enrolling && current.version === a.version ? carryProof() : {}),
     }
   }
-  if (data.action === 'step.sms') {
+  if (data.action === 'step.sms' || data.action === 'step.email') {
     if (data.password) await passwordCheck(deps, actor, data.password)
     else if (!browser?.token) throw new SecurityError(401, 'Please sign in.')
+    if (data.action === 'step.email') return sendEmailFactor(deps, a, 'step_email')
     if (!a.sms_enabled || !a.phone) throw new SecurityError(400, 'SMS verification is not enabled.')
     return challenge(deps, a, 'step_sms', null, 'sms', a.phone)
   }
@@ -606,6 +654,21 @@ export async function securityAction(
   if (data.action === 'mfa.disable') {
     await authorize(deps, a, data.factor, 'step_sms', { disable: true }, null, null, !useRecent)
     return { message: 'Two-step verification disabled. Backup codes have been revoked.' }
+  }
+  if (data.action === 'emailFactor.disable') {
+    if (!a.email_enabled || !(a.sms_enabled || a.totp_secret))
+      throw new SecurityError(400, 'Use Turn off two-step verification to remove your last method.')
+    await authorize(
+      deps,
+      a,
+      data.factor,
+      'step_sms',
+      { email_enabled: false },
+      null,
+      null,
+      !useRecent,
+    )
+    return { ...carryProof(), message: 'Email sign-in codes turned off.' }
   }
   if (data.action === 'backup.regenerate') {
     if (!methods(a).length) throw new SecurityError(400, 'Enable two-step verification first.')
@@ -627,6 +690,10 @@ export async function securityAction(
     }
   }
   await authorize(deps, a, data.factor, 'step_sms', {}, null, null, !useRecent)
+  if (data.action === 'emailFactor.start') {
+    if (!a.email) throw new SecurityError(400, 'Verify your recovery email first.')
+    return challenge(deps, a, 'emailFactor', a.email, 'email', a.email)
+  }
   if (data.action === 'email.start')
     return challenge(deps, a, 'email', data.email.toLowerCase(), 'email', data.email.toLowerCase())
   if (data.action === 'phone.start')
