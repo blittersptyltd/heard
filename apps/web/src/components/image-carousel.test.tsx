@@ -2,8 +2,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Attachment, HeardClient } from '@heard/core'
-import { ImageCarousel, indexFromScroll } from '@/components/image-carousel'
-import { PhotoGalleryViewer, PostImages, stepPhoto, swipeStep } from '@/components/post-images'
+import { ImageCarousel, indexFromScroll, swipeStep } from '@/components/image-carousel'
+import { PhotoGalleryViewer, PostImages, stepPhoto } from '@/components/post-images'
 
 function photo(url: string): Attachment {
   return { url, info: { mimetype: 'image/jpeg', size: 12, w: 4, h: 5 } }

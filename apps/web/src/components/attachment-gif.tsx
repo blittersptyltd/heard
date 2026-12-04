@@ -112,7 +112,7 @@ export function AttachmentGif({
           role="img"
           aria-label={alt || 'GIF preview'}
           data-testid="attachment-loading"
-          className={`min-h-32 bg-gray-100 dark:bg-gray-800 ${fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'} ${className}`}
+          className={`attachment-placeholder skeleton-block min-h-32 ${fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'} ${className}`}
           style={{ aspectRatio: width && height ? `${width} / ${height}` : '4 / 3' }}
         />
       )}

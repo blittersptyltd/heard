@@ -256,22 +256,23 @@ export function PostList({
   const markReady = useCallback((key: string) => {
     setReadyCards((previous) => (previous.has(key) ? previous : new Set(previous).add(key)))
   }, [])
-  // Downloads may finish in any order; reveal only the contiguous ready prefix.
+  // Feed photos reserve their space immediately. Profile tiles and video posters still reveal in order.
   const [alreadyRevealed, setAlreadyRevealed] = useState<Set<string>>(() => new Set())
-  let blocked = false
-  const revealed = shown.map((post) => {
+  const firstPending = shown.findIndex((post) => {
     const photo = post.images[0] ?? post.videos?.[0]?.thumbnail
     const key = `${post.eventId}:${photo ? attachmentPreviewKey(photo) : ''}`
-    if (
+    return (
+      (presentation === 'profile' || !post.images.length) &&
       !post.contentWarning &&
       !post.sensitive &&
       photo &&
       !isAttachmentPreviewCached(photo) &&
       !readyCards.has(key)
     )
-      blocked = true
-    return alreadyRevealed.has(post.eventId) || !blocked
   })
+  const revealed = shown.map(
+    (post, index) => firstPending < 0 || index < firstPending || alreadyRevealed.has(post.eventId),
+  )
   const newlyRevealed = shown.filter(
     (post, index) => revealed[index] && !alreadyRevealed.has(post.eventId),
   )

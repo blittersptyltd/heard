@@ -23,9 +23,7 @@ export const SWIPE_FAR = 0.3
 
 /**
  * Starts that never become swipes: video, text fields, anything marked data-swipe-ignore (filter
- * chips and other sideways controls). Photo carousels are not here: they are sideways scrollers,
- * so a swipe on one moves the photos, and passes to the page only once the photos cannot move
- * that way (right on the first photo, left on the last), as in Instagram and X.
+ * chips and photo carousels). Unmarked sideways scrollers can pass an edge swipe to the page.
  */
 export const SWIPE_IGNORE_SELECTOR = [
   '[data-swipe-ignore]',
@@ -82,7 +80,7 @@ const domOverflowX = (node: SwipeNode): string =>
 
 /**
  * Whether a touch starting on `target` at x may become an app swipe, and if it is inside a
- * sideways scroller (a photo carousel), where that scroller was. Not from the 24 px edges, not
+ * unmarked sideways scroller, where that scroller was. Not from the 24 px edges, not
  * from video, fields or chips, and not while a dialog or panel is open (unless this is that
  * panel's own handler). Returns null when the touch can never be a swipe.
  */
@@ -125,7 +123,7 @@ export function swipeStartAllowed(...args: Parameters<typeof swipeStart>): boole
 
 /**
  * Whether a swipe that began inside a sideways scroller belongs to the page: only when the
- * scroller could not move that way (a right swipe on the first photo, a left on the last).
+ * unmarked scroller could not move that way.
  */
 export function swipePassesScroller(
   direction: FeedSwipeDirection,

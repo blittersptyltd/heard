@@ -8,18 +8,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, HeardClient } from '@heard/core'
 import { AttachmentImage } from '@/components/attachment-image'
-import { ImageCarousel } from '@/components/image-carousel'
+import { ImageCarousel, swipeStep } from '@/components/image-carousel'
 
 /** Next photo index, clamped like the carousel (no wrapping). */
 export function stepPhoto(index: number, delta: number, count: number): number {
   if (count <= 0) return 0
   return Math.max(0, Math.min(count - 1, index + delta))
-}
-
-/** A mostly horizontal drag of 50px or more: 1 = next (swiped left), -1 = previous, 0 = none. */
-export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
-  if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy) * 1.5) return 0
-  return dx < 0 ? 1 : -1
 }
 
 /** Photos on a post. The detail panel can open the full-resolution image above the page. */

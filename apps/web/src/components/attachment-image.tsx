@@ -156,15 +156,20 @@ export function AttachmentImage({
     return (
       <div
         ref={setDisplay}
-        data-testid="attachment-loading"
+        data-testid={failed[key] ? 'attachment-unavailable' : 'attachment-loading'}
+        role="img"
+        aria-label={failed[key] ? 'Photo unavailable' : 'Loading photo'}
+        aria-busy={!failed[key]}
         style={{
           aspectRatio:
-            source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : undefined,
+            source.info.w && source.info.h ? `${source.info.w} / ${source.info.h}` : '4 / 3',
         }}
-        className={`bg-gray-100 dark:bg-gray-800 ${
+        className={`attachment-placeholder ${failed[key] ? 'grid place-items-center bg-gray-100 dark:bg-gray-800' : 'skeleton-block'} ${
           fit === 'contain' ? 'h-full w-full' : 'w-full rounded-lg'
         } ${className}`}
-      />
+      >
+        {failed[key] && <span className="text-sm text-muted-foreground">Photo unavailable</span>}
+      </div>
     )
   }
   if (gifControls && attachment.info.mimetype === 'image/gif') {

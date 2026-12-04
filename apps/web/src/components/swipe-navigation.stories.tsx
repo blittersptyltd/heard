@@ -52,8 +52,7 @@ import {
  *    fast enough or past 30% of the width. Anything else is a normal scroll.
  * 3. A swipe is ignored when it starts on filter chips, tabs, a video, a text field, selected
  *    text, or anything marked `data-swipe-ignore`, and while a dialog or panel is open. On a photo
- *    carousel the photos move first; the page gets the swipe once they can't (right on the first
- *    photo, left on the last), as in Instagram and X. Touch only: mouse and pen never swipe.
+ *    carousel, swipes stay with the photos, including at either end. Touch only: mouse and pen never swipe.
  * 4. The feed sets `touch-action: pan-y pinch-zoom`, so vertical scroll, pull-to-refresh and
  *    zoom stay native.
  * 5. Reduced motion: no sliding. The view changes in place.
@@ -568,7 +567,7 @@ function GestureRules() {
         <div data-swipe-ignore="" className="rounded-xl border border-dashed border-gray-400 p-3">
           <strong>Ignored starts:</strong> tabs, filter chips, video, text fields, selected text,
           open dialogs. Mouse and pen never swipe. <strong>Photo carousels</strong> move their
-          photos first; the page takes the swipe on the first photo (right) or the last (left).
+          photos, including on the first and last photo.
         </div>
         <p>
           <strong>Counts as a swipe:</strong> 56 px or more sideways, at least twice the vertical

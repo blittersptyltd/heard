@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost, HerdFeedFilter } from '@heard/core'
+import { useFeedSwipe } from '@/lib/client/feed-swipe'
 import { SavedFeed } from './saved-feed'
 import { PostList } from './post-list'
 import { HerdsFeedHeader } from './herds-feed-header'
@@ -15,7 +16,12 @@ const heard = {
     getProfileInfo: async () => ({}),
     getAccessToken: () => null,
     getIgnoredUsers: () => [],
-    mxcUrlToHttp: (url: string) => (url === 'mxc://fixture/race-photo' ? '/icon-192.png' : null),
+    mxcUrlToHttp: (url: string) =>
+      url === 'mxc://fixture/race-photo'
+        ? '/icon-192.png'
+        : url === 'mxc://fixture/second-photo'
+          ? '/icon-512.png'
+          : null,
   },
 } as unknown as HeardClient
 
@@ -233,6 +239,38 @@ export const OrderedPhotos: Story = {
     return (
       <main className="h-screen p-4">
         <PostList heard={photoClient} posts={items} roomIds={[]} presentation="home" />
+      </main>
+    )
+  },
+}
+
+export const PhotoCarousel: Story = {
+  globals: phone,
+  render: function SwipeablePhotos() {
+    const [view, setView] = useState('Latest')
+    const swipe = useFeedSwipe({
+      enabled: true,
+      onSwipe: (direction) => setView(direction === 'left' ? 'Trending' : 'Latest'),
+    })
+    return (
+      <main className="home-shell" {...swipe}>
+        <div className="home-feed">
+          <h2>{view}</h2>
+          <PostList
+            heard={heard}
+            roomIds={[]}
+            presentation="home"
+            posts={[
+              {
+                ...posts[0]!,
+                images: ['race-photo', 'second-photo'].map((id) => ({
+                  url: `mxc://fixture/${id}`,
+                  info: { mimetype: 'image/png', size: 512 },
+                })),
+              },
+            ]}
+          />
+        </div>
       </main>
     )
   },
