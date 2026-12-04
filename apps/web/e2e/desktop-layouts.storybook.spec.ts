@@ -1,3 +1,4 @@
+import { drag } from './fixtures/touch-drag'
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
@@ -170,8 +171,8 @@ test('appending feed cards preserves existing positions and chronological placem
   }
 })
 
-test('feed reveals whole cards in order despite out-of-order image downloads', async ({ page }) => {
-  for (const width of [390, 820, 1180, 1440]) {
+test('feed shows photo skeletons while later images finish downloading', async ({ page }) => {
+  for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const routes = new Map<string, import('@playwright/test').Route>()
     await page.route('**/fixture-photo/*', async (route) => {
@@ -180,15 +181,15 @@ test('feed reveals whole cards in order despite out-of-order image downloads', a
     await page.goto('/iframe.html?id=heard-herds-feed--ordered-photos&viewMode=story')
     await expect.poll(() => routes.size).toBe(3)
     const cards = page.getByTestId('post')
-    await expect(cards.first()).toHaveAttribute('data-revealed', 'false')
+    await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
     const photo =
       '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#8c6544"/></svg>'
     for (const id of ['third', 'second']) {
       await routes.get(id)!.fulfill({ contentType: 'image/svg+xml', body: photo })
     }
     await expect(cards.nth(1).getByTestId('attachment-image')).toBeAttached()
-    await expect(cards.nth(1)).toHaveCSS('opacity', '0')
-    await expect(cards.nth(2)).toHaveAttribute('inert', '')
+    await expect(cards.nth(1)).toHaveCSS('opacity', '1')
+    await expect(cards.nth(2).getByTestId('attachment-image')).toBeVisible()
     await routes.get('first')!.fulfill({ contentType: 'image/svg+xml', body: photo })
     for (const card of await cards.all()) {
       await expect(card).toHaveAttribute('data-revealed', 'true')
@@ -211,10 +212,46 @@ test('a stalled first photo cannot indefinitely block later cards', async ({ pag
   })
   await page.goto('/iframe.html?id=heard-herds-feed--ordered-photos&viewMode=story')
   const cards = page.getByTestId('post')
-  await expect(cards.first()).toHaveAttribute('data-revealed', 'false')
+  await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
   await expect(cards.last()).toHaveAttribute('data-revealed', 'true', { timeout: 5000 })
   await expect(cards.first()).toHaveCSS('opacity', '1')
-  await expect(cards.first().getByTestId('attachment-loading')).toBeVisible()
+  await expect(cards.last().getByRole('img', { name: 'Photo unavailable' })).toBeVisible()
+})
+
+test('slow photo carousel keeps its frame and owns swipes on photos and dots', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const photos: import('@playwright/test').Route[] = []
+  await page.route(/\/icon-(192|512)\.png$/, (route) => {
+    photos.push(route)
+  })
+  await page.goto('/iframe.html?id=heard-herds-feed--photo-carousel&viewMode=story')
+  const frame = page.getByTestId('image-carousel')
+  const count = page.getByTestId('image-carousel-count')
+  const caption = page.getByText('Who is up for Manly Dam', { exact: false }).first()
+  await expect.poll(() => photos.length).toBeGreaterThanOrEqual(2)
+  await expect(frame.getByLabel('Loading photo').first()).toBeInViewport()
+  const box = (await frame.boundingBox())!
+  expect(box.height).toBeGreaterThan(200)
+  const swipeAt = (y: number, left: boolean) =>
+    drag(page, { x: left ? 325 : 60, y }, { x: left ? 60 : 325, y })
+  await swipeAt(box.y + box.height / 2, true)
+  await expect(count).toHaveText('2 / 2')
+  await swipeAt(box.y + box.height / 2, true)
+  await expect(page.getByRole('heading', { name: 'Latest' })).toBeVisible()
+  const dots = (await count.boundingBox())!
+  await swipeAt(dots.y + dots.height / 2, false)
+  await expect(count).toHaveText('1 / 2')
+  await expect(frame.getByLabel('Loading photo').first()).toBeInViewport()
+  await page.screenshot({ path: '/tmp/heard-pending-photo-carousel.png' })
+  for (const route of photos) await route.continue()
+  await expect(frame.getByTestId('attachment-image')).toHaveCount(2)
+  expect((await frame.boundingBox())!.height).toBe(box.height)
+  await page.getByRole('button', { name: 'Next photo' }).press('Enter')
+  await expect(count).toHaveText('2 / 2')
+  const text = (await caption.boundingBox())!
+  await swipeAt(text.y + 8, true)
+  await expect(page.getByRole('heading', { name: 'Trending' })).toBeVisible()
 })
 
 test('new herd modal supports tags and preserves privacy choices', async ({ page }) => {

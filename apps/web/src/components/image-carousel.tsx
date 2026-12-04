@@ -2,6 +2,12 @@
 
 import { Children, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
+/** A mostly horizontal drag of 50px or more: 1 = next (swiped left), -1 = previous, 0 = none. */
+export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
+  if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy) * 1.5) return 0
+  return dx < 0 ? 1 : -1
+}
+
 /** Which slide is in view. `clientWidth` is one slide. */
 export function indexFromScroll(scrollLeft: number, clientWidth: number, count: number): number {
   if (count <= 1 || clientWidth <= 0) return 0
@@ -23,6 +29,7 @@ export function ImageCarousel({
 }) {
   const slides = Children.toArray(children).filter(Boolean)
   const scroller = useRef<HTMLDivElement>(null)
+  const indicatorTouch = useRef<{ x: number; y: number } | null>(null)
   const [index, setIndex] = useState(0)
   const count = slides.length
   const [synced, setSynced] = useState(show)
@@ -72,6 +79,7 @@ export function ImageCarousel({
     <div
       data-testid="post-images"
       data-carousel="true"
+      data-swipe-ignore=""
       className="mt-3"
       onKeyDown={onKeyDown}
       role="region"
@@ -124,7 +132,25 @@ export function ImageCarousel({
           <Chevron dir="right" />
         </button>
       </div>
-      <div className="mt-2 flex items-center justify-center gap-3">
+      <div
+        className="mt-2 flex touch-pan-y items-center justify-center gap-3"
+        onTouchStart={(event) => {
+          const point = event.touches[0]
+          indicatorTouch.current =
+            event.touches.length === 1 && point ? { x: point.clientX, y: point.clientY } : null
+        }}
+        onTouchCancel={() => {
+          indicatorTouch.current = null
+        }}
+        onTouchEnd={(event) => {
+          const start = indicatorTouch.current
+          indicatorTouch.current = null
+          const end = event.changedTouches[0]
+          if (!start || !end) return
+          const step = swipeStep(end.clientX - start.x, end.clientY - start.y)
+          if (step) go(index + step)
+        }}
+      >
         <div data-testid="image-carousel-dots" className="flex items-center gap-1.5">
           {slides.map((_, i) => (
             <button
