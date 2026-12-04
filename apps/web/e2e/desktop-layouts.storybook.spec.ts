@@ -234,7 +234,7 @@ test('slow photo carousel keeps its frame and owns swipes on photos and dots', a
   const box = (await frame.boundingBox())!
   expect(box.height).toBeGreaterThan(200)
   const swipeAt = (y: number, left: boolean) =>
-    drag(page, { x: left ? 285 : 90, y }, { x: left ? 90 : 285, y })
+    drag(page, { x: left ? 325 : 60, y }, { x: left ? 60 : 325, y })
   await swipeAt(box.y + box.height / 2, true)
   await expect(count).toHaveText('2 / 2')
   await swipeAt(box.y + box.height / 2, true)
