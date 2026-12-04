@@ -81,7 +81,11 @@ export async function unseal(settings: Settings, purpose: string, value: string)
   })
   return payload
 }
-export async function lookupOwner(settings: Settings, identity: { email: string; sub: string }) {
+export async function lookupOwner(
+  settings: Settings,
+  identity: { email: string; sub: string },
+  enroll = false,
+) {
   const { data, error } = await createAdminClient()
     .rpc('resolve_instance_owner', {
       p_email: identity.email,
@@ -90,10 +94,23 @@ export async function lookupOwner(settings: Settings, identity: { email: string;
     })
     .maybeSingle()
   if (error) throw new Error('Owner directory unavailable')
-  return data
-    ? z
-        .object({ owner_id: z.string().uuid(), display_name: z.string(), active: z.boolean() })
-        .parse(data)
+  const shape = z.object({
+    owner_id: z.string().uuid(),
+    display_name: z.string(),
+    active: z.boolean(),
+  })
+  if (data) return { ...shape.parse(data), role: 'owner' as const }
+  const staff = await createAdminClient()
+    .rpc('resolve_admin_staff', {
+      p_email: identity.email,
+      p_issuer: settings.issuer,
+      p_subject: identity.sub,
+      p_enroll: enroll,
+    })
+    .maybeSingle()
+  if (staff.error) throw new Error('Staff directory unavailable')
+  return staff.data
+    ? shape.extend({ role: z.enum(['administrator', 'moderator']) }).parse(staff.data)
     : null
 }
 export async function readOwnerSession(settings: Settings, value: string) {
@@ -101,5 +118,12 @@ export async function readOwnerSession(settings: Settings, value: string) {
   const identity = identitySchema.parse(claims)
   const owner = await lookupOwner(settings, identity)
   if (!owner) return null
-  return { ...owner, active: owner.active && claims['enrolled'] === true, subject: identity.sub }
+  return {
+    ...owner,
+    active:
+      owner.active &&
+      claims['enrolled'] === true &&
+      (owner.role === 'owner' || claims['staff_id'] === owner.owner_id),
+    subject: identity.sub,
+  }
 }

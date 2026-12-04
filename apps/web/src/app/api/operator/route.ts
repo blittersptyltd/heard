@@ -94,8 +94,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       input.action === 'account.deactivate'
     ) {
       const deps = accountDeactivationDeps()
-      // The independent owner has already passed the signed session and directory checks.
-      if (me.startsWith('owner:')) deps.operators = [deps.operators, me].join(',')
+      // Cloudflare staff accounts have already passed the signed session and directory checks.
+      if (me.startsWith('owner:') || me.startsWith('administrator:'))
+        deps.operators = [deps.operators, me].join(',')
       return reply(await deactivateOperatorAccount(deps, me, input))
     }
     return reply(await operatorAction(operatorDeps(), me, input))

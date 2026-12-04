@@ -31,11 +31,12 @@ async function request(
   method = 'GET',
   origin = cfg.origin,
   overrides: Record<string, string> = {},
+  staffId?: string,
 ) {
   const token = await seal(
     cfg,
     SESSION,
-    { sub: 'immutable-subject', email: 'owner@example.org', enrolled },
+    { sub: 'immutable-subject', email: 'owner@example.org', enrolled, staff_id: staffId },
     Math.floor(Date.now() / 1000) + 60,
   )
   return new NextRequest(cfg.origin + '/api/operator', {
@@ -86,3 +87,27 @@ it('rejects missing flow state before exchanging a callback', async () => {
   expect(res.status).toBe(403)
   expect(res.cookies.has(SESSION)).toBe(false)
 })
+
+it.each(['moderator', 'administrator'] as const)(
+  'enforces the %s role on every request',
+  async (role) => {
+    function directory(idInDirectory = id) {
+      f.maybeSingle.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({
+        data: { owner_id: idInDirectory, display_name: 'Staff', role, active: true },
+      })
+    }
+    const req = await request(true, 'GET', cfg.origin, {}, id)
+    directory()
+    expect(await authorizeOperator(req, 'moderate')).toBe(role + ':' + id)
+    directory()
+    if (role === 'moderator')
+      await expect(authorizeOperator(req)).rejects.toMatchObject({ status: 403 })
+    else expect(await authorizeOperator(req)).toBe(role + ':' + id)
+    directory()
+    await expect(authorizeOperator(req, 'staff')).rejects.toMatchObject({ status: 403 })
+    directory('bbcf90cb-7990-4869-aac7-16fa5096066d')
+    await expect(authorizeOperator(req, 'moderate')).rejects.toMatchObject({ status: 403 })
+    f.maybeSingle.mockResolvedValue({ data: null })
+    await expect(authorizeOperator(req, 'moderate')).rejects.toMatchObject({ status: 403 })
+  },
+)

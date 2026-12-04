@@ -261,6 +261,22 @@ binding, sign in again, verify the independent console, and then clear
 both browser paths. Clear the owner binding at the database to revoke all owner
 sessions immediately. Owner sessions expire after at most ten minutes.
 
+### Delegate staff access
+
+Sign in as the primary owner at `/server-admin` and open **Administrators and moderators**.
+Add the person's verified Cloudflare email and choose a role. Include that mailbox in
+the existing Heard Admin Access policy with the same MFA requirement. The staff member
+uses `/server-admin` for their first sign-in, which binds their Cloudflare identity.
+
+Moderators can review and resolve reports. Administrators also manage accounts,
+invitations and server settings. The primary owner controls the staff directory.
+Removing a staff member revokes Heard access on their next request. Remove their
+mailbox from the Cloudflare application policy when offboarding them.
+
+**Alerts** shows the primary owner and administrators new invitation requests,
+issued invitations, completed signups, AI account requests and reports. Each
+operator has their own unread count. Alerts begin when the database migration runs.
+
 ### Infrastructure on the admin overview
 
 On Vercel the web app reports its runtime region automatically. For other services,

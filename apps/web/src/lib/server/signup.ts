@@ -24,7 +24,7 @@ export interface SignupDeps {
   /** True if the invite exists, has uses left and has not expired. Does not consume. */
   inviteIsValid(code: string): Promise<boolean>
   /** Atomically consumes one use. False if it became invalid in the meantime. */
-  consumeInvite(code: string): Promise<boolean>
+  consumeInvite(code: string, userId: string): Promise<boolean>
   register(username: string, password: string): Promise<RegisterResult>
   now(): Date
 }
@@ -60,6 +60,6 @@ export async function signup(
 
   // The account exists now. If the invite was consumed by a race, the account still stands;
   // the invite table is the guard on volume, not the source of truth for accounts.
-  await deps.consumeInvite(input.inviteCode)
+  await deps.consumeInvite(input.inviteCode, registered.userId)
   return { status: 201, userId: registered.userId }
 }

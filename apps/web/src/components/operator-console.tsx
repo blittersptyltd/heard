@@ -1,5 +1,11 @@
 'use client'
 
+import {
+  ModerationQueue,
+  StaffDirectory,
+  StaffAlerts,
+  useStaffAlerts,
+} from './admin-staff-workspace'
 import { AdminDeliveryProvider } from './admin-delivery-provider'
 import { AdminHeader } from '@/components/admin-header'
 import { AdminAuthentication } from '@/components/admin-authentication'
@@ -21,15 +27,19 @@ const INPUT =
 const BUTTON =
   'rounded-lg bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900'
 const LABEL = 'block text-sm font-medium'
-const sections = [
+const adminSections = [
   { href: '#overview', label: 'Overview' },
   { href: '#authentication', label: 'Authentication' },
   { href: '#accounts', label: 'Accounts and invitations' },
   { href: '#delivery', label: 'Email and SMS' },
-  { href: '#reports', label: 'Reports' },
+  { href: '#reports', label: 'Moderation' },
+  { href: '#alerts', label: 'Alerts' },
+  { href: '#staff', label: 'Administrators and moderators' },
   { href: '#audit', label: 'Audit history' },
 ]
 const auditLabels: Record<string, string> = {
+  'staff.add': 'Staff access added',
+  'staff.remove': 'Staff access removed',
   'delivery.test': 'Test delivery requested',
   'provider.save': 'Delivery settings saved',
   'kudosity.connect': 'Kudosity connected',
@@ -47,14 +57,24 @@ const auditLabels: Record<string, string> = {
 export function OperatorConsole({
   heard,
   ownerName,
+  primaryOwner = false,
   connectionError,
 }: {
   heard: HeardClient | null
+  primaryOwner?: boolean
   ownerName?: string
   connectionError?: string | null
 }) {
   const ready = !!heard || !!ownerName
   const hash = useLocationHash()
+  const alerts = useStaffAlerts(heard, ready)
+  const sections = adminSections
+    .filter((s) => s.href !== '#staff' || primaryOwner)
+    .map((s) =>
+      s.href === '#alerts' && alerts.data?.unread
+        ? { ...s, label: 'Alerts (' + alerts.data.unread + ')' }
+        : s,
+    )
   const section = sections.find((item) => item.href === hash) ?? sections[0]!
   const [data, setData] = useState<OperatorOverview | null>(null)
   const [error, setError] = useState('')
@@ -117,7 +137,6 @@ export function OperatorConsole({
     }
   }
 
-  const [resolutions, setResolutions] = useState<Record<number, string>>({})
   useEffect(() => {
     if (!ready) return
     let active = true
@@ -159,7 +178,13 @@ export function OperatorConsole({
       sectionView
       header={<AdminHeader owner={!!ownerName} />}
       title={section.href === '#overview' || !data ? 'Heard admin' : section.label}
-      intro={data ? 'Operator · ' + (ownerName ?? data.me) : undefined}
+      intro={
+        data
+          ? (primaryOwner ? 'Primary owner' : ownerName ? 'Administrator' : 'Operator') +
+            ' · ' +
+            (ownerName ?? data.me)
+          : undefined
+      }
     >
       {(error || connectionError) && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">
@@ -339,56 +364,9 @@ export function OperatorConsole({
               </ul>
             </section>
           </div>
-          <div hidden={section.href !== '#reports'} id="reports">
-            <section className={PANEL}>
-              <h2 className="text-lg font-semibold">Reports</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Latest 100. Only submitted reasons and account IDs are shown.
-              </p>
-              {!data.reports.length && <p className="mt-4 text-sm">No reports.</p>}
-              <ul className="divide-y divide-current/10">
-                {data.reports.map((r) => (
-                  <li key={r.id} className="py-4 text-sm">
-                    <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-                    <p className="mt-1 break-all text-xs text-gray-500">
-                      {r.reported_user_id} · reported by {r.reporter_user_id}
-                    </p>
-                    {r.resolved_at ? (
-                      <p className="mt-2">Resolved: {r.resolution}</p>
-                    ) : (
-                      <form
-                        className="mt-3 space-y-2"
-                        onSubmit={async (e) => {
-                          e.preventDefault()
-                          await act({
-                            action: 'report.resolve',
-                            id: r.id,
-                            resolution: resolutions[r.id] ?? '',
-                          })
-                        }}
-                      >
-                        <label className={LABEL}>
-                          Resolution for report {r.id}
-                          <textarea
-                            required
-                            maxLength={1000}
-                            className={INPUT}
-                            value={resolutions[r.id] ?? ''}
-                            onChange={(e) =>
-                              setResolutions({ ...resolutions, [r.id]: e.target.value })
-                            }
-                          />
-                        </label>
-                        <button className={BUTTON} disabled={busy}>
-                          Mark resolved
-                        </button>
-                      </form>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
+          {section.href === '#reports' && <ModerationQueue heard={heard} />}
+          {section.href === '#alerts' && <StaffAlerts panel={alerts} />}
+          {section.href === '#staff' && primaryOwner && <StaffDirectory heard={heard} />}
           <div hidden={section.href !== '#audit'} id="audit">
             <section className={PANEL}>
               <h2 className="text-lg font-semibold">Audit history</h2>

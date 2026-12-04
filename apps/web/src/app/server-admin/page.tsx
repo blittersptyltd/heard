@@ -1,3 +1,5 @@
+import { ModerationQueue } from '@/components/admin-staff-workspace'
+import { WorkspaceLayout } from '@/components/workspace-layout'
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { AuthShell, PrimaryButton } from '@/components/auth-form'
@@ -11,7 +13,27 @@ export default async function ServerAdminPage() {
   if (!settings) notFound()
   const token = (await cookies()).get(SESSION)?.value
   const owner = token ? await readOwnerSession(settings, token).catch(() => null) : null
-  if (owner?.active) return <OperatorConsole heard={null} ownerName={owner.display_name} />
+  if (owner?.active && owner.role === 'moderator')
+    return (
+      <WorkspaceLayout
+        navLabel="Heard admin"
+        title="Moderation"
+        sections={[{ href: '#reports', label: 'Moderation' }]}
+        active="#reports"
+        intro={'Moderator · ' + owner.display_name}
+        header={<AdminHeader owner />}
+      >
+        <ModerationQueue heard={null} />
+      </WorkspaceLayout>
+    )
+  if (owner?.active)
+    return (
+      <OperatorConsole
+        heard={null}
+        primaryOwner={owner.role === 'owner'}
+        ownerName={owner.display_name}
+      />
+    )
   if (!owner) {
     return (
       <AuthShell brand="heard admin" title="heard admin" hideTitle>

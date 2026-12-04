@@ -6,6 +6,7 @@ function deps(): PersonaDeps {
   return {
     claim: vi.fn(async () => true),
     register: vi.fn(async () => ({ ok: true as const, userId: '@ai.salem:local' })),
+    recordSignup: vi.fn(async () => {}),
     login: vi.fn(async () => ({ accessToken: 'secret', deviceId: 'device' })),
   }
 }
@@ -15,6 +16,7 @@ describe('independent persona registration', () => {
     expect(await registerPersona(d, input)).toMatchObject({ status: 201, username: 'ai.salem' })
     expect(d.register).toHaveBeenCalledWith('ai.salem', input.password)
     const args = vi.mocked(d.claim).mock.calls[0]!
+    expect(d.recordSignup).toHaveBeenCalledWith(args[0], 'ai.salem')
     expect(args[0]).not.toBe(input.code)
     expect(args[2]).not.toContain(input.password)
   })
@@ -24,6 +26,7 @@ describe('independent persona registration', () => {
     expect(await registerPersona(d, input)).toMatchObject({ status: 403 })
     expect(d.register).not.toHaveBeenCalled()
     expect(d.login).not.toHaveBeenCalled()
+    expect(d.recordSignup).not.toHaveBeenCalled()
   })
   it('recovers a lost response only by proving the original password', async () => {
     const d = deps()
@@ -39,5 +42,6 @@ describe('independent persona registration', () => {
     vi.mocked(d.register).mockResolvedValue({ ok: false, reason: 'homeserver_error' })
     expect(await registerPersona(d, input)).toMatchObject({ status: 502 })
     expect(d.login).not.toHaveBeenCalled()
+    expect(d.recordSignup).not.toHaveBeenCalled()
   })
 })

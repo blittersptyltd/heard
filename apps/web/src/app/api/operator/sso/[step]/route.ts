@@ -61,7 +61,7 @@ export async function GET(req: NextRequest, ctx: Context) {
     const claims = tokens.claims()
     const identity = identitySchema.parse(claims)
     if (claims?.email_verified === false) throw new Error('Email unverified')
-    const owner = await lookupOwner(cfg, identity)
+    const owner = await lookupOwner(cfg, identity, true)
     if (!owner) throw new Error('Identity unavailable')
     const exp = Math.min(identity.exp, now + 600)
     if (exp <= now) throw new Error('Expired')
@@ -71,7 +71,12 @@ export async function GET(req: NextRequest, ctx: Context) {
       await seal(
         cfg,
         SESSION,
-        { sub: identity.sub, email: identity.email, enrolled: owner.active },
+        {
+          sub: identity.sub,
+          email: identity.email,
+          enrolled: owner.active,
+          staff_id: owner.owner_id,
+        },
         exp,
       ),
       { ...cookieOptions, maxAge: exp - now },
