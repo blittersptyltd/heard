@@ -9,6 +9,8 @@ import {
 import { POST as issuePersonaCode } from '@/app/api/operator/personas/route'
 import { GET as reports, POST as submitReport } from '@/app/api/reports/route'
 
+import { GET as workspace, POST as updateWorkspace } from '@/app/api/operator/[workspace]/route'
+
 const session = vi.hoisted(() => vi.fn())
 vi.mock('./matrix-auth', () => ({ whoIs: session }))
 vi.mock('./env', () => ({
@@ -31,6 +33,17 @@ it('closes every browser operator API before checking a Matrix session in server
     reports,
   ]) {
     expect((await route(new NextRequest('https://example.org'))).status).toBe(404)
+  }
+  for (const section of ['alerts', 'staff', 'moderation']) {
+    for (const [verb, method] of [
+      ['GET', workspace],
+      ['POST', updateWorkspace],
+    ] as const) {
+      const req = new NextRequest('https://example.org/api/operator/' + section, { method: verb })
+      expect((await method(req, { params: Promise.resolve({ workspace: section }) })).status).toBe(
+        404,
+      )
+    }
   }
   expect(session).not.toHaveBeenCalled()
 })

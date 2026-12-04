@@ -39,8 +39,11 @@ function realDeps(): SignupDeps {
       if (!data || data.uses_left <= 0) return false
       return !data.expires_at || new Date(data.expires_at) > new Date()
     },
-    async consumeInvite(code) {
-      const { data, error } = await db.rpc('consume_invite', { p_code: code })
+    async consumeInvite(code, userId) {
+      const { data, error } = await db.rpc('finish_invited_signup', {
+        p_code: code,
+        p_user: userId,
+      })
       if (error) throw new Error(`consume_invite: ${error.message}`)
       return data === true
     },

@@ -21,6 +21,7 @@ export const personaHash = (value: string) => createHash('sha256').update(value)
 export interface PersonaDeps {
   claim(codeHash: string, username: string, credentialHash: string): Promise<boolean>
   register(username: string, password: string): Promise<RegisterResult>
+  recordSignup(codeHash: string, username: string): Promise<void>
   login(username: string, password: string): Promise<{ accessToken: string; deviceId: string }>
 }
 export async function registerPersona(deps: PersonaDeps, raw: unknown) {
@@ -42,5 +43,6 @@ export async function registerPersona(deps: PersonaDeps, raw: unknown) {
       error: 'Registration is unavailable. Retry with the same credentials.',
     }
   const session = await deps.login(username, input.password)
+  await deps.recordSignup(personaHash(input.code), username)
   return { status: 201 as const, username, ...session }
 }

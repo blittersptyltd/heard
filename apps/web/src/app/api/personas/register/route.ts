@@ -43,6 +43,11 @@ export async function POST(req: NextRequest) {
             username,
             password,
           }),
+        async recordSignup(codeHash, username) {
+          await db
+            .rpc('finish_persona_signup', { p_code_hash: codeHash, p_username: username })
+            .throwOnError()
+        },
         login: (username, password) =>
           loginWithPassword(env.HOMESERVER_URL, username, password, 'AI persona'),
       },

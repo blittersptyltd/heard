@@ -28,7 +28,7 @@ describe('signup', () => {
     const deps = fakeDeps()
     const out = await signup(deps, input)
     expect(out).toEqual({ status: 201, userId: '@carol:localhost' })
-    expect(deps.consumeInvite).toHaveBeenCalledWith('heard-dev-invite')
+    expect(deps.consumeInvite).toHaveBeenCalledWith('heard-dev-invite', '@carol:localhost')
   })
 
   it('rate limits before touching invites or the homeserver', async () => {

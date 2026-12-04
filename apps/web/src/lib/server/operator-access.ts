@@ -6,7 +6,10 @@ import { whoIs } from './matrix-auth'
 import { isOperator, OperatorError } from './operator'
 
 /** Check the deployment boundary before resolving a session or opening privileged resources. */
-export async function authorizeOperator(req: NextRequest): Promise<string> {
+export async function authorizeOperator(
+  req: NextRequest,
+  permission: 'admin' | 'moderate' | 'staff' = 'admin',
+): Promise<string> {
   const env = serverEnv()
   if (env.OPERATOR_ACCESS_MODE === 'server-only')
     throw new OperatorError(404, 'This area is unavailable.')
@@ -21,8 +24,14 @@ export async function authorizeOperator(req: NextRequest): Promise<string> {
       throw new OperatorError(403, 'Owner sign-in required.')
     const owner = await readOwnerSession(settings, session).catch(() => null)
     if (!owner?.active) throw new OperatorError(403, 'Sign in to Heard Admin again.')
-    return 'owner:' + owner.owner_id
+    if (
+      (permission === 'staff' && owner.role !== 'owner') ||
+      (permission === 'admin' && owner.role === 'moderator')
+    )
+      throw new OperatorError(403, 'Your staff role does not allow this action.')
+    return owner.role + ':' + owner.owner_id
   }
+  if (permission === 'staff') throw new OperatorError(403, 'The primary owner manages staff.')
   const actor = await whoIs(req)
   if (!actor) throw new OperatorError(401, 'Please sign in.')
   if (!isOperator(actor, env.OPERATOR_USER_IDS))

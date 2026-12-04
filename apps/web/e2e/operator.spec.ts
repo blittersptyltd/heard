@@ -6,6 +6,9 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/operator/invite-requests?**', (route) =>
     route.fulfill({ json: { requests: [], total: 0 } }),
   )
+  await page.route('**/api/operator/alerts', (route) =>
+    route.fulfill({ json: { items: [], unread: 0, through: 0 } }),
+  )
   await mockSignedInAgent(page)
 })
 for (const width of [390, 1440]) {
@@ -74,10 +77,6 @@ for (const width of [390, 1440]) {
               updated_at: new Date().toISOString(),
             },
           ]
-        if (action.action === 'report.resolve') {
-          data.reports[0]!.resolved_at = new Date().toISOString()
-          data.reports[0]!.resolution = action.resolution
-        }
         if (action.action === 'invite.revoke') data.invites[0]!.uses_left = 0
         await route.fulfill({
           json: {
@@ -88,6 +87,20 @@ for (const width of [390, 1440]) {
           },
         })
       } else await route.fulfill({ json: data })
+    })
+    await page.route('**/api/operator/moderation?**', async (route) => {
+      if (route.request().method() === 'POST') {
+        data.reports[0]!.resolved_at = new Date().toISOString()
+        data.reports[0]!.resolution = route.request().postDataJSON().resolution
+        return route.fulfill({ json: { ok: true } })
+      }
+      const resolved = new URL(route.request().url()).searchParams.get('status') === 'resolved'
+      return route.fulfill({
+        json: {
+          items: data.reports.filter((r) => Boolean(r.resolved_at) === resolved),
+          next: null,
+        },
+      })
     })
     await page.goto('/operator')
     await expect(page.getByRole('heading', { name: 'heard admin' })).toBeVisible()
@@ -161,10 +174,12 @@ for (const width of [390, 1440]) {
     await page.getByLabel('Test email recipient').fill('me@example.com')
     await page.getByRole('button', { name: 'Send test email' }).click()
     await expect(page.getByRole('status')).toContainText('not yet confirmed')
-    await nav.getByRole('link', { name: 'Reports' }).click()
-    await page.getByLabel('Resolution for report 1').fill('Reviewed and handled')
-    await page.getByRole('button', { name: 'Mark resolved' }).click()
-    await expect(page.getByText('Resolved: Reviewed and handled')).toBeVisible()
+    await nav.getByRole('link', { name: 'Moderation' }).click()
+    await page.getByLabel('Resolution note').fill('Reviewed and handled')
+    await page.getByRole('button', { name: 'Resolve report' }).click()
+    await expect(page.getByText('No open reports.')).toBeVisible()
+    await page.getByRole('button', { name: 'Resolved', exact: true }).click()
+    await expect(page.getByText('Resolution · Reviewed and handled')).toBeVisible()
     page.on('dialog', async (dialog) => {
       await dialog.accept()
     })
