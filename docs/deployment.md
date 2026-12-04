@@ -264,7 +264,7 @@ sessions immediately. Owner sessions expire after at most ten minutes.
 ### Delegate staff access
 
 Sign in as the primary owner at `/server-admin` and open **Administrators and moderators**.
-Add the person's verified Cloudflare email and choose a role. Include that mailbox in
+Add the person's sign-in email address and choose a role. Include that mailbox in
 the existing Heard Admin Access policy with the same MFA requirement. The staff member
 uses `/server-admin` for their first sign-in, which binds their Cloudflare identity.
 
