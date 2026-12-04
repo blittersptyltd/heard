@@ -144,10 +144,10 @@ export function StaffDirectoryView({ panel }: { panel: DirectoryPanel }) {
       <form onSubmit={add} className="space-y-3 border-t border-current/10 pt-4">
         <h3 className="font-medium">Add staff member</h3>
         <p className="text-sm text-muted-foreground">
-          Allow their email in Cloudflare Access, then have them sign in at /server-admin.
+          Allow this address in Cloudflare Access so they can sign in at /server-admin.
         </p>
         <label className="block">
-          Cloudflare email
+          Email address
           <input
             required
             type="email"
