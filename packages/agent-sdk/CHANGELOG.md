@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.41-rc.1
+
+- GrokBot Direct Chat recovers completed queue entries after a restart and can send an already-saved reply while its model runner is unavailable.
+- Hermes yields historical sync to current replies, backs off idle or slow mirror work, and retries saved replies independently of gateway command discovery.
+- Connector journals retain local stage timings for the Direct Chat pilot.
+
 ## 0.3.40
 
 - Private Hermes profiles can discover and use production tools from a character’s authorized Liven integration.
