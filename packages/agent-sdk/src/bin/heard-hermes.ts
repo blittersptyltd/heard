@@ -24,6 +24,7 @@ import {
   pairHermes,
   readHermesConnection,
 } from '../hermes-pairing.js'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { ensureDirectChat } from '../hermes-ensure.js'
 import { PrivateSetupError } from '../hermes-registration.js'
@@ -547,16 +548,26 @@ async function main() {
     // are awaiting Hermes. Neither mirror delivery nor backfill blocks submitting a message.
     const mirrorWork = Promise.all(
       ['recent', 'history', 'live'].map(async (mode) => {
+        const interval = mode === 'recent' ? 5000 : 750
+        let failures = 0
         while (!stopping && desktopSync) {
+          const started = Date.now()
+          let cadence = interval
           try {
-            if (mode === 'live') await desktopSync.streamTick()
-            else if (mode === 'recent') await desktopSync.recentTick()
-            else await desktopSync.tick()
+            if (mode === 'live') {
+              if ((await desktopSync.streamTick()) === 'idle') cadence = 3000
+            } else if (mode === 'recent') await desktopSync.recentTick()
+            else if ((await desktopSync.tick()) === 'idle') cadence = 8000
+            failures = 0
           } catch (error) {
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
-            await new Promise((resolve) => setTimeout(resolve, 3000))
+            failures = Math.min(5, failures + 1)
           }
-          await new Promise((resolve) => setTimeout(resolve, mode === 'recent' ? 5000 : 750))
+          const base = failures ? 1500 * 2 ** failures : Math.max(cadence, Date.now() - started)
+          const delay = Math.min(30_000, base) * (0.85 + Math.random() * 0.3)
+          await sleep(delay, undefined, { signal: shutdown.signal }).catch((error) => {
+            if (!shutdown.signal.aborted) throw error
+          })
         }
       }),
     )
@@ -576,7 +587,8 @@ async function main() {
               /* Retry separately from chat execution. */
             }
           }
-          await control.current.tick()
+          const result = await control.current.tick()
+          if (result === 'delivery-only') await control.current.reconcileBotSession()
           await mirrorConfig()
           try {
             await commands.current?.tick()

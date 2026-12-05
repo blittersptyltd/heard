@@ -30,6 +30,10 @@ interface Job {
   body: string
   images: number
   claimToken: string
+  receivedAt?: number
+  admittedAt?: number
+  resultAt?: number
+  sentAt?: number
   attempts: number
   nextAt: number
   leaseToken?: string
@@ -282,6 +286,7 @@ export class AssistantChat {
         claimToken: secret(),
         attempts: 0,
         nextAt: 0,
+        receivedAt: this.now(),
         state: supported ? 'queued' : 'replying',
         ...(!supported
           ? {
@@ -318,12 +323,14 @@ export class AssistantChat {
     if (job.state === 'done' || job.state === 'replying') return { status: 'handled' }
     if (job.state === 'held') return { status: 'unavailable' }
     if (job.state === 'running') return { status: 'busy' }
-    if (job.nextAt > this.now() && job.attempts === 0) return { status: 'unavailable' }
+    if (!this.options.ready() || (job.nextAt > this.now() && job.attempts === 0))
+      return { status: 'unavailable' }
     if (this.queue()[0] !== id) return { status: 'busy' }
     // Re-read after async authorization so simultaneous claims cannot lease the same task twice.
     const current = this.job(id)!
     if (current.state !== 'queued') return { status: 'busy' }
     current.state = 'running'
+    current.admittedAt = this.now()
     current.leaseToken = secret()
     current.leaseUntil = this.now() + LEASE
     this.save(current)
@@ -354,6 +361,7 @@ export class AssistantChat {
       job.leaseUntil = undefined
       job.claimToken = secret()
     } else {
+      job.resultAt = this.now()
       job.reply = reply
       job.state = 'replying'
     }
@@ -408,28 +416,40 @@ export class AssistantChat {
       { version: 1, sourceEventId: job.eventId, phase, expiresAt: this.now() + 45_000 },
     )
   }
+  private async publishControls(b: Binding) {
+    this.channel ??= await ensureHermesChannel(this.agent.client, b.roomId!, b.owner, b.bot)
+    this.store.set('assistant_chat_channel', this.channel)
+    await publishHermesChannel(
+      this.agent.client,
+      b.roomId!,
+      this.channel,
+      b.owner,
+      b.bot,
+      'au.heard.management.controls',
+      { version: 1, expiresAt: this.now() + 45_000, commands: [], approvals: [] },
+    )
+  }
   async tick() {
     if (this.busy) return
     this.busy = true
     try {
-      if (!(await this.authorised()) || !this.options.ready()) return
+      if (!(await this.authorised())) return
       this.lastError = null
       const b = this.binding()!
-      if (this.now() >= this.controlsAt) {
-        this.channel ??= await ensureHermesChannel(this.agent.client, b.roomId!, b.owner, b.bot)
-        this.store.set('assistant_chat_channel', this.channel)
-        await publishHermesChannel(
-          this.agent.client,
-          b.roomId!,
-          this.channel,
-          b.owner,
-          b.bot,
-          'au.heard.management.controls',
-          { version: 1, expiresAt: this.now() + 45_000, commands: [], approvals: [] },
-        ).catch(() => undefined)
+      const queue = this.queue()
+      // Older connectors could persist completion and crash before removing the queue head.
+      let head = 0
+      while (head < queue.length && this.job(queue[head]!)?.state === 'done') head++
+      if (head) this.store.set('assistant_chat_queue', queue.slice(head))
+      const id = queue[head]
+      if (
+        (!id || this.job(id)?.state !== 'replying') &&
+        this.options.ready() &&
+        this.now() >= this.controlsAt
+      ) {
         this.controlsAt = this.now() + 20_000
+        await this.publishControls(b).catch(() => undefined)
       }
-      const id = this.queue()[0]
       const job = id ? this.job(id) : undefined
       if (!job) return
       if (job.state === 'running' && (job.leaseUntil ?? 0) <= this.now()) {
@@ -456,21 +476,24 @@ export class AssistantChat {
           await this.agent.sendText(b.roomId!, chunk, `${id}:reply:${index}`)
         }
         await this.progress(job, 'done').catch(() => undefined)
-        this.save({
-          ...job,
-          body: '',
-          reply: undefined,
-          claimToken: '',
-          leaseToken: undefined,
-          state: 'done',
+        this.store.transaction(() => {
+          this.save({
+            ...job,
+            body: '',
+            reply: undefined,
+            claimToken: '',
+            leaseToken: undefined,
+            state: 'done',
+            sentAt: this.now(),
+          })
+          this.store.set(
+            'assistant_chat_queue',
+            this.queue().filter((item) => item !== id),
+          )
         })
-        this.store.set(
-          'assistant_chat_queue',
-          this.queue().filter((item) => item !== id),
-        )
         return
       }
-      if (job.state !== 'queued' || job.nextAt > this.now()) return
+      if (job.state !== 'queued' || job.nextAt > this.now() || !this.options.ready()) return
       job.attempts++
       job.nextAt = this.now() + Math.min(300_000, 10_000 * 2 ** Math.min(job.attempts, 5))
       this.save(job)

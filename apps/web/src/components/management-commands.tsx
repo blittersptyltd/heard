@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useAgentPresence } from '@/lib/client/use-agent-presence'
 import { useControlChannel } from './management-activity'
 import {
-  managementAgentOnline,
+  managementConnectionStatus,
   managementControls,
   startManagementSession,
   watchRoom,
@@ -39,6 +39,7 @@ export function useManagementControls(heard: HeardClient, roomId: string | null)
 const connectionBadges = {
   online: { label: 'Online', dot: 'bg-emerald-500' },
   offline: { label: 'Offline', dot: 'bg-red-500' },
+  decryption: { label: 'Device can’t decrypt chat', dot: 'bg-amber-500' },
   unknown: { label: 'Status unavailable', dot: 'bg-current' },
 }
 
@@ -98,11 +99,7 @@ export function ManagementConnection({
       direct={direct}
       list={list}
       status={
-        !synced || !room
-          ? 'unknown'
-          : managementAgentOnline(room, heard.userId, now, channel)
-            ? 'online'
-            : 'offline'
+        !synced || !room ? 'unknown' : managementConnectionStatus(room, heard.userId, now, channel)
       }
     />
   )

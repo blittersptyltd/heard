@@ -6,6 +6,8 @@ import { LocalStore } from '../src/local-store.js'
 import { AssistantChat } from '../src/assistant-chat.js'
 import type { HeardAgent } from '../src/agent.js'
 
+// The optional character integration is unrelated to routine delivery.
+vi.mock('../src/liven-context.js', () => ({ taskCharacterContext: async () => '' }))
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((f) => f()))
 const owner = '@brad:test',
@@ -20,6 +22,7 @@ function setup() {
     rmSync(dir, { recursive: true, force: true })
   })
   let now = 1000
+  let ready = true
   let extra = false,
     encrypted = true,
     redacted = false,
@@ -82,7 +85,7 @@ function setup() {
   const make = () =>
     new AssistantChat(agent, wake, {
       appUrl: 'https://heard.test',
-      ready: () => true,
+      ready: () => ready,
       now: () => now,
       fetch: fetcher,
     })
@@ -101,6 +104,9 @@ function setup() {
     wake,
     fetcher,
     message,
+    setReady: (value: boolean) => {
+      ready = value
+    },
     advance: (ms: number) => {
       now += ms
     },
@@ -291,4 +297,75 @@ it('refuses a removed instruction and invalidates old leases across disabling an
   await expect(
     active.action(task.id, task.lease, 'post', 'post_as_me', {}, async () => true),
   ).rejects.toThrow('no longer available')
+})
+
+it('recovers completed heads from older journals and advances the next turn once', async () => {
+  const s = setup(),
+    chat = s.make()
+  const { id, lease } = await claim(s, chat)
+  await chat.complete(id, lease, 'First reply')
+  await chat.tick()
+  await chat.observe(room, s.message('$two'))
+  const queued = s.store.get<string[]>('assistant_chat_queue')!
+  s.store.set('assistant_chat_queue', [id, ...queued])
+  const restarted = s.make()
+  await restarted.tick()
+  await restarted.tick()
+  expect(s.store.get('assistant_chat_queue')).toEqual(queued)
+  expect(s.wake).toHaveBeenCalledTimes(2)
+  expect(s.agent.sendText).toHaveBeenCalledTimes(1)
+})
+it('rolls back completion if dequeue fails and reuses the encrypted send transaction after restart', async () => {
+  const s = setup(),
+    chat = s.make()
+  const { id, lease } = await claim(s, chat)
+  await chat.complete(id, lease, 'Recorded')
+  await chat.observe(room, s.message('$two'))
+  s.store.db.exec(`CREATE TRIGGER interrupted BEFORE INSERT ON local_state
+    WHEN NEW.key = 'assistant_chat_queue' BEGIN SELECT RAISE(ABORT, 'interrupted'); END`)
+  await expect(chat.tick()).rejects.toThrow('interrupted')
+  expect(s.store.get('assistant_chat_job:' + id)).toMatchObject({ state: 'replying' })
+  s.store.db.exec('DROP TRIGGER interrupted')
+  const restarted = s.make()
+  await restarted.tick()
+  await restarted.tick()
+  expect(vi.mocked(s.agent.sendText).mock.calls).toEqual([
+    [room, 'Recorded', id + ':reply:0'],
+    [room, 'Recorded', id + ':reply:0'],
+  ])
+  expect(s.wake).toHaveBeenCalledTimes(2)
+})
+it('delivers a saved reply while the routine is offline and defers the next wake', async () => {
+  const s = setup(),
+    chat = s.make()
+  const { id, lease } = await claim(s, chat)
+  await chat.complete(id, lease, 'Saved before shutdown')
+  await chat.observe(room, s.message('$two'))
+  s.setReady(false)
+  const restarted = s.make()
+  await restarted.tick()
+  await restarted.tick()
+  expect(s.agent.sendText).toHaveBeenCalledWith(room, 'Saved before shutdown', id + ':reply:0')
+  expect(s.wake).toHaveBeenCalledTimes(1)
+  s.setReady(true)
+  await restarted.tick()
+  expect(s.store.get('assistant_chat_job:' + id)).toMatchObject({
+    receivedAt: 1000,
+    admittedAt: 1000,
+    resultAt: 1000,
+    sentAt: 1000,
+    body: '',
+  })
+  expect(s.wake).toHaveBeenCalledTimes(2)
+})
+it('withholds a saved result when the owner leaves while the routine is offline', async () => {
+  const s = setup(),
+    chat = s.make()
+  const { id, lease } = await claim(s, chat)
+  await chat.complete(id, lease, 'Private')
+  s.setReady(false)
+  s.leave()
+  await chat.tick()
+  expect(s.agent.sendText).not.toHaveBeenCalled()
+  expect(s.store.get('assistant_chat_queue')).toEqual([id])
 })

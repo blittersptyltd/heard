@@ -1,6 +1,7 @@
 import {
   managementControls,
   managementAgentOnline,
+  managementConnectionStatus,
   startManagementSession,
   sendManagementAnswer,
 } from '../src/management-controls.js'
@@ -386,6 +387,23 @@ describe('management connection badge', () => {
     expect(managementControls(current, owner, now)).toBeNull()
     expect(managementAgentOnline(current, owner, now)).toBe(true)
     expect(managementAgentOnline(current, owner, now + 60_000)).toBe(false)
+  })
+  it('identifies a device decryption failure only for recent encrypted activity from the bound agent', () => {
+    const failed = { ...event('m.room.encrypted', bot, {}), isDecryptionFailure: () => true }
+    expect(managementConnectionStatus(room([failed]), owner, now)).toBe('decryption')
+    expect(managementConnectionStatus(room([]), owner, now, room([failed]))).toBe('decryption')
+    expect(managementConnectionStatus(room([failed]), owner, now + 61_000)).toBe('offline')
+    expect(managementConnectionStatus(room([failed], owner, true), owner, now)).toBe('unknown')
+    expect(
+      managementConnectionStatus(room([{ ...failed, getSender: () => owner }]), owner, now),
+    ).toBe('offline')
+    expect(
+      managementConnectionStatus(
+        room([failed, event('m.room.message', bot, { msgtype: 'm.text' })]),
+        owner,
+        now,
+      ),
+    ).toBe('online')
   })
   it('counts an encrypted agent reply and rejects outgoing, untrusted or replayed activity', () => {
     const reply = event('m.room.message', bot, { msgtype: 'm.text', body: 'OK' })

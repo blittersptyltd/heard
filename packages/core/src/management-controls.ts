@@ -143,6 +143,32 @@ export function managementAgentOnline(
   return false
 }
 
+/** Ciphertext can establish a local display problem without implying model progress. */
+export function managementConnectionStatus(
+  room: Room,
+  owner: string,
+  now: number,
+  channel?: Room | null,
+) {
+  if (managementAgentOnline(room, owner, now, channel)) return 'online'
+  const pair = hermesMirrorPartner(room)
+  if (!pair || pair.owner !== owner) return 'unknown'
+  const unreadable = (source: Room) =>
+    source
+      .getLiveTimeline()
+      .getEvents()
+      .some(
+        (event) =>
+          event.getTs() > now - 60_000 &&
+          event.getTs() <= now + 10_000 &&
+          event.getSender() === pair.bot &&
+          event.isEncrypted() &&
+          !event.isRedacted() &&
+          event.isDecryptionFailure(),
+      )
+  return unreadable(room) || (channel && unreadable(channel)) ? 'decryption' : 'offline'
+}
+
 export const managementApprovalSchema = z.object({
   sessionId: z.string().min(1).max(500).optional(),
   id: z.string().min(1).max(200),

@@ -119,7 +119,14 @@ export function messageStatusLabel(
     return { text: delivery.status }
   if (message.sendState === 'sending') return { text: 'Sending…' }
   if (message.sendState === 'failed') return { text: 'Not sent' }
-  if (delivery.kind === 'management') return { text: delivery.status ?? 'Sending…' }
+  if (delivery.kind === 'management') {
+    if (!delivery.status || delivery.status === 'Sending…')
+      return {
+        text: 'Sent to Heard',
+        title: 'Waiting for the agent connector to acknowledge this message.',
+      }
+    return { text: delivery.status }
+  }
   if (delivery.kind === 'dm')
     return {
       text:
@@ -1378,8 +1385,10 @@ export function ChatHistoryStatus({
       ) : null}
       {undecryptable > 0 ? (
         <p role="status">
-          Some earlier messages cannot be decrypted on this device yet. Check device recovery in
-          Settings.
+          Some earlier messages cannot be decrypted on this device yet.{' '}
+          <a className="underline" href="/recovery/restore">
+            Recover chat keys
+          </a>
         </p>
       ) : null}
     </div>

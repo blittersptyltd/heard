@@ -71,6 +71,7 @@ export const freshSessionSchema = z.object({
 
 type Job = {
   receivedAt?: number
+  admittedAt?: number
   receivedOrder?: number
   lastTs?: number
   separateRequest?: boolean
@@ -347,13 +348,55 @@ export class HermesControl {
     if (current?.sourceEventId)
       this.save({ ...current, feedbackPhase: phase, feedbackAt: job.feedbackAt })
   }
+  private async deliverFinished(job: Job) {
+    if (!(await this.room.authorised())) return
+    if (
+      job.mirroredResult &&
+      this.room.mirrorCaughtUp &&
+      !this.room.mirrorCaughtUp(job.resultAt ?? 0)
+    ) {
+      await this.feedback(job, 'replying')
+      return
+    }
+    // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
+    const chunks = job.mirroredResult
+      ? []
+      : (job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.'])
+    for (const [index, chunk] of chunks.entries()) {
+      if (!(await this.room.authorised())) return
+      await this.room.send(chunk, `hermes:${job.id}:result:${index}`)
+    }
+    await this.feedback(job, 'done')
+    this.store.transaction(() => {
+      this.store.set(
+        this.prefix + 'queue',
+        (this.store.get<string[]>(this.prefix + 'queue') ?? []).filter((item) => item !== job.id),
+      )
+      // Retain a dedupe tombstone, not the private instruction/result indefinitely.
+      this.store.set(this.prefix + job.id, {
+        id: job.id,
+        state: 'finished',
+        receivedAt: job.receivedAt,
+        admittedAt: job.admittedAt,
+        resultAt: job.resultAt,
+        // A caught-up mirror is a separate observation from a confirmed per-message send.
+        ...(job.mirroredResult ? { mirrorObservedAt: this.now() } : { sentAt: this.now() }),
+      })
+    })
+  }
   async tick() {
     if (this.busy) return
     this.busy = true
     try {
-      await this.reconcileBotSession()
       const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
       const id = queue[0]
+      const pending = id ? this.store.get<Job>(this.prefix + id) : undefined
+      if (pending?.state === 'finished') {
+        // Reply retries need Matrix access. Check the gateway separately before later commands.
+        await this.deliverFinished(pending)
+        return 'delivery-only' as const
+      }
+      await this.reconcileBotSession()
       if (!id) return
       if (!(await this.room.authorised())) return
       let job = this.store.get<Job>(this.prefix + id)!
@@ -508,6 +551,7 @@ export class HermesControl {
             this.store.set(referenceKey, keyFor(job.characterReference))
             delete job.characterReference
           }
+          job.admittedAt = this.now()
           job.runId = run.run_id
           job.state = 'running'
           this.save(job)
@@ -557,7 +601,6 @@ export class HermesControl {
           await this.feedback(job, phase)
           return
         }
-        if (run.status === 'completed') await this.feedback(job, 'replying')
         job.resultAt = this.now()
         job.mirroredResult = run.status === 'completed' && Boolean(this.room.mirror)
         job.output =
@@ -566,33 +609,9 @@ export class HermesControl {
             : `Hermes task ${run.status}. Review it in Hermes before sending another instruction.`
         job.state = 'finished'
         this.save(job)
+        if (run.status === 'completed') await this.feedback(job, 'replying')
       }
-      if (job.state === 'finished') {
-        if (!(await this.room.authorised())) return
-        if (
-          job.mirroredResult &&
-          this.room.mirrorCaughtUp &&
-          !this.room.mirrorCaughtUp(job.resultAt ?? 0)
-        ) {
-          await this.feedback(job, 'replying')
-          return
-        }
-        // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
-        const chunks = job.mirroredResult
-          ? []
-          : (job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.'])
-        for (const [index, chunk] of chunks.entries()) {
-          if (!(await this.room.authorised())) return
-          await this.room.send(chunk, `hermes:${job.id}:result:${index}`)
-        }
-        await this.feedback(job, 'done')
-        this.store.set(
-          this.prefix + 'queue',
-          (this.store.get<string[]>(this.prefix + 'queue') ?? []).filter((item) => item !== id),
-        )
-        // Retain a dedupe tombstone, not the private instruction/result indefinitely.
-        this.store.set(this.prefix + job.id, { id: job.id, state: 'finished' })
-      }
+      if (job.state === 'finished') await this.deliverFinished(job)
     } catch (error) {
       const id = this.store.get<string[]>(this.prefix + 'queue')?.[0]
       const job = id ? this.store.get<Job>(this.prefix + id) : undefined

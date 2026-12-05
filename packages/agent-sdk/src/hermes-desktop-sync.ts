@@ -12,6 +12,7 @@ export class HermesDesktopSync {
   private busy = false
   private streaming = false
   private readingRecent = false
+  private sessionLookup?: Promise<string>
   private startedAt: number
   constructor(
     private store: LocalStore,
@@ -25,16 +26,25 @@ export class HermesDesktopSync {
     store.set(this.prefix + 'started', this.startedAt)
   }
 
+  private mirrorSession() {
+    // Share only the outstanding lookup. A later poll must detect a changed Bot Chat.
+    return (this.sessionLookup ??= this.hermes.botSession().finally(() => {
+      this.sessionLookup = undefined
+    }))
+  }
+
   async streamTick() {
     if (this.streaming || !this.hermes.live || !this.room.live) return
     this.streaming = true
     try {
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session) return
+      if ((await this.mirrorSession()) !== session) return
       const live = await this.hermes.live(session)
-      if (this.config.sessionId === session && (await this.room.authorised()))
+      if (this.config.sessionId === session && (await this.room.authorised())) {
         await this.room.live({ version: 1, ...live, expiresAt: this.now() + 15_000 })
+        return live.active ? 'active' : 'idle'
+      }
     } finally {
       this.streaming = false
     }
@@ -47,7 +57,7 @@ export class HermesDesktopSync {
     try {
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session) return
+      if ((await this.mirrorSession()) !== session) return
       const observedAt = this.now()
       const page = await this.hermes.recent(session)
       if (page.session !== session) throw new Error('Unexpected recent transcript session.')
@@ -189,7 +199,7 @@ export class HermesDesktopSync {
       this.store.set(this.prefix + 'healthy', false)
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session)
+      if ((await this.mirrorSession()) !== session)
         throw new Error('Bot Chat changed; waiting for canonical binding reconciliation.')
       let state = this.store.get<Cursor>(this.prefix + 'cursor')
       if (!state || state.session !== session) {
@@ -199,6 +209,7 @@ export class HermesDesktopSync {
       // Bounded catch-up, including existing history. The cursor preserves canonical row
       // order even when timestamps are identical or Hermes rewrites them during compaction.
       for (let pageNumber = 0; pageNumber < 4; pageNumber++) {
+        if (this.readingRecent) return
         const page = await this.hermes.transcript(session, state.cursor)
         if (page.session !== session) throw new Error('Unexpected transcript session.')
         if (page.reset && state.cursor) {
@@ -276,7 +287,7 @@ export class HermesDesktopSync {
           await this.room.mirror(commit, `${this.prefix}commit:${state.epoch}:${state.index}`)
           this.store.set(this.prefix + 'healthy', true)
           this.store.set(this.prefix + 'caught-up-at', this.now())
-          break
+          return 'idle'
         }
       }
     } finally {

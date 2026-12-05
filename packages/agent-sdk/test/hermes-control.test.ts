@@ -823,6 +823,7 @@ it('does not compact again when delivering the reset acknowledgement fails', asy
   c.accept({ ...message, sessionAction: { expectedSession: config.sessionId } })
   await expect(c.tick()).rejects.toThrow('offline')
   c = make()
+  x.hermes.botSession.mockRejectedValue(new Error('gateway offline'))
   await c.tick()
   expect(resetContext).toHaveBeenCalledTimes(1)
   expect(c.sessionId).toBe(config.sessionId)

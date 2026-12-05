@@ -13,7 +13,7 @@ import {
 } from '@heard/core'
 import { HeardAgent } from '../src/index.js'
 import { ensureHermesChannel, publishHermesChannel } from '../src/hermes-channel.js'
-const HOMESERVER_URL = 'http://localhost:6167'
+const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
 const PASSWORD = 'heard-channel-local-test'
 async function available() {
   try {
