@@ -246,3 +246,53 @@ it('alerts once for a new assistant reply across refreshes and connector restart
   rows.push(row('offline-replay', 'assistant', 60))
   await check(660000, false)
 })
+
+it('shares a pending mirror session lookup then rechecks the binding on the next poll', async () => {
+  const x = setup(),
+    sync = x.make()
+  let release!: (session: string) => void
+  x.hermes.botSession.mockReturnValueOnce(
+    new Promise((resolve) => {
+      release = resolve
+    }),
+  )
+  const first = Promise.all([sync.tick(), sync.streamTick()])
+  await vi.waitFor(() => expect(x.hermes.botSession).toHaveBeenCalledTimes(1))
+  release('bot')
+  await first
+  x.hermes.botSession.mockResolvedValueOnce('different')
+  await sync.streamTick()
+  expect(x.hermes.botSession).toHaveBeenCalledTimes(2)
+  expect(x.hermes.live).toHaveBeenCalledTimes(1)
+})
+
+it('yields after a committed history page while a recent reply is being fetched', async () => {
+  const x = setup()
+  let finishRecent!: (page: HermesTranscript) => void
+  const recent = vi.fn(
+    () =>
+      new Promise<HermesTranscript>((resolve) => {
+        finishRecent = resolve
+      }),
+  )
+  Object.assign(x.hermes, { recent })
+  const sync = x.make()
+  let foreground!: Promise<void>
+  x.hermes.transcript.mockImplementationOnce(async () => {
+    foreground = sync.recentTick()
+    return {
+      session: 'bot',
+      rows: [row('one', 'user', 1)],
+      cursor: 'page-two',
+      reset: false,
+      caughtUp: false,
+    }
+  })
+  await sync.tick()
+  expect(x.hermes.transcript).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(recent).toHaveBeenCalledOnce())
+  finishRecent({ session: 'bot', rows: [], cursor: 'end', reset: false })
+  await foreground
+  await sync.tick()
+  expect(x.hermes.transcript).toHaveBeenLastCalledWith('bot', 'page-two')
+})

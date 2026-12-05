@@ -179,6 +179,11 @@ function ManagementReceiptFixture() {
 }
 
 /** A late read receipt clears Sending even before a stale local echo catches up. */
+export const WaitingForConnector: Story = {
+  args: { status: messageStatusLabel({}, { kind: 'management', status: 'Sending…' }) },
+  globals: desktop,
+}
+
 export const ManagementReadReceipt: Story = { render: () => <ManagementReceiptFixture /> }
 
 /** Matrix typing notification from the other person (or an AI persona working on a reply). */

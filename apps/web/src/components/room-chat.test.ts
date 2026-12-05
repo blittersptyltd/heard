@@ -89,6 +89,8 @@ describe('messageStatusLabel', () => {
     expect(
       messageStatusLabel({ sendState: 'failed' }, { kind: 'management', status: null }).text,
     ).toBe('Not sent')
+    for (const status of [null, 'Sending…'] as const)
+      expect(messageStatusLabel({}, { kind: 'management', status }).text).toBe('Sent to Heard')
     expect(messageStatusLabel({}, { kind: 'management', status: 'Sent' }).text).toBe('Sent')
   })
 

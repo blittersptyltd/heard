@@ -146,7 +146,7 @@ function Conversation({
   panel: boolean
   view: 'list' | 'chat'
   working?: boolean
-  connection?: 'online' | 'offline' | 'unknown'
+  connection?: 'online' | 'offline' | 'unknown' | 'decryption'
 }) {
   const [active, setActive] = useState(working)
   const [open, setOpen] = useState(panel)
@@ -312,6 +312,7 @@ export const PhoneChat: Story = {
 
 export const AgentOnline: Story = { args: { connection: 'online' } }
 export const AgentOffline: Story = { args: { connection: 'offline', panel: false } }
+export const DeviceCannotDecrypt: Story = { args: { connection: 'decryption', panel: false } }
 export const AgentStatusUnavailable: Story = { args: { connection: 'unknown', panel: false } }
 
 export const PhoneAgentOnline: Story = {

@@ -4,6 +4,23 @@ const png = Buffer.from(
   'base64',
 )
 for (const width of [390, 820, 1180, 1440]) {
+  test(`distinguishes server acceptance and a device decryption issue at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/iframe.html?id=heard-message-status--waiting-for-connector&viewMode=story')
+    await expect(page.getByTestId('dm-message-status')).toHaveText('Sent to Heard', {
+      timeout: 20_000,
+    })
+    await expect(page.getByTestId('dm-message-status').locator('.animate-spin')).toHaveCount(0)
+    await page.goto('/iframe.html?id=heard-messenger--device-cannot-decrypt&viewMode=story')
+    await expect(page.getByTestId('agent-connection').filter({ visible: true }).first()).toHaveText(
+      'Device can’t decrypt chat',
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+  })
   test(`Hermes read receipt clears the message spinner at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/iframe.html?id=heard-message-status--management-read-receipt&viewMode=story')
