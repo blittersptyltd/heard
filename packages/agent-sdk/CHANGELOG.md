@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.43
+
+- Encrypted agents recheck the Matrix device directory before sending in an active room and when a new sending device appears. This lets the normal room-key exchange reach a browser after a missed device-list update.
+
 ## 0.3.42
 
 - Close the native Matrix encryption engine before Node tears down its runtime so encrypted connectors can exit cleanly.

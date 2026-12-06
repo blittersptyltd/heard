@@ -144,6 +144,46 @@ describe.skipIf(!(await homeserverUp()))('heard agent', () => {
     await waitFor(async () => replies.some((r) => r.body === 'back: agent, still there?'))
     stop()
   }, 90_000)
+  it('delivers an encrypted reply to a second browser after missing its device-list change', async () => {
+    const second = new HeardClient({
+      homeserverUrl: HOMESERVER_URL,
+      cryptoStore: 'memory',
+      logLevel: 'silent',
+    })
+    const crypto = agent!.client.crypto
+    const update = crypto.updateSyncData
+    // Drop the homeserver's device-list notification as can happen across a reconnect.
+    crypto.updateSyncData = (events, counts, unused, changed, left) =>
+      update(
+        events,
+        counts,
+        unused,
+        changed.filter((id) => id !== alice.userId),
+        left,
+      )
+    try {
+      await second.login({ username: 'alice', password: PASSWORD })
+      const reply = 'ping from my new browser'
+      const received: HeardMessage[] = []
+      const stop = second.onMessage((message) => {
+        if (message.roomId === roomId && message.sender === agentUserId) received.push(message)
+      })
+      try {
+        await second.matrix.sendMessage(roomId, {
+          msgtype: 'm.text',
+          body: reply,
+          'm.mentions': { user_ids: [agentUserId] },
+        } as never)
+        const message = await waitFor(async () => received.find((m) => m.body === `back: ${reply}`))
+        expect(message.wasEncrypted).toBe(true)
+      } finally {
+        stop()
+      }
+    } finally {
+      crypto.updateSyncData = update
+      await second.logout()
+    }
+  }, 90_000)
   it('sends separate encrypted AI replies to one source and preserves idempotency and receipts', async () => {
     const dm = await alice.matrix.createRoom({
       invite: [agentUserId],
