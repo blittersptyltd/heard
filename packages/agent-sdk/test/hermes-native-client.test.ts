@@ -531,7 +531,7 @@ it('survives Hermes bootstrap re-exec without consuming the pending probe or pro
     )
     await writeFile(
       join(source, 'hermes_cli/gateway_client.py'),
-      `import asyncio\nGATEWAY_WS_PROTOCOL = 'test'\ndef _session_ticket(home, endpoint): return 'private-ticket'\ndef gateway_ws_target(endpoint, ticket): return 'ws://127.0.0.1:1', ['test']\nclass GatewayClient:\n    def __init__(self, ws): self.events = asyncio.Queue()\n    async def __aenter__(self): return self\n    async def __aexit__(self, *args): pass\n    async def rpc(self, method, **params):\n        if method == 'runtime.describe': return {'capabilities':['durable-admission-v1']}\n        if method == 'session.list': return {'sessions':[{'session_id':'bot', 'title':'Bot Chat'}]}\n        raise ValueError('unexpected method')\n`,
+      `import asyncio\nGATEWAY_WS_PROTOCOL = 'test'\ndef _session_ticket(home, endpoint): return 'private-ticket'\ndef gateway_ws_target(endpoint, ticket): return 'ws://127.0.0.1:1', ['test']\nclass GatewayClient:\n    def __init__(self, ws): self.events = asyncio.Queue()\n    async def __aenter__(self): return self\n    async def __aexit__(self, *args): pass\n    async def rpc(self, method, **params):\n        if method == 'runtime.describe': return {'capabilities':['durable-admission-v1']}\n        if method == 'session.list': return {'sessions':[{'session_id':'bot', 'title':'Bot Chat'}]}\n        if method == 'session.resume':\n            assert params == {'session_id':'bot','omit_messages':True}\n            for seq,text in [(4000,'old'),(4001,'new')]:\n                await self.events.put({'params':{'session_id':'bot','type':'message.delta','seq':seq,'replay_epoch':'epoch','payload':{'text':text,'offset':0}}})\n            await asyncio.sleep(0)\n            return {'last_sequence':4000,'replay_epoch':'epoch','message_count':3867,'running':True}\n        raise ValueError('unexpected method')\n`,
     )
     await writeFile(
       join(source, 'websockets/asyncio/client.py'),
@@ -539,6 +539,9 @@ it('survives Hermes bootstrap re-exec without consuming the pending probe or pro
     )
     await client.probe()
     expect(await client.botSession()).toBe('bot')
+    // A large chat starts at the snapshot watermark and consumes events received during attach.
+    // The gateway fixture rejects any replay or transcript request.
+    await expect(client.live('bot')).resolves.toMatchObject({ active: true, text: 'new' })
     // The same process can serve multiple requests after its bootstrap restart.
     await client.probe()
   } finally {

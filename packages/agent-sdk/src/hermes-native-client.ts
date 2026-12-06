@@ -61,7 +61,14 @@ export function supportedBotCommands(value: unknown) {
     .slice(0, 200)
 }
 
-class NativeRefusal extends Error {}
+class NativeRefusal extends Error {
+  constructor(
+    message: string,
+    readonly reusable = false,
+  ) {
+    super(message)
+  }
+}
 const absolutePath = z.string().min(1).refine(isAbsolute)
 export const nativeConfigSchema = z.object({
   python: absolutePath,
@@ -236,13 +243,25 @@ async def run():
                             del progress[next(iter(progress))]
             consumer = asyncio.create_task(consume())
             async def attach(session):
-                if session not in attached:
+                if session in attached:
+                    return
+                # Subscribe at the live edge. Saved replies are imported by the paged transcript
+                # worker. Never reconstruct a fresh connection by replaying Bot Chat from zero.
+                restoring_live[session] = []
+                try:
                     snapshot = await client.rpc('session.resume', session_id=session, omit_messages=True)
                     for prompt in snapshot.get('prompts', []):
                         if prompt.get('kind') in ('approval', 'clarify'):
                             pending_phase[session] = (prompt.get('execution_generation'), 'approval' if prompt['kind'] == 'approval' else 'input')
+                    live_views[session] = {'text': '', 'active': bool(snapshot.get('running')), 'phase': 'working'}
+                    if isinstance(snapshot.get('last_sequence'), int):
+                        live_sequences[session] = (snapshot.get('replay_epoch'), snapshot['last_sequence'])
                     attached.add(session)
+                    for event in restoring_live.pop(session):
+                        display_event(event)
                     return snapshot
+                finally:
+                    restoring_live.pop(session, None)
             async def dispatch(request):
                 op = request['operation']
                 if op in ('social-probe', 'social-session', 'social-check'):
@@ -274,18 +293,7 @@ async def run():
                     return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
                 if op == 'live':
                     session = request['session']
-                    if session not in attached:
-                        restoring_live[session] = []
-                        try:
-                            snapshot = await attach(session)
-                            live_views[session] = {'text': '', 'active': bool(snapshot.get('running')), 'phase': 'working'}
-                            replay = await client.rpc('session.events.since', session_id=session, last_sequence=0, replay_epoch=snapshot.get('replay_epoch'))
-                            buffered = restoring_live.pop(session)
-                            frames = [] if replay.get('snapshot_required') or replay.get('truncated') else replay.get('events', [])
-                            for frame in sorted(frames + buffered, key=lambda event: event.get('seq', 0)):
-                                display_event(frame)
-                        finally:
-                            restoring_live.pop(session, None)
+                    await attach(session)
                     return {'session': request['session'], **live_views.get(request['session'], {'text': '', 'active': False, 'phase': 'working'})}
                 if op == 'display-image':
                     # Only refs previously read from this exact session's display transcript.
@@ -410,10 +418,10 @@ async def run():
                     if len(rows) != 1 or rows[0].get('title') != 'Bot Chat' or rows[0].get('session_id') != request['session']:
                         raise ValueError('request_failed')
                     return {'id': request['session']}
-                await attach(request['session'])
+                initial = await attach(request['session'])
                 if op == 'controls':
                     catalog = await client.rpc('commands.catalog', session_id=request['session'])
-                    snapshot = await client.rpc('session.resume', session_id=request['session'], omit_messages=True)
+                    snapshot = initial or await client.rpc('session.resume', session_id=request['session'], omit_messages=True)
                     attached.add(request['session'])
                     import re
                     command_catalog = {'pairs': catalog.get('pairs', []), 'canon': catalog.get('canon', {}), 'builtins': list(catalog.get('commands', {})), 'skills': list(catalog.get('skills', {}))}
@@ -528,7 +536,13 @@ async def run():
                         result = await dispatch(json.loads(line))
                     except Exception as exc:
                         reasons = {'invalid_params', 'permission_denied', 'busy', 'idempotency_conflict', 'request_failed', 'invalid_attachment', 'session_busy', 'not_found', 'stale_generation', 'revision_conflict', 'unsupported_command', 'stale_prompt'}
-                        result = {'error': str(exc) if str(exc) in reasons else 'native_request_failed'}
+                        reason = str(exc) if str(exc) in reasons else 'native_request_failed'
+                        if isinstance(exc, asyncio.TimeoutError):
+                            reason = 'native_response_timeout'
+                        reader = getattr(client, 'reader', None)
+                        reusable = (reason in reasons and getattr(ws, 'close_code', None) is None
+                                    and reader is not None and not reader.done())
+                        result = {'error': reason, 'reusable': reusable}
                     print(json.dumps(result), file=wire, flush=True)
             finally:
                 consumer.cancel()
@@ -549,30 +563,36 @@ export class HermesNativeClient implements HermesTransport {
   private rpc: NativeRpc
   private child?: ChildProcessWithoutNullStreams
   private lines?: AsyncIterator<string>
-  private busy = false
+  private exited: Promise<void> = Promise.resolve()
+  private retiring: Promise<void> = Promise.resolve()
+  private generation = 0
   constructor(config: NativeConfig, rpc?: NativeRpc) {
     const parsed = nativeConfigSchema.parse(config)
     this.rpc =
       rpc ??
       (async (request) => {
-        if (this.busy) throw new Error('Concurrent native request refused.')
-        this.busy = true
+        const generation = this.generation
         const timeout = new AbortController()
         try {
-          if (!this.child || this.child.exitCode !== null) {
-            this.close()
+          if (this.child && (this.child.exitCode !== null || this.child.signalCode !== null))
+            this.retire(this.child)
+          await this.retiring
+          if (generation !== this.generation)
+            throw new HermesStartupError('native_connection_failed')
+          if (!this.child) {
             const child = spawn(
               parsed.python,
               ['-I', '-u', '-c', BRIDGE, parsed.source, parsed.home],
               { stdio: 'pipe' },
             )
             this.child = child
+            this.exited = new Promise((resolve) => child.once('close', () => resolve()))
+            child.stdin.on('error', () => this.retire(child))
             child.stderr.resume() // Never forward Hermes diagnostics, history or credentials.
             this.lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
               Symbol.asyncIterator
             ]()
             await once(child, 'spawn')
-            child.stdin.on('error', () => this.close())
           }
           this.child.stdin.write(JSON.stringify(request) + '\n')
           const line = await Promise.race([
@@ -616,6 +636,7 @@ export class HermesNativeClient implements HermesTransport {
                   'unsupported_command',
                   'stale_prompt',
                   'native_request_failed',
+                  'native_response_timeout',
                   'native_connection_failed',
                   'native_bootstrap_failed',
                   'native_imports_failed',
@@ -627,10 +648,13 @@ export class HermesNativeClient implements HermesTransport {
                 ])
                 .catch('native_request_failed')
                 .parse(result.error),
+              'reusable' in result && result.reusable === true,
             )
           return result
         } catch (error) {
-          this.close()
+          if (!(error instanceof NativeRefusal && error.reusable)) this.retire(this.child)
+          await this.retiring
+          if (error instanceof HermesStartupError) throw error
           if (error instanceof NativeRefusal) {
             const code = error.message.split(':', 1)[0]!
             const mapped =
@@ -639,14 +663,16 @@ export class HermesNativeClient implements HermesTransport {
                 : code === 'native_nonlocal_gateway_failed'
                   ? 'native_nonlocal_gateway'
                   : code
-            throw nativeStartupFailure(mapped) ?? error
+            const failure = nativeStartupFailure(mapped)
+            if (!failure) throw error
+            failure.message += ` (operation: ${request.operation})`
+            throw failure
           }
           if (['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? ''))
             throw new HermesStartupError('native_python_unavailable')
           throw new HermesStartupError('gateway_response_invalid')
         } finally {
           timeout.abort()
-          this.busy = false
         }
       })
     // Transcript catch-up and live snapshots share this bridge. Serialize their
@@ -654,7 +680,11 @@ export class HermesNativeClient implements HermesTransport {
     const execute = this.rpc
     let pending = Promise.resolve()
     this.rpc = (request) => {
-      const result = pending.then(() => execute(request))
+      const generation = this.generation
+      const result = pending.then(() => {
+        if (generation !== this.generation) throw new HermesStartupError('native_connection_failed')
+        return execute(request)
+      })
       pending = result.then(
         () => undefined,
         () => undefined,
@@ -662,11 +692,19 @@ export class HermesNativeClient implements HermesTransport {
       return result
     }
   }
-  close() {
-    this.child?.stdin.end()
-    this.child?.kill('SIGTERM')
+  private retire(child: ChildProcessWithoutNullStreams | undefined) {
+    if (!child || child !== this.child) return
+    // The bridge is a disposable Python client. Its gateway and admitted turns run separately.
+    // Keep the close barrier even if an old stdin error arrives while a new request is queued.
+    this.retiring = this.exited
     this.child = undefined
     this.lines = undefined
+    child.stdin.destroy()
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  }
+  close() {
+    this.generation++
+    this.retire(this.child)
   }
   async probe() {
     const result = z
