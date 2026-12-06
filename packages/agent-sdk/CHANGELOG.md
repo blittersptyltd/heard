@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.42
+
+- Close the native Matrix encryption engine before Node tears down its runtime so encrypted connectors can exit cleanly.
+
 ## 0.3.41
 
 - Hermes reconnects at the latest live event. Earlier messages continue to sync through the paged transcript.
