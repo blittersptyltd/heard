@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.41
+
+- Hermes reconnects at the latest live event. Earlier messages continue to sync through the paged transcript.
+- A timed-out Python bridge is killed and reaped before the next queued request starts a replacement.
+
 ## 0.3.40
 
 - Private Hermes profiles can discover and use production tools from a character’s authorized Liven integration.
