@@ -1,11 +1,5 @@
 import type { prepareManagementMessage } from '@heard/core'
 
-export type ConversationPosition = {
-  top: number
-  following: boolean
-  anchor?: string
-  offset?: number
-}
 type Draft = {
   text: string
   staged: File[]
@@ -23,7 +17,6 @@ export class ChatDraft {
   private value: Draft = { text: '', staged: [], sending: false, error: null, prepared: null }
   private listeners = new Set<() => void>()
   readonly sendLock = { current: false }
-  readonly scroll: { current: ConversationPosition | null } = { current: null }
   getSnapshot = () => this.value
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)

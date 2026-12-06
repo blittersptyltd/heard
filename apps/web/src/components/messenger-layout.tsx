@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
-import type { ConversationPosition } from '@/lib/client/chat-drafts'
 
 /**
  * Messages frame: the app header (main navigation) on top, then the conversation list beside
@@ -160,56 +159,18 @@ export function MessengerPanel({
 }
 
 /** Follow initial/late layout until the reader deliberately navigates older messages. */
-export function useConversationScroll(
-  roomId: string,
-  saved?: { current: ConversationPosition | null },
-  ready = true,
-) {
+export function useConversationScroll(roomId: string, ready = true) {
   const timeline = useRef<HTMLOListElement>(null)
   const following = useRef(true)
-  const previousRoom = useRef<string | null>(null)
-  const restoring = useRef(false)
   const readyRef = useRef(ready)
   useLayoutEffect(() => {
+    following.current = !new URLSearchParams(window.location.search).has('event')
+  }, [roomId])
+  useLayoutEffect(() => {
     readyRef.current = ready
-    if (previousRoom.current !== roomId) {
-      previousRoom.current = roomId
-      const linkedEvent = new URLSearchParams(window.location.search).has('event')
-      following.current = !linkedEvent && (saved?.current?.following ?? true)
-      restoring.current = !linkedEvent && !!saved?.current && !following.current
-    }
-    if (restoring.current && ready && timeline.current) {
-      const element = timeline.current
-      const position = saved?.current
-      const anchor = Array.from(element.children).find((child) => child.id === position?.anchor)
-      element.scrollTop = anchor
-        ? element.scrollTop +
-          anchor.getBoundingClientRect().top -
-          element.getBoundingClientRect().top -
-          (position?.offset ?? 0)
-        : (position?.top ?? 0)
-      restoring.current = false
-    }
     if (following.current && timeline.current)
       timeline.current.scrollTop = timeline.current.scrollHeight
   })
-  // Capture before React detaches the list, including route changes with no final scroll event.
-  useLayoutEffect(() => {
-    const element = timeline.current
-    return () => {
-      if (!element || !saved || restoring.current || !readyRef.current) return
-      const top = element.getBoundingClientRect().top
-      const anchor = Array.from(element.children).find(
-        (child) => child.id && child.getBoundingClientRect().bottom > top,
-      )
-      saved.current = {
-        top: element.scrollTop,
-        following: following.current,
-        anchor: anchor?.id,
-        offset: anchor ? anchor.getBoundingClientRect().top - top : undefined,
-      }
-    }
-  }, [roomId, saved])
   useEffect(() => {
     const element = timeline.current
     if (!element) return
@@ -252,7 +213,6 @@ export function useConversationScroll(
         delete element.dataset.scrolling
       }, 900)
       if (
-        !restoring.current &&
         readyRef.current &&
         !following.current &&
         element.scrollHeight - element.scrollTop - element.clientHeight < 8

@@ -301,7 +301,6 @@ export function RoomChat({
   const { setText, setStaged, setSending, setError, setPrepared, sendLock: sendLockRef } = draft
   const [liking, setLiking] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
-  const bottom = useRef<HTMLLIElement>(null)
   const historyLoader = useRef<(() => Promise<void>) | null>(null)
   const [history, setHistory] = useState({
     loading: true,
@@ -310,11 +309,7 @@ export function RoomChat({
     undecryptable: 0,
   })
 
-  const { timeline, following: followingRef } = useConversationScroll(
-    roomId,
-    draft.scroll,
-    !history.loading,
-  )
+  const { timeline, following: followingRef } = useConversationScroll(roomId, !history.loading)
 
   useHistoryLoading(roomId, history.loading)
 
@@ -336,7 +331,6 @@ export function RoomChat({
   const live = stream && (stream.active || !savedStream) ? stream : null
   const liveText =
     live && messages.findLast((m) => m.sender !== me)?.body !== live.text ? live.text : ''
-  const hasActivity = !!activity || !!live
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
@@ -518,8 +512,8 @@ export function RoomChat({
     if (target) {
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
-    } else if (followingRef.current) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, hasActivity, followingRef])
+    }
+  }, [messages.length])
 
   async function like(eventId: string): Promise<void> {
     if (liking) return
@@ -867,7 +861,6 @@ export function RoomChat({
         !(activity.phase === 'input' && controls?.questions?.length) ? (
           <ManagementTyping phase={activity.phase} elapsed={activity.elapsed} />
         ) : null}
-        <li ref={bottom} aria-hidden="true" className="h-px shrink-0" />
       </ol>
       {zoomed &&
         createPortal(
