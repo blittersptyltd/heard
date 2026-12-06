@@ -12,7 +12,7 @@ function Conversation({ client, roomId }: { client: object; roomId: string }) {
     draft.getSnapshot,
   )
   const [ready, setReady] = useState(false)
-  const { timeline } = useConversationScroll(roomId, draft.scroll, ready)
+  const { timeline } = useConversationScroll(roomId, ready)
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), 100)
     return () => clearTimeout(timer)

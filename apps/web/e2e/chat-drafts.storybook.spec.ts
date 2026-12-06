@@ -4,7 +4,7 @@ const png = Buffer.from(
   'base64',
 )
 for (const width of [320, 390, 820, 1180, 1440]) {
-  test(`drafts, attachments and reading position survive chat switches at ${width}px`, async ({
+  test(`chats open at the latest message and retain drafts and attachments at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 })
@@ -13,7 +13,8 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     )
     const field = page.getByRole('textbox', { name: 'Message', exact: true })
     const list = page.getByRole('list', { name: 'Messages' })
-    await expect(list.getByText('Steve message 35.', { exact: false })).toBeVisible()
+    const latest = (room: string) => list.getByText(`${room} message 35.`, { exact: false })
+    await expect(latest('Steve')).toBeInViewport()
     await field.fill('Please review this screenshot')
     await page
       .getByTestId('chat-photo-input')
@@ -22,17 +23,16 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await list.hover()
     await page.mouse.wheel(0, -500)
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeLessThan(bottom - 100)
-    // Wait for wheel scrolling to settle before recording the reader's position.
-    await page.waitForTimeout(250)
-    const top = await list.evaluate((el) => el.scrollTop)
+    await expect(latest('Steve')).not.toBeInViewport()
     await page.getByRole('button', { name: 'Nova', exact: true }).click()
     await expect(field).toHaveValue('')
     await expect(page.getByLabel('Attached images')).toHaveCount(0)
+    await expect(latest('Nova')).toBeInViewport()
     await field.fill('Separate Nova draft')
     await page.getByRole('button', { name: 'Steve', exact: true }).click()
     await expect(field).toHaveValue('Please review this screenshot')
     await expect(page.getByLabel('Attached images').getByRole('img')).toHaveCount(1)
-    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeCloseTo(top, 0)
+    await expect(latest('Steve')).toBeInViewport()
     await page.screenshot({ path: `/tmp/heard-chat-draft-${width}.png` })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
