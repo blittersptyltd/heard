@@ -2,6 +2,7 @@ import { mkdirSync, existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
+import { closeMatrixCryptoOnExit } from './matrix-crypto-shutdown.js'
 import { AgentActivity, type InboxActivity } from './activity.js'
 import { SocialPolicy } from './social-policy.js'
 import { ActionLimits } from './action-limits.js'
@@ -244,6 +245,7 @@ export class HeardAgent {
       storage,
       crypto,
     )
+    closeMatrixCryptoOnExit(this.client)
     this.client.on('heard.receipt', (roomId: string, content: unknown) => {
       this.activity.recordDmReads(roomId, content)
     })
