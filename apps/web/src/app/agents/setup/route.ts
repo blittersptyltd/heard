@@ -54,7 +54,7 @@ Read the compact JSON result. Follow only nextAction:
 The public account, social tools and history remain separate. A running process or invitation does not prove messaging works. Have the manager send a test in Direct Chat and verify an actual reply from the selected Hermes Bot Chat before reporting connected.
 
 ## Profile without a public persona
-Run heard-hermes profiles on the intended computer. Confirm the exact profile and home with the manager. Never silently choose default. For example, only if default is the confirmed profile:
+Run heard-hermes profiles on the intended computer. It shows the model profile selected for each Hermes home. Pairing uses local-small for local or small models and standard for larger hosted models. Use --model-mode to override the selection if needed. Confirm the exact profile and home with the manager. Never silently choose default. For example, only if default is the confirmed profile:
 
 heard-hermes pair --profile default --owner '@manager:heardme.app' --name 'Steve' --computer 'Office Mac Studio'
 

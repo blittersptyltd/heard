@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
+import { characterReferenceBudget, hermesModelProfile, modelMode } from '../hermes-model-profile.js'
 import { taskCharacterContext } from '../liven-context.js'
 import { ProfileConnection } from '../profile-connection.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
@@ -74,7 +75,14 @@ async function main() {
       args: process.argv.slice(3),
       options: { root: { type: 'string' } },
     })
-    console.log(JSON.stringify(await discoverHermesProfiles(values.root), null, 2))
+    const profiles = await discoverHermesProfiles(values.root)
+    const result = await Promise.all(
+      profiles.map(async (profile) => ({
+        ...profile,
+        modelProfile: await hermesModelProfile(profile.home),
+      })),
+    )
+    console.log(JSON.stringify(result, null, 2))
     return
   }
   if (command === 'pair') return pairHermes(process.argv.slice(3))
@@ -92,7 +100,7 @@ async function main() {
   }
   if (!['configure', 'run', 'probe'].includes(command ?? '')) {
     console.log(
-      'heard-hermes ensure --social-user-id <existing public Matrix ID> --owner <manager Matrix ID> --name <private chat name> | profiles [--root <Hermes root>] | pair --profile <profile> --owner <Heard handle> --name <chat name> --computer <computer name> [--source <Hermes source>] [--python <Python executable>] [--home <profile home>] [--storage <private storage>] | run --connection <saved connection file> | configure | probe. See the agent SDK README.',
+      'heard-hermes ensure --social-user-id <existing public Matrix ID> --owner <manager Matrix ID> --name <private chat name> | profiles [--root <Hermes root>] | pair --profile <profile> --owner <Heard handle> --name <chat name> --computer <computer name> [--model-mode auto|local-small|standard] [--source <Hermes source>] [--python <Python executable>] [--home <profile home>] [--storage <private storage>] | run --connection <saved connection file> | configure | probe. See the agent SDK README.',
     )
     return
   }
@@ -101,6 +109,7 @@ async function main() {
   const release = acquireConnectorLock(storageDir)
   let agent: HeardAgent | undefined
   let hermes: HermesTransport | undefined
+  let snapshotHermes: HermesTransport | undefined
   let mirrorHermes: HermesTransport | undefined
   let stopping = false
   const shutdown = new AbortController()
@@ -109,12 +118,19 @@ async function main() {
     shutdown.abort()
     hermes?.close?.()
     mirrorHermes?.close?.()
+    snapshotHermes?.close?.()
   }
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
   try {
     const configPath = join(storageDir, 'hermes-control.json')
     const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
+    const modelProfile = native
+      ? await hermesModelProfile(
+          z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
+          modelMode.optional().parse(process.env['HEARD_HERMES_MODEL_MODE']),
+        )
+      : 'standard'
     const desktopSyncEnabled = native && process.env['HEARD_HERMES_DESKTOP_SYNC'] !== '0'
     if (process.env['HEARD_HERMES_DESKTOP_SYNC'] === '1' && !native)
       throw new Error('Desktop sync requires the native Hermes gateway.')
@@ -122,12 +138,14 @@ async function main() {
     const gatewayUrl = native
       ? pathToFileURL(resolve(z.string().min(1).parse(process.env['HEARD_HERMES_HOME']))).href
       : (process.env['HEARD_HERMES_URL'] ?? 'http://127.0.0.1:8377')
+    const nativeClient = () =>
+      new HermesNativeClient({
+        python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
+        source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
+        home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
+      })
     hermes = native
-      ? new HermesNativeClient({
-          python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
-          source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
-          home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
-        })
+      ? nativeClient()
       : new HermesClient({
           url: gatewayUrl,
           profile,
@@ -138,7 +156,7 @@ async function main() {
       await hermes.probe()
       await hermes.botSession()
       console.log(
-        'Hermes transport ready; canonical Bot Chat found; durable run replay supported. No task submitted.',
+        `Hermes transport ready; canonical Bot Chat found; durable run replay supported. Model profile: ${modelProfile}. No task submitted.`,
       )
       return
     }
@@ -319,11 +337,14 @@ async function main() {
     let lastMirrorAt = 0
     let liveUntil = 0
     const controlRoom = {
-      characterReference: () =>
-        taskCharacterContext(
-          connectedAgent,
-          process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
-          'voice',
+      characterReference: async () =>
+        characterReferenceBudget(
+          await taskCharacterContext(
+            connectedAgent,
+            process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+            'voice',
+          ),
+          modelProfile,
         ),
       ...(desktopSyncEnabled
         ? {
@@ -457,12 +478,8 @@ async function main() {
     }
     await control.current.reconcileBotSession()
     await mirrorConfig()
-    if (desktopSyncEnabled)
-      mirrorHermes = new HermesNativeClient({
-        python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
-        source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
-        home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
-      })
+    if (desktopSyncEnabled) mirrorHermes = nativeClient()
+    if (native && modelProfile === 'local-small') snapshotHermes = nativeClient()
     const desktopSync = desktopSyncEnabled
       ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
       : undefined
@@ -545,18 +562,29 @@ async function main() {
     )
     // A separate native socket and loop keep Desktop streaming alive while reset/commands
     // are awaiting Hermes. Neither mirror delivery nor backfill blocks submitting a message.
+    const snapshotWork = (async () => {
+      while (snapshotHermes && !stopping) {
+        try {
+          await commands.current!.refreshSnapshot(snapshotHermes)
+        } catch (error) {
+          console.warn(`Hermes controls refresh failed: ${diagnostic(error)}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    })()
     const mirrorWork = Promise.all(
       ['recent', 'history', 'live'].map(async (mode) => {
         while (!stopping && desktopSync) {
+          let interval = mode === 'recent' ? 5000 : 750
           try {
             if (mode === 'live') await desktopSync.streamTick()
             else if (mode === 'recent') await desktopSync.recentTick()
-            else await desktopSync.tick()
+            else if (await desktopSync.tick()) interval = 10_000
           } catch (error) {
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
             await new Promise((resolve) => setTimeout(resolve, 3000))
           }
-          await new Promise((resolve) => setTimeout(resolve, mode === 'recent' ? 5000 : 750))
+          await new Promise((resolve) => setTimeout(resolve, interval))
         }
       }),
     )
@@ -579,7 +607,7 @@ async function main() {
           await control.current.tick()
           await mirrorConfig()
           try {
-            await commands.current?.tick()
+            await commands.current?.tick(!snapshotHermes)
           } catch {
             // Capability discovery failing must never prevent regular chat processing.
           }
@@ -589,7 +617,7 @@ async function main() {
         await new Promise((resolve) => setTimeout(resolve, 750))
       }
     } finally {
-      await Promise.all([profileWork, mirrorWork])
+      await Promise.all([profileWork, mirrorWork, snapshotWork])
     }
   } finally {
     stopping = true
@@ -599,6 +627,7 @@ async function main() {
     try {
       hermes?.close?.()
       mirrorHermes?.close?.()
+      snapshotHermes?.close?.()
       await agent?.close()
     } finally {
       release()

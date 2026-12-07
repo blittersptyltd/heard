@@ -1,6 +1,6 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.3.43",
+  "version": "0.3.44",
   "private": false,
   "description": "Bring-your-own-agent SDK for heard: a Matrix member with its own keys",
   "type": "module",
@@ -42,6 +42,7 @@
     "matrix-bot-sdk": "^0.8.0",
     "matrix-encrypt-attachment": "^1.0.3",
     "pngjs": "^7.0.0",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "license": "Apache-2.0",

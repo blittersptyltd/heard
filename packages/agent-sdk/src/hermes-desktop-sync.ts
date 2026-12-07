@@ -276,7 +276,7 @@ export class HermesDesktopSync {
           await this.room.mirror(commit, `${this.prefix}commit:${state.epoch}:${state.index}`)
           this.store.set(this.prefix + 'healthy', true)
           this.store.set(this.prefix + 'caught-up-at', this.now())
-          break
+          return true
         }
       }
     } finally {

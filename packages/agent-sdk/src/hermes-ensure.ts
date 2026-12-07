@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { modelMode } from './hermes-model-profile.js'
 import { z } from 'zod'
 import { discoverHermesProfiles, pairHermes, readHermesConnection } from './hermes-pairing.js'
 import { optionalJson, PrivateSetupError } from './hermes-registration.js'
@@ -19,6 +20,7 @@ const socialSchema = z.object({
   home: z.string(),
   source: z.string(),
   python: z.string(),
+  modelMode: modelMode.optional(),
   appUrl: z.string().url(),
 })
 const accountSchema = z.object({
@@ -125,6 +127,7 @@ export async function ensureDirectChat(
     | undefined
   const result = await pairHermes(
     [
+      ...(!existing?.modelMode && binding.modelMode ? ['--model-mode', binding.modelMode] : []),
       '--profile',
       binding.profile,
       '--home',

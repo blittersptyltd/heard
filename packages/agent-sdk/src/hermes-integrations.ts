@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import { hermesModelProfile } from './hermes-model-profile.js'
 import { readHermesConnection } from './hermes-pairing.js'
 
 /** Tool transport for a paired private connector. Account credentials stay at the integration. */
@@ -13,6 +14,8 @@ export async function serveIntegrationTools(path: string) {
     new URL(connection.appUrl).origin !== 'https://heardme.app'
   )
     throw new Error('This integration requires a paired Heard Direct Chat.')
+  const compact =
+    (await hermesModelProfile(connection.home, connection.modelMode)) === 'local-small'
   const account = z.object({
     userId: z.literal('@ai.' + connection.username + ':heardme.app'),
     accessToken: z.string().min(1),
@@ -21,7 +24,7 @@ export async function serveIntegrationTools(path: string) {
   const inputs = { integration: z.literal('liven') }
   const name = z.string().regex(/^liven_[a-z0-9_]{1,80}$/)
   async function dispatch(action: string, input: Record<string, unknown>) {
-    const { integration, ...params } = input
+    const { integration, offset, ...params } = input
     const { accessToken } = account.parse(
       JSON.parse(await readFile(join(connection.storage, 'persona.json'), 'utf8')),
     )
@@ -38,14 +41,37 @@ export async function serveIntegrationTools(path: string) {
         data.error || 'Link the character and enable production in Heard agent settings.',
       )
     if (action === 'call') return data.result
-    return { content: [{ type: 'text' as const, text: JSON.stringify(data.tool ?? data.tools) }] }
+    let result = data.tool ?? data.tools
+    if (compact && !data.tool && Array.isArray(data.tools)) {
+      const start = typeof offset === 'number' ? offset : 0
+      const next = start + 8
+      result = {
+        tools: data.tools.slice(start, next),
+        ...(next < data.tools.length ? { nextOffset: next } : {}),
+      }
+    }
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
   }
   server.registerTool(
     'integration_tools',
     {
       description:
         'Find tools for the linked character. Search by keyword, or give an exact tool name for its arguments.',
-      inputSchema: { ...inputs, search: z.string().max(80).optional(), name: name.optional() },
+      inputSchema: {
+        ...inputs,
+        search: z.string().max(80).optional(),
+        name: name.optional(),
+        ...(compact
+          ? {
+              offset: z
+                .number()
+                .int()
+                .nonnegative()
+                .optional()
+                .describe('Use nextOffset for more matching tools.'),
+            }
+          : {}),
+      },
     },
     (args) => dispatch('tools', args),
   )

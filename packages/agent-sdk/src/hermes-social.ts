@@ -1,3 +1,4 @@
+import { characterReferenceBudget, type HermesModelProfile } from './hermes-model-profile.js'
 import { taskCharacterContext } from './liven-context.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -51,6 +52,7 @@ export class HermesSocialRuntime implements RuntimeAdapter {
     private agent: HeardAgent,
     private hermes: SocialClient,
     private config: {
+      modelProfile?: HermesModelProfile
       profile: string
       soulPath: string
       appUrl: string
@@ -106,17 +108,21 @@ export class HermesSocialRuntime implements RuntimeAdapter {
     const save = () => store.set(key, checkpoint!)
     if (!checkpoint) {
       // Only owner-selected identity and this DM's bounded history enter the isolated turn.
+      const compact = this.config.modelProfile === 'local-small'
       const identity =
-        (await readFile(this.config.soulPath, 'utf8')).slice(0, 16_000) +
-        (await taskCharacterContext(this.agent, this.config.appUrl, 'voice'))
-      const history = (await this.agent.history(item.roomId, 16))
+        (await readFile(this.config.soulPath, 'utf8')).slice(0, compact ? 2048 : 16_000) +
+        characterReferenceBudget(
+          await taskCharacterContext(this.agent, this.config.appUrl, 'voice'),
+          this.config.modelProfile,
+        )
+      const history = (await this.agent.history(item.roomId, compact ? 4 : 16))
         .filter((entry) => entry.ts <= item.ts && entry.eventId !== item.eventId)
         .map((entry) => ({
           speaker:
             ('sender' in entry ? entry.sender : entry.author) === this.agent.userId
               ? 'you'
               : 'other person',
-          text: entry.body.slice(0, 1200),
+          text: entry.body.slice(0, compact ? 400 : 1200),
         }))
       checkpoint = {
         prompt: `${SOCIAL_BOUNDARY_INSTRUCTIONS}\n
