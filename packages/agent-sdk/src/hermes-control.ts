@@ -363,8 +363,13 @@ export class HermesControl {
         return
       }
       if (!(await this.room.authorised())) return
-      await this.reconcileBotSession()
       let job = this.store.get<Job>(this.prefix + id)!
+      // Admission receipts and completed replies already have a durable owner and session.
+      // Catalogue timeouts must not block polling that receipt or delivering its result.
+      if (job.state === 'queued' || job.state === 'submitting') {
+        await this.reconcileBotSession()
+        job = this.store.get<Job>(this.prefix + id)!
+      }
       if (job.state === 'held') {
         await this.feedback(job, 'uncertain')
         return
@@ -579,11 +584,21 @@ export class HermesControl {
         if (!(await this.room.authorised())) return
         if (
           job.mirroredResult &&
+          (!job.sessionId || job.sessionId === this.sessionId) &&
           this.room.mirrorCaughtUp &&
           !this.room.mirrorCaughtUp(job.resultAt ?? 0)
         ) {
           await this.feedback(job, 'replying')
-          return
+          if (this.now() >= this.nextIdleCheck) {
+            this.nextIdleCheck = this.now() + 15_000
+            await this.reconcileBotSession()
+          }
+          // A replaced Bot Chat can no longer mirror this admission. Deliver its saved result.
+          if (!job.sessionId || job.sessionId === this.sessionId) return
+        }
+        if (job.mirroredResult && job.sessionId && job.sessionId !== this.sessionId) {
+          job.mirroredResult = false
+          this.save(job)
         }
         // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
         const chunks = job.mirroredResult

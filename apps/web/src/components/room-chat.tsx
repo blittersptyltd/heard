@@ -531,7 +531,8 @@ export function RoomChat({
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault()
-    const body = text.trim()
+    const submitted = draft.getSnapshot().text
+    const body = submitted.trim()
     if (management) {
       if (sendLockRef.current || (!body && !staged.length)) return
       sendLockRef.current = true
@@ -571,6 +572,8 @@ export function RoomChat({
     sendLockRef.current = true
     setError(null)
     const target = heard.matrix.getRoom(roomId)
+    setText('')
+    clearOwnTyping()
     let preview: Awaited<ReturnType<typeof attachLinkPreview>> | undefined
     try {
       // Only in an unencrypted chat: the sender's card travels in the event; readers never fetch.
@@ -580,15 +583,13 @@ export function RoomChat({
       }
     } catch {
       setSending(false)
+      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
       setError('Could not send. Try again.')
       sendLockRef.current = false
       return
     }
     setSending(false)
-    // The message appears straight away as "Sending…" (Matrix local echo); the field is free.
-    setText((current) => (current === text ? '' : current))
     sendLockRef.current = false
-    clearOwnTyping()
     try {
       await heard.sendText(roomId, body, preview)
     } catch {
@@ -596,7 +597,7 @@ export function RoomChat({
       for (const pending of target?.getPendingEvents() ?? [])
         if (pending.status === 'not_sent' && pending.getContent().body === body)
           heard.matrix.cancelPendingEvent(pending)
-      setText((current) => (current ? `${body}\n\n${current}` : body))
+      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
       setError('Could not send. Try again.')
     }
   }
@@ -1013,6 +1014,8 @@ export function ChatComposer({
   dragging?: boolean
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
+  // Keep the retry payload in its room draft while the locked field shows the send immediately.
+  const fieldText = imagesOnly && sending ? '' : text
   const shiftEnter = useRef(false)
   // iOS software keyboards may emit beforeinput without an Enter keydown.
   useEffect(() => {
@@ -1043,7 +1046,7 @@ export function ChatComposer({
     resize()
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
-  }, [text])
+  }, [fieldText])
   function validatedPick(files: File[], handler = onDropFiles ?? onPick) {
     const issue = imagesOnly ? managementImageSelectionError(files, attachmentCount) : null
     setSelectionError(issue)
@@ -1107,7 +1110,7 @@ export function ChatComposer({
             ref={field}
             aria-label="Message"
             readOnly={imagesOnly && (sending || draftLocked)}
-            value={text}
+            value={fieldText}
             onChange={(e) => {
               setSelectionError(null)
               onChange(e.target.value)

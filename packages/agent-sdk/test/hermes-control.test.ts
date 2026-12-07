@@ -155,6 +155,8 @@ it('keeps an admitted run on its original receipt when canonical Bot Chat change
   await c.tick()
   expect(x.hermes.submit).toHaveBeenCalledOnce()
   expect(x.hermes.status).toHaveBeenLastCalledWith('r1')
+  expect(x.room.send).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'))
+  await c.tick() // The next idle check reconciles the canonical chat.
   expect(c.sessionId).toBe('new-bot')
 })
 
@@ -237,6 +239,39 @@ it('submits once, returns result, deduplicates across connector restarts', async
   await restarted.tick()
   expect(x.hermes.submit).toHaveBeenCalledTimes(1)
   expect(x.room.send).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'))
+})
+it('delivers the saved receipt if its session is replaced before the mirror catches up', async () => {
+  const x = setup()
+  const c = new HermesControl(
+    x.store,
+    config,
+    { ...x.hermes, resetContext: vi.fn() },
+    {
+      ...x.room,
+      mirror: vi.fn(),
+      mirrorCaughtUp: () => false,
+    },
+  )
+  x.hermes.status.mockResolvedValueOnce({ run_id: 'r1', status: 'running' })
+  c.accept(message)
+  await c.tick()
+  x.hermes.botSession.mockResolvedValue('new-bot')
+  await c.tick()
+  expect(x.room.send).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'))
+  expect(x.hermes.submit).toHaveBeenCalledTimes(1)
+})
+
+it('delivers an admitted reply when canonical session discovery later times out', async () => {
+  const x = setup()
+  const c = new HermesControl(x.store, config, { ...x.hermes, resetContext: vi.fn() }, x.room)
+  x.hermes.status.mockResolvedValueOnce({ run_id: 'r1', status: 'running' })
+  c.accept(message)
+  await c.tick()
+  expect(x.hermes.submit).toHaveBeenCalledTimes(1)
+  x.hermes.botSession.mockRejectedValue(new Error('native_response_timeout'))
+  await c.tick()
+  expect(x.room.send).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'))
+  expect(x.hermes.submit).toHaveBeenCalledTimes(1)
 })
 it('rejects strangers, social rooms, pre-link history and oversized instructions', async () => {
   const x = setup()
