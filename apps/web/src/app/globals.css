@@ -1498,6 +1498,8 @@ dialog[data-pointer-focus] :focus {
   gap: 0.5rem;
 }
 .chat-messages {
+  /* Keep absolutely positioned message status labels inside the scrolling timeline. */
+  position: relative;
   --chat-scroll-thumb: transparent;
   scrollbar-color: var(--chat-scroll-thumb) transparent;
   scrollbar-width: thin;

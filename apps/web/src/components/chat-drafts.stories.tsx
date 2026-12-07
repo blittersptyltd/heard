@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { chatDraft } from '@/lib/client/chat-drafts'
-import { ChatComposer, ChatMessageRow, StagedChatImages } from './room-chat'
+import { ChatComposer, ChatMessageRow, MessageMeta, StagedChatImages } from './room-chat'
 import { useConversationScroll } from './messenger-layout'
 
 function Conversation({ client, roomId }: { client: object; roomId: string }) {
@@ -21,12 +21,20 @@ function Conversation({ client, roomId }: { client: object; roomId: string }) {
     <>
       <ol ref={timeline} className="chat-messages" aria-label="Messages">
         {ready ? (
-          Array.from({ length: 35 }, (_, i) => (
-            <ChatMessageRow key={i} id={`message-${roomId}-${i}`} mine={i % 2 === 0}>
-              {roomId} message {i + 1}. Copy something from this conversation and return to your
-              draft.
-            </ChatMessageRow>
-          ))
+          Array.from({ length: 35 }, (_, i) => {
+            const body = `${roomId} message ${i + 1}. Copy something from this conversation and return to your draft.`
+            return (
+              <ChatMessageRow
+                key={i}
+                id={`message-${roomId}-${i}`}
+                mine={i % 2 === 0}
+                messageText={body}
+              >
+                <span>{body}</span>
+                <MessageMeta ts={Date.UTC(2026, 9, 28, 22, i)} status={null} />
+              </ChatMessageRow>
+            )
+          })
         ) : (
           <li>Loading messages…</li>
         )}
