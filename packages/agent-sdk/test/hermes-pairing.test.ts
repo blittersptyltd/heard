@@ -204,3 +204,22 @@ it('preserves an explicit mirror opt-out while leaving unspecified connections o
     '1',
   )
 })
+
+it('detects the model in the selected Hermes home and can override it on resume', async () => {
+  const config = join(root, 'config.yaml')
+  await writeFile(
+    config,
+    'model:\n  provider: custom\n  base_url: http://127.0.0.1:11434/v1\n  context_length: 65536\n',
+  )
+  const first = await pairHermes(args)
+  expect(first.modelProfile).toBe('local-small')
+  const path = join(storage, 'hermes-connection.json')
+  const original = await readHermesConnection(path)
+  expect((await pairHermes([...args, '--model-mode', 'standard'])).modelProfile).toBe('standard')
+  expect((await pairHermes(args)).modelProfile).toBe('standard')
+  expect((await readHermesConnection(path)).username).toBe(original.username)
+  expect((await pairHermes([...args, '--model-mode', 'auto'])).modelProfile).toBe('local-small')
+  await writeFile(config, 'model: {provider: anthropic, default: claude}\n')
+  expect((await pairHermes(args)).modelProfile).toBe('standard')
+  expect(mocks.spawn).toHaveBeenCalledTimes(1)
+})

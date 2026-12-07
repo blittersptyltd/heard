@@ -7,6 +7,7 @@ import {
   type HermesImage,
   type HermesTransport,
 } from './hermes-client.js'
+import { HermesStartupError } from './hermes-startup.js'
 import type { LocalStore } from './local-store.js'
 
 export const controlConfigSchema = z.object({
@@ -106,6 +107,7 @@ const RETRY_WINDOW = 60 * 60_000 // conservative bound below Hermes's 24h idempo
 /** Operator-only queue. Never used as a social RuntimeAdapter or exposed through social MCP. */
 export class HermesControl {
   private busy = false
+  private nextIdleCheck = 0
   readonly config: ControlConfig
   private prefix: string
   constructor(
@@ -351,11 +353,17 @@ export class HermesControl {
     if (this.busy) return
     this.busy = true
     try {
-      await this.reconcileBotSession()
       const queue = this.store.get<string[]>(this.prefix + 'queue') ?? []
       const id = queue[0]
-      if (!id) return
+      if (!id) {
+        if (this.now() >= this.nextIdleCheck) {
+          this.nextIdleCheck = this.now() + 15_000
+          await this.reconcileBotSession()
+        }
+        return
+      }
       if (!(await this.room.authorised())) return
+      await this.reconcileBotSession()
       let job = this.store.get<Job>(this.prefix + id)!
       if (job.state === 'held') {
         await this.feedback(job, 'uncertain')
@@ -599,7 +607,12 @@ export class HermesControl {
       if (job) {
         try {
           await this.feedback(job, 'reconnecting')
-          if (job.state !== 'finished' && !job.statusSent && (await this.room.authorised())) {
+          if (
+            !(error instanceof HermesStartupError && error.retryable) &&
+            job.state !== 'finished' &&
+            !job.statusSent &&
+            (await this.room.authorised())
+          ) {
             await this.room.send(
               'Hermes could not process this request yet. Your message is retained. Check the connector diagnostic for the specific failure; no re-pair is required.',
               `hermes:${job.id}:connection-error`,

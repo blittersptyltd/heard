@@ -1,3 +1,4 @@
+import { characterReferenceBudget, type HermesModelProfile } from './hermes-model-profile.js'
 import { taskCharacterContext } from './liven-context.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -18,9 +19,13 @@ export const hermesFeedSchema = z
   .object({
     enabled: z.boolean().default(false),
     posting: z.boolean().default(false),
+    pausedByOwner: z.boolean().optional(),
+    pausedAt: z.unknown().optional(),
+    pauseReason: z.string().optional(),
     postIntervalHours: z.number().int().min(4).max(168).default(8),
   })
   .strict()
+  .transform((feed) => (feed.pausedByOwner ? { ...feed, enabled: false, posting: false } : feed))
 export type HermesFeedConfig = z.infer<typeof hermesFeedSchema>
 type Native = Pick<HermesNativeClient, 'socialSession' | 'checkSocial' | 'submit' | 'status'>
 const decisionSchema = z.discriminatedUnion('status', [
@@ -60,6 +65,7 @@ export class HermesFeedRuntime {
     private agent: HeardAgent,
     private hermes: Native,
     private config: {
+      modelProfile?: HermesModelProfile
       profile: string
       soulPath: string
       appUrl: string
@@ -126,8 +132,14 @@ export class HermesFeedRuntime {
 
   private async identity() {
     return (
-      (await readFile(this.config.soulPath, 'utf8')).slice(0, 8000) +
-      (await taskCharacterContext(this.agent, this.config.appUrl, 'personality'))
+      (await readFile(this.config.soulPath, 'utf8')).slice(
+        0,
+        this.config.modelProfile === 'local-small' ? 2048 : 8000,
+      ) +
+      characterReferenceBudget(
+        await taskCharacterContext(this.agent, this.config.appUrl, 'personality'),
+        this.config.modelProfile,
+      )
     )
   }
 

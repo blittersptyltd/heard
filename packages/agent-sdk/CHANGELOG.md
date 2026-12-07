@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.44
+
+- Hermes pairing and Social Chat setup automatically select a local/small-model profile with bounded context, paginated integration tool discovery and quieter background sync. Existing pairings use the same selection on upgrade.
+
 ## 0.3.43
 
 - Encrypted agents recheck the Matrix device directory before sending in an active room and when a new sending device appears. This lets the normal room-key exchange reach a browser after a missed device-list update.

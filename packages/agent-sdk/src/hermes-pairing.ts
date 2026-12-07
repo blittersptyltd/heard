@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
+import { hermesModelProfile, modelMode } from './hermes-model-profile.js'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { HermesNativeClient } from './hermes-native-client.js'
@@ -67,6 +68,7 @@ const connectionSchema = z.object({
     .string()
     .regex(/^@ai\.(?!hm_)[^:]+:.+$/)
     .optional(),
+  modelMode: modelMode.optional(),
   syncDesktopMessages: z.boolean().optional(),
 })
 export type HermesConnection = z.infer<typeof connectionSchema>
@@ -87,6 +89,7 @@ export function connectionEnvironment(connection: HermesConnection, base = proce
     HEARD_USERNAME: connection.username,
     HEARD_HERMES_TRANSPORT: 'native',
     HEARD_HERMES_PROFILE: connection.profile,
+    HEARD_HERMES_MODEL_MODE: connection.modelMode ?? 'auto',
     HEARD_HERMES_HOME: connection.home,
     HEARD_HERMES_SOURCE: connection.source,
     HEARD_HERMES_PYTHON: connection.python,
@@ -154,6 +157,7 @@ export async function pairHermes(args: string[], options: { quiet?: boolean } = 
         'computer',
         'storage',
         'social-user-id',
+        'model-mode',
       ].map((key) => [key, { type: 'string' as const }]),
     ),
   })
@@ -264,10 +268,14 @@ export async function pairHermes(args: string[], options: { quiet?: boolean } = 
     }
     if (!(await stat(connection.source)).isDirectory())
       throw new Error('Hermes source must be a directory.')
+    const selectedMode = modelMode.optional().parse(values['model-mode'])
+    const selectedProfile = await hermesModelProfile(home, selectedMode ?? connection.modelMode)
+    const modeChanged = selectedMode !== undefined && selectedMode !== connection.modelMode
+    if (modeChanged) connection.modelMode = selectedMode
     const bound = await validateExistingBinding(connection)
     if (!options.quiet)
       console.log(
-        `Private chat: ${connection.name}\nComputer: ${connection.computer}\nHermes profile: ${connection.profile}\nProfile home: ${connection.home}`,
+        `Private chat: ${connection.name}\nComputer: ${connection.computer}\nHermes profile: ${connection.profile}\nProfile home: ${connection.home}\nConnector model profile: ${selectedProfile}`,
       )
     const client = new HermesNativeClient(connection)
     try {
@@ -278,13 +286,16 @@ export async function pairHermes(args: string[], options: { quiet?: boolean } = 
     }
     await mkdir(storage, { recursive: true, mode: 0o700 })
     await chmod(storage, 0o700)
-    if (!(await exists(configPath)))
+    if (!(await exists(configPath))) {
       await writeFile(configPath, JSON.stringify(connection, null, 2) + '\n', {
         flag: 'wx',
         mode: 0o600,
       })
-    if (!bound && values['social-user-id'] && !connection.socialUserId) {
-      connection = connectionSchema.parse({ ...connection, socialUserId: values['social-user-id'] })
+    } else if (modeChanged || (!bound && values['social-user-id'] && !connection.socialUserId)) {
+      connection = connectionSchema.parse({
+        ...connection,
+        socialUserId: connection.socialUserId ?? (!bound ? values['social-user-id'] : undefined),
+      })
       await writeFile(`${configPath}.tmp`, JSON.stringify(connection, null, 2) + '\n', {
         mode: 0o600,
       })
@@ -301,6 +312,7 @@ export async function pairHermes(args: string[], options: { quiet?: boolean } = 
       if (registration.status !== 'private_identity_created') {
         const result = {
           ...registration,
+          modelProfile: selectedProfile,
           connectionFile: configPath,
           safeToResume: true,
           safeToCreateAnotherConnection: false,
@@ -321,6 +333,7 @@ export async function pairHermes(args: string[], options: { quiet?: boolean } = 
     )
     return {
       status: 'invitation_created',
+      modelProfile: selectedProfile,
       connectionFile: configPath,
       roomId: control.roomId,
       invitationUrl: new URL(`/messages/${encodeURIComponent(control.roomId)}`, connection.appUrl)

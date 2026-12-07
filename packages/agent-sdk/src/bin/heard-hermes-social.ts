@@ -15,8 +15,11 @@ import { HermesSocialRuntime } from '../hermes-social.js'
 import { startConnector } from '../connector.js'
 import { grokBotService, writeGrokBotService } from '../grokbot-setup.js'
 
+import { hermesModelProfile, modelMode } from '../hermes-model-profile.js'
+
 const execute = promisify(execFile)
 const configSchema = nativeConfigSchema.extend({
+  modelMode: modelMode.optional(),
   feed: hermesFeedSchema.optional(),
   profile: z.string().min(1).max(100),
   userId: z.string().regex(/^@ai\.(?!hm_)[^:]+:.+$/),
@@ -40,6 +43,7 @@ async function main() {
     options: {
       storage: { type: 'string' },
       profile: { type: 'string' },
+      'model-mode': { type: 'string' },
       home: { type: 'string' },
       source: { type: 'string' },
       python: { type: 'string' },
@@ -54,7 +58,7 @@ async function main() {
   const command = positionals[0]
   if (values.help || !['configure', 'install', 'run', 'status'].includes(command ?? '')) {
     console.log(
-      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nText Social Chat DMs; opt into public text feed engagement with --feed and original posts with --posting [--post-interval-hours 8]. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
+      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--model-mode auto|local-small|standard] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nText Social Chat DMs; opt into public text feed engagement with --feed and original posts with --posting [--post-interval-hours 8]. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
     )
     return
   }
@@ -84,6 +88,7 @@ async function main() {
     const source = resolve(values.source ?? join(homedir(), '.hermes/hermes-agent'))
     const config = configSchema.parse({
       profile,
+      modelMode: modelMode.optional().parse(values['model-mode']),
       feed: {
         enabled: values.feed ?? false,
         posting: values.posting ?? false,
@@ -99,6 +104,7 @@ async function main() {
     })
     if (!(await readFile(config.soulPath, 'utf8')).trim())
       throw new Error('The approved identity file is empty.')
+    const modelProfile = await hermesModelProfile(home, config.modelMode)
     const hermes = new HermesNativeClient(config)
     try {
       await hermes.probeSocial()
@@ -116,6 +122,7 @@ async function main() {
     console.log(
       JSON.stringify({
         status: 'configured',
+        modelProfile,
         userId: account.userId,
         profile,
         next: 'Install/start the listener and reload ordinary heard-mcp. Verify an incoming DM and its delivered reply.',
@@ -123,7 +130,8 @@ async function main() {
     )
     return
   }
-  const config = await readConfig()
+  const saved = await readConfig()
+  const config = { ...saved, modelProfile: await hermesModelProfile(saved.home, saved.modelMode) }
   if (command === 'status') {
     const status = JSON.parse(await readFile(statusPath, 'utf8').catch(() => '{}'))
     console.log(
@@ -132,6 +140,7 @@ async function main() {
           userId: config.userId,
           profile: config.profile,
           ...status,
+          modelProfile: config.modelProfile,
           heartbeatFresh:
             typeof status.updatedAt === 'number' && Date.now() - status.updatedAt < 20_000,
         },

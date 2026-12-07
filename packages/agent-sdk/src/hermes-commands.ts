@@ -55,21 +55,22 @@ export class HermesCommands {
   refresh() {
     this.nextRefresh = 0
   }
-  async tick() {
-    const key = this.store.get<string[]>(this.prefix + 'queue')?.[0]
-    if (!key && this.now() < this.nextRefresh) return
+  async refreshSnapshot(transport = this.hermes) {
+    if (this.now() < this.nextRefresh || !transport.controls) return
     if (!(await this.room.authorised())) return
+    const session = this.currentSession()
+    this.nextRefresh = this.now() + 30_000
+    const controls = hermesControlsSchema.parse(await transport.controls(session))
+    if ((await this.room.authorised()) && session === this.currentSession())
+      await this.publish(controls)
+  }
+  async tick(refreshWhenIdle = true) {
+    const key = this.store.get<string[]>(this.prefix + 'queue')?.[0]
     if (!key) {
-      // The deadline also backs off unavailable command APIs without delaying ordinary chat.
-      this.nextRefresh = this.now() + 15_000
-      if (this.hermes.controls) {
-        const controls = hermesControlsSchema.parse(
-          await this.hermes.controls(this.currentSession()),
-        )
-        if (await this.room.authorised()) await this.publish(controls)
-      }
+      if (refreshWhenIdle) await this.refreshSnapshot()
       return
     }
+    if (!(await this.room.authorised())) return
     const job = this.store.get<CommandJob>(key)!
     if (job.state === 'started') {
       job.state = 'finished'

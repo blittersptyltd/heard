@@ -33,13 +33,13 @@ const failures = {
   native_connection_failed: [true, 'The local Hermes gateway connection was interrupted.'],
   native_response_timeout: [
     true,
-    'Hermes did not answer within 45 seconds. No fallback gateway was started.',
+    'Hermes did not answer before the operation deadline. No fallback gateway was started.',
   ],
   native_process_exited: [
     true,
     'Hermes Python exited before replying. Check the selected Python executable and installed Hermes source.',
   ],
-  native_request_failed: [true, 'Hermes could not complete the readiness request yet.'],
+  native_request_failed: [true, 'Hermes could not complete the request yet.'],
   native_bootstrap_failed: [
     false,
     'Hermes Python bootstrap failed. Check the existing source and managed Python installation.',

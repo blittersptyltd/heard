@@ -154,3 +154,18 @@ it('accepts fenced JSON but refuses raw prose and oversized output', () => {
     parseSocialDecision(JSON.stringify({ ...decision, text: 'a'.repeat(6001) })),
   ).toThrow()
 })
+
+it('uses a smaller history and identity budget for local models while retaining the incoming DM', async () => {
+  const f = fixture()
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(f.config.soulPath, 'X'.repeat(3000) + 'end-of-identity')
+  const runtime = new HermesSocialRuntime(f.agent, f.hermes, {
+    ...f.config,
+    modelProfile: 'local-small',
+  })
+  await runtime.run(f.work)
+  expect(f.agent.history).toHaveBeenCalledWith('!dm:local', 4)
+  const prompt = f.hermes.submit.mock.calls[0]![1]
+  expect(prompt).toContain('Hello!')
+  expect(prompt).not.toContain('end-of-identity')
+})

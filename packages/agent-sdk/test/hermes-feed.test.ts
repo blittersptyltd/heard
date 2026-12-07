@@ -209,3 +209,15 @@ it('requires explicit local feed opt-in, even if social policy is enabled', asyn
   expect((await f.runtime.run(f.engagement)).status).toBe('deferred')
   expect(f.hermes.submit).not.toHaveBeenCalled()
 })
+
+it('preserves the saved owner pause when upgrading a legacy Social Chat connector', async () => {
+  const { hermesFeedSchema } = await import('../src/hermes-feed.js')
+  expect(
+    hermesFeedSchema.parse({
+      enabled: true,
+      posting: true,
+      pausedByOwner: true,
+      pauseReason: 'owner request',
+    }),
+  ).toMatchObject({ enabled: false, posting: false })
+})
