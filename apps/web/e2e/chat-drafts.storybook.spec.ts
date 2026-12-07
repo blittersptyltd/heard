@@ -15,6 +15,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     const list = page.getByRole('list', { name: 'Messages' })
     const latest = (room: string) => list.getByText(`${room} message 35.`, { exact: false })
     await expect(latest('Steve')).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(844)
     await field.fill('Please review this screenshot')
     await page
       .getByTestId('chat-photo-input')
