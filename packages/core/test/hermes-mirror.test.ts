@@ -74,6 +74,43 @@ it('uses source order, original roles and timestamps, reconciles Heard echoes an
   ])
   expect(ordinary).toHaveLength(3) // Original history is retained, never mutated or redacted.
 })
+it('reconciles a saved reply part only with the matching source, session and complete answer', () => {
+  const source = '$request'
+  const fallback = { ...message('$fallback', 11000, bot), body: 'answer' }
+  const receipt = {
+    ...event(
+      {
+        msgtype: 'm.text',
+        body: fallback.body,
+        'au.heard.hermes.receipt': {
+          digest: 'a'.repeat(64),
+          version: 1,
+          session: 'bot',
+          sourceEventId: source,
+          offset: 5,
+          length: 11,
+        },
+      },
+      bot,
+      true,
+      fallback.eventId,
+    ),
+    getType: () => 'm.room.message',
+  } as unknown as MatrixEvent
+  const view = (rows: MatrixEvent[]) =>
+    projectHermesMirror(room(), [receipt, ...rows, commit()], [fallback])!
+  expect(view([]).map((m) => m.body)).toEqual(['answer'])
+  const reply = (sourceEventIds: string[], text: string) =>
+    event(row(1, 'assistant', text, { sourceEventIds }))
+  expect(view([reply([source], 'Full answer')]).map((m) => m.body)).toEqual(['Full answer'])
+  expect(view([reply(['$other'], 'Full answer')])).toHaveLength(2)
+  expect(view([reply([source], 'Other reply')])).toHaveLength(2)
+  const rendered = row(1, 'assistant', 'Rendered photo', {
+    sourceEventIds: [source],
+    replyDigest: 'a'.repeat(64),
+  })
+  expect(view([snapshot(2, [rendered])]).map((m) => m.body)).toEqual(['Rendered photo'])
+})
 it('waits for complete chunks and a committed generation after rewrites', () => {
   const before = event(row(0, 'assistant', 'Old'))
   const first = event(row(0, 'assistant', 'New ', { epoch: 2, parts: 2 }))

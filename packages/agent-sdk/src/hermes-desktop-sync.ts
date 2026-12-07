@@ -11,6 +11,7 @@ export class HermesDesktopSync {
   private prefix: string
   private busy = false
   private streaming = false
+  private publishedReplies = new Set<string>()
   private readingRecent = false
   private lookingUpSession?: Promise<string>
   private startedAt: number
@@ -24,6 +25,10 @@ export class HermesDesktopSync {
     this.prefix = `hermes_mirror:${store.get<string>('hermes_control_namespace') ?? hash(JSON.stringify(config))}:`
     this.startedAt = store.get<number>(this.prefix + 'started') ?? now()
     store.set(this.prefix + 'started', this.startedAt)
+  }
+
+  hasPublishedReply(session: string, sourceId: string, text: string) {
+    return this.publishedReplies.has(JSON.stringify([session, sourceId, hash(text.trim())]))
   }
 
   // Concurrent mirror loops share one live lookup. Never cache the result across checks.
@@ -92,6 +97,9 @@ export class HermesDesktopSync {
           role: row.role,
           timestamp: row.timestamp * 1000,
           text: body,
+          ...(row.role === 'assistant' && sources.length
+            ? { replyDigest: hash(row.text.trim()) }
+            : {}),
           ...(images.length ? { images } : {}),
           sourceEventIds: sources,
         })
@@ -184,8 +192,21 @@ export class HermesDesktopSync {
         })
         this.store.set(pendingKey, null)
       }
-      if (this.config.sessionId === session)
+      if (this.config.sessionId === session) {
+        const published = new Set<string>()
+        for (const row of snapshot) {
+          if (
+            row.role !== 'assistant' ||
+            !Array.isArray(row.sourceEventIds) ||
+            typeof row.replyDigest !== 'string'
+          )
+            continue
+          for (const source of row.sourceEventIds)
+            published.add(JSON.stringify([session, source, row.replyDigest]))
+        }
+        this.publishedReplies = published
         this.store.set(this.prefix + 'recent-observed-at', observedAt)
+      }
     } finally {
       this.readingRecent = false
     }

@@ -183,7 +183,12 @@ it('delivers current Desktop and Heard turns before historical catch-up and dedu
     ],
   }))
   Object.assign(x.hermes, { recent })
-  await x.make(30000).recentTick()
+  const sync = x.make(30000)
+  expect(sync.hasPublishedReply('bot', '$current', 'Text answer')).toBe(false)
+  await sync.recentTick()
+  expect(sync.hasPublishedReply('bot', '$current', 'Text answer')).toBe(true)
+  expect(sync.hasPublishedReply('bot', '$other', 'Text answer')).toBe(false)
+  expect(sync.hasPublishedReply('bot', '$current', 'another answer')).toBe(false)
   expect(x.hermes.transcript).not.toHaveBeenCalled()
   const sent = x.room.mirror.mock.calls.map(([content]) => content)
   expect((sent[0]!.rows as { text: string }[]).map((row) => row.text)).toEqual([

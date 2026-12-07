@@ -348,12 +348,15 @@ async function main() {
         ),
       ...(desktopSyncEnabled
         ? {
-            mirrorCaughtUp(after: number) {
-              const prefix = `hermes_mirror:${connectedAgent.activity.store.get<string>('hermes_control_namespace')}:`
-              return (
-                (connectedAgent.activity.store.get<number>(prefix + 'recent-observed-at') ?? 0) >
-                after
-              )
+            hasPublishedReply(session: string, sourceId: string, text: string) {
+              return desktopSync?.hasPublishedReply(session, sourceId, text) ?? false
+            },
+            sendReceipt(
+              body: string,
+              id: string,
+              part: import('../hermes-control.js').HermesReplyPart,
+            ) {
+              return connectedAgent.sendManagementReceipt(body, id, part)
             },
             async mirrorImage(data: string, mimetype: string, id: string) {
               if (!(await controlRoom.authorised())) throw new Error('Management access changed')
@@ -480,7 +483,7 @@ async function main() {
     await mirrorConfig()
     if (desktopSyncEnabled) mirrorHermes = nativeClient()
     if (native) snapshotHermes = nativeClient()
-    const desktopSync = desktopSyncEnabled
+    const desktopSync: HermesDesktopSync | undefined = desktopSyncEnabled
       ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
       : undefined
     commands.current = new HermesCommands(
