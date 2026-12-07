@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.46
+
+- Direct Chat checks for the completed answer in the published transcript and sends the saved Hermes reply if it is missing. Late transcript updates reconcile with that reply.
+
 ## 0.3.45
 
 - Hermes Direct Chat checks idle live activity every five seconds, refreshes controls independently on all native profiles and delivers admitted replies even when Bot Chat discovery is slow.

@@ -249,13 +249,14 @@ it('delivers the saved receipt if its session is replaced before the mirror catc
     {
       ...x.room,
       mirror: vi.fn(),
-      mirrorCaughtUp: () => false,
+      hasPublishedReply: () => false,
     },
   )
   x.hermes.status.mockResolvedValueOnce({ run_id: 'r1', status: 'running' })
   c.accept(message)
   await c.tick()
   x.hermes.botSession.mockResolvedValue('new-bot')
+  await c.reconcileBotSession()
   await c.tick()
   expect(x.room.send).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'))
   expect(x.hermes.submit).toHaveBeenCalledTimes(1)
@@ -866,12 +867,12 @@ it('does not compact again when delivering the reset acknowledgement fails', asy
 
 it('waits for mirrored delivery, retains submission provenance and never posts a second final answer', async () => {
   const x = setup()
-  const mirrorCaughtUp = vi.fn(() => false)
+  const hasPublishedReply = vi.fn(() => false)
   const feedback = vi.fn(async () => {})
   const c = new HermesControl(x.store, config, x.hermes, {
     ...x.room,
     mirror: vi.fn(),
-    mirrorCaughtUp,
+    hasPublishedReply,
     feedback,
   })
   c.accept(message)
@@ -879,7 +880,7 @@ it('waits for mirrored delivery, retains submission provenance and never posts a
   expect(x.hermes.submit).toHaveBeenCalledOnce()
   expect(x.room.send).not.toHaveBeenCalled()
   expect(feedback).not.toHaveBeenCalledWith('done', message.eventId)
-  mirrorCaughtUp.mockReturnValue(true)
+  hasPublishedReply.mockReturnValue(true)
   await c.tick()
   expect(x.room.send).not.toHaveBeenCalled()
   expect(feedback).toHaveBeenCalledWith('done', message.eventId)
@@ -887,6 +888,34 @@ it('waits for mirrored delivery, retains submission provenance and never posts a
   expect(x.store.get(`hermes_submission:${submission}`)).toEqual([message.eventId])
 })
 
+it('delivers an exact saved answer once when an unrelated transcript update cannot confirm it', async () => {
+  const x = setup()
+  let now = 2000
+  const sendReceipt = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('connection lost'))
+    .mockResolvedValue(undefined)
+  const room = { ...x.room, mirror: vi.fn(), hasPublishedReply: vi.fn(() => false), sendReceipt }
+  const make = () => new HermesControl(x.store, config, x.hermes, room, () => now)
+  const c = make()
+  c.accept(message)
+  await c.tick()
+  expect(room.hasPublishedReply).toHaveBeenCalledWith(config.sessionId, message.eventId, 'Done.')
+  expect(sendReceipt).not.toHaveBeenCalled()
+  now += 12_001
+  await expect(c.tick()).rejects.toThrow('connection lost')
+  room.hasPublishedReply.mockReturnValue(true)
+  await make().tick()
+  expect(sendReceipt.mock.calls[0]).toEqual(sendReceipt.mock.calls[1])
+  expect(sendReceipt).toHaveBeenCalledWith('Done.', expect.stringContaining(':result:0'), {
+    session: config.sessionId,
+    sourceEventId: message.eventId,
+    digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    offset: 0,
+    length: 5,
+  })
+  expect(x.hermes.submit).toHaveBeenCalledTimes(1)
+})
 it('uses a character reference once in a private session without sending message text to the context reader', async () => {
   const x = setup()
   const characterReference = vi.fn(async () => 'Character reference: enjoys painting.')

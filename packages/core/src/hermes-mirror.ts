@@ -19,11 +19,24 @@ const commitSchema = z.object({
         timestamp: z.number().nonnegative(),
         text: z.string().max(36000),
         images: z.array(z.unknown()).max(4).optional(),
+        replyDigest: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         sourceEventIds: z.array(z.string().min(1).max(255)).max(100),
       }),
     )
     .max(100)
     .optional(),
+})
+
+const receiptPart = z.object({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  version: z.literal(1),
+  session: z.string().min(1).max(500),
+  sourceEventId: z.string().min(1).max(255),
+  offset: z.number().int().nonnegative(),
+  length: z.number().int().positive().max(500_000),
 })
 
 // Hermes stores this runtime instruction with the user role and strips its internal metadata.
@@ -91,7 +104,7 @@ export function projectHermesMirror(
   })
   if (!commits.length) return null
   const ordinaryById = new Map(ordinary.map((message) => [message.eventId, message]))
-  type Item = { message: HeardMessage; key: string; sources: string[] }
+  type Item = { message: HeardMessage; key: string; sources: string[]; replyDigest?: string }
   const decode = (group: typeof valid): Item | null => {
     if (!group.length || group[0]!.row.kind === 'activity') return null
     const first = group[0]!
@@ -201,6 +214,7 @@ export function projectHermesMirror(
     const images = managementImages(row) ?? original?.images
     const item: Item = {
       key,
+      replyDigest: row.replyDigest,
       sources: row.sourceEventIds,
       message: {
         roomId: room.roomId,
@@ -244,6 +258,49 @@ export function projectHermesMirror(
       .filter((item) => item.message.sender === pair.owner)
       .flatMap((item) => item.sources),
   )
+  // A completed reply may have reached Matrix before its delayed transcript row.
+  // Absorb only authenticated parts matching the same request, session and answer.
+  const answers = new Map<string, Item[]>()
+  for (const item of visibleItems) {
+    if (item.message.sender !== pair.bot) continue
+    for (const source of item.sources) {
+      const texts = answers.get(source) ?? []
+      texts.push(item)
+      answers.set(source, texts)
+    }
+  }
+  for (const event of events) {
+    if (
+      event.getType() !== 'm.room.message' ||
+      event.getSender() !== pair.bot ||
+      !event.isEncrypted() ||
+      event.isDecryptionFailure() ||
+      event.isRedacted()
+    )
+      continue
+    const content = event.getContent()
+    if (!content['au.heard.hermes.receipt']) continue
+    const part = receiptPart.safeParse(content['au.heard.hermes.receipt'])
+    if (
+      !part.success ||
+      part.data.session !== newest.session ||
+      typeof content.body !== 'string' ||
+      !content.body
+    )
+      continue
+    if (
+      answers.get(part.data.sourceEventId)?.some((item) => {
+        if (item.replyDigest === part.data.digest) return true
+        const text = item.message.body.trim()
+        return (
+          text.length === part.data.length &&
+          part.data.offset < text.length &&
+          text.startsWith(content.body, part.data.offset)
+        )
+      })
+    )
+      sources.add(event.getId()!)
+  }
   const mirrored = visibleItems.map((item) => item.message)
   // Old copied posts remain accessible in the original Heard history. New pending owner
   // messages and control replies stay visible until the authoritative transcript absorbs them.

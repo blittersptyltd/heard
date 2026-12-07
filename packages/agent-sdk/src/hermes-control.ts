@@ -49,6 +49,13 @@ export type ControlPhase =
   | 'reconnecting'
   | 'uncertain'
   | 'done'
+export type HermesReplyPart = {
+  digest: string
+  session: string
+  sourceEventId: string
+  offset: number
+  length: number
+}
 export interface ControlRoom {
   characterReference?(): Promise<string>
   readImage?(eventId: string, index: number): Promise<{ bytes: Uint8Array; mimetype: string }>
@@ -58,7 +65,8 @@ export interface ControlRoom {
     id: string,
   ): Promise<import('./media.js').HeardAttachment>
   mirror?(content: object, actionId: string, notify?: boolean): Promise<unknown>
-  mirrorCaughtUp?(after: number): boolean
+  hasPublishedReply?(session: string, sourceId: string, text: string): boolean
+  sendReceipt?(body: string, actionId: string, part: HermesReplyPart): Promise<unknown>
   live?(content: object): Promise<unknown>
   feedback?(phase: ControlPhase, sourceEventId: string): Promise<void>
   /** Must freshly check encryption, invite-only visibility and both joined/invited members. */
@@ -94,6 +102,7 @@ type Job = {
   firstAttempt?: number
   runId?: string
   mirroredResult?: boolean
+  receiptFallback?: boolean
   resultAt?: number
   output?: string
   sourceEventId?: string
@@ -582,31 +591,40 @@ export class HermesControl {
       }
       if (job.state === 'finished') {
         if (!(await this.room.authorised())) return
-        if (
-          job.mirroredResult &&
-          (!job.sessionId || job.sessionId === this.sessionId) &&
-          this.room.mirrorCaughtUp &&
-          !this.room.mirrorCaughtUp(job.resultAt ?? 0)
-        ) {
-          await this.feedback(job, 'replying')
-          if (this.now() >= this.nextIdleCheck) {
-            this.nextIdleCheck = this.now() + 15_000
-            await this.reconcileBotSession()
+        if (job.mirroredResult && this.room.hasPublishedReply) {
+          const published =
+            job.sessionId &&
+            job.sourceEventId &&
+            this.room.hasPublishedReply(job.sessionId, job.sourceEventId, job.output!)
+          if (!published) {
+            if (job.sessionId === this.sessionId && this.now() - (job.resultAt ?? 0) < 12_000) {
+              await this.feedback(job, 'replying')
+              return
+            }
+            // Persist the delivery choice before sending. A restart or a late snapshot
+            // cannot change the contents of a partially delivered Matrix transaction.
+            job.mirroredResult = false
+            job.receiptFallback = true
+            this.save(job)
           }
-          // A replaced Bot Chat can no longer mirror this admission. Deliver its saved result.
-          if (!job.sessionId || job.sessionId === this.sessionId) return
         }
-        if (job.mirroredResult && job.sessionId && job.sessionId !== this.sessionId) {
-          job.mirroredResult = false
-          this.save(job)
-        }
-        // Chunk to stay below Matrix event size. Stable action IDs survive interrupted delivery.
         const chunks = job.mirroredResult
           ? []
           : (job.output!.match(/[\s\S]{1,8000}/g) ?? ['Completed in Hermes.'])
+        let offset = 0
         for (const [index, chunk] of chunks.entries()) {
           if (!(await this.room.authorised())) return
-          await this.room.send(chunk, `hermes:${job.id}:result:${index}`)
+          const id = `hermes:${job.id}:result:${index}`
+          if (job.receiptFallback && job.sessionId && job.sourceEventId && this.room.sendReceipt) {
+            await this.room.sendReceipt(chunk, id, {
+              session: job.sessionId,
+              sourceEventId: job.sourceEventId,
+              digest: keyFor(job.output!),
+              offset,
+              length: job.output!.length,
+            })
+          } else await this.room.send(chunk, id)
+          offset += chunk.length
         }
         await this.feedback(job, 'done')
         this.store.set(

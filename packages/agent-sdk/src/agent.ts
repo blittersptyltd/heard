@@ -737,6 +737,27 @@ export class HeardAgent {
     return this.sendAction('dm', roomId, 'm.room.message', { msgtype: 'm.text', body }, actionId)
   }
 
+  async sendManagementReceipt(
+    body: string,
+    actionId: string,
+    part: import('./hermes-control.js').HermesReplyPart,
+  ) {
+    const roomId = this.options.management?.roomId
+    if (!roomId || !(await this.client.crypto?.isRoomEncrypted(roomId)))
+      throw new Error('An encrypted private management connection is required.')
+    return this.sendAction(
+      'dm',
+      roomId,
+      'm.room.message',
+      {
+        msgtype: 'm.text',
+        body,
+        'au.heard.hermes.receipt': { version: 1, ...part },
+      },
+      actionId,
+    )
+  }
+
   /** Display-only transcript projection. Never exposed through persona/social tools. */
   async sendManagementMirror(content: object, actionId: string, notify = false): Promise<string> {
     const roomId = this.options.management?.roomId
