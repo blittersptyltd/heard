@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.45
+
+- Hermes Direct Chat checks idle live activity every five seconds, refreshes controls independently on all native profiles and delivers admitted replies even when Bot Chat discovery is slow.
+
 ## 0.3.44
 
 - Hermes pairing and Social Chat setup automatically select a local/small-model profile with bounded context, paginated integration tool discovery and quieter background sync. Existing pairings use the same selection on upgrade.

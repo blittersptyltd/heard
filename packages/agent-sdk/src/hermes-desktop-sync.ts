@@ -12,6 +12,7 @@ export class HermesDesktopSync {
   private busy = false
   private streaming = false
   private readingRecent = false
+  private lookingUpSession?: Promise<string>
   private startedAt: number
   constructor(
     private store: LocalStore,
@@ -25,16 +26,24 @@ export class HermesDesktopSync {
     store.set(this.prefix + 'started', this.startedAt)
   }
 
+  // Concurrent mirror loops share one live lookup. Never cache the result across checks.
+  private botSession() {
+    return (this.lookingUpSession ??= this.hermes.botSession().finally(() => {
+      this.lookingUpSession = undefined
+    }))
+  }
+
   async streamTick() {
     if (this.streaming || !this.hermes.live || !this.room.live) return
     this.streaming = true
     try {
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session) return
+      if ((await this.botSession()) !== session) return
       const live = await this.hermes.live(session)
       if (this.config.sessionId === session && (await this.room.authorised()))
         await this.room.live({ version: 1, ...live, expiresAt: this.now() + 15_000 })
+      return live.active
     } finally {
       this.streaming = false
     }
@@ -47,7 +56,7 @@ export class HermesDesktopSync {
     try {
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session) return
+      if ((await this.botSession()) !== session) return
       const observedAt = this.now()
       const page = await this.hermes.recent(session)
       if (page.session !== session) throw new Error('Unexpected recent transcript session.')
@@ -189,7 +198,7 @@ export class HermesDesktopSync {
       this.store.set(this.prefix + 'healthy', false)
       if (!(await this.room.authorised())) return
       const session = this.config.sessionId
-      if ((await this.hermes.botSession()) !== session)
+      if ((await this.botSession()) !== session)
         throw new Error('Bot Chat changed; waiting for canonical binding reconciliation.')
       let state = this.store.get<Cursor>(this.prefix + 'cursor')
       if (!state || state.session !== session) {

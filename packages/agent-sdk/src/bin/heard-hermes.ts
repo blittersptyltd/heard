@@ -479,7 +479,7 @@ async function main() {
     await control.current.reconcileBotSession()
     await mirrorConfig()
     if (desktopSyncEnabled) mirrorHermes = nativeClient()
-    if (native && modelProfile === 'local-small') snapshotHermes = nativeClient()
+    if (native) snapshotHermes = nativeClient()
     const desktopSync = desktopSyncEnabled
       ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
       : undefined
@@ -577,7 +577,7 @@ async function main() {
         while (!stopping && desktopSync) {
           let interval = mode === 'recent' ? 5000 : 750
           try {
-            if (mode === 'live') await desktopSync.streamTick()
+            if (mode === 'live') interval = (await desktopSync.streamTick()) ? 750 : 5000
             else if (mode === 'recent') await desktopSync.recentTick()
             else if (await desktopSync.tick()) interval = 10_000
           } catch (error) {

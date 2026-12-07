@@ -37,7 +37,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await field.press('Enter')
+    await expect(page.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled()
+    await expect(field).toHaveValue('', { timeout: 700 })
     await page.getByRole('button', { name: 'Nova', exact: true }).click()
     await expect(field).toHaveValue('Separate Nova draft')
     await page.getByRole('button', { name: 'Steve', exact: true }).click()
@@ -48,7 +50,9 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page
       .getByTestId('chat-photo-input')
       .setInputFiles({ name: 'retry.png', mimeType: 'image/png', buffer: png })
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await field.press('Enter')
+    await expect(page.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled()
+    await expect(field).toHaveValue('', { timeout: 700 })
     await page.getByRole('button', { name: 'Nova', exact: true }).click()
     await page.waitForTimeout(1700)
     await page.getByRole('button', { name: 'Steve', exact: true }).click()
