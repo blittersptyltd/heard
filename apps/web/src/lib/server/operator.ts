@@ -6,6 +6,7 @@ import {
   kudosityAuthorization,
   kudosityCredentials,
   kudositySenders,
+  kudositySendRejection,
 } from './kudosity'
 
 export function isOperator(userId: string, allowlist: string): boolean {
@@ -93,7 +94,7 @@ export async function operatorAction(
   deps: OperatorDeps,
   actor: string,
   input: unknown,
-): Promise<{ message: string }> {
+): Promise<{ message: string; deliveryStatus?: 'accepted' | 'failed' | 'unknown' }> {
   const parsed = OPERATOR_ACTION.safeParse(input)
   if (!parsed.success) throw new OperatorError(400, 'Check the fields and try again.')
   const data = parsed.data
@@ -226,33 +227,30 @@ export async function operatorAction(
             }).toString(),
       },
     )
-    if (!response.ok) {
+    const body = response.headers.get('content-type')?.toLowerCase().includes('application/json')
+      ? await response.json().catch(() => null)
+      : null
+    const providerError = body?.error
+    const rejected =
+      !email && typeof providerError?.code === 'string' && providerError.code !== 'SUCCESS'
+    if (!response.ok || rejected) {
       status = 'failed'
-      result = `Provider rejected the request (HTTP ${response.status}).`
-    } else if (response.headers.get('content-type')?.includes('application/json')) {
-      const body = (await response.json()) as {
-        id?: unknown
-        message_id?: unknown
-        error?: { code?: unknown }
-      }
-      if (!email && typeof body.error?.code === 'string' && body.error.code !== 'SUCCESS') {
-        status = 'failed'
-        result = 'Kudosity rejected the request. Check the account settings.'
-      }
-      if (
-        email
-          ? typeof body.id === 'string' && body.id
-          : body.error?.code === 'SUCCESS' &&
-            typeof body.message_id === 'number' &&
-            body.message_id > 0
-      ) {
-        status = 'accepted'
-        result = 'Provider accepted the message. Delivery is not yet confirmed.'
-      }
+      result = email
+        ? `Provider rejected the request (HTTP ${response.status}).`
+        : kudositySendRejection(providerError?.code, providerError?.description, response.status)
+    } else if (
+      email
+        ? typeof body?.id === 'string' && body.id
+        : providerError?.code === 'SUCCESS' &&
+          typeof body?.message_id === 'number' &&
+          body.message_id > 0
+    ) {
+      status = 'accepted'
+      result = 'Provider accepted the message. Delivery is not yet confirmed.'
     }
   } catch {
     // Never log provider response bodies, credentials or recipients.
   }
   await deps.finishDelivery(id, status, result)
-  return { message: result }
+  return { message: result, deliveryStatus: status }
 }

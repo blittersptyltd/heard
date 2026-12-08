@@ -99,6 +99,41 @@ export async function kudositySenders(
   return [...new Set(Object.values(parsed.data.result.caller_ids).flat())]
 }
 
+// Provider descriptions can contain recipients or credentials. Return only known diagnostics.
+const SMS_REJECTIONS = new Map([
+  [
+    'BAD_CALLER_ID',
+    'Check that the selected sender ID is active and approved for this destination.',
+  ],
+  ['LEDGER_ERROR', 'The Kudosity account has insufficient credit.'],
+  ['NO_ACCESS', 'Check that this API key can send SMS.'],
+  ['AUTH_FAILED', 'Check the saved API key and secret.'],
+  ['AUTH_FAILED_NO_DATA', 'Kudosity did not receive credentials.'],
+  ['OVER_LIMIT', 'The Kudosity request limit was reached.'],
+  ['FIELD_INVALID', 'A send field has an invalid value.'],
+  ['FIELD_EMPTY', 'A required send field is empty.'],
+])
+
+export function kudositySendRejection(code: unknown, description: unknown, httpStatus: number) {
+  const reason = typeof code === 'string' ? SMS_REJECTIONS.get(code) : undefined
+  if (!reason)
+    return `Kudosity rejected the SMS (HTTP ${httpStatus}). Check the request in Kudosity.`
+  // Only identify fields we actually send, never quote a value from the response.
+  const field =
+    (code === 'FIELD_INVALID' || code === 'FIELD_EMPTY') && typeof description === 'string'
+      ? /\bfield\s+["']?(from|to|message)\b/i.exec(description)?.[1]?.toLowerCase()
+      : undefined
+  const hint =
+    field === 'from'
+      ? 'Check the selected sender ID.'
+      : field === 'to'
+        ? 'Check the international recipient number.'
+        : field === 'message'
+          ? 'Kudosity rejected the message text.'
+          : reason
+  return `Kudosity rejected the SMS (${code}). ${hint}`
+}
+
 /** Each security code is sent to exactly one recipient. Only expose its delivery state. */
 export async function kudosityDelivery(credentials: unknown, messageId: number, fetcher = fetch) {
   const response = await fetcher('https://api.transmitsms.com/get-sms.json', {
