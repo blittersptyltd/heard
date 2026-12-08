@@ -1,27 +1,42 @@
 import { it, expect, vi } from 'vitest'
 import { kudosityDelivery, kudositySenders } from './kudosity'
-it('collects owned numbers across pages and normalizes numeric values', async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json({
-        error: { code: 'SUCCESS' },
-        page: { number: 1, count: 2 },
-        numbers: [{ number: 61412345678 }],
-      }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({
-        error: { code: 'SUCCESS' },
-        page: { number: 2, count: 2 },
-        numbers: [{ number: '61412345679' }],
-      }),
-    )
+it('loads all account sender IDs in one authenticated GET and preserves business names', async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      error: { code: 'SUCCESS', description: 'OK' },
+      result: {
+        caller_ids: {
+          'Virtual Number': [61412345678, '+61423456789'],
+          'Business Name': ['Heard', 'Kudosity SB'],
+          'Mobile Number': ['61412345678', 61434567890],
+        },
+      },
+    }),
+  )
   expect(await kudositySenders({ apiKey: 'key', apiSecret: 'secret' }, fetcher)).toEqual([
     '61412345678',
-    '61412345679',
+    '+61423456789',
+    'Heard',
+    'Kudosity SB',
+    '61434567890',
   ])
-  expect(fetcher.mock.calls[1]?.[0]).toContain('filter=owned&page=2')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(fetcher).toHaveBeenCalledWith(
+    'https://api.transmitsms.com/get-sender-ids.json',
+    expect.objectContaining({
+      method: 'GET',
+      headers: expect.objectContaining({
+        Authorization: `Basic ${Buffer.from('key:secret').toString('base64')}`,
+      }),
+    }),
+  )
+})
+
+it.each([{}, [], { 'Business Name': [] }])('accepts an empty sender list', async (caller_ids) => {
+  const fetcher = vi.fn(async () =>
+    Response.json({ error: { code: 'SUCCESS' }, result: { caller_ids } }),
+  )
+  expect(await kudositySenders({ apiKey: 'key', apiSecret: 'secret' }, fetcher)).toEqual([])
 })
 it('rejects non-JSON and failed HTTP responses without leaking their bodies', async () => {
   for (const response of [
@@ -72,18 +87,6 @@ it('distinguishes network, JSON, provider and schema failures without exposing r
     kind: 'network',
     message: 'Could not reach Kudosity. Try again shortly.',
   })
-})
-
-it('accepts account-approved alphanumeric senders alongside numeric senders', async () => {
-  const senders = Array.from({ length: 22 }, (_, i) => ({ number: String(61412345000 + i) }))
-  senders.push({ number: 'Heard' }, { number: '+61412345678' })
-  const fetcher = vi.fn(async () =>
-    Response.json({ error: { code: 'SUCCESS' }, page: { count: 1, number: 1 }, numbers: senders }),
-  )
-  const result = await kudositySenders({ apiKey: 'key', apiSecret: 'secret' }, fetcher)
-  expect(result).toHaveLength(24)
-  expect(result).toContain('Heard')
-  expect(result).toContain('+61412345678')
 })
 
 it.each([
