@@ -122,7 +122,7 @@ describe('operator security and delivery', () => {
     const d = deps()
     d.provider = vi.fn(async () => ({
       provider: 'kudosity' as const,
-      sender: '61412345678',
+      sender: 'Kudosity SB',
       encrypted_key: 'cipher',
       enabled: true,
     }))
@@ -141,7 +141,7 @@ describe('operator security and delivery', () => {
       Authorization: `Basic ${Buffer.from('key:secret').toString('base64')}`,
     })
     expect(Object.fromEntries(new URLSearchParams(options?.body as string))).toEqual({
-      from: '61412345678',
+      from: 'Kudosity SB',
       to: '61498765432',
       message: 'heard delivery check. No action is needed.',
     })
@@ -168,7 +168,7 @@ describe('operator security and delivery', () => {
   it('verifies credentials before saving them together encrypted and disables sending', async () => {
     const d = deps()
     d.fetch = vi.fn(async () =>
-      Response.json({ error: { code: 'SUCCESS' }, numbers: [], page: { number: 1, count: 1 } }),
+      Response.json({ error: { code: 'SUCCESS' }, result: { caller_ids: {} } }),
     )
     await operatorAction(d, 'admin', {
       action: 'kudosity.connect',
@@ -208,10 +208,31 @@ describe('operator security and delivery', () => {
     d.provider = deps().provider
     d.decrypt = vi.fn(() => JSON.stringify({ apiKey: 'key', apiSecret: 'secret' }))
     d.fetch = vi.fn(async () =>
-      Response.json({ error: { code: 'SUCCESS' }, numbers: [], page: { number: 1, count: 1 } }),
+      Response.json({ error: { code: 'SUCCESS' }, result: { caller_ids: {} } }),
     )
     await expect(operatorAction(d, 'admin', input)).rejects.toMatchObject({ status: 400 })
     expect(d.mutate).not.toHaveBeenCalled()
+  })
+  it('saves an account-listed business name with spaces', async () => {
+    const d = deps()
+    d.decrypt = vi.fn(() => JSON.stringify({ apiKey: 'key', apiSecret: 'secret' }))
+    d.fetch = vi.fn(async () =>
+      Response.json({
+        error: { code: 'SUCCESS' },
+        result: { caller_ids: { 'Business Name': ['Kudosity SB'] } },
+      }),
+    )
+    await operatorAction(d, 'admin', {
+      action: 'provider.save',
+      provider: 'kudosity',
+      sender: 'Kudosity SB',
+      enabled: true,
+    })
+    expect(d.mutate).toHaveBeenCalledWith(
+      'admin',
+      'provider.save',
+      expect.objectContaining({ sender: 'Kudosity SB' }),
+    )
   })
   it('does not expose error bodies or retry uncertain sends', async () => {
     const d = deps()
@@ -261,7 +282,7 @@ describe('operator security and delivery', () => {
 it('does not blame credentials when saving a validated connection fails', async () => {
   const d = deps()
   d.fetch = vi.fn(async () =>
-    Response.json({ error: { code: 'SUCCESS' }, numbers: [], page: { number: 1, count: 1 } }),
+    Response.json({ error: { code: 'SUCCESS' }, result: { caller_ids: {} } }),
   )
   d.mutate = vi.fn(async () => {
     throw new Error('sensitive database detail')

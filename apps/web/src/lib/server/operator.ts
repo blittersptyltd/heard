@@ -103,7 +103,7 @@ export async function operatorAction(
       await kudositySenders(credentials, deps.fetch)
     } catch (error) {
       console.error('Kudosity connection failed', {
-        stage: 'number_lookup',
+        stage: 'sender_id_lookup',
         kind: error instanceof KudosityError ? error.kind : 'unexpected',
         httpStatus: error instanceof KudosityError ? error.httpStatus : undefined,
         fields: error instanceof KudosityError ? error.fields : undefined,
@@ -140,11 +140,11 @@ export async function operatorAction(
       const stored = await deps.provider('kudosity')
       if (!stored) throw new OperatorError(400, 'Connect Kudosity with your key and secret first.')
       try {
-        const numbers = await kudositySenders(
+        const senders = await kudositySenders(
           JSON.parse(deps.decrypt(stored.encrypted_key)),
           deps.fetch,
         )
-        if (data.sender && !numbers.includes(data.sender)) throw new Error('invalid_sender')
+        if (data.sender && !senders.includes(data.sender)) throw new Error('invalid_sender')
       } catch {
         throw new OperatorError(
           400,
