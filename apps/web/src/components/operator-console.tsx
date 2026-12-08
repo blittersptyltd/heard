@@ -159,10 +159,15 @@ export function OperatorConsole({
     setError('')
     setNotice('')
     try {
-      const result = await operatorRequest<{ message: string }>(heard, body)
-      setNotice(result.message)
+      const result = await operatorRequest<{
+        message: string
+        deliveryStatus?: 'accepted' | 'failed' | 'unknown'
+      }>(heard, body)
+      const unsuccessful = result.deliveryStatus === 'failed' || result.deliveryStatus === 'unknown'
+      if (unsuccessful) setError(result.message)
+      else setNotice(result.message)
       setData(await operatorRequest<OperatorOverview>(heard))
-      return true
+      return !unsuccessful
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Request failed.')
       return false

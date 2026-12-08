@@ -163,7 +163,36 @@ describe('operator security and delivery', () => {
       recipient: '+61498765432',
     })
     expect(d.finishDelivery).toHaveBeenCalledWith(expect.any(String), 'failed', expect.any(String))
+    expect(result.deliveryStatus).toBe('failed')
+    expect(result.message).toContain('AUTH_FAILED')
     expect(result.message).not.toContain('sensitive detail')
+  })
+  it.each([
+    ['BAD_CALLER_ID', 'BAD_CALLER_ID'],
+    ['LEDGER_ERROR', 'insufficient credit'],
+    ['FIELD_INVALID', 'international recipient number'],
+    ['private-key', 'HTTP 400'],
+  ])('records a safe Kudosity HTTP 400 reason for %s', async (code, expected) => {
+    const d = deps()
+    d.decrypt = vi.fn(() => JSON.stringify({ apiKey: 'key', apiSecret: 'secret' }))
+    d.fetch = vi.fn(async () =>
+      Response.json(
+        {
+          error: { code, description: 'Field "to" rejected: private-number' },
+        },
+        { status: 400 },
+      ),
+    )
+    const result = await operatorAction(d, 'admin', {
+      action: 'delivery.test',
+      provider: 'kudosity',
+      recipient: '+61498765432',
+    })
+    expect(result.deliveryStatus).toBe('failed')
+    expect(result.message).toContain(expected)
+    expect(result.message).not.toContain('private-')
+    expect(d.finishDelivery).toHaveBeenCalledWith(expect.any(String), 'failed', result.message)
+    expect(d.fetch).toHaveBeenCalledTimes(1)
   })
   it('verifies credentials before saving them together encrypted and disables sending', async () => {
     const d = deps()

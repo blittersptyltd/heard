@@ -322,3 +322,46 @@ for (const width of [390, 820, 1180, 1440]) {
     ).toBe(true)
   })
 }
+
+test('a rejected delivery check shows an alert, retains the recipient and refreshes history', async ({
+  page,
+}) => {
+  const message = 'Kudosity rejected the SMS (BAD_CALLER_ID). Check the selected sender.'
+  let attempts = 0
+  await page.route('**/api/operator', (route) => {
+    if (route.request().method() === 'POST') {
+      attempts++
+      return route.fulfill({ json: { message, deliveryStatus: 'failed' } })
+    }
+    return route.fulfill({
+      json: {
+        me: '@admin:localhost',
+        providers: [{ provider: 'kudosity', sender: 'Heard Me', enabled: true }],
+        deliveries: attempts
+          ? [
+              {
+                id: 'test',
+                provider: 'kudosity',
+                status: 'failed',
+                result: message,
+                created_at: new Date().toISOString(),
+              },
+            ]
+          : [],
+        invites: [],
+        reports: [],
+        audit: [],
+      },
+    })
+  })
+  await page.goto('/operator#delivery')
+  await page.getByRole('button', { name: 'Test SMS', exact: true }).click()
+  const recipient = page.getByLabel('Test SMS recipient')
+  await recipient.fill('+61412345678')
+  await page.getByRole('button', { name: 'Send test SMS' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: message })).toHaveCount(0)
+  await expect(recipient).toHaveValue('+61412345678')
+  await expect(page.getByText('kudosity · failed')).toBeVisible()
+  expect(attempts).toBe(1)
+})
