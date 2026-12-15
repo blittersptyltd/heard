@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   feed,
+  feedSyncState,
+  watchFeedSync,
   roomPosts,
   watchFeed,
   watchRoom,
@@ -11,6 +13,18 @@ import {
   type HeardClient,
   type HeardPost,
 } from '@heard/core'
+
+export function useFeedSync(heard: HeardClient | null) {
+  const subscribe = useCallback(
+    (notify: () => void) => (heard ? watchFeedSync(heard.matrix, notify) : () => {}),
+    [heard],
+  )
+  return useSyncExternalStore(
+    subscribe,
+    () => (heard ? feedSyncState(heard.matrix) : null),
+    () => null,
+  )
+}
 
 /** Profile feed, live (herd posts live in /herds). PostList loads history as its sentinel enters view. */
 export function useFeed(heard: HeardClient | null): {

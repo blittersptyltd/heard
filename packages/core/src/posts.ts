@@ -13,6 +13,7 @@ import {
   EventType,
   KnownMembership,
   RoomEvent,
+  SyncState,
   type MatrixClient,
   type MatrixEvent,
   type Room,
@@ -530,6 +531,22 @@ export async function loadOlderFeed(client: MatrixClient, limit = 20): Promise<b
     if (room.getLiveTimeline().getEvents().length > before) any = true
   }
   return any
+}
+
+/** A restored timeline can be readable before the first server response. */
+export function feedSyncState(client: Pick<MatrixClient, 'getSyncState' | 'getSyncStateData'>) {
+  const state = client.getSyncState()
+  if (state === SyncState.Stopped) return 'stopped'
+  if (state === SyncState.Error || state === SyncState.Reconnecting) return 'reconnecting'
+  const data = client.getSyncStateData()
+  if (state !== SyncState.Syncing || data?.fromCache || data?.catchingUp) return 'checking'
+  return 'live'
+}
+
+/** A sync with no new posts must also clear the refresh indicator. */
+export function watchFeedSync(client: MatrixClient, onChange: () => void): () => void {
+  client.on(ClientEvent.Sync, onChange)
+  return () => client.off(ClientEvent.Sync, onChange)
 }
 
 /** Calls onChange when any feed room's timeline changes, including late decryptions. */

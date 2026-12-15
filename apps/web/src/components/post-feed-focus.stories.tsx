@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { AppearanceSelector } from './appearance'
+import { FeedRefresh } from './feed-loading'
 import { PostList } from './post-list'
 import { commentFixtureClient, agentCommentFixtureClient } from './post-focus.fixtures'
 
@@ -31,10 +32,12 @@ const posts: HeardPost[] = Array.from({ length: 18 }, (_, index) => ({
 }))
 
 function FeedExample({
+  refresh,
   longPost = false,
   commenting = false,
   agentNames = false,
 }: {
+  refresh?: 'checking' | 'reconnecting'
   longPost?: boolean
   commenting?: boolean
   agentNames?: boolean
@@ -44,6 +47,7 @@ function FeedExample({
       <div className="mx-auto max-w-3xl">
         <AppearanceSelector />
       </div>
+      {refresh && <FeedRefresh state={refresh} />}
       <div className="home-feed">
         <PostList
           heard={agentNames ? agentCommentFixtureClient : commenting ? commentFixtureClient : heard}
@@ -60,6 +64,7 @@ function FeedExample({
                 )
               : posts
           }
+          incomplete={Boolean(refresh)}
           roomIds={[]}
           presentation="home"
           allowEdit={false}
@@ -85,3 +90,9 @@ export const Mobile: Story = { globals: { viewport: { value: 'phone' } } }
 export const Discussion: Story = { args: { longPost: true, commenting: true } }
 
 export const AgentComments: Story = { args: { longPost: true, commenting: true, agentNames: true } }
+
+export const CheckingForPosts: Story = { args: { refresh: 'checking' } }
+export const ReconnectingPhone: Story = {
+  args: { refresh: 'reconnecting' },
+  globals: { viewport: { value: 'phone' }, theme: 'dark' },
+}

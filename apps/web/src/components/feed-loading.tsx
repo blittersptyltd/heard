@@ -1,3 +1,8 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import type { feedSyncState } from '@heard/core'
+
 /**
  * Loading states for feeds. Skeleton post cards hold the shape of the feed while the first posts
  * load (header, photo, text), so it reads as "loading" at a glance and there's nothing to swipe
@@ -43,6 +48,30 @@ export function FeedSkeleton({
           </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Mounted only during catch-up. Skip the flash for fast syncs. */
+export function FeedRefresh({
+  state,
+}: {
+  state: Exclude<ReturnType<typeof feedSyncState>, 'live'>
+}) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 400)
+    return () => window.clearTimeout(timer)
+  }, [])
+  if (!visible) return null
+  return (
+    <div role="status" data-testid="feed-refresh" className="feed-refresh">
+      {state !== 'stopped' && <span className="spinner" aria-hidden="true" />}
+      {state === 'checking'
+        ? 'Checking for new posts…'
+        : state === 'reconnecting'
+          ? 'Reconnecting to update posts…'
+          : 'Updates paused. Reload to reconnect.'}
     </div>
   )
 }
