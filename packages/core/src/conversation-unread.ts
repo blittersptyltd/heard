@@ -1,3 +1,4 @@
+import type { HeardMessage } from './client.js'
 import {
   NotificationCountType,
   ReceiptType,
@@ -11,18 +12,23 @@ import { roomMessages, timelineWithPending } from './timeline.js'
 const pendingReads = new WeakMap<Room, Map<string, Promise<void>>>()
 const readThrough = new WeakMap<MatrixClient, Map<string, { id: string; ts: number }>>()
 
-export function unreadConversationMessages(client: MatrixClient, room: Room): number {
+export function unreadConversationMessages(
+  client: MatrixClient,
+  room: Room,
+  messages?: readonly HeardMessage[],
+): number {
   const me = client.getUserId()
   if (!me) return 0
   const receipt = room.getReadReceiptForUserId(me, true, ReceiptType.Read)
   const local = readThrough.get(client)?.get(room.roomId)
-  const events = timelineWithPending(room)
-  const receiptEvent = events.find((event) => event.getId() === receipt?.eventId)
+  const receiptEvent = receipt
+    ? timelineWithPending(room).find((event) => event.getId() === receipt.eventId)
+    : undefined
   // A receipt can point outside the SDK's limited window. Its send time is a
   // conservative fallback until the actual event is available; unknown order
   // must not turn restored historical messages into fresh unread messages.
   const remoteTs = receiptEvent?.getTs() ?? receipt?.data?.ts
-  return roomMessages(room).filter((message) => {
+  return (messages ?? roomMessages(room)).filter((message) => {
     if (message.sender === me || message.eventId.startsWith('~')) return false
     if (
       local &&

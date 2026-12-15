@@ -232,3 +232,19 @@ it('decrypts the rest of a restored window even when one message is already read
   expect(roomMessages(x.room)).toHaveLength(2)
   expect(x.client.createMessagesRequest).not.toHaveBeenCalled()
 })
+
+it('starts with a small agent preview and expands only for hidden status history', async () => {
+  const x = fixture([[event()], [event(true)]])
+  Object.assign(x.room, {
+    currentState: { getStateEvents: () => ({ getContent: () => ({ version: 1 }) }) },
+  })
+  await loadOlderMessages(x.client, x.room, { preview: true, initial: true })
+  expect(x.client.createMessagesRequest).toHaveBeenCalledWith(
+    x.room.roomId,
+    null,
+    50,
+    expect.anything(),
+  )
+  expect(x.client.scrollback).toHaveBeenCalledWith(x.room, 500)
+  expect(roomMessages(x.room)).toHaveLength(1)
+})

@@ -93,10 +93,16 @@ async function database(): Promise<IDBDatabase | null> {
       expired = true
       reject(new Error('Message cache unavailable'))
     }, 500)
-    const request = indexedDB.open(DB_NAME, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('windows', { keyPath: 'key' })
+    const request = indexedDB.open(DB_NAME, 2)
+    request.onupgradeneeded = () => {
+      const store = request.result.objectStoreNames.contains('windows')
+        ? request.transaction!.objectStore('windows')
+        : request.result.createObjectStore('windows', { keyPath: 'key' })
+      store.createIndex('byTime', 'at')
+    }
     request.onsuccess = () => {
       clearTimeout(timer)
+      request.result.onversionchange = () => request.result.close()
       if (expired) request.result.close()
       else resolve(request.result)
     }
@@ -182,23 +188,37 @@ export function saveHistoryCache(client: MatrixClient, room: Room): Promise<void
       const byId = new Map((old?.events ?? []).map((e) => [e.event_id, e]))
       for (const event of snapshot) byId.set(event.event_id, event)
       for (const deleted of removed) if (deleted) byId.delete(deleted)
-      let events = [...byId.values()]
+      const ordered = [...byId.values()]
         .sort((a, b) => a.origin_server_ts - b.origin_server_ts)
         .slice(-MAX_EVENTS)
-      while (
-        events.length &&
-        new TextEncoder().encode(JSON.stringify(events)).byteLength > MAX_BYTES
-      )
-        events = events.slice(1)
+      // Count each ciphertext once, including the array brackets and separating commas.
+      const encoder = new TextEncoder()
+      let bytes = 2
+      let start = ordered.length
+      while (start > 0) {
+        bytes +=
+          encoder.encode(JSON.stringify(ordered[start - 1])).byteLength +
+          (start === ordered.length ? 0 : 1)
+        if (bytes > MAX_BYTES) break
+        start--
+      }
+      const events = ordered.slice(start)
       await new Promise<void>((resolve, reject) => {
         const tx = db!.transaction('windows', 'readwrite'),
           store = tx.objectStore('windows')
         store.put({ key: id, at: Date.now(), events })
-        const all = store.getAll()
-        all.onsuccess = () => {
-          const rows = all.result as Row[]
-          rows.sort((a, b) => b.at - a.at)
-          for (const row of rows.slice(32)) store.delete(row.key)
+        // Evict by key. Reading every room's encrypted payload here could clone 128 MB.
+        const count = store.count()
+        count.onsuccess = () => {
+          let excess = count.result - 32
+          if (excess <= 0) return
+          const oldest = store.index('byTime').openKeyCursor()
+          oldest.onsuccess = () => {
+            const cursor = oldest.result
+            if (!cursor) return
+            store.delete(cursor.primaryKey)
+            if (--excess > 0) cursor.continue()
+          }
         }
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)

@@ -1,3 +1,4 @@
+import type { HeardMessage } from './client.js'
 import {
   EventType,
   KnownMembership,
@@ -33,37 +34,52 @@ const dmLikeSchema = z.object({
   liked: z.boolean(),
 })
 
-/** Private feedback: the target and heart stay inside the encrypted payload. */
-export function dmLikes(room: Room, eventId: string, me: string | null) {
+type DmLikes = { count: number; mine: boolean; userIds: string[] }
+
+/** Fold feedback once for the whole timeline, sorting only encrypted like events. */
+export function dmLikesByMessage(room: Room, me: string | null) {
   const events = timelineWithPending(room)
-  const target = events.find((event) => event.getId() === eventId)
-  const latest = new Map<string, boolean>()
-  if (!target || target.isRedacted() || target.getType() !== EventType.RoomMessage)
-    return { count: 0, mine: false, userIds: [] as string[] }
-  for (const event of events.slice().sort((a, b) => a.getTs() - b.getTs())) {
-    if (
-      event.getType() !== HEARD_DM_LIKE_EVENT_TYPE ||
-      event.isRedacted() ||
-      !event.isEncrypted() ||
-      event.isDecryptionFailure()
-    )
-      continue
+  const likes = events.filter(
+    (event) =>
+      event.getType() === HEARD_DM_LIKE_EVENT_TYPE &&
+      !event.isRedacted() &&
+      event.isEncrypted() &&
+      !event.isDecryptionFailure(),
+  )
+  const result = new Map<string, DmLikes>()
+  if (!likes.length) return result
+  const targets = new Map<string, MatrixEvent>()
+  for (const event of events) {
+    const id = event.getId()
+    if (id && !targets.has(id)) targets.set(id, event)
+  }
+  const latest = new Map<string, Map<string, boolean>>()
+  for (const event of likes.sort((a, b) => a.getTs() - b.getTs())) {
     const sender = event.getSender()
     const parsed = dmLikeSchema.safeParse(event.getContent())
+    if (!sender || !parsed.success) continue
+    const { eventId, liked } = parsed.data
+    const target = targets.get(eventId)
     if (
-      sender &&
-      sender !== target.getSender() &&
-      parsed.success &&
-      parsed.data.eventId === eventId
+      !target ||
+      target.isRedacted() ||
+      target.getType() !== EventType.RoomMessage ||
+      sender === target.getSender()
     )
-      latest.set(sender, parsed.data.liked)
+      continue
+    const bySender = latest.get(eventId) ?? new Map<string, boolean>()
+    bySender.set(sender, liked)
+    latest.set(eventId, bySender)
   }
-  const userIds = [...latest].filter(([, liked]) => liked).map(([sender]) => sender)
-  return {
-    userIds,
-    count: userIds.length,
-    mine: me ? latest.get(me) === true : false,
+  for (const [id, bySender] of latest) {
+    const userIds = [...bySender].filter(([, liked]) => liked).map(([sender]) => sender)
+    result.set(id, { userIds, count: userIds.length, mine: me ? bySender.get(me) === true : false })
   }
+  return result
+}
+
+export function dmLikes(room: Room, eventId: string, me: string | null) {
+  return dmLikesByMessage(room, me).get(eventId) ?? { count: 0, mine: false, userIds: [] }
 }
 
 export async function toggleDmLike(client: MatrixClient, roomId: string, eventId: string) {
@@ -164,7 +180,11 @@ export function unreadDmCount(client: MatrixClient): number {
 }
 
 /** Shared unread source for inbox rows and the navigation total. */
-export function unreadDmRoomCount(client: MatrixClient, room: Room): number {
+export function unreadDmRoomCount(
+  client: MatrixClient,
+  room: Room,
+  messages?: readonly HeardMessage[],
+): number {
   const userId = client.getUserId()
   if (
     !userId ||
@@ -172,7 +192,7 @@ export function unreadDmRoomCount(client: MatrixClient, room: Room): number {
     heardGroupState(room)?.kind !== 'dm'
   )
     return 0
-  return unreadConversationMessages(client, room)
+  return unreadConversationMessages(client, room, messages)
 }
 
 /** The other person in a DM room. */

@@ -1,3 +1,4 @@
+import type { HeardMessage } from './client.js'
 import {
   EventType,
   KnownMembership,
@@ -182,10 +183,14 @@ export async function acceptConnectedGroupChatInvites(
 }
 
 /** Incoming messages after our read receipt, as for DMs. */
-export function unreadGroupChatCount(client: MatrixClient, room: Room): number {
+export function unreadGroupChatCount(
+  client: MatrixClient,
+  room: Room,
+  messages?: readonly HeardMessage[],
+): number {
   const userId = client.getUserId()
   if (!userId || room.getMyMembership() !== KnownMembership.Join || !isGroupChat(room)) return 0
-  return unreadConversationMessages(client, room)
+  return unreadConversationMessages(client, room, messages)
 }
 
 /** Sends a read receipt for the latest decrypted incoming message in a group chat. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HeardMessage } from '@heard/core'
 import {
+  chatWindowStart,
   dmMessageStatus,
   exactMessageTime,
   latestOutgoingMessageId,
@@ -115,5 +116,21 @@ describe('typingLabel', () => {
     expect(typingLabel(['Ann'])).toBe('Ann is replying…')
     expect(typingLabel(['Ann', 'Ben'])).toBe('Ann and Ben are replying…')
     expect(typingLabel(['Ann', 'Ben', 'Cal'])).toBe('Several people are replying…')
+  })
+})
+
+describe('long conversation rendering', () => {
+  const history = Array.from({ length: 1000 }, (_, i) => message('$' + i, '@agent:test'))
+  it('opens on a bounded tail and expands from memory before requesting more', () => {
+    expect(chatWindowStart(history, 60, null)).toBe(940)
+    expect(chatWindowStart(history, 120, null)).toBe(880)
+    expect(chatWindowStart(history.slice(0, 20), 60, null)).toBe(0)
+    expect(chatWindowStart(history, 60, '$15')).toBe(15)
+    expect(chatWindowStart(history, 60, '$missing')).toBe(940)
+  })
+  it('keeps the reader’s row even when a Hermes snapshot replaces a shared carrier', () => {
+    const rows = history.map((m, i) => ({ ...m, eventId: '$shared', hermesMirrorId: 'row' + i }))
+    expect(chatWindowStart(rows, 60, null, { ...rows[923]!, eventId: '$previous' })).toBe(923)
+    expect(chatWindowStart(history, 60, null, history[912])).toBe(912)
   })
 })

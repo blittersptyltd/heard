@@ -94,12 +94,13 @@ export function projectHermesMirror(
       event.isRedacted()
     )
       return []
-    const commit = commitSchema.safeParse(event.getContent())
-    if (commit.success) {
+    const content = event.getContent()
+    const commit = content?.commit === true ? commitSchema.safeParse(content) : null
+    if (commit?.success) {
       commits.push({ ...commit.data, eventId: event.getId()!, receiptTs: event.getTs() })
       return []
     }
-    const parsed = hermesMirrorSchema.safeParse(event.getContent())
+    const parsed = hermesMirrorSchema.safeParse(content)
     return parsed.success ? [{ event, row: parsed.data }] : []
   })
   if (!commits.length) return null

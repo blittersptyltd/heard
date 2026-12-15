@@ -215,6 +215,7 @@ export function useConversationScroll(roomId: string, ready = true) {
       if (
         readyRef.current &&
         !following.current &&
+        element.scrollHeight > element.clientHeight &&
         element.scrollHeight - element.scrollTop - element.clientHeight < 8
       )
         following.current = true

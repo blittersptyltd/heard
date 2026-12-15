@@ -11,14 +11,17 @@ export function useHermesLive(heard: HeardClient, roomId: string | null) {
     if (!channel) return
     const refresh = () => setNow(Date.now())
     const stop = watchRoom(heard.matrix, channel.roomId, refresh)
-    const timer = setInterval(refresh, 1000)
-    return () => {
-      stop()
-      clearInterval(timer)
-    }
+    return stop
   }, [heard, channel])
   const room = roomId ? heard.matrix.getRoom(roomId) : null
-  return room && channel ? hermesLive(room, channel, now) : null
+  const live = room && channel ? hermesLive(room, channel, now) : null
+  const active = !!live
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  return live
 }
 
 /** The streaming text is provisional; committed transcript rows replace it. */

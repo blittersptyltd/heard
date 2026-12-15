@@ -51,3 +51,25 @@ it('decrypts a live reply in the open room even when sync leaves it encrypted', 
   expect(refresh).toHaveBeenCalledOnce()
   stop()
 })
+
+it('releases displaced timeline events on limited sync without losing new key notifications', () => {
+  const client = fixture().heard.matrix
+  const room = client.getRoom(roomId)!
+  client.getRooms = () => [room]
+  const events = room.getLiveTimeline().getEvents()
+  const old = events.find((e) => e.isEncrypted())!
+  const before = old.listenerCount(MatrixEventEvent.Decrypted)
+  const update = vi.fn()
+  const stop = watchRoom(client, roomId, update)
+  const stopAll = watchRooms(client, update)
+  const next = new MatrixEvent({ type: 'm.room.encrypted', room_id: roomId, event_id: '$next' })
+  events.splice(0, events.length, next)
+  client.emit(RoomEvent.TimelineReset, room, room.getUnfilteredTimelineSet(), true)
+  expect(old.listenerCount(MatrixEventEvent.Decrypted)).toBe(before)
+  update.mockClear()
+  next.emit(MatrixEventEvent.Decrypted, next)
+  expect(update).toHaveBeenCalledTimes(2)
+  stop()
+  stopAll()
+  expect(next.listenerCount(MatrixEventEvent.Decrypted)).toBe(0)
+})

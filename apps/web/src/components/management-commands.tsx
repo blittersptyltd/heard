@@ -12,7 +12,7 @@ import {
   type ManagementControls,
 } from '@heard/core'
 
-function useManagementRoom(heard: HeardClient, roomId: string | null) {
+function useManagementRoom(heard: HeardClient, roomId: string | null, presence = false) {
   const channel = useControlChannel(heard, roomId)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -20,20 +20,26 @@ function useManagementRoom(heard: HeardClient, roomId: string | null) {
     const refresh = () => setNow(Date.now())
     const stop = watchRoom(heard.matrix, roomId, refresh)
     const stopChannel = channel ? watchRoom(heard.matrix, channel.roomId, refresh) : undefined
-    const timer = setInterval(refresh, 1000)
+    refresh()
     return () => {
       stop()
       stopChannel?.()
-      clearInterval(timer)
     }
   }, [heard, roomId, channel])
   const room = roomId ? heard.matrix.getRoom(roomId) : null
-  return { room, channel, now }
+  // Presence and expiring controls need a clock. An empty command menu does not.
+  const controls = !presence && room ? managementControls(room, heard.userId, now, channel) : null
+  const ticking = !!roomId && (presence || !!controls)
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
+  return { room, channel, now, controls }
 }
 
 export function useManagementControls(heard: HeardClient, roomId: string | null) {
-  const { room, channel, now } = useManagementRoom(heard, roomId)
-  return room ? managementControls(room, heard.userId, now, channel) : null
+  return useManagementRoom(heard, roomId).controls
 }
 
 const connectionBadges = {
@@ -90,7 +96,7 @@ export function ManagementConnection({
   direct?: boolean
   list?: boolean
 }) {
-  const { room, channel, now } = useManagementRoom(heard, roomId)
+  const { room, channel, now } = useManagementRoom(heard, roomId, true)
   const sync = heard.matrix.getSyncState()
   const synced = sync === 'SYNCING' || sync === 'PREPARED'
   return (
