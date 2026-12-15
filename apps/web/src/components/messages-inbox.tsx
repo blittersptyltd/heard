@@ -40,12 +40,13 @@ export function groupChatOthers(room: Room, me: string): GroupAvatarMember[] {
 }
 
 function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
-  const last = roomMessages(room).at(-1)
+  const messages = roomMessages(room)
+  const last = messages.at(-1)
   const sender =
     last && (last.sender === heard.userId ? 'You' : (room.getMember(last.sender)?.name ?? ''))
   return {
     id: room.roomId,
-    unreadCount: unreadGroupChatCount(heard.matrix, room),
+    unreadCount: unreadGroupChatCount(heard.matrix, room, messages),
     name: room.name || 'Group',
     avatarMxc: room.getMxcAvatarUrl() ?? null,
     preview: last ? `${sender ? `${sender}: ` : ''}${last.body}` : 'Open conversation',
@@ -70,12 +71,13 @@ export function dmConversationItems(
       const partner = heard.dmPartner(room) ?? ''
       if (partner && heard.matrix.isUserIgnored(partner)) return []
       const member = room.getMember(partner)
-      const last = roomMessages(room).at(-1)
+      const messages = roomMessages(room)
+      const last = messages.at(-1)
       const agent = partner ? conversationAgentRole(heard, room.roomId, partner) : undefined
       const photoUserId = pairedPhotoSource(heard, partner, agent?.privateChat, reports)
       const item: ConversationItem = {
         id: room.roomId,
-        unreadCount: unreadDmRoomCount(heard.matrix, room),
+        unreadCount: unreadDmRoomCount(heard.matrix, room, messages),
         name: partner
           ? contactDisplayName(heard.matrix, partner, member?.name)
           : member?.name || 'Conversation',

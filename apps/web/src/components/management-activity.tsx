@@ -76,18 +76,25 @@ export function useControlChannel(heard: HeardClient | null, roomId: string | nu
 export function useManagementActivity(heard: HeardClient | null, roomId: string | null) {
   const channel = useControlChannel(heard, roomId)
   const [now, setNow] = useState(() => Date.now())
+  const room = heard && roomId ? heard.matrix.getRoom(roomId) : null
+  const progress = room && heard ? managementProgress(room, heard.userId, now, channel) : null
   useEffect(() => {
     if (!heard || !roomId) return
     const refresh = () => setNow(Date.now())
+    refresh()
     const unwatch = watchRoom(heard.matrix, roomId, refresh)
-    const timer = setInterval(refresh, 1000)
+    const stopChannel = channel ? watchRoom(heard.matrix, channel.roomId, refresh) : undefined
     return () => {
       unwatch()
-      clearInterval(timer)
+      stopChannel?.()
     }
-  }, [heard, roomId])
-  const room = heard && roomId ? heard.matrix.getRoom(roomId) : null
-  const progress = room && heard ? managementProgress(room, heard.userId, now, channel) : null
+  }, [heard, roomId, channel])
+  const active = !!progress
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
   return progress
     ? { phase: progress.phase, elapsed: Math.max(0, Math.floor((now - progress.startedAt) / 1000)) }
     : null

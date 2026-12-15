@@ -107,12 +107,21 @@ export function hasHermesMirror(room: Room): boolean {
   return projectHermesMirror(room, timelineWithPending(room), []) !== null
 }
 
-export function roomMessages(room: Room, options: { mirror?: boolean } = {}): HeardMessage[] {
+/** A chat needs the mirror switch and the displayed transcript from the same projection. */
+export function roomMessageSnapshot(room: Room) {
   const events = timelineWithPending(room)
   const ordinary = events.map(toHeardMessage).filter((m): m is HeardMessage => m !== null)
-  return options.mirror === false
-    ? ordinary
-    : (projectHermesMirror(room, events, ordinary) ?? ordinary)
+  const mirror = projectHermesMirror(room, events, ordinary)
+  return { ordinary, mirror }
+}
+
+export function roomMessages(room: Room, options: { mirror?: boolean } = {}): HeardMessage[] {
+  if (options.mirror === false)
+    return timelineWithPending(room)
+      .map(toHeardMessage)
+      .filter((m): m is HeardMessage => m !== null)
+  const { mirror, ordinary } = roomMessageSnapshot(room)
+  return mirror ?? ordinary
 }
 
 /**
@@ -178,6 +187,7 @@ export async function loadOlderMessages(
   options: {
     count?: number
     maxPages?: number
+    preview?: boolean
     initial?: boolean
     cancelled?: () => boolean
     mirror?: boolean
@@ -259,12 +269,14 @@ export async function loadOlderMessages(
     // batch to avoid one network round trip per few minutes of idle connector history.
     const management =
       room.currentState?.getStateEvents('au.heard.management', '')?.getContent()?.version === 1
-    await loadOlder(client, room, management ? 500 : 50)
+    await loadOlder(client, room, management && !(options.preview && page === 0) ? 500 : 50)
     // Mapping starts decryption asynchronously; wait before counting visible messages.
     const pending = room
       .getLiveTimeline()
       .getEvents()
-      .filter((event) => event.isEncrypted() && !decrypted.has(event))
+      .filter(
+        (event) => event.getType() === EventType.RoomMessageEncrypted && !decrypted.has(event),
+      )
     pending.forEach((event) => decrypted.add(event))
     await decryptForDisplay(pending)
     if (
@@ -289,6 +301,22 @@ export async function loadOlderMessages(
   }
 }
 
+/** Matrix can replace a live timeline after a limited sync. Drop references to
+ * the displaced events while retaining pending sends and the detached cache. */
+function resetSubscriptions(
+  room: Room,
+  watched: Map<MatrixEvent, () => void>,
+  watch: (event: MatrixEvent) => void,
+) {
+  const active = new Set(timelineWithPending(room))
+  for (const [event, stop] of watched) {
+    if (event.getRoomId() !== room.roomId || active.has(event)) continue
+    stop()
+    watched.delete(event)
+  }
+  active.forEach(watch)
+}
+
 /**
  * Calls `onChange` whenever the room's message list may have changed: new
  * events, decryptions finishing (including late retries when a key arrives),
@@ -311,17 +339,24 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
       void client.decryptEventIfNeeded(event).catch(() => undefined)
     onChange()
   }
+  const onReset = (changed: Room | undefined) => {
+    if (changed?.roomId !== roomId) return
+    resetSubscriptions(changed, watched, watchDecryption)
+    onChange()
+  }
   const stopCache = watchCachedHistory(client, (changed) => {
     if (changed.roomId !== roomId) return
     cachedHistoryEvents(changed).forEach(watchDecryption)
     onChange()
   })
   client.on(RoomEvent.Timeline, onTimeline)
+  client.on(RoomEvent.TimelineReset, onReset)
   client.on(RoomEvent.LocalEchoUpdated, onTimeline)
   client.on(RoomEvent.Redaction, onChange)
   return () => {
     stopCache()
     client.off(RoomEvent.Timeline, onTimeline)
+    client.off(RoomEvent.TimelineReset, onReset)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
     client.off(RoomEvent.Redaction, onChange)
     for (const stop of watched.values()) stop()
@@ -357,6 +392,11 @@ export function watchRooms(client: MatrixClient, onChange: () => void): () => vo
     cachedHistoryEvents(room).forEach(watchDecryption)
     onChange()
   })
+  const onReset = (room: Room | undefined) => {
+    if (!room) return
+    resetSubscriptions(room, watched, watchDecryption)
+    onChange()
+  }
   const onRoom = (room: Room) => {
     watchUnread(room)
     timelineWithPending(room).forEach(watchDecryption)
@@ -369,6 +409,7 @@ export function watchRooms(client: MatrixClient, onChange: () => void): () => vo
   client.on(ClientEvent.AccountData, onChange)
   client.on(RoomEvent.MyMembership, onChange)
   client.on(RoomEvent.Timeline, onTimeline)
+  client.on(RoomEvent.TimelineReset, onReset)
   client.on(RoomEvent.Receipt, onChange)
   client.on(RoomStateEvent.Members, onChange)
   return () => {
@@ -381,6 +422,7 @@ export function watchRooms(client: MatrixClient, onChange: () => void): () => vo
     client.off(ClientEvent.AccountData, onChange)
     client.off(RoomEvent.MyMembership, onChange)
     client.off(RoomEvent.Timeline, onTimeline)
+    client.off(RoomEvent.TimelineReset, onReset)
     client.off(RoomEvent.Receipt, onChange)
     client.off(RoomStateEvent.Members, onChange)
     for (const stop of watched.values()) stop()

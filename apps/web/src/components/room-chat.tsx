@@ -34,11 +34,10 @@ import {
   catchUpHistory,
   saveHistoryCache,
   markGroupChatRead,
-  dmLikes,
+  dmLikesByMessage,
   toggleDmLike,
-  roomMessages,
+  roomMessageSnapshot,
   latestIncomingReceiptId,
-  hasHermesMirror,
   sendImage,
   sendVideo,
   mediaUploadLimit,
@@ -267,6 +266,30 @@ export function SenderName({
   )
 }
 
+const CHAT_PAGE = 60
+const noLikes = { count: 0, mine: false, userIds: [] as string[] }
+
+/** Keep the full transcript for receipts. Only mount the tail until the reader asks for more. */
+export function chatWindowStart(
+  messages: HeardMessage[],
+  limit: number,
+  target: string | null,
+  anchor?: HeardMessage,
+) {
+  const start = Math.max(0, messages.length - limit)
+  if (!start) return 0
+  if (!anchor && !target) return start
+  const index = messages.findIndex(
+    (message) =>
+      (target && message.eventId === target) ||
+      (anchor &&
+        (anchor.hermesMirrorId
+          ? message.hermesMirrorId === anchor.hermesMirrorId
+          : message.eventId === anchor.eventId)),
+  )
+  return index < 0 ? start : Math.min(index, start)
+}
+
 /** Message list plus composer for any encrypted room. DMs and groups share it. */
 export function RoomChat({
   heard,
@@ -289,7 +312,13 @@ export function RoomChat({
 }) {
   const [originalHistory, setOriginalHistory] = useState(false)
   const [hasMirror, setHasMirror] = useState(false)
-  const [messages, setMessages] = useState<HeardMessage[]>([])
+  const [{ messages, start, limit }, setWindow] = useState({
+    messages: [] as HeardMessage[],
+    start: 0,
+    limit: CHAT_PAGE,
+  })
+  const prepend = useRef<{ height: number; top: number } | null>(null)
+  const [likes, setLikes] = useState<ReturnType<typeof dmLikesByMessage>>()
   const [, setStatusVersion] = useState(0)
   const [typingIds, setTypingIds] = useState<string[]>([])
   const draft = chatDraft(heard, heard.userId, heard.deviceId, roomId)
@@ -345,24 +374,36 @@ export function RoomChat({
     let loading = false
     let cacheTimer: ReturnType<typeof setTimeout> | undefined
     let refreshFrame: number | undefined
+    const targetId = new URLSearchParams(window.location.search).get('event')
     const refresh = (): void => {
       if (cancelled) return
-      const mirrored = roomMessages(target)
-      setHasMirror(hasHermesMirror(target))
-      const visible = originalHistory ? roomMessages(target, { mirror: false }) : mirrored
+      const { ordinary, mirror } = roomMessageSnapshot(target)
+      setHasMirror(mirror !== null)
+      const visible = originalHistory ? ordinary : (mirror ?? ordinary)
       if (visible.length) finishTiming()
-      setMessages(visible)
-      if (cacheTimer) clearTimeout(cacheTimer)
-      cacheTimer = setTimeout(() => {
+      const following = followingRef.current
+      setWindow((previous) => {
+        const anchor = following ? undefined : previous.messages[previous.start]
+        const start = chatWindowStart(visible, previous.limit, targetId, anchor)
+        return { messages: visible, start, limit: previous.limit }
+      })
+      setLikes(dmLikesByMessage(target, me))
+      // A continuous stream of acknowledgements must not postpone every cache write.
+      cacheTimer ??= setTimeout(() => {
+        cacheTimer = undefined
         if (!cancelled) void saveHistoryCache(matrix, target)
-      }, 300)
+      }, 500)
       const undecryptable = target
         .getLiveTimeline()
         .getEvents()
         .filter((event) => event.isDecryptionFailure()).length
-      setHistory((value) =>
-        value.undecryptable === undecryptable ? value : { ...value, undecryptable },
-      )
+      const canPaginate = target.oldState.paginationToken !== null
+      setHistory((value) => {
+        const hasMore = value.hasMore || canPaginate
+        return value.undecryptable === undecryptable && value.hasMore === hasMore
+          ? value
+          : { ...value, undecryptable, hasMore }
+      })
     }
     const scheduleRefresh = () => {
       if (cancelled || refreshFrame !== undefined) return
@@ -372,7 +413,7 @@ export function RoomChat({
       })
     }
     refresh()
-    let stop = watchRoom(matrix, roomId, scheduleRefresh)
+    const stop = watchRoom(matrix, roomId, scheduleRefresh)
     const load = async (initial = false): Promise<void> => {
       if (loading || cancelled) return
       loading = true
@@ -385,9 +426,6 @@ export function RoomChat({
         let cached = 0
         if (initial) {
           cached = await restoreHistoryCache(matrix, target)
-          if (cancelled) return
-          stop()
-          stop = watchRoom(matrix, roomId, scheduleRefresh)
         }
         if (cancelled) return
         const result = await loadOlderMessages(matrix, target, {
@@ -427,7 +465,7 @@ export function RoomChat({
       void saveHistoryCache(matrix, target)
       stop()
     }
-  }, [heard, roomId, timeline, followingRef, originalHistory])
+  }, [heard, me, roomId, timeline, followingRef, originalHistory])
 
   useEffect(() => {
     if (!latestOutgoingId || latestOutgoingId.startsWith('~')) return
@@ -506,14 +544,23 @@ export function RoomChat({
     timeline,
   ])
 
-  useEffect(() => {
+  const displayed = useMemo(() => messages.slice(start), [messages, start])
+  // A decrypted cache row can disappear while its live replacement decrypts.
+  // Focus that replacement once without pulling readers back on every update.
+  const focusedLink = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
     const event = new URLSearchParams(window.location.search).get('event')
-    const target = event ? document.getElementById(`message-${event}`) : null
-    if (target) {
+    if (!event) return
+    const target =
+      document.getElementById(`message-${event}`) ??
+      timeline.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(event)}"]`)
+    if (target && target !== focusedLink.current) {
+      followingRef.current = false
+      focusedLink.current = target
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
     }
-  }, [messages.length])
+  }, [displayed, timeline, followingRef])
 
   async function like(eventId: string): Promise<void> {
     if (liking) return
@@ -521,7 +568,7 @@ export function RoomChat({
     setError(null)
     try {
       await toggleDmLike(heard.matrix, roomId, eventId)
-      setStatusVersion((version) => version + 1)
+      if (room) setLikes(dmLikesByMessage(room, me))
     } catch {
       setError('Could not update your like. Try again.')
     } finally {
@@ -655,7 +702,17 @@ export function RoomChat({
   }
 
   const showSender = groupChat || (room?.getJoinedMemberCount() ?? 0) > 2
-  const runs = senderRuns(messages)
+  const runs = useMemo(() => senderRuns(displayed), [displayed])
+  useLayoutEffect(() => {
+    const element = timeline.current
+    const before = prepend.current
+    if (before && element)
+      element.scrollTo({
+        top: before.top + element.scrollHeight - before.height,
+        behavior: 'instant',
+      })
+    prepend.current = null
+  }, [limit, timeline])
 
   return (
     <>
@@ -672,7 +729,11 @@ export function RoomChat({
             <button
               type="button"
               className="min-h-11 text-sm text-muted-foreground underline"
-              onClick={() => setOriginalHistory((value) => !value)}
+              onClick={() => {
+                setWindow({ messages: [], start: 0, limit: CHAT_PAGE })
+                followingRef.current = true
+                setOriginalHistory((value) => !value)
+              }}
             >
               {originalHistory ? 'Return to Hermes Bot Chat' : 'View original Heard history'}
             </button>
@@ -681,13 +742,23 @@ export function RoomChat({
         <li>
           <ChatHistoryStatus
             {...history}
+            hasMore={start > 0 || history.hasMore}
             onLoad={() => {
               followingRef.current = false
-              void historyLoader.current?.()
+              const element = timeline.current
+              if (start && element)
+                prepend.current = { height: element.scrollHeight, top: element.scrollTop }
+              const next = Math.max(0, start - CHAT_PAGE)
+              setWindow({
+                messages,
+                start: next,
+                limit: messages.length - next + (start ? 0 : CHAT_PAGE),
+              })
+              if (!start) void historyLoader.current?.()
             }}
           />
         </li>
-        {!history.hasMore && !history.loading && !history.error ? (
+        {!start && !history.hasMore && !history.loading && !history.error ? (
           <li className="conversation-introduction px-3 py-6 text-center text-sm text-muted-foreground">
             <h1 className="mb-1 text-base font-semibold text-foreground">
               {groupChat ? room?.name || 'Group' : partnerName || 'Conversation'}
@@ -701,7 +772,7 @@ export function RoomChat({
             </p>
           </li>
         ) : null}
-        {messages.map((m, index) => {
+        {displayed.map((m, index) => {
           const run = runs[index]!
           const incoming = m.sender !== me
           const messageBody =
@@ -726,7 +797,7 @@ export function RoomChat({
                 'spacer'
               )
             ) : undefined
-          const heart = room && (partnerId || groupChat) ? dmLikes(room, m.eventId, me) : null
+          const heart = room && (partnerId || groupChat) ? (likes?.get(m.eventId) ?? noLikes) : null
           const latestMine = m.eventId === latestOutgoingId && room
           const status =
             m.hermesMirror || m.sender !== me || !room
@@ -761,6 +832,7 @@ export function RoomChat({
             <ChatMessageRow
               key={m.hermesMirrorId ?? m.eventId}
               id={`message-${m.eventId}${m.hermesMirrorId ? `-${encodeURIComponent(m.hermesMirrorId)}` : ''}`}
+              eventId={m.eventId}
               messageText={m.body}
               markdown={incoming && isAgentUserId(m.sender)}
               mine={m.sender === me}
@@ -1197,6 +1269,7 @@ export function ChatMessageRow({
   feedback,
   mine,
   id,
+  eventId,
   portrait,
   continues = false,
   messageText,
@@ -1206,6 +1279,7 @@ export function ChatMessageRow({
   feedback?: ReactNode
   mine: boolean
   id?: string
+  eventId?: string
   /** Group chats: the sender's portrait, or 'spacer' to keep a run's bubbles aligned. */
   portrait?: ReactNode | 'spacer'
   /** Follows a message from the same sender, so it sits closer. */
@@ -1216,6 +1290,7 @@ export function ChatMessageRow({
   return (
     <li
       id={id}
+      data-event-id={eventId}
       tabIndex={-1}
       data-sender={mine ? 'me' : 'them'}
       className={`chat-message-row ${feedback ? 'has-feedback' : ''} ${continues ? 'continues' : ''} ${mine ? 'self-end' : 'self-start'}`}

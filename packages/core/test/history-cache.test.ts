@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { MatrixEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
 import {
   cachedHistoryEvents,
@@ -154,4 +154,43 @@ it('renders the cached window before any history request, then catches up to its
   await catchUpHistory(y.client, y.room, () => false)
   expect(requests).toBe(1)
   expect(roomMessages(y.room).map((e) => e.eventId)).toEqual(['$one', '$new'])
+})
+
+it('upgrades legacy windows and evicts the oldest by key without copying other ciphertext', async () => {
+  const legacy = fixture([encrypted('$one', 1)])
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open(HISTORY_CACHE_DB, 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('windows', { keyPath: 'key' })
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction('windows', 'readwrite')
+      tx.objectStore('windows').put({
+        key: JSON.stringify(['https://test', '@owner:test', 'device', chat]),
+        at: 1,
+        events: historyCiphertext(legacy.room),
+      })
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onerror = () => reject(tx.error)
+    }
+  })
+  const loaded = fixture()
+  expect(await restoreHistoryCache(loaded.client, loaded.room)).toBe(1)
+  const readAll = vi.spyOn(IDBObjectStore.prototype, 'getAll')
+  try {
+    for (let i = 0; i < 32; i++) {
+      const x = fixture([encrypted('$' + i, i)], '@member' + i + ':test')
+      await saveHistoryCache(x.client, x.room)
+    }
+    expect(readAll).not.toHaveBeenCalled()
+    const evicted = fixture()
+    expect(await restoreHistoryCache(evicted.client, evicted.room)).toBe(0)
+    const newest = fixture([], '@member31:test')
+    expect(await restoreHistoryCache(newest.client, newest.room)).toBe(1)
+  } finally {
+    readAll.mockRestore()
+  }
 })

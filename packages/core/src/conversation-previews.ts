@@ -24,6 +24,7 @@ export function watchConversationPreviews(client: MatrixClient): () => void {
         if (stopped || room.getMyMembership() !== 'join') return
         await loadOlderMessages(client, room, {
           initial: true,
+          preview: true,
           maxPages: 4,
           cancelled: () => stopped || room.getMyMembership() !== 'join',
         })

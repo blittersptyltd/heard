@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { MatrixEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { reactions } from '../src/comments.js'
-import { dmLikes, toggleDmLike, HEARD_DM_LIKE_EVENT_TYPE } from '../src/dm.js'
+import { dmLikes, dmLikesByMessage, toggleDmLike, HEARD_DM_LIKE_EVENT_TYPE } from '../src/dm.js'
 
 function fixture(kind = 'dm') {
   const message = new MatrixEvent({
@@ -140,4 +140,20 @@ it.each(['profile', 'unknown'])('rejects message likes in %s rooms', async (kind
   const f = fixture(kind)
   await expect(toggleDmLike(f.client, '!dm', '$message')).rejects.toThrow('encrypted')
   expect(f.client.sendEvent).not.toHaveBeenCalled()
+})
+
+it('indexes all message feedback with one timeline read and honours target redactions', () => {
+  const f = fixture()
+  const other = new MatrixEvent({ event_id: '$second', type: 'm.room.message', sender: '@someone' })
+  f.events.push(other)
+  f.like('$one', 2, true)
+  f.like('$two', 3, true, '@third')
+  f.events.at(-1)!.getContent().eventId = '$second'
+  const reads = vi.spyOn(f.room, 'getLiveTimeline')
+  const index = dmLikesByMessage(f.room, '@me')
+  expect(reads).toHaveBeenCalledTimes(1)
+  expect(index.get('$message')?.mine).toBe(true)
+  expect(index.get('$second')).toEqual({ count: 1, mine: false, userIds: ['@third'] })
+  other.isRedacted = () => true
+  expect(dmLikesByMessage(f.room, '@me').has('$second')).toBe(false)
 })
