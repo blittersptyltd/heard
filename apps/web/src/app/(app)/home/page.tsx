@@ -13,14 +13,14 @@ import { usePublicReposts } from '@/lib/client/public-reposts'
 import { followedPeople, localpart } from '@heard/core'
 import { SavedFeed } from '@/components/saved-feed'
 import { PostList } from '@/components/post-list'
-import { useFeed } from '@/lib/client/use-feed'
+import { useFeed, useFeedSync } from '@/lib/client/use-feed'
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
 import { humanOnlyPosts, mediaOnlyPosts } from '@/lib/client/herd-feed'
-import { FeedSkeleton } from '@/components/feed-loading'
+import { FeedRefresh, FeedSkeleton } from '@/components/feed-loading'
 import {
   HOME_VIEWS,
   HOME_VIEW_STORAGE_KEY,
@@ -42,6 +42,7 @@ export default function HomePage() {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const { posts } = useFeed(heard)
+  const sync = useFeedSync(heard)
   const remoteFeed = useFediverseFollowing(heard)
   const roomsVersion = useRoomsVersion(heard)
   const [mediaOnly, setMediaOnly] = useState(false)
@@ -162,6 +163,10 @@ export default function HomePage() {
 
   if (!session) return null
 
+  const pending = sync && sync !== 'live' && view !== 'saved' ? sync : null
+  const checkingEmptyFeed = pending === 'checking' && visiblePosts.length === 0
+  const refresh = pending && !checkingEmptyFeed ? <FeedRefresh state={pending} /> : null
+
   return (
     <main className="home-shell">
       <AppHeader
@@ -203,9 +208,11 @@ export default function HomePage() {
               onBrowse={() => setBrowseOpen(!browseOpen)}
               onShuffle={() => setSeed(Math.random().toString(36))}
             />
+            {!phone && refresh}
           </div>
         }
       />
+      {phone && refresh}
       {browseOpen && <HomeDiscovery heard={heard} onClose={() => setBrowseOpen(false)} />}
       <UnverifiedDeviceBanner heard={heard} />
       <BlockedNotices heard={heard} />
@@ -228,7 +235,13 @@ export default function HomePage() {
                 humanOnly={humanOnly}
               />
             ) : (
-              <PostList heard={heard} posts={visiblePosts} presentation="home" />
+              <PostList
+                heard={heard}
+                posts={visiblePosts}
+                presentation="home"
+                loading={checkingEmptyFeed}
+                incomplete={Boolean(pending)}
+              />
             )}
           </div>
         ) : state === 'failed' ? (
