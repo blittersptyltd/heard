@@ -47,6 +47,15 @@ export function RepostContent({
   credit: string
 }) {
   const photos = original.photos ?? []
+  const caption = (
+    <a
+      className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
+      href={original.href}
+      aria-label={'Open original post by ' + (original.displayName || handleOf(original.author))}
+    >
+      <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
+    </a>
+  )
   return (
     <>
       <p className="mb-2 flex items-center gap-1.5 text-xs opacity-70">
@@ -59,6 +68,8 @@ export function RepostContent({
       <PostDisclosure
         key={original.href}
         photoCount={photos.length}
+        mediaWidth={photos[0]?.width}
+        mediaHeight={photos[0]?.height}
         photoPreview={<BlurredPhoto src={photos[0]?.src} />}
         contentWarning={original.contentWarning}
         sensitive={
@@ -66,15 +77,7 @@ export function RepostContent({
         }
         caption={<p className="mt-2 line-clamp-4 whitespace-pre-wrap">{body}</p>}
       >
-        <a
-          className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
-          href={original.href}
-          aria-label={
-            'Open original post by ' + (original.displayName || handleOf(original.author))
-          }
-        >
-          <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
-        </a>
+        {!original.sensitive && caption}
         {photos.length ? (
           <div className={photos.length > 1 ? 'relative' : undefined}>
             <ImageCarousel>
@@ -105,6 +108,7 @@ export function RepostContent({
             </ImageCarousel>
           </div>
         ) : null}
+        {original.sensitive && caption}
         <div className="relative">
           <PostLinkPreview heard={null} body={body} preview={original.preview} />
         </div>

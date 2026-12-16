@@ -1,6 +1,6 @@
 'use client'
 
-import { useContentWarnings } from '@/lib/client/use-content-warnings'
+import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { FediverseFollowing } from './fediverse-following'
 import Link from 'next/link'
@@ -87,6 +87,7 @@ export function HomeDiscovery({
   onClose: () => void
 }) {
   const warningsEnabled = useContentWarnings(heard)
+  const coverSensitiveMedia = useCoverSensitiveMedia(heard)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ user_id: string; display_name?: string }[] | null>(null)
   const [postResults, setPostResults] = useState<DiscoveryPost[]>([])
@@ -267,7 +268,14 @@ export function HomeDiscovery({
                       }
                     />
                   }
-                  sensitive={post.sensitive && Boolean(post.images.length || post.videos.length)}
+                  mediaWidth={post.images[0]?.w ?? 4}
+                  mediaHeight={post.images[0]?.h ?? 5}
+                  hasVideo={post.videos.length > 0}
+                  sensitive={
+                    coverSensitiveMedia &&
+                    post.sensitive &&
+                    Boolean(post.images.length || post.videos.length)
+                  }
                   caption={
                     post.body && (
                       <p className="whitespace-pre-wrap px-4 py-3 text-sm">{post.body}</p>

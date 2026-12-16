@@ -542,3 +542,23 @@ export const ContentWarnings: Story = {
     </main>
   ),
 }
+
+export const SensitivePhotos: Story = {
+  render: () => (
+    <main className="home-shell">
+      <PostList
+        heard={heard}
+        roomIds={[]}
+        presentation="home"
+        posts={[1, 2].map((count) => ({
+          ...post('photos-' + count, 'Test herd', 'Alex', 'Race day photos', count, 0, 0),
+          sensitive: true,
+          images: ['race-photo', 'second-photo'].slice(0, count).map((id) => ({
+            url: 'mxc://fixture/' + id,
+            info: { mimetype: 'image/png', size: 512, w: 192, h: 192 },
+          })),
+        }))}
+      />
+    </main>
+  ),
+}

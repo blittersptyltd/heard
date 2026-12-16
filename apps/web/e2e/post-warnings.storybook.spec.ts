@@ -114,3 +114,57 @@ test('a failed change leaves warnings on and allows retry', async ({ page }) => 
   await expect(toggle).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Show post' })).toHaveCount(2)
 })
+
+test('the sensitive media preference works independently of content warnings', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-settings-post-visibility--default&viewMode=story')
+  const media = page.getByRole('checkbox', { name: 'Cover sensitive media', exact: true })
+  const warnings = page.getByRole('checkbox', { name: 'Show content warnings', exact: true })
+  await expect(media).toBeChecked()
+  await media.press('Space')
+  await expect(media).not.toBeChecked()
+  await expect(warnings).toBeChecked()
+  await expect(page.getByText('Photo revealed')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show post' }).last().click()
+  await expect(page.getByText('Photo revealed')).toBeVisible()
+  await warnings.uncheck()
+  await expect(page.getByText('Photo revealed')).toBeVisible()
+  await media.check()
+  await expect(warnings).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Show photo' })).toBeVisible()
+  await expect(page.getByText('Photo revealed')).toHaveCount(0)
+})
+
+for (const width of [390, 1440]) {
+  test(
+    'revealing a photo or carousel keeps it above the caption at ' + width + 'px',
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/iframe.html?id=heard-herds-feed--sensitive-photos&viewMode=story')
+      const cards = page.getByTestId('post')
+      for (const index of [0, 1]) {
+        const card = cards.nth(index)
+        const cover = card.locator('.sensitive-cover')
+        const caption = card.locator('.mobile-post-copy')
+        await expect(cover).toBeVisible()
+        await cover.scrollIntoViewIfNeeded()
+        const relativeTop = async (selector: string) =>
+          card.evaluate(
+            (el, child) =>
+              el.querySelector(child)!.getBoundingClientRect().top - el.getBoundingClientRect().top,
+            selector,
+          )
+        const top = await relativeTop('.sensitive-cover')
+        const textTop = await relativeTop('.mobile-post-copy')
+        expect(top).toBeLessThan(textTop)
+        await cover.getByRole('button').click()
+        await expect(card.getByTestId('attachment-image').first()).toBeVisible()
+        await expect(caption).toBeVisible()
+        expect(await relativeTop('.mobile-post-media')).toBeCloseTo(top, 0)
+        expect(await relativeTop('.mobile-post-copy')).toBeCloseTo(textTop, 0)
+        await card.getByRole('button', { name: /^Hide photo/ }).click()
+        await expect(cover).toBeVisible()
+        expect(await relativeTop('.mobile-post-copy')).toBeCloseTo(textTop, 0)
+      }
+    },
+  )
+}

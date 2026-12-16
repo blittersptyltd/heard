@@ -1,29 +1,34 @@
 'use client'
 
 import { useId, useState } from 'react'
-import { setContentWarningsEnabled, type HeardClient } from '@heard/core'
-import { useContentWarnings } from '@/lib/client/use-content-warnings'
+import { setContentWarningsEnabled, setSensitiveMediaCovered, type HeardClient } from '@heard/core'
+import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
 import { SettingsSection } from './workspace-layout'
 
-export function PostVisibilitySettings({
-  heard,
-  disabled = false,
+function VisibilityOption({
+  label,
+  hint,
+  checked,
+  disabled,
+  save,
 }: {
-  heard: HeardClient | null
-  disabled?: boolean
+  label: string
+  hint: string
+  checked: boolean
+  disabled: boolean
+  save: (next: boolean) => Promise<void>
 }) {
-  const enabled = useContentWarnings(heard)
   const [pending, setPending] = useState<boolean | null>(null)
   const [failed, setFailed] = useState(false)
-  const label = useId()
-  const hint = useId()
+  const labelId = useId()
+  const hintId = useId()
 
   async function change(next: boolean) {
-    if (!heard || pending !== null) return
+    if (disabled || pending !== null) return
     setPending(next)
     setFailed(false)
     try {
-      await setContentWarningsEnabled(heard.matrix, next)
+      await save(next)
     } catch {
       setFailed(true)
     } finally {
@@ -32,41 +37,74 @@ export function PostVisibilitySettings({
   }
 
   return (
+    <div>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1 h-5 w-5 shrink-0"
+          aria-labelledby={labelId}
+          aria-describedby={hintId}
+          checked={pending ?? checked}
+          disabled={disabled || pending !== null}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        <span>
+          <span id={labelId} className="font-medium">
+            {label}
+          </span>
+          <span id={hintId} className="settings-description block">
+            {hint}
+          </span>
+        </span>
+      </label>
+      {pending !== null && (
+        <p className="mt-2 text-sm" role="status">
+          Saving…
+        </p>
+      )}
+      {failed && (
+        <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">
+          Could not save your preference. Try again.
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function PostVisibilitySettings({
+  heard,
+  disabled = false,
+}: {
+  heard: HeardClient | null
+  disabled?: boolean
+}) {
+  const warnings = useContentWarnings(heard)
+  const coverMedia = useCoverSensitiveMedia(heard)
+  return (
     <SettingsSection
       title="Post visibility"
-      description="This setting applies to your account on all devices."
+      description="These settings apply to your account on all devices."
       layout="split"
     >
-      <div>
-        <label className="flex min-h-11 cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 h-5 w-5 shrink-0"
-            aria-labelledby={label}
-            aria-describedby={hint}
-            checked={pending ?? enabled}
-            disabled={!heard || disabled || pending !== null}
-            onChange={(event) => void change(event.target.checked)}
-          />
-          <span>
-            <span id={label} className="font-medium">
-              Show content warnings
-            </span>
-            <span id={hint} className="settings-description block">
-              Turn off to see posts without opening each warning. Sensitive media stays covered.
-            </span>
-          </span>
-        </label>
-        {pending !== null && (
-          <p className="mt-2 text-sm" role="status">
-            Saving…
-          </p>
-        )}
-        {failed && (
-          <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">
-            Could not save your preference. Try again.
-          </p>
-        )}
+      <div className="space-y-5">
+        <VisibilityOption
+          label="Show content warnings"
+          hint="Keep posts with a warning hidden until you choose Show."
+          checked={warnings}
+          disabled={!heard || disabled}
+          save={async (next) => {
+            if (heard) await setContentWarningsEnabled(heard.matrix, next)
+          }}
+        />
+        <VisibilityOption
+          label="Cover sensitive media"
+          hint="Hide photos and videos marked as sensitive until you choose Show."
+          checked={coverMedia}
+          disabled={!heard || disabled}
+          save={async (next) => {
+            if (heard) await setSensitiveMediaCovered(heard.matrix, next)
+          }}
+        />
       </div>
     </SettingsSection>
   )
