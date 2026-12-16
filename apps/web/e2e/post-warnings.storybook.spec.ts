@@ -86,3 +86,31 @@ test('publishes warning and sensitive media independently of the audience', asyn
     content: { body: 'The winner', contentWarning: 'Final results', sensitive: true },
   })
 })
+
+test('account preference opens warned posts but keeps sensitive media covered', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=heard-settings-post-visibility--default&viewMode=story')
+  const toggle = page.getByRole('checkbox', { name: 'Show content warnings', exact: true })
+  await expect(toggle).toBeChecked()
+  await expect(page.getByText('The winning team was Blue.')).toHaveCount(0)
+  await toggle.press('Space')
+  await expect(toggle).not.toBeChecked()
+  await expect(page.getByText('The winning team was Blue.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show post' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show photo' })).toBeVisible()
+  await expect(page.getByText('Photo revealed')).toHaveCount(0)
+  await toggle.check()
+  await expect(page.getByRole('button', { name: 'Show post' })).toHaveCount(2)
+  await expect(page.getByText('The winning team was Blue.')).toHaveCount(0)
+})
+
+test('a failed change leaves warnings on and allows retry', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-settings-post-visibility--save-error&viewMode=story')
+  const toggle = page.getByRole('checkbox', { name: 'Show content warnings', exact: true })
+  await toggle.click()
+  await expect(page.getByRole('alert')).toContainText('Could not save')
+  await expect(toggle).toBeChecked()
+  await expect(toggle).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Show post' })).toHaveCount(2)
+})

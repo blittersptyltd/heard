@@ -1,6 +1,7 @@
 'use client'
 
-import { PostDisclosure, PostDisclosureScope } from './post-disclosure'
+import { useContentWarnings } from '@/lib/client/use-content-warnings'
+import { PostDisclosure, PostDisclosureScope, usePostWarning } from './post-disclosure'
 import { RemotePostPhoto } from './remote-post-photos'
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
@@ -231,6 +232,7 @@ export function PostList({
   /** Access or decryption is incomplete; do not claim the feed is empty or caught up. */
   incomplete?: boolean
 }) {
+  const warningsEnabled = useContentWarnings(heard)
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
   const posts = profilePostEditions(incomingPosts)
@@ -263,7 +265,7 @@ export function PostList({
     const key = `${post.eventId}:${photo ? attachmentPreviewKey(photo) : ''}`
     return (
       (presentation === 'profile' || !post.images.length) &&
-      !post.contentWarning &&
+      !(warningsEnabled && post.contentWarning) &&
       !post.sensitive &&
       photo &&
       !isAttachmentPreviewCached(photo) &&
@@ -467,7 +469,11 @@ export function PostList({
         : null}
     </div>
   )
-  return <PostDisclosureScope key={heard.userId}>{layout}</PostDisclosureScope>
+  return (
+    <PostDisclosureScope key={heard.userId} warningsEnabled={warningsEnabled}>
+      {layout}
+    </PostDisclosureScope>
+  )
 }
 
 function usePostDiscussion(post: HeardPost) {
@@ -501,6 +507,7 @@ function PostTile({
   allowEngagement: boolean
   onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
+  const warning = usePostWarning(post.contentWarning)
   const remote = usePostDiscussion(post)
   const room = heard.matrix.getRoom(post.roomId)
   // A herd this device has not joined: the server's counts, read-only.
@@ -564,7 +571,7 @@ function PostTile({
         }}
       >
         <div className="masonry-content">
-          {home || post.contentWarning || post.sensitive ? (
+          {home || warning || post.sensitive ? (
             <FeedPost
               remote={remote}
               heard={heard}
@@ -582,7 +589,7 @@ function PostTile({
               <button
                 type="button"
                 className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
-                aria-label={`Open post: ${post.contentWarning || truncateGraphemes(post.body, 80) || 'Photo'}`}
+                aria-label={`Open post: ${truncateGraphemes(post.body, 80) || 'Photo'}`}
                 aria-haspopup="dialog"
                 aria-expanded={selected}
                 aria-controls={selected ? 'post-focus' : undefined}
@@ -701,6 +708,7 @@ function FeedPost({
   post: HeardPost
   onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
+  const warning = usePostWarning(post.contentWarning)
   const openButton = useRef<HTMLButtonElement>(null)
   const gesture = useRef({ x: 0, y: 0, moved: false })
   const room = heard.matrix.getRoom(post.roomId)
@@ -745,7 +753,7 @@ function FeedPost({
           aria-label={
             mobile
               ? 'Read post'
-              : `Open post: ${post.contentWarning || truncateGraphemes(post.body, 80) || 'Photo'}`
+              : `Open post: ${warning || truncateGraphemes(post.body, 80) || 'Photo'}`
           }
           aria-haspopup="dialog"
           aria-expanded={selected}

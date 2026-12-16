@@ -57,6 +57,7 @@ const room = {
 export const commentFixtureClient = {
   userId: '@reader:local',
   matrix: {
+    getAccountData: () => undefined,
     getRoom: () => room,
     getRooms: () => [room],
     getUserId: () => '@reader:local',

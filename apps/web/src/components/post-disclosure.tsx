@@ -43,13 +43,25 @@ export function PostWarningFields({
 }
 
 type Reveal = 'covered' | 'caption' | 'media'
+const WarningsEnabled = createContext(true)
+
+export function usePostWarning(warning?: string) {
+  return useContext(WarningsEnabled) ? warning : undefined
+}
+
 const RevealContext = createContext<{
   states: ReadonlyMap<string, Reveal>
   set: (id: string, value: Reveal) => void
 } | null>(null)
 
 /** Lives with this feed so its cards and focus dialog share the reader's choices. */
-export function PostDisclosureScope({ children }: { children: ReactNode }) {
+export function PostDisclosureScope({
+  children,
+  warningsEnabled = true,
+}: {
+  children: ReactNode
+  warningsEnabled?: boolean
+}) {
   const [states, setStates] = useState(() => new Map<string, Reveal>())
   function set(id: string, value: Reveal) {
     setStates((previous) => {
@@ -59,7 +71,11 @@ export function PostDisclosureScope({ children }: { children: ReactNode }) {
       return next
     })
   }
-  return <RevealContext.Provider value={{ states, set }}>{children}</RevealContext.Provider>
+  return (
+    <WarningsEnabled.Provider value={warningsEnabled}>
+      <RevealContext.Provider value={{ states, set }}>{children}</RevealContext.Provider>
+    </WarningsEnabled.Provider>
+  )
 }
 
 type DisclosureProps = PostWarnings & {
@@ -71,9 +87,10 @@ type DisclosureProps = PostWarnings & {
 }
 
 export function PostDisclosure(props: DisclosureProps) {
-  if (!props.contentWarning && !props.sensitive) return <>{props.children}</>
-  const id = JSON.stringify([props.postId, props.contentWarning, !!props.sensitive])
-  return <Disclosure key={id} {...props} id={id} />
+  const contentWarning = usePostWarning(props.contentWarning)
+  if (!contentWarning && !props.sensitive) return <>{props.children}</>
+  const id = JSON.stringify([props.postId, contentWarning, !!props.sensitive])
+  return <Disclosure key={id} {...props} contentWarning={contentWarning} id={id} />
 }
 
 function RevealLabel({ revealed }: { revealed: boolean }) {

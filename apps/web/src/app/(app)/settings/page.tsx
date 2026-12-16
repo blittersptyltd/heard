@@ -7,6 +7,7 @@ import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { signOutOfBrowser } from '@/lib/client/heard'
 import { SessionConnectionError } from '@/components/session-connection-error'
+import { PostVisibilitySettings } from '@/components/post-visibility-settings'
 import { SettingsShell } from '@/components/settings-shell'
 import { SettingsSection } from '@/components/workspace-layout'
 import { ShareLink } from '@/components/share-link'
@@ -60,6 +61,7 @@ export default function SettingsPage() {
             Auto follows your device. Your choice is saved in this browser.
           </p>
         </SettingsSection>
+        <PostVisibilitySettings key={heard?.userId} heard={heard} disabled={signingOut} />
         <SettingsSection
           title="Profile visibility"
           description="Choose who can discover your public posts."

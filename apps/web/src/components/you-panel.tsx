@@ -1,5 +1,6 @@
 'use client'
 
+import { useContentWarnings } from '@/lib/client/use-content-warnings'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { connections, type HeardClient, type HeardPost } from '@heard/core'
@@ -84,8 +85,9 @@ function YouPanelBody({
 /** One line of a latest post: its words, or what it carries when it has none. */
 export function youPostSummary(
   post: Pick<HeardPost, 'body' | 'images' | 'videos' | 'contentWarning'>,
+  warningsEnabled = true,
 ): string {
-  if (post.contentWarning) return post.contentWarning
+  if (warningsEnabled && post.contentWarning) return post.contentWarning
   const text = post.body.replace(/\s+/g, ' ').trim()
   if (text) return text
   const photos = post.images.length
@@ -111,10 +113,14 @@ export function YouPanelContent({
   userId: string
   avatarMxc: string | null
   connectionCount: number
-  posts: readonly Pick<HeardPost, 'eventId' | 'originalId' | 'body' | 'images' | 'videos' | 'ts'>[]
+  posts: readonly Pick<
+    HeardPost,
+    'eventId' | 'originalId' | 'body' | 'images' | 'videos' | 'ts' | 'contentWarning'
+  >[]
   operator: boolean
   composer: ReactNode
 }) {
+  const warningsEnabled = useContentWarnings(heard)
   const avatar = useMediaUrl(heard, avatarMxc, 96)
   const handle = handleOf(userId)
   const profilePath = `/u/${encodeURIComponent(localpart(userId))}`
@@ -165,7 +171,7 @@ export function YouPanelContent({
                   data-testid="you-post-link"
                 >
                   <span className="you-post-text" data-testid="you-post-text">
-                    {youPostSummary(post)}
+                    {youPostSummary(post, warningsEnabled)}
                   </span>
                   <span className="you-post-meta">
                     {when(post.ts)}

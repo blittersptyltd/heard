@@ -23,6 +23,9 @@ function ImageStory({
     const urls: string[] = []
     let cancelled = false
     const matrix = {
+      getAccountData: () => undefined,
+      on: () => {},
+      off: () => {},
       getRoom: () => null,
       getProfileInfo: async () => ({ displayname: 'GIF creator' }),
       mxcUrlToHttp: (url: string) => url,
