@@ -1,7 +1,12 @@
 'use client'
 
-import { useContentWarnings } from '@/lib/client/use-content-warnings'
-import { PostDisclosure, PostDisclosureScope, usePostWarning } from './post-disclosure'
+import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
+import {
+  PostDisclosure,
+  PostDisclosureScope,
+  usePostWarning,
+  useMediaCovered,
+} from './post-disclosure'
 import { RemotePostPhoto } from './remote-post-photos'
 import { MessagePresentation, MessageActions, FormattedMessage } from './message-markdown'
 import { ComposerSubmitButton } from './composer-submit-button'
@@ -233,6 +238,7 @@ export function PostList({
   incomplete?: boolean
 }) {
   const warningsEnabled = useContentWarnings(heard)
+  const coverSensitiveMedia = useCoverSensitiveMedia(heard)
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
   const posts = profilePostEditions(incomingPosts)
@@ -266,7 +272,7 @@ export function PostList({
     return (
       (presentation === 'profile' || !post.images.length) &&
       !(warningsEnabled && post.contentWarning) &&
-      !post.sensitive &&
+      !(coverSensitiveMedia && post.sensitive) &&
       photo &&
       !isAttachmentPreviewCached(photo) &&
       !readyCards.has(key)
@@ -470,7 +476,11 @@ export function PostList({
     </div>
   )
   return (
-    <PostDisclosureScope key={heard.userId} warningsEnabled={warningsEnabled}>
+    <PostDisclosureScope
+      coverSensitiveMedia={coverSensitiveMedia}
+      key={heard.userId}
+      warningsEnabled={warningsEnabled}
+    >
       {layout}
     </PostDisclosureScope>
   )
@@ -508,6 +518,7 @@ function PostTile({
   onOpen: (button: HTMLButtonElement, intent?: 'comment') => void
 }) {
   const warning = usePostWarning(post.contentWarning)
+  const covered = useMediaCovered(post.sensitive)
   const remote = usePostDiscussion(post)
   const room = heard.matrix.getRoom(post.roomId)
   // A herd this device has not joined: the server's counts, read-only.
@@ -571,7 +582,7 @@ function PostTile({
         }}
       >
         <div className="masonry-content">
-          {home || warning || post.sensitive ? (
+          {home || warning || covered ? (
             <FeedPost
               remote={remote}
               heard={heard}
@@ -675,8 +686,13 @@ function FeedPostDisclosure({
   children: ReactNode
 }) {
   const photo = post.images[0]
+  const video = post.videos?.[0]
+  const info = photo?.info ?? video?.info
   return (
     <PostDisclosure
+      mediaWidth={info?.w}
+      mediaHeight={info?.h}
+      hasVideo={!!video}
       postId={JSON.stringify([post.roomId, post.eventId, post.editedAt])}
       contentWarning={post.contentWarning}
       sensitive={hasHiddenMedia(post)}
@@ -717,6 +733,15 @@ function FeedPost({
   // A herd this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
+  const caption = post.body ? (
+    <div className={`mobile-post-copy ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}>
+      <PostMarkdown
+        heard={heard}
+        text={previewText(post.body, post.images.length ? 300 : 800)}
+        mentions={post.mentions}
+      />
+    </div>
+  ) : null
   return (
     <MessagePresentation text={post.body} markdown>
       <article
@@ -789,21 +814,7 @@ function FeedPost({
             className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
           />
         )}
-        <FeedPostDisclosure
-          heard={heard}
-          post={post}
-          caption={
-            post.body && (
-              <div className="mobile-post-copy">
-                <PostMarkdown
-                  heard={heard}
-                  text={previewText(post.body, 800)}
-                  mentions={post.mentions}
-                />
-              </div>
-            )
-          }
-        >
+        <FeedPostDisclosure heard={heard} post={post} caption={caption}>
           {post.images.length > 0 && (
             <div className="mobile-post-media">
               <PostImages heard={heard} images={post.images} />
@@ -826,19 +837,7 @@ function FeedPost({
             body={post.body}
             preview={post.preview}
           >
-            {() =>
-              post.body ? (
-                <div
-                  className={`mobile-post-copy ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
-                >
-                  <PostMarkdown
-                    heard={heard}
-                    text={previewText(post.body, post.images.length ? 300 : 800)}
-                    mentions={post.mentions}
-                  />
-                </div>
-              ) : null
-            }
+            {() => caption}
           </PostLinkPreview>
           {post.quote && <QuotedPost original={post.quote} writer={post.author} />}
         </FeedPostDisclosure>

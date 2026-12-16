@@ -44,6 +44,11 @@ export function PostWarningFields({
 
 type Reveal = 'covered' | 'caption' | 'media'
 const WarningsEnabled = createContext(true)
+const CoverSensitiveMedia = createContext(true)
+
+export function useMediaCovered(sensitive?: boolean) {
+  return useContext(CoverSensitiveMedia) && !!sensitive
+}
 
 export function usePostWarning(warning?: string) {
   return useContext(WarningsEnabled) ? warning : undefined
@@ -58,9 +63,11 @@ const RevealContext = createContext<{
 export function PostDisclosureScope({
   children,
   warningsEnabled = true,
+  coverSensitiveMedia = true,
 }: {
   children: ReactNode
   warningsEnabled?: boolean
+  coverSensitiveMedia?: boolean
 }) {
   const [states, setStates] = useState(() => new Map<string, Reveal>())
   function set(id: string, value: Reveal) {
@@ -73,7 +80,9 @@ export function PostDisclosureScope({
   }
   return (
     <WarningsEnabled.Provider value={warningsEnabled}>
-      <RevealContext.Provider value={{ states, set }}>{children}</RevealContext.Provider>
+      <CoverSensitiveMedia.Provider value={coverSensitiveMedia}>
+        <RevealContext.Provider value={{ states, set }}>{children}</RevealContext.Provider>
+      </CoverSensitiveMedia.Provider>
     </WarningsEnabled.Provider>
   )
 }
@@ -84,13 +93,19 @@ type DisclosureProps = PostWarnings & {
   postId?: string
   photoCount?: number
   photoPreview?: ReactNode
+  mediaWidth?: number
+  mediaHeight?: number
+  hasVideo?: boolean
 }
 
 export function PostDisclosure(props: DisclosureProps) {
   const contentWarning = usePostWarning(props.contentWarning)
-  if (!contentWarning && !props.sensitive) return <>{props.children}</>
-  const id = JSON.stringify([props.postId, contentWarning, !!props.sensitive])
-  return <Disclosure key={id} {...props} contentWarning={contentWarning} id={id} />
+  const sensitive = useMediaCovered(props.sensitive)
+  if (!contentWarning && !sensitive) return <>{props.children}</>
+  const id = JSON.stringify([props.postId, contentWarning, sensitive])
+  return (
+    <Disclosure key={id} {...props} sensitive={sensitive} contentWarning={contentWarning} id={id} />
+  )
 }
 
 function RevealLabel({ revealed }: { revealed: boolean }) {
@@ -124,6 +139,9 @@ function Disclosure({
   caption,
   photoCount = 0,
   photoPreview,
+  mediaWidth,
+  mediaHeight,
+  hasVideo,
   children,
 }: DisclosureProps & { id: string }) {
   const scope = useContext(RevealContext)
@@ -136,6 +154,9 @@ function Disclosure({
   }
   const expanded = !contentWarning || state !== 'covered'
   const revealed = state === 'media'
+  const mediaRatio =
+    photoCount <= 1 && mediaWidth && mediaHeight ? `${mediaWidth} / ${mediaHeight}` : undefined
+  const overlay = revealed && (photoCount > 0 || hasVideo)
   const subject = photoCount === 1 ? 'photo' : photoCount > 1 ? 'photos' : 'media'
   return (
     <>
@@ -165,8 +186,18 @@ function Disclosure({
         <>
           {sensitive && (!revealed || !contentWarning) && (
             <>
-              {!revealed && caption}
-              <div className={`relative z-20 mx-3 my-2 ${revealed ? '' : 'sensitive-cover'}`}>
+              <div
+                className={
+                  revealed
+                    ? overlay
+                      ? 'relative z-20 h-0'
+                      : 'relative z-20 mx-3 my-2'
+                    : 'sensitive-cover z-20'
+                }
+                style={!revealed && mediaRatio ? { aspectRatio: mediaRatio } : undefined}
+                data-carousel-cover={photoCount > 1 || undefined}
+                data-media={photoCount ? 'photo' : hasVideo ? 'video' : undefined}
+              >
                 {!revealed && photoPreview && (
                   <div aria-hidden="true" inert className="sensitive-cover-preview">
                     {photoPreview}
@@ -177,9 +208,11 @@ function Disclosure({
                   aria-expanded={revealed}
                   aria-label={(revealed ? 'Hide ' : 'Show ') + subject}
                   className={
-                    revealed
-                      ? 'pointer-events-auto min-h-11 text-sm underline underline-offset-2'
-                      : 'relative grid h-full w-full place-items-center pointer-events-auto'
+                    overlay
+                      ? 'pointer-events-auto absolute top-2 left-2 inline-flex min-h-11 items-center rounded-lg bg-black/75 px-3 text-sm text-white'
+                      : revealed
+                        ? 'pointer-events-auto min-h-11 text-sm underline underline-offset-2'
+                        : 'relative grid h-full w-full place-items-center pointer-events-auto'
                   }
                   onClick={(event) => {
                     event.stopPropagation()
@@ -192,6 +225,7 @@ function Disclosure({
                   </span>
                 </button>
               </div>
+              {!revealed && caption}
             </>
           )}
           {(!sensitive || revealed) && children}

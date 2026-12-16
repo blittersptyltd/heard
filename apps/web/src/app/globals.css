@@ -3976,8 +3976,49 @@ dialog[data-pointer-focus] :focus {
   overflow: hidden;
   place-items: center;
   height: clamp(7rem, 22vw, 14rem);
+  margin: 0.5rem 0.75rem;
   border-radius: 0.6rem;
   background: linear-gradient(135deg, #64606b, #474957 55%, #676158);
+}
+/* Match the ordinary photo or carousel slot before the reader reveals it. */
+.sensitive-cover[data-media] {
+  width: 100%;
+  margin: 0.75rem 0 0;
+  flex: none;
+  min-height: 5rem;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  max-height: 65dvh;
+}
+.sensitive-cover[data-media='video'] {
+  aspect-ratio: 16 / 9;
+}
+.sensitive-cover[data-carousel-cover] {
+  aspect-ratio: 4 / 5;
+  margin-bottom: 1.5rem;
+}
+.feed-post > .sensitive-cover[data-media] {
+  margin-top: 0;
+  max-height: none;
+  border-radius: 0;
+}
+.feed-post > .sensitive-cover[data-carousel-cover] {
+  margin-bottom: 2rem;
+}
+@media (min-width: 1024px) {
+  .feed-post > .sensitive-cover[data-media='photo'] {
+    max-height: 32rem;
+  }
+  .feed-post > .sensitive-cover[data-media='video'] {
+    margin-block: 0.5rem;
+    max-height: 65dvh;
+  }
+}
+@media (max-width: 1023px) {
+  .stream-presentation .feed-post > .sensitive-cover[data-media] {
+    height: 22rem;
+    margin-bottom: 0;
+  }
 }
 .sensitive-cover-preview {
   position: absolute;

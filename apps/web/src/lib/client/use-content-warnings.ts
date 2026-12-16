@@ -1,16 +1,29 @@
 'use client'
 
 import { useCallback, useSyncExternalStore } from 'react'
-import { contentWarningsEnabled, watchPostVisibility, type HeardClient } from '@heard/core'
+import {
+  contentWarningsEnabled,
+  sensitiveMediaCovered,
+  watchPostVisibility,
+  type HeardClient,
+} from '@heard/core'
 
-export function useContentWarnings(heard: HeardClient | null) {
+function useVisibilitySetting(heard: HeardClient | null, read: typeof contentWarningsEnabled) {
   const subscribe = useCallback(
     (notify: () => void) => (heard ? watchPostVisibility(heard.matrix, notify) : () => {}),
     [heard],
   )
   return useSyncExternalStore(
     subscribe,
-    () => (heard ? contentWarningsEnabled(heard.matrix) : true),
+    () => (heard ? read(heard.matrix) : true),
     () => true,
   )
+}
+
+export function useContentWarnings(heard: HeardClient | null) {
+  return useVisibilitySetting(heard, contentWarningsEnabled)
+}
+
+export function useCoverSensitiveMedia(heard: HeardClient | null) {
+  return useVisibilitySetting(heard, sensitiveMediaCovered)
 }

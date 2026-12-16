@@ -222,6 +222,7 @@ export function VisitorProfile({
                 <PostDisclosure
                   contentWarning={post.contentWarning}
                   photoCount={post.images.length}
+                  hasVideo={!!post.videos?.length}
                   photoPreview={
                     <BlurredPhoto
                       src={
@@ -238,7 +239,7 @@ export function VisitorProfile({
                     post.body && <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
                   }
                 >
-                  {!cards && post.body ? (
+                  {!cards && !post.sensitive && post.body ? (
                     <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
                   ) : null}
                   {post.videos?.map((video) => (
@@ -279,7 +280,7 @@ export function VisitorProfile({
                       ))}
                     </ImageCarousel>
                   ) : null}
-                  {cards && post.body ? (
+                  {(cards || post.sensitive) && post.body ? (
                     <p className="mt-2 text-base whitespace-pre-wrap">{post.body}</p>
                   ) : null}
                   {post.quote && (

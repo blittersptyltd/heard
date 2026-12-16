@@ -52,6 +52,17 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
   const post = result?.query === query && result.post
   const handle = post ? handleOf(post.author) : ''
   const linkCard = post ? (post.preview ?? youtubePostPreview(firstLink(post.body))) : undefined
+  const caption = post && (
+    <a
+      href={post.href}
+      aria-label={'Open original post by ' + handle}
+      className="pointer-events-auto block px-3 pt-2 pb-3 focus-visible:outline-offset-[-2px]"
+    >
+      <span className="line-clamp-4 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {post.body}
+      </span>
+    </a>
+  )
   return (
     <blockquote
       aria-label="Quoted post"
@@ -66,6 +77,7 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
             key={post.href}
             postId={post.href}
             photoCount={post.images?.length}
+            hasVideo={!!post.videos?.length}
             photoPreview={<BlurredPhoto src={post.images?.[0]?.url} />}
             contentWarning={post.contentWarning}
             sensitive={
@@ -73,15 +85,7 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
             }
             caption={<p className="px-3 pt-2 whitespace-pre-wrap">{post.body}</p>}
           >
-            <a
-              href={post.href}
-              aria-label={'Open original post by ' + handle}
-              className="pointer-events-auto block px-3 pt-2 pb-3 focus-visible:outline-offset-[-2px]"
-            >
-              <span className="line-clamp-4 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {post.body}
-              </span>
-            </a>
+            {!post.sensitive && caption}
             {post.images?.length || post.videos?.length || linkCard ? (
               <div className="pointer-events-auto">
                 {post.images?.length ? (
@@ -118,6 +122,7 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
                 {linkCard && <PreviewCard heard={null} preview={linkCard} variant="compact" />}
               </div>
             ) : null}
+            {post.sensitive && caption}
           </PostDisclosure>
         </>
       ) : (
