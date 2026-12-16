@@ -8,6 +8,9 @@ import { commentFixtureClient, agentCommentFixtureClient } from './post-focus.fi
 const heard = {
   userId: '@reader:local',
   matrix: {
+    getAccountData: () => undefined,
+    on: () => {},
+    off: () => {},
     getRoom: () => null,
     getRooms: () => [],
     getUserId: () => '@reader:local',

@@ -10,6 +10,9 @@ import { HerdsFeedHeader } from './herds-feed-header'
 const heard = {
   userId: '@brad:heardme.app',
   matrix: {
+    getAccountData: () => undefined,
+    on: () => {},
+    off: () => {},
     getRoom: () => null,
     getRooms: () => [],
     getUserId: () => '@brad:heardme.app',

@@ -1,5 +1,6 @@
 'use client'
 
+import { useContentWarnings } from '@/lib/client/use-content-warnings'
 import { ConnectionRequests } from '@/components/connection-requests'
 import { SettingsSection } from '@/components/workspace-layout'
 import { SettingsShell } from '@/components/settings-shell'
@@ -27,11 +28,11 @@ import type { HeardClient, HeardNotification } from '@heard/core'
 type Room = NonNullable<ReturnType<HeardClient['matrix']['getRoom']>>
 
 /** The text of what the activity is about, as this device decrypted it; media and gaps are null. */
-function targetText(room: Room, n: HeardNotification): string | null {
+function targetText(room: Room, n: HeardNotification, warningsEnabled: boolean): string | null {
   if (!n.targetId) return null
   if (!n.chat) {
     const post = roomPosts(room).find((p) => p.eventId === n.targetId)
-    return post?.contentWarning || post?.body || null
+    return (warningsEnabled && post?.contentWarning) || post?.body || null
   }
   const event = room.findEventById(n.targetId)
   if (!event || event.isDecryptionFailure() || event.isRedacted()) return null
@@ -41,6 +42,7 @@ function targetText(room: Room, n: HeardNotification): string | null {
 
 export default function NotificationsPage() {
   const { heard } = useHeard()
+  const warningsEnabled = useContentWarnings(heard)
   const [view, setView] = useState<'activity' | 'preferences'>('activity')
   const version = useRoomsVersion(heard)
   void version
@@ -122,7 +124,7 @@ export default function NotificationsPage() {
       avatarUrl: entry.authorAvatarUrl,
       ts: entry.postTs,
       unread: entry.postTs > seenAt,
-      detail: entry.post.contentWarning || entry.post.body,
+      detail: (warningsEnabled && entry.post.contentWarning) || entry.post.body,
     })),
     ...list.map((n) => {
       const room = heard?.matrix.getRoom(n.roomId)
@@ -146,7 +148,7 @@ export default function NotificationsPage() {
       const { action, snippet } = activityText(
         n,
         {
-          target: room ? targetText(room, n) : null,
+          target: room ? targetText(room, n, warningsEnabled) : null,
           group: room && kind === 'shared' ? room.name || null : null,
         },
         { full: true },

@@ -25,6 +25,8 @@ const assistant: AgentInfo = {
 const heard = {
   userId: owner,
   matrix: {
+    on: () => {},
+    off: () => {},
     getUserId: () => owner,
     getRooms: () => [],
     getAccessToken: () => 'fixture',

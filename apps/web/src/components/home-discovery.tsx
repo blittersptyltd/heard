@@ -1,5 +1,6 @@
 'use client'
 
+import { useContentWarnings } from '@/lib/client/use-content-warnings'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { FediverseFollowing } from './fediverse-following'
 import Link from 'next/link'
@@ -85,6 +86,7 @@ export function HomeDiscovery({
   heard: HeardClient | null
   onClose: () => void
 }) {
+  const warningsEnabled = useContentWarnings(heard)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ user_id: string; display_name?: string }[] | null>(null)
   const [postResults, setPostResults] = useState<DiscoveryPost[]>([])
@@ -255,7 +257,7 @@ export function HomeDiscovery({
                   </time>
                 </Link>
                 <PostDisclosure
-                  contentWarning={post.contentWarning}
+                  contentWarning={warningsEnabled ? post.contentWarning : undefined}
                   photoCount={post.images.length}
                   photoPreview={
                     <BlurredPhoto

@@ -16,6 +16,9 @@ function VideoStory({ mode = 'public', feed = false }: { mode?: Mode; feed?: boo
     const urls: string[] = []
     let cancelled = false
     const matrix = {
+      getAccountData: () => undefined,
+      on: () => {},
+      off: () => {},
       getProfileInfo: async () => ({ displayname: 'Video creator' }),
       getRoom: () => null,
       mxcUrlToHttp: (url: string) => url,
