@@ -42,7 +42,9 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
   if (!image && !video && content.msgtype !== MsgType.Text) return null
   if (typeof content.body !== 'string') return null
   const receipt =
-    event.isEncrypted() && isPersonaUserId(event.getSender() ?? '')
+    content['au.heard.ai_reply'] !== undefined &&
+    event.isEncrypted() &&
+    isPersonaUserId(event.getSender() ?? '')
       ? aiReplySchema.safeParse(content['au.heard.ai_reply'])
       : null
   const preview =

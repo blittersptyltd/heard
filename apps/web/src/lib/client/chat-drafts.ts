@@ -26,6 +26,7 @@ export class ChatDraft {
   }
   private set<K extends keyof Draft>(key: K, next: Draft[K] | ((old: Draft[K]) => Draft[K])) {
     const value = typeof next === 'function' ? next(this.value[key]) : next
+    if (Object.is(value, this.value[key])) return
     this.value = { ...this.value, [key]: value }
     for (const listener of this.listeners) listener()
   }

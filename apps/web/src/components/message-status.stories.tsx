@@ -38,6 +38,9 @@ function Sender({ name, ai = false }: { name: string; ai?: boolean }) {
 
 const reactionPeople = {
   matrix: {
+    getProfileInfo: async (id: string) => ({
+      displayname: id === '@ann:test' ? 'Ann Lee' : 'Brad Down',
+    }),
     getRoom: () => ({
       getMember: (id: string) => ({
         name: id === '@ann:test' ? 'Ann Lee' : 'Brad Down',

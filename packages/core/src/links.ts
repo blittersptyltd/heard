@@ -146,6 +146,7 @@ export function messageLinkPreview(
   content: Record<string, unknown>,
   body: string,
 ): LinkPreview | undefined {
+  if (content[LINK_PREVIEW_KEY] === undefined) return undefined
   const parsed = linkPreviewSchema.safeParse(content[LINK_PREVIEW_KEY])
   if (!parsed.success || !bodyLinks(body, parsed.data.url)) return undefined
   return parsed.data as LinkPreview

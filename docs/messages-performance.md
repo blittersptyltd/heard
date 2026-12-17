@@ -41,3 +41,28 @@ The benchmark uses the Matrix SDK test fixture technique to inject already decry
 ## Remaining costs
 
 The SDK retains loaded room history, and inbox updates still process timelines across rooms. A 60-row initial view bounds rendering but does not cap SDK memory or the number of rows a reader can explicitly expand. The next performance investigation should profile per-room incremental projections, large attachments, and prolonged multi-tab activity. Keep remote model latency separate from time to display an existing chat.
+
+## Typing and sending follow-up, 17 December 2026
+
+A draft edit used to render the entire open conversation. Only the composer now subscribes to the draft. The timeline reuses date formatters and skips validation for absent optional metadata. Hermes uses a simpler path for complete single-part messages, and progress checks scan backwards without copying the timeline. These changes leave the Matrix send, retry transaction and receipt rules in place.
+
+Using the same local setup, compare a production build of `be17761` with the updated build. Both used four encrypted agent rooms with 3,867 synthetic messages each, including two Hermes mirrors. Eight switches required zero history GETs. The optional send check posts one real encrypted message to each disposable room, checks for a successful Matrix response and verifies a single matching row.
+
+| Median, one local run per build                 | Before |  After |
+| ----------------------------------------------- | -----: | -----: |
+| Switch to a loaded conversation                 | 618 ms | 313 ms |
+| Type five characters, clear and wait two frames | 239 ms |  38 ms |
+| Main-thread work during that exercise           | 236 ms |  28 ms |
+| Enter to empty field                            | 125 ms |  45 ms |
+| Enter to outgoing bubble                        | 256 ms | 102 ms |
+| Enter to visible message and editable field     | 622 ms | 244 ms |
+| JS heap after collection during switches        | 39 MiB | 39 MiB |
+
+Send timings sample DOM state on animation frames from Enter. The last timing includes the local Matrix round trip. Real network delays can keep the Direct Chat field locked longer while the send is pending. This test excludes a remote agent's response time.
+
+```sh
+node scripts/benchmark-messages.cjs 26455 3867 --send
+node scripts/benchmark-messages.cjs 26455 3867 --sustained --send
+```
+
+The second command also tests ten consecutive 101-character drafts with 120 rows mounted after loading earlier messages. On the updated build, all 1,010 characters matched. The collected JS heap rose from 39.7 MiB before the first burst to 47.7 MiB after it, then ranged from 47.0 to 48.1 MiB and ended at 47.1 MiB. This short test cannot rule out memory growth over a full session.

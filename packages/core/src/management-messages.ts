@@ -28,6 +28,7 @@ const encryptedImage = z.object({
 })
 const imagesSchema = z.array(encryptedImage).min(1).max(MAX_MANAGEMENT_IMAGES)
 export function managementImages(content: Record<string, unknown>): Attachment[] | undefined {
+  if (!Array.isArray(content.images)) return undefined
   const parsed = imagesSchema.safeParse(content.images)
   return parsed.success ? parsed.data : undefined
 }
