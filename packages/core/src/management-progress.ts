@@ -57,41 +57,33 @@ export function managementProgress(
   if (!members.some((m) => m.userId === owner)) return null
   const partner = members.find((m) => m.userId !== owner)!.userId
   const events = room.getLiveTimeline().getEvents()
-  const source = [...events]
-    .reverse()
-    .find(
-      (event) =>
-        event.getSender() === owner &&
-        event.getType() === 'm.room.message' &&
-        !event.isDecryptionFailure() &&
-        !event.isRedacted() &&
-        ['m.text', 'm.image'].includes(String(event.getContent().msgtype)) &&
-        !event.getContent()['m.relates_to'],
-    )
-  if (!source || source.getId()?.startsWith('~')) return null
-  // A final answer clears the indicator even if its trailing progress event was lost.
-  const answer = events.some(
-    (event) =>
-      event.getSender() === partner &&
+  let source: (typeof events)[number] | undefined
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (
+      event.getSender() === owner &&
       event.getType() === 'm.room.message' &&
-      event.isEncrypted() &&
       !event.isDecryptionFailure() &&
-      event.getTs() >= source.getTs() &&
-      event.getContent().msgtype === 'm.text' &&
-      !['Queued in Hermes.', 'Working in Hermes.'].includes(String(event.getContent().body)),
-  )
-  const candidates = (channel ?? room)
-    .getLiveTimeline()
-    .getEvents()
-    .filter(
-      (event) =>
-        event.getType() === MANAGEMENT_PROGRESS_EVENT &&
-        event.getSender() === partner &&
-        event.isEncrypted() &&
-        !event.isDecryptionFailure() &&
-        !event.isRedacted(),
+      !event.isRedacted() &&
+      ['m.text', 'm.image'].includes(String(event.getContent().msgtype)) &&
+      !event.getContent()['m.relates_to']
+    ) {
+      source = event
+      break
+    }
+  }
+  if (!source || source.getId()?.startsWith('~')) return null
+  const candidates = (channel ?? room).getLiveTimeline().getEvents()
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const event = candidates[i]!
+    if (
+      event.getType() !== MANAGEMENT_PROGRESS_EVENT ||
+      event.getSender() !== partner ||
+      !event.isEncrypted() ||
+      event.isDecryptionFailure() ||
+      event.isRedacted()
     )
-  for (const event of candidates.reverse()) {
+      continue
     const parsed = managementProgressSchema.safeParse(event.getContent())
     if (!parsed.success || parsed.data.sourceEventId !== source.getId()) continue
     if (parsed.data.phase === 'done') return null
@@ -101,6 +93,18 @@ export function managementProgress(
     return { phase: stale ? ('stale' as const) : parsed.data.phase, startedAt: source.getTs() }
   }
   // Legacy replies only apply when this request has no correlated progress.
+  const sourceTs = source.getTs()
+  // A final answer clears the indicator even if its trailing progress event was lost.
+  const answer = events.some(
+    (event) =>
+      event.getSender() === partner &&
+      event.getType() === 'm.room.message' &&
+      event.isEncrypted() &&
+      !event.isDecryptionFailure() &&
+      event.getTs() >= sourceTs &&
+      event.getContent().msgtype === 'm.text' &&
+      !['Queued in Hermes.', 'Working in Hermes.'].includes(String(event.getContent().body)),
+  )
   if (answer || hasHermesReplyTo(events, partner, source.getId()!)) return null
   return {
     phase: now - source.getTs() > 45_000 ? ('stale' as const) : ('waiting' as const),

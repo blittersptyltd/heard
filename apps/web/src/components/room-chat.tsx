@@ -49,7 +49,7 @@ import {
   type Attachment,
 } from '@heard/core'
 import { MessageActions, MessageMarkdown, MessagePresentation } from '@/components/message-markdown'
-import { chatDraft } from '@/lib/client/chat-drafts'
+import { chatDraft, type ChatDraft } from '@/lib/client/chat-drafts'
 import { useConversationScroll } from '@/components/messenger-layout'
 import {
   CommandQuestions,
@@ -177,15 +177,16 @@ export function dmMessageStatus(
   return heard.dmDeliveryStatus(roomId, eventId)
 }
 
+// Reuse both formatters across the visible rows and receipt updates.
+const shortTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+
 export function messageTime(ts: number): string {
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ts)
+  return shortTime.format(ts)
 }
 
 export function exactMessageTime(ts: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'medium',
-  }).format(ts)
+  return fullTime.format(ts)
 }
 
 /** Messages from one sender within five minutes read as one run: one name, one portrait. */
@@ -322,12 +323,7 @@ export function RoomChat({
   const [, setStatusVersion] = useState(0)
   const [typingIds, setTypingIds] = useState<string[]>([])
   const draft = chatDraft(heard, heard.userId, heard.deviceId, roomId)
-  const { text, staged, sending, error, prepared } = useSyncExternalStore(
-    draft.subscribe,
-    draft.getSnapshot,
-    draft.getSnapshot,
-  )
-  const { setText, setStaged, setSending, setError, setPrepared, sendLock: sendLockRef } = draft
+  const { setError } = draft
   const [liking, setLiking] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<Attachment | null>(null)
   const historyLoader = useRef<(() => Promise<void>) | null>(null)
@@ -363,7 +359,6 @@ export function RoomChat({
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
-  const linkDraft = useLinkPreviewDraft(heard, previewsOn ? text : '')
 
   useEffect(() => {
     const matrix = heard.matrix
@@ -485,8 +480,6 @@ export function RoomChat({
     }
   }, [heard, roomId, partnerId, groupChat])
 
-  const clearOwnTyping = useOwnTyping(heard, roomId, partnerId || groupChat ? text : '')
-
   const readOnEntry = useRef(true)
   const latestIncomingId = useMemo(() => latestIncomingReceiptId(messages, me), [messages, me])
 
@@ -573,131 +566,6 @@ export function RoomChat({
       setError('Could not update your like. Try again.')
     } finally {
       setLiking(null)
-    }
-  }
-
-  async function send(event: FormEvent): Promise<void> {
-    event.preventDefault()
-    const submitted = draft.getSnapshot().text
-    const body = submitted.trim()
-    if (management) {
-      if (sendLockRef.current || (!body && !staged.length)) return
-      sendLockRef.current = true
-      setSending(true)
-      setError(null)
-      try {
-        let request = draft.getSnapshot().prepared
-        if (!request) {
-          const inputs = []
-          for (const file of staged) inputs.push(await prepareManagementImage(file))
-          request = {
-            content: await prepareManagementMessage(heard.matrix, roomId, body, inputs),
-            transactionId: heard.matrix.makeTxnId(),
-          }
-          setPrepared(request)
-        }
-        await sendManagementMessage(heard.matrix, roomId, request.content, request.transactionId)
-        setPrepared(null)
-        setStaged([])
-        setText('')
-        clearOwnTyping()
-      } catch (err) {
-        setError(
-          err instanceof ManagementInputError
-            ? err.message
-            : err instanceof UploadTooLargeError
-              ? `The upload limit is ${Math.round(err.limit / 1024 / 1024)} MB. Choose a smaller image. Your draft is still here.`
-              : 'Could not send. Your draft is still here; press Send to retry.',
-        )
-      } finally {
-        sendLockRef.current = false
-        setSending(false)
-      }
-      return
-    }
-    if (!body || sendLockRef.current) return
-    sendLockRef.current = true
-    setError(null)
-    const target = heard.matrix.getRoom(roomId)
-    setText('')
-    clearOwnTyping()
-    let preview: Awaited<ReturnType<typeof attachLinkPreview>> | undefined
-    try {
-      // Only in an unencrypted chat: the sender's card travels in the event; readers never fetch.
-      if (linkDraft.preview && linkDraft.link && target) {
-        setSending(true)
-        preview = await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
-      }
-    } catch {
-      setSending(false)
-      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
-      setError('Could not send. Try again.')
-      sendLockRef.current = false
-      return
-    }
-    setSending(false)
-    sendLockRef.current = false
-    try {
-      await heard.sendText(roomId, body, preview)
-    } catch {
-      // Drop the failed echo and give the words back rather than leaving a stuck bubble.
-      for (const pending of target?.getPendingEvents() ?? [])
-        if (pending.status === 'not_sent' && pending.getContent().body === body)
-          heard.matrix.cancelPendingEvent(pending)
-      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
-      setError('Could not send. Try again.')
-    }
-  }
-
-  /** Dropped or pasted files: the same path as the attach button, after a type check. */
-  function attachFiles(files: File[]): void {
-    if (management) {
-      void sendPhotos(files)
-      return
-    }
-    const { accepted, rejected } = splitAttachable(files, 'media')
-    if (rejected.length) {
-      setError(rejectedFilesMessage('media'))
-      return
-    }
-    if (accepted.length) void sendPhotos(accepted)
-  }
-
-  async function sendPhotos(files: File[]): Promise<void> {
-    if (management) {
-      if (sending || prepared) return
-      const issue = managementImageSelectionError(files, staged.length)
-      if (issue) {
-        setError(issue)
-        return
-      }
-      setError(null)
-      setStaged((current) => [...current, ...files])
-      return
-    }
-    setSending(true)
-    setError(null)
-    try {
-      for (const file of files) {
-        if (isVideoFile(file))
-          await sendVideo(
-            heard.matrix,
-            roomId,
-            await prepareVideo(file, await mediaUploadLimit(heard.matrix)),
-            file.name || 'Video',
-          )
-        else await sendImage(heard.matrix, roomId, await prepareImage(file), file.name || 'Photo')
-      }
-    } catch (err) {
-      setError(
-        err instanceof UploadTooLargeError
-          ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
-          : err instanceof VideoInputError
-            ? err.message
-            : 'Could not send the file.',
-      )
-    } finally {
-      setSending(false)
     }
   }
 
@@ -940,22 +808,193 @@ export function RoomChat({
           <PhotoViewer heard={heard} image={zoomed} onClose={() => setZoomed(null)} />,
           document.body,
         )}
+      <RoomComposer
+        heard={heard}
+        roomId={roomId}
+        draft={draft}
+        management={management}
+        controls={controls}
+        previewsOn={previewsOn}
+        typingEnabled={Boolean(partnerId || groupChat)}
+      >
+        {!management && (partnerId || groupChat) ? (
+          <ChatTyping
+            testId={partnerId ? 'dm-partner-typing' : 'chat-typing'}
+            showNames={Boolean(groupChat)}
+            label={typingLabel(
+              typingIds.map((id) =>
+                id === partnerId && partnerName ? partnerName : memberName(room, id),
+              ),
+            )}
+          />
+        ) : null}
+      </RoomComposer>
+    </>
+  )
+}
+
+// Draft updates must not render the timeline, receipts or agent status on each keystroke.
+function RoomComposer({
+  heard,
+  roomId,
+  draft,
+  management,
+  controls,
+  previewsOn,
+  typingEnabled,
+  children,
+}: {
+  heard: HeardClient
+  roomId: string
+  draft: ChatDraft
+  management: boolean
+  controls: ReturnType<typeof useManagementControls>
+  previewsOn: boolean
+  typingEnabled: boolean
+  children: ReactNode
+}) {
+  const { text, staged, sending, error, prepared } = useSyncExternalStore(
+    draft.subscribe,
+    draft.getSnapshot,
+    draft.getSnapshot,
+  )
+  const { setText, setStaged, setSending, setError, setPrepared, sendLock: sendLockRef } = draft
+  const linkDraft = useLinkPreviewDraft(heard, previewsOn ? text : '')
+  const clearOwnTyping = useOwnTyping(heard, roomId, typingEnabled ? text : '')
+
+  async function send(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const submitted = draft.getSnapshot().text
+    const body = submitted.trim()
+    if (management) {
+      if (sendLockRef.current || (!body && !staged.length)) return
+      sendLockRef.current = true
+      setSending(true)
+      setError(null)
+      try {
+        let request = draft.getSnapshot().prepared
+        if (!request) {
+          const inputs = []
+          for (const file of staged) inputs.push(await prepareManagementImage(file))
+          request = {
+            content: await prepareManagementMessage(heard.matrix, roomId, body, inputs),
+            transactionId: heard.matrix.makeTxnId(),
+          }
+          setPrepared(request)
+        }
+        await sendManagementMessage(heard.matrix, roomId, request.content, request.transactionId)
+        setPrepared(null)
+        setStaged([])
+        setText('')
+        clearOwnTyping()
+      } catch (err) {
+        setError(
+          err instanceof ManagementInputError
+            ? err.message
+            : err instanceof UploadTooLargeError
+              ? `The upload limit is ${Math.round(err.limit / 1024 / 1024)} MB. Choose a smaller image. Your draft is still here.`
+              : 'Could not send. Your draft is still here; press Send to retry.',
+        )
+      } finally {
+        sendLockRef.current = false
+        setSending(false)
+      }
+      return
+    }
+    if (!body || sendLockRef.current) return
+    sendLockRef.current = true
+    setError(null)
+    const target = heard.matrix.getRoom(roomId)
+    setText('')
+    clearOwnTyping()
+    let preview: Awaited<ReturnType<typeof attachLinkPreview>> | undefined
+    try {
+      // Only in an unencrypted chat: the sender's card travels in the event; readers never fetch.
+      if (linkDraft.preview && linkDraft.link && target) {
+        setSending(true)
+        preview = await attachLinkPreview(heard, target, linkDraft.preview, linkDraft.link)
+      }
+    } catch {
+      setSending(false)
+      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
+      setError('Could not send. Try again.')
+      sendLockRef.current = false
+      return
+    }
+    setSending(false)
+    sendLockRef.current = false
+    try {
+      await heard.sendText(roomId, body, preview)
+    } catch {
+      // Drop the failed echo and give the words back rather than leaving a stuck bubble.
+      for (const pending of target?.getPendingEvents() ?? [])
+        if (pending.status === 'not_sent' && pending.getContent().body === body)
+          heard.matrix.cancelPendingEvent(pending)
+      setText((current) => (current ? `${submitted}\n\n${current}` : submitted))
+      setError('Could not send. Try again.')
+    }
+  }
+
+  /** Dropped or pasted files: the same path as the attach button, after a type check. */
+  function attachFiles(files: File[]): void {
+    if (management) {
+      void sendPhotos(files)
+      return
+    }
+    const { accepted, rejected } = splitAttachable(files, 'media')
+    if (rejected.length) {
+      setError(rejectedFilesMessage('media'))
+      return
+    }
+    if (accepted.length) void sendPhotos(accepted)
+  }
+
+  async function sendPhotos(files: File[]): Promise<void> {
+    if (management) {
+      if (sending || prepared) return
+      const issue = managementImageSelectionError(files, staged.length)
+      if (issue) {
+        setError(issue)
+        return
+      }
+      setError(null)
+      setStaged((current) => [...current, ...files])
+      return
+    }
+    setSending(true)
+    setError(null)
+    try {
+      for (const file of files) {
+        if (isVideoFile(file))
+          await sendVideo(
+            heard.matrix,
+            roomId,
+            await prepareVideo(file, await mediaUploadLimit(heard.matrix)),
+            file.name || 'Video',
+          )
+        else await sendImage(heard.matrix, roomId, await prepareImage(file), file.name || 'Photo')
+      }
+    } catch (err) {
+      setError(
+        err instanceof UploadTooLargeError
+          ? `That file is too big. The limit is ${Math.round(err.limit / 1024 / 1024)} MB.`
+          : err instanceof VideoInputError
+            ? err.message
+            : 'Could not send the file.',
+      )
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <>
       {error ? (
         <p role="alert" data-testid="chat-error" className="text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       ) : null}
-      {!management && (partnerId || groupChat) ? (
-        <ChatTyping
-          testId={partnerId ? 'dm-partner-typing' : 'chat-typing'}
-          showNames={Boolean(groupChat)}
-          label={typingLabel(
-            typingIds.map((id) =>
-              id === partnerId && partnerName ? partnerName : memberName(room, id),
-            ),
-          )}
-        />
-      ) : null}
+      {children}
       <ChatComposer
         commands={
           management ? <CommandPicker text={text} controls={controls} onSelect={setText} /> : null
@@ -1101,11 +1140,11 @@ export function ChatComposer({
       )
         return
       event.preventDefault()
-      if (!sending && (text.trim() || hasAttachments)) element.form?.requestSubmit()
+      if (!sending && (element.value.trim() || hasAttachments)) element.form?.requestSubmit()
     }
     element.addEventListener('beforeinput', beforeInput)
     return () => element.removeEventListener('beforeinput', beforeInput)
-  }, [sending, text, hasAttachments])
+  }, [sending, hasAttachments])
 
   const [selectionError, setSelectionError] = useState<string | null>(null)
   useLayoutEffect(() => {

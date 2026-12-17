@@ -188,7 +188,8 @@ async function register(prefix) {
     console.log('start', await heap())
     const list = page.getByTestId('messages'),
       times = [],
-      typing = []
+      typing = [],
+      typingCpu = []
     const startReq = requests
     for (const i of [0, 1, 2, 3, 0, 1, 2, 3]) {
       const link = links.find((l) => decodeURIComponent(l).includes(rooms[i].id))
@@ -204,6 +205,7 @@ async function register(prefix) {
       times.push(Date.now() - t)
       const draft = page.getByPlaceholder('Message', { exact: true })
       await draft.focus()
+      const prior = await metrics()
       const t2 = Date.now()
       await page.keyboard.type('hello')
       await draft.fill('')
@@ -211,6 +213,7 @@ async function register(prefix) {
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
       )
       typing.push(Date.now() - t2)
+      typingCpu.push(Math.round(((await metrics()).TaskDuration - prior.TaskDuration) * 1000))
       console.log(
         i,
         times.at(-1),
@@ -232,6 +235,7 @@ async function register(prefix) {
       JSON.stringify({
         times,
         typing,
+        typingCpu,
         requests: requests - startReq,
         idleMs: Math.round((end.TaskDuration - start.TaskDuration) * 1000),
         tasks: await page.evaluate(() => [window.tasks.length, Math.max(0, ...window.tasks)]),
@@ -246,6 +250,71 @@ async function register(prefix) {
       requests - startReq,
       await list.evaluate((el) => el.scrollTop),
     )
+    if (process.argv.includes('--sustained')) {
+      const draft = page.getByPlaceholder('Message', { exact: true })
+      await draft.focus()
+      const sample = 'Quickly typing another line in a long agent chat. '.repeat(2)
+      console.log('sustained start', await heap())
+      for (let i = 0; i < 10; i++) {
+        const body = sample + i
+        const start = await metrics()
+        await page.keyboard.type(body)
+        await expect(draft).toHaveValue(body)
+        await draft.fill('')
+        const end = await metrics()
+        console.log(
+          'sustained keys, task ms, heap and nodes',
+          body.length,
+          Math.round((end.TaskDuration - start.TaskDuration) * 1000),
+          await heap(),
+        )
+      }
+    }
+    if (process.argv.includes('--send')) {
+      const draft = page.getByPlaceholder('Message', { exact: true })
+      for (const i of [0, 1, 2, 3]) {
+        const link = links.find((l) => decodeURIComponent(l).includes(rooms[i].id))
+        await page.locator('.conversation-row[href="' + link + '"]').click()
+        await expect(
+          list.getByText('Chat ' + i + ' item ' + (n - 1) + ' ').first(),
+        ).toBeInViewport()
+        const body = 'Local send check ' + i
+        await draft.fill(body)
+        await draft.evaluate((field, body) => {
+          const list = document.querySelector('[data-testid="messages"]')
+          field.addEventListener(
+            'keydown',
+            () => {
+              const start = performance.now()
+              window.sendTiming = {}
+              const sample = () => {
+                const ms = Math.round(performance.now() - start)
+                if (!field.value) window.sendTiming.clear ??= ms
+                if (list.textContent.includes(body)) window.sendTiming.echo ??= ms
+                if (window.sendTiming.echo != null && !field.value && !field.readOnly) {
+                  window.sendTiming.ready = ms
+                } else if (ms < 15000) requestAnimationFrame(sample)
+              }
+              requestAnimationFrame(sample)
+            },
+            { once: true, capture: true },
+          )
+        }, body)
+        const sent = page.waitForResponse(
+          (r) =>
+            r.url().startsWith(hs + '/_matrix/') &&
+            r.request().method() === 'PUT' &&
+            r.url().includes('/send/m.room.encrypted/'),
+        )
+        await draft.press('Enter')
+        expect((await sent).ok()).toBe(true)
+        await page.waitForFunction(() => window.sendTiming?.ready != null, undefined, {
+          timeout: 16000,
+        })
+        await expect(list.locator('.chat-message-row').filter({ hasText: body })).toHaveCount(1)
+        console.log('send ms', i, await page.evaluate(() => window.sendTiming), await heap())
+      }
+    }
   } finally {
     await browser.close()
   }

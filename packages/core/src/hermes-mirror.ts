@@ -85,7 +85,8 @@ export function projectHermesMirror(
   const pair = hermesMirrorPartner(room)
   if (!pair) return null
   const commits: (z.infer<typeof commitSchema> & { eventId: string; receiptTs: number })[] = []
-  const valid = events.flatMap((event) => {
+  const valid: { event: MatrixEvent; row: z.infer<typeof hermesMirrorSchema> }[] = []
+  for (const event of events) {
     if (
       event.getType() !== 'au.heard.hermes.mirror' ||
       event.getSender() !== pair.bot ||
@@ -93,36 +94,46 @@ export function projectHermesMirror(
       event.isDecryptionFailure() ||
       event.isRedacted()
     )
-      return []
+      continue
     const content = event.getContent()
     const commit = content?.commit === true ? commitSchema.safeParse(content) : null
     if (commit?.success) {
       commits.push({ ...commit.data, eventId: event.getId()!, receiptTs: event.getTs() })
-      return []
+      continue
     }
     const parsed = hermesMirrorSchema.safeParse(content)
-    return parsed.success ? [{ event, row: parsed.data }] : []
-  })
+    if (parsed.success) valid.push({ event, row: parsed.data })
+  }
   if (!commits.length) return null
   const ordinaryById = new Map(ordinary.map((message) => [message.eventId, message]))
   type Item = { message: HeardMessage; key: string; sources: string[]; replyDigest?: string }
   const decode = (group: typeof valid): Item | null => {
     if (!group.length || group[0]!.row.kind === 'activity') return null
     const first = group[0]!
-    const parts = new Map(group.map((item) => [item.row.part, item]))
-    if (
-      parts.size !== first.row.parts ||
-      group.some(
-        ({ row }) =>
-          row.rowId !== first.row.rowId ||
-          row.session !== first.row.session ||
-          row.parts !== first.row.parts ||
-          row.role !== first.row.role,
-      )
-    )
-      return null
     const row = first.row
-    const images = managementImages(parts.get(0)!.event.getContent())
+    let body = row.text
+    let imageEvent = first.event
+    // Most messages fit in one validated part. Only assemble chunks for split or repeated rows.
+    if (group.length !== 1 || row.parts !== 1) {
+      const parts = new Map(group.map((item) => [item.row.part, item]))
+      if (
+        parts.size !== row.parts ||
+        group.some(
+          (item) =>
+            item.row.rowId !== row.rowId ||
+            item.row.session !== row.session ||
+            item.row.parts !== row.parts ||
+            item.row.role !== row.role,
+        )
+      )
+        return null
+      imageEvent = parts.get(0)!.event
+      body = [...parts]
+        .sort(([a], [b]) => a - b)
+        .map(([, item]) => item.row.text)
+        .join('')
+    }
+    const images = managementImages(imageEvent.getContent())
     const original =
       row.role === 'user'
         ? row.sourceEventIds.map((id) => ordinaryById.get(id)).find(Boolean)
@@ -136,10 +147,7 @@ export function projectHermesMirror(
         eventId: first.event.getId()!,
         receiptTs: first.event.getTs(),
         sender: row.role === 'user' ? pair.owner : pair.bot,
-        body: [...parts]
-          .sort(([a], [b]) => a - b)
-          .map(([, item]) => item.row.text)
-          .join(''),
+        body,
         ts: row.timestamp,
         wasEncrypted: true,
         hermesMirror: true,
@@ -193,7 +201,8 @@ export function projectHermesMirror(
     }
     for (const row of rows) recent.set(row.rowId, { row, commit })
   }
-  const historyKeys = new Map(history.map((item, index) => [item.key, index]))
+  const historyKeys = new Map<string, number>()
+  if (recent.size) history.forEach((item, index) => historyKeys.set(item.key, index))
   // Anchor the recent suffix to the first historical row it overlaps. A client
   // may decrypt these chunks in any order.
   const snapshotKey = (row: SnapshotRow) => JSON.stringify([newest.session, row.rowId, row.role])

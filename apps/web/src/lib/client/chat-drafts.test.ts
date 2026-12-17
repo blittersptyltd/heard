@@ -3,6 +3,20 @@ import { chatDraft, clearChatDrafts } from './chat-drafts'
 
 beforeEach(clearChatDrafts)
 describe('conversation drafts', () => {
+  it('keeps the snapshot stable for redundant draft notifications', () => {
+    const draft = chatDraft({}, 'me', 'device', 'room')
+    const initial = draft.getSnapshot()
+    let updates = 0
+    const unsubscribe = draft.subscribe(() => updates++)
+    draft.setText((value) => value)
+    draft.setError(null)
+    draft.setSending(false)
+    expect(draft.getSnapshot()).toBe(initial)
+    expect(updates).toBe(0)
+    draft.setText('new draft')
+    expect(updates).toBe(1)
+    unsubscribe()
+  })
   it('keeps files and words in their own room and session', () => {
     const client = {}
     const first = chatDraft(client, '@me:test', 'device', '!first')
