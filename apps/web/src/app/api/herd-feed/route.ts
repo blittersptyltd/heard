@@ -1,3 +1,4 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -25,11 +26,7 @@ function deps(): HerdFeedDeps {
 }
 
 const inputSchema = z.object({
-  roomId: z
-    .string()
-    .regex(/^![^:]+:.+$/)
-    .max(255)
-    .optional(),
+  roomId: herdRoomIdSchema.optional(),
 })
 
 /**

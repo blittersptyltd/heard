@@ -315,7 +315,7 @@ describe.skipIf(!(await homeserverUp()))('deleted herds, live', () => {
       logLevel: 'silent',
     })
 
-  it('an agent the creator could not remove leaves a deleted herd when it next starts', async () => {
+  it('an agent with power 100 is out of the archived herd after it starts', async () => {
     // Not started yet: joining is plain HTTP. (The live-event path is unit tested above, since
     // the seeded agent account's sync backlog makes live delivery slow on a dev homeserver.)
     agent = newAgent()
@@ -328,12 +328,12 @@ describe.skipIf(!(await homeserverUp()))('deleted herds, live', () => {
     await waitFor(
       async () => alice.matrix.getRoom(roomId)?.getMember(agentUserId)?.powerLevel === 100,
     )
-    expect(
-      await core.deleteGroup(alice.matrix, roomId, alice.matrix.getRoom(roomId)!.name),
-    ).toEqual({
-      removed: [],
-      remaining: [agentUserId],
-    })
+    const room = alice.matrix.getRoom(roomId)!
+    expect(await core.deleteGroup(alice.matrix, roomId, room.name)).toEqual(
+      room.getVersion() === '12'
+        ? { removed: [agentUserId], remaining: [] }
+        : { removed: [], remaining: [agentUserId] },
+    )
     await agent.start()
     expect(await agent.client.getJoinedRooms()).not.toContain(roomId)
   })
@@ -341,18 +341,12 @@ describe.skipIf(!(await homeserverUp()))('deleted herds, live', () => {
   it('delete_group: the agent deletes a herd it created; members are removed and told', async () => {
     const persona = new PersonaActions(agent!, appUrl)
     const name = `Agent herd ${Date.now().toString(36)}`
-    const roomId = await agent!.client.createRoom({
+    const { roomId } = await persona.createGroup({
       name,
-      preset: 'private_chat',
-      initial_state: [
-        {
-          type: 'au.heard.group',
-          state_key: '',
-          content: { kind: 'shared', version: 1, allowAgents: true },
-        },
-        { type: 'm.room.join_rules', state_key: '', content: { join_rule: 'public' } },
-      ],
-      power_level_content_override: { users: { [agentUserId]: 100 }, users_default: 0 },
+      description: '',
+      listed: false,
+      joinMode: 'open',
+      rules: '',
     })
     rooms.push(roomId)
     await alice.matrix.joinRoom(roomId)

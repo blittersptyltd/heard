@@ -2,7 +2,7 @@
  * Shared groups: create, join by link (approval), chat, roles, rotate link, leave.
  * Requires `pnpm homeserver:up && pnpm homeserver:seed`.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   HeardClient,
   acceptGroupRequest,
@@ -53,6 +53,21 @@ async function homeserverUp(): Promise<boolean> {
     return false
   }
 }
+
+it('leaves version and creator power to Matrix for new herds', async () => {
+  const createRoom = vi.fn().mockResolvedValue({ room_id: '!' + 'a'.repeat(43) })
+  const client = {
+    getUserId: () => '@me:test',
+    createRoom,
+    getRoom: () => ({
+      currentState: { getStateEvents: () => ({ getContent: () => ({ kind: 'shared' }) }) },
+    }),
+  }
+  await createGroup(client as never, 'Friends')
+  const request = createRoom.mock.calls[0]![0]
+  expect(request).not.toHaveProperty('room_version')
+  expect(request.power_level_content_override).not.toHaveProperty('users')
+})
 
 const opts = {
   homeserverUrl: HOMESERVER_URL,

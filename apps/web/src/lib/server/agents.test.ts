@@ -275,7 +275,7 @@ it('keeps herd and profile grants independent and clears them when the agent is 
       await setPostAsOwner(deps, {
         ...input,
         enabled: false,
-        ownerHerdIds: ['!herd:localhost'],
+        ownerHerdIds: ['!herd:localhost', '!' + 'a'.repeat(43)],
         canUpdateOwnerProfile: true,
         accessToken: 'owner-token',
         dedicated: true,
@@ -284,7 +284,7 @@ it('keeps herd and profile grants independent and clears them when the agent is 
   ).toBe(200)
   expect(deps.rows[0]).toMatchObject({
     can_post_as_owner: false,
-    owner_herd_ids: ['!herd:localhost'],
+    owner_herd_ids: ['!herd:localhost', '!' + 'a'.repeat(43)],
     can_update_owner_profile: true,
   })
   await setPostAsOwner(deps, { ...input, enabled: true })

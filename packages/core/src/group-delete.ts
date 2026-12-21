@@ -2,6 +2,8 @@ import { EventType, JoinRule, KnownMembership, type MatrixClient, type Room } fr
 import { z } from 'zod'
 import { HEARD_GROUP_EVENT_TYPE } from './constants.js'
 import { heardGroupState } from './heard-rooms.js'
+import { herdRoomIdSchema } from './herd-content.js'
+import { powerLevelOf } from './groups.js'
 import { isGroupChat } from './group-chats.js'
 import { forgetHerdFollow } from './herd-feed.js'
 
@@ -34,18 +36,6 @@ export interface DeleteGroupResult {
   removed: string[]
   /** Members at the deleter's power level or above, which Matrix does not let us remove. */
   remaining: string[]
-}
-
-function levels(room: Room): { users: Record<string, number>; usersDefault: number } {
-  const content = room.currentState
-    .getStateEvents(EventType.RoomPowerLevels, '')
-    ?.getContent<{ users?: Record<string, number>; users_default?: number }>()
-  return { users: content?.users ?? {}, usersDefault: content?.users_default ?? 0 }
-}
-
-function levelOf(room: Room, userId: string): number {
-  const { users, usersDefault } = levels(room)
-  return users[userId] ?? usersDefault
 }
 
 /** The herd's creator (the sender of m.room.create), or null when unknown. */
@@ -86,12 +76,7 @@ export async function deleteGroup(
   confirmName: string,
 ): Promise<DeleteGroupResult> {
   const me = client.getUserId()
-  const room = client.getRoom(
-    z
-      .string()
-      .regex(/^![^:]+:.+$/)
-      .parse(roomId),
-  )
+  const room = client.getRoom(herdRoomIdSchema.parse(roomId))
   if (!me || !room || !canDeleteGroup(room, me))
     throw new Error('Only the herd creator can delete this herd.')
   if (!deleteNameMatches(room.name, confirmName))
@@ -132,7 +117,7 @@ export async function deleteGroup(
   if (canonical?.alias || canonical?.alt_aliases?.length)
     await client.sendStateEvent(roomId, EventType.RoomCanonicalAlias, {} as never, '')
   // 4. Remove everyone else: members, invitations and join requests.
-  const mine = levelOf(room, me)
+  const mine = powerLevelOf(room, me)
   const result: DeleteGroupResult = { removed: [], remaining: [] }
   const others = room
     .getMembers()
@@ -144,7 +129,7 @@ export async function deleteGroup(
           m.membership === KnownMembership.Knock),
     )
   for (const member of others) {
-    if (levelOf(room, member.userId) >= mine) {
+    if (powerLevelOf(room, member.userId) >= mine) {
       result.remaining.push(member.userId)
       continue
     }
@@ -183,7 +168,7 @@ export function deletedGroupNotice(room: Room, me: string): DeletedGroupNotice |
 }
 
 const noticeSchema = z.object({
-  roomId: z.string().regex(/^![^:]+:.+$/),
+  roomId: herdRoomIdSchema,
   name: z.string().max(255),
   by: z.string().max(255),
   byName: z.string().max(255).optional(),

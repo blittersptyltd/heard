@@ -1,5 +1,5 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
-import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { sharedGroupCreator } from '@/lib/server/group-authority'
 import { createAdminClient } from '@/lib/server/supabase-admin'
@@ -61,11 +61,7 @@ function realDeps(req: NextRequest): GroupRulesDeps {
 export async function GET(req: NextRequest) {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
-  const id = z
-    .string()
-    .regex(/^![^:]+:.+$/)
-    .max(255)
-    .safeParse(req.nextUrl.searchParams.get('roomId'))
+  const id = herdRoomIdSchema.safeParse(req.nextUrl.searchParams.get('roomId'))
   if (!id.success) return NextResponse.json({ error: 'Invalid herd.' }, { status: 400 })
   try {
     return NextResponse.json(await readGroupRules(realDeps(req), id.data, me))

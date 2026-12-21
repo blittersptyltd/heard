@@ -22,7 +22,7 @@ import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.
 import { dmAssessmentSchema, dmPolicySchema, decideDmReply } from '../dm-policy.js'
 import { PersonaActions, dmImageReviewSchema } from '../persona.js'
 import { MAX_POST_LENGTH, postWarningSchema } from '../media.js'
-import { HERD_CONTENT_TYPES, MAX_HERD_TOPIC_LENGTH } from '../herds.js'
+import { HERD_CONTENT_TYPES, MAX_HERD_TOPIC_LENGTH, herdRoomIdSchema } from '../herds.js'
 import { fitImageForWire } from '../wire-image.js'
 import { fetchBrandContext } from '../brand.js'
 import { defaultSoulPath, readSoul, updateSoul } from '../soul.js'
@@ -1171,10 +1171,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       description: `For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name without a visible via-assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
         ...postWarningSchema.shape,
-        herdId: z
-          .string()
-          .max(255)
-          .regex(/^![^\s:]+:[^\s]+$/)
+        herdId: herdRoomIdSchema
           .optional()
           .describe('Only a selected herd from assistant_access; omit for the owner profile.'),
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),

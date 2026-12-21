@@ -1,3 +1,4 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -9,14 +10,7 @@ const BODY = z
   .object({
     canPostAsOwner: z.boolean(),
     canPostInAnyHerd: z.boolean().optional(),
-    ownerHerdIds: z
-      .array(
-        z
-          .string()
-          .max(255)
-          .regex(/^![^\s:]+:[^\s]+$/),
-      )
-      .max(50),
+    ownerHerdIds: z.array(herdRoomIdSchema).max(50),
     canUpdateOwnerProfile: z.boolean(),
     accessToken: z.string().trim().min(1).max(4096).optional(),
     deviceId: z.string().trim().min(1).max(256).nullable().optional(),

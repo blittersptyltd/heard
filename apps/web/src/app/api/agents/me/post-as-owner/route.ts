@@ -1,3 +1,4 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
 import { warningFields } from '@heard/core/post-identity'
 import { z } from 'zod'
@@ -21,11 +22,7 @@ const IMAGE = z.object({
 
 const BODY = z.object({
   ...warningFields,
-  herdId: z
-    .string()
-    .max(255)
-    .regex(/^![^\s:]+:[^\s]+$/)
-    .optional(),
+  herdId: herdRoomIdSchema.optional(),
   text: z.string().trim().max(25_000).default(''),
   images: z.array(IMAGE).max(6).default([]),
   audience: z.enum(['connections', 'everyone']).default('connections'),

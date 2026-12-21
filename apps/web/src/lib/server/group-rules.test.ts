@@ -22,8 +22,7 @@ function setup() {
   }
   return deps
 }
-const roomId = '!group:test'
-describe('group rules', () => {
+describe.each(['!group:test', '!' + 'a'.repeat(43)])('group rules for %s', (roomId) => {
   it('restricts editing to the creator and validates boundaries', async () => {
     const deps = setup()
     await expect(
@@ -35,17 +34,25 @@ describe('group rules', () => {
   })
   it('requires acceptance of the current version and preserves acceptance on unchanged saves', async () => {
     const deps = setup()
-    const first = await changeGroupRules(deps, '@owner:test', {
-      action: 'save',
-      roomId,
-      rules: 'Be kind',
-    })
+    const first = await changeGroupRules(
+      deps,
+      '@owner:test',
+      groupRulesInput.parse({
+        action: 'save',
+        roomId,
+        rules: 'Be kind',
+      }),
+    )
     expect((await readGroupRules(deps, roomId, '@member:test')).accepted).toBe(false)
-    await changeGroupRules(deps, '@member:test', {
-      action: 'accept',
-      roomId,
-      version: first.version!,
-    })
+    await changeGroupRules(
+      deps,
+      '@member:test',
+      groupRulesInput.parse({
+        action: 'accept',
+        roomId,
+        version: first.version!,
+      }),
+    )
     expect((await readGroupRules(deps, roomId, '@member:test')).accepted).toBe(true)
     expect(
       (await changeGroupRules(deps, '@owner:test', { action: 'save', roomId, rules: 'Be kind' }))

@@ -8,12 +8,12 @@ describe('posting in an agent-created herd', () => {
     'gives %s creator rights and publishes using its own client',
     async (userId) => {
       const state = new Map<string, unknown>()
-      const roomId = '!created:test'
+      const roomId = '!' + 'a'.repeat(43)
       const client = {
         createRoom: vi.fn(
           async (input: {
             initial_state: { type: string; content: unknown }[]
-            power_level_content_override: { users: Record<string, number> }
+            power_level_content_override: { users_default: number }
           }) => {
             for (const event of input.initial_state) state.set(event.type, event.content)
             state.set('m.room.power_levels', input.power_level_content_override)
@@ -45,11 +45,11 @@ describe('posting in an agent-created herd', () => {
         joinMode: 'open',
         rules: '',
       })
-      expect(state.get('m.room.power_levels')).toMatchObject({ users: { [userId]: 100 } })
+      expect(state.get('m.room.power_levels')).not.toHaveProperty('users')
       expect(await agent.post(created.roomId, 'Welcome to my herd')).toBe('$posted')
       expect(client.doRequest).toHaveBeenCalledWith(
         'PUT',
-        expect.stringContaining('/rooms/!created%3Atest/send/au.heard.post/'),
+        expect.stringContaining('/rooms/' + roomId + '/send/au.heard.post/'),
         null,
         expect.objectContaining({ body: 'Welcome to my herd', version: 1 }),
       )

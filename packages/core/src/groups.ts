@@ -14,7 +14,12 @@ import { shareHistoryWith } from './history.js'
 import { agentMarkOf, assertAgentCapacity, isAgentMember, type AgentMark } from './agents.js'
 import { z } from 'zod'
 import { isGroupChat } from './group-chats.js'
-import { HERD_PROFILE_EVENT_TYPE, herdProfileSchema, type HerdProfile } from './herds.js'
+import {
+  herdRoomIdSchema,
+  HERD_PROFILE_EVENT_TYPE,
+  herdProfileSchema,
+  type HerdProfile,
+} from './herds.js'
 import { clearHerdUnfollow } from './herd-feed.js'
 
 /** Power level at and above which a member manages the group. */
@@ -85,10 +90,7 @@ export async function setGroupFavourite(
 ): Promise<void> {
   const input = z
     .object({
-      roomId: z
-        .string()
-        .trim()
-        .regex(/^![^:]+:.+$/),
+      roomId: z.string().trim().pipe(herdRoomIdSchema),
       favourite: z.boolean(),
     })
     .parse({ roomId, favourite })
@@ -113,8 +115,7 @@ export async function createGroup(
   name: string,
   options: { encrypted?: boolean; profile?: HerdProfile; publicHistory?: boolean } = {},
 ): Promise<string> {
-  const userId = client.getUserId()
-  if (!userId) throw new Error('heard: no user id')
+  if (!client.getUserId()) throw new Error('heard: no user id')
   if (options.encrypted && options.publicHistory)
     throw new Error('An encrypted herd cannot have public history.')
   const state: HeardGroupState = { kind: 'shared', version: 1, allowAgents: true }
@@ -152,7 +153,7 @@ export async function createGroup(
       { type: EventType.RoomJoinRules, state_key: '', content: { join_rule: 'knock' } },
     ],
     power_level_content_override: {
-      users: { [userId]: 100 },
+      // Matrix assigns creator power. Room v12 forbids creators in the users map.
       users_default: 0,
       events_default: 0,
       state_default: ADMIN_POWER_LEVEL,

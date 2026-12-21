@@ -13,6 +13,7 @@ import {
   HERD_CONTENT_TYPES,
   HERD_PROFILE_EVENT_TYPE,
   herdProfileFromContent,
+  herdRoomIdSchema as roomIdSchema,
   herdProfileSchema,
   type HerdContentType,
 } from './herds.js'
@@ -42,10 +43,6 @@ export const dmImageReviewSchema = z.object({
 const userIdSchema = z
   .string()
   .regex(/^@[^:]+:.+$/)
-  .max(255)
-const roomIdSchema = z
-  .string()
-  .regex(/^![^:]+:.+$/)
   .max(255)
 export const BLOCK_DAILY_CAP = 5
 export const BLOCK_LOG_KEY = 'au.heard.block_log'
@@ -793,7 +790,7 @@ export class PersonaActions {
         },
       ],
       power_level_content_override: {
-        users: { [this.agent.userId]: 100 },
+        // The homeserver assigns creator power. Room v12 forbids an explicit creator entry.
         users_default: 0,
         events_default: 0,
         state_default: 50,
@@ -949,7 +946,16 @@ export class PersonaActions {
     // 4. Remove everyone else: members, invitations and join requests (best effort).
     const power = find('m.room.power_levels')?.content as
       { users?: Record<string, number>; users_default?: number } | undefined
-    const level = (id: string) => power?.users?.[id] ?? power?.users_default ?? 0
+    // The verified create event sender and any additional v12 creators outrank all admins.
+    const additional = create.content.additional_creators
+    const level = (id: string) => {
+      if (
+        create.content.room_version === '12' &&
+        (id === me || (Array.isArray(additional) && additional.includes(id)))
+      )
+        return Infinity
+      return power?.users?.[id] ?? power?.users_default ?? 0
+    }
     const mine = level(me)
     const removed: string[] = []
     const remaining: string[] = []

@@ -1,4 +1,5 @@
 import 'server-only'
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { warningFields } from '@heard/core/post-identity'
@@ -10,10 +11,7 @@ export const manageOwnerHerdPostSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('edit'),
       ...warningFields,
-      roomId: z
-        .string()
-        .max(255)
-        .regex(/^![^\s:]+:[^\s]+$/),
+      roomId: herdRoomIdSchema,
       eventId: z
         .string()
         .max(512)
@@ -24,10 +22,7 @@ export const manageOwnerHerdPostSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('delete'),
-      roomId: z
-        .string()
-        .max(255)
-        .regex(/^![^\s:]+:[^\s]+$/),
+      roomId: herdRoomIdSchema,
       eventId: z
         .string()
         .max(512)

@@ -1,5 +1,6 @@
 'use client'
 
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
@@ -35,7 +36,7 @@ export function humanOnlyPosts(posts: HeardPost[]): HeardPost[] {
 const mxc = z.string().startsWith('mxc://')
 const interaction = z.object({ userId: z.string(), ts: z.number() })
 const publicHerdPostSchema = z.object({
-  roomId: z.string().regex(/^![^:]+:.+$/),
+  roomId: herdRoomIdSchema,
   herdName: z.string().max(64),
   eventId: z.string(),
   author: z.string(),
