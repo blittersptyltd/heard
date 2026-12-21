@@ -1,0 +1,7 @@
+name: heard-owner-publisher
+version: 0.1.0
+description: Prepare photo drafts and approve them in the paired private Heard and Hermes conversation.
+provides_tools:
+  - prepare_heard_photo
+provides_hooks:
+  - pre_llm_call
