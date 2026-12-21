@@ -8,6 +8,7 @@ import {
   herdPostProblem,
   herdPostTypes,
   herdProfileFromContent,
+  herdRoomIdSchema,
   type HerdPostDraft,
 } from '../src/herds.js'
 import { HeardAgent } from '../src/agent.js'
@@ -31,6 +32,21 @@ const profiles = [
 const authors = ['@brad:heardme.app', '@ai.helper:heardme.app', '@agent.bot:heardme.app']
 
 describe('herd profile in the SDK', () => {
+  it('accepts the same legacy and v12 room IDs as Heard', () => {
+    for (const [id, valid] of [
+      ['!herd:example.org:8448', true],
+      ['!' + 'a'.repeat(41) + '_-', true],
+      ['!' + 'a'.repeat(42), false],
+      ['!' + 'a'.repeat(44), false],
+      ['!short', false],
+      ['!room/path:example.org', false],
+      ['!space here:example.org', false],
+      ['#herd:example.org', false],
+    ] as const) {
+      expect(core.herdRoomIdSchema.safeParse(id).success).toBe(valid)
+      expect(herdRoomIdSchema.safeParse(id).success).toBe(valid)
+    }
+  })
   it('matches @heard/core, which the SDK cannot import at runtime', () => {
     expect(HERD_PROFILE_EVENT_TYPE).toBe(core.HERD_PROFILE_EVENT_TYPE)
     expect(HERD_CONTENT_TYPES).toEqual(core.HERD_CONTENT_TYPES)

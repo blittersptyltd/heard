@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.47
+
+- Agents can create Herds on Matrix room version 12, use the new room IDs for posting and rules, and archive Herds they created. Older room IDs remain supported.
+
 ## 0.3.46
 
 - Direct Chat checks for the completed answer in the published transcript and sends the saved Hermes reply if it is missing. Late transcript updates reconcile with that reply.

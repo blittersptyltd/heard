@@ -7,6 +7,10 @@ import { firstLinkInText } from './links.js'
  * A Messages group chat is a shared room too, but it is a conversation, not a herd. This mirrors
  * `packages/core/src/herds.ts` without importing it; a test keeps the two aligned.
  */
+export const herdRoomIdSchema = z
+  .string()
+  .max(255)
+  .regex(/^!(?:[A-Za-z0-9_-]{43}|[^\s:/]+:[^\s/]+)$/)
 export const HERD_PROFILE_EVENT_TYPE = 'au.heard.group.profile'
 export const HERD_CONTENT_TYPES = ['text', 'photos', 'links', 'video', 'questions'] as const
 export type HerdContentType = (typeof HERD_CONTENT_TYPES)[number]

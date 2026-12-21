@@ -1,23 +1,16 @@
 import 'server-only'
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { z } from 'zod'
 
 export const groupRulesInput = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('save'),
-    roomId: z
-      .string()
-      .trim()
-      .regex(/^![^:]+:.+$/)
-      .max(255),
+    roomId: z.string().trim().pipe(herdRoomIdSchema),
     rules: z.string().trim().max(5000),
   }),
   z.object({
     action: z.literal('accept'),
-    roomId: z
-      .string()
-      .trim()
-      .regex(/^![^:]+:.+$/)
-      .max(255),
+    roomId: z.string().trim().pipe(herdRoomIdSchema),
     version: z.string().uuid(),
   }),
 ])

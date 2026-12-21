@@ -162,12 +162,13 @@ describe.skipIf(!(await homeserverUp()))('delete herd', () => {
     expect(canDeleteGroup(bob.matrix.getRoom(coOwned)!, bob.userId)).toBe(false)
     await expect(deleteGroup(bob.matrix, coOwned, name)).rejects.toThrow('creator')
     expect(isArchivedGroup(bob.matrix.getRoom(coOwned)!)).toBe(false)
-    // The creator can; Matrix will not let them remove an equal, who is reported as remaining.
-    expect(await deleteGroup(alice.matrix, coOwned, name)).toEqual({
-      removed: [],
-      remaining: [bob.userId],
-    })
-    // The co-owner still sees it as gone.
+    // A level-100 admin is the creator's equal only in older room versions.
+    const implicitCreator = alice.matrix.getRoom(coOwned)!.getVersion() === '12'
+    expect(await deleteGroup(alice.matrix, coOwned, name)).toEqual(
+      implicitCreator
+        ? { removed: [bob.userId], remaining: [] }
+        : { removed: [], remaining: [bob.userId] },
+    )
     await waitFor(async () => isArchivedGroup(bob.matrix.getRoom(coOwned)!))
     expect(groups(bob.matrix).some((r) => r.roomId === coOwned)).toBe(false)
   })

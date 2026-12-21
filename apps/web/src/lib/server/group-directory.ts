@@ -1,12 +1,9 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { z } from 'zod'
 import { herdTagsSchema } from '@/lib/herd-tags'
 
 export const directoryInput = z.object({
-  roomId: z
-    .string()
-    .trim()
-    .regex(/^![^:]+:.+$/)
-    .max(255),
+  roomId: z.string().trim().pipe(herdRoomIdSchema),
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(1000),
   // Omission from an older client preserves existing tags; [] explicitly clears them.

@@ -1,3 +1,4 @@
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { warningFields, postWarnings } from '@heard/core/post-identity'
@@ -28,11 +29,7 @@ const image = z.strictObject({
 const input = z
   .strictObject({
     audience: z.literal('everyone'),
-    herdId: z
-      .string()
-      .max(255)
-      .regex(/^!(?:[A-Za-z0-9_-]{43}|[^\s:/]+:[^\s/]+)$/)
-      .optional(),
+    herdId: herdRoomIdSchema.optional(),
     body: z.string().trim().max(25000).default(''),
     images: z.array(image).max(6).default([]),
     allowQuotes: z.boolean().optional(),

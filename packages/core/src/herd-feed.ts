@@ -7,6 +7,7 @@ import {
 } from 'matrix-js-sdk'
 import { z } from 'zod'
 import { comments } from './comments.js'
+import { herdRoomIdSchema } from './herd-content.js'
 import { groups } from './groups.js'
 import { roomPosts, type HeardPost } from './posts.js'
 
@@ -298,10 +299,7 @@ export function mergeHerdFeedItems(
  */
 export const HERD_FOLLOWS_EVENT_TYPE = 'au.heard.herd_follows'
 export const MAX_HERD_FOLLOWS = 1000
-const roomIdSchema = z
-  .string()
-  .trim()
-  .regex(/^![^:]+:.+$/)
+const roomIdSchema = z.string().trim().pipe(herdRoomIdSchema)
 const roomIdList = z
   .array(z.string())
   .catch([])

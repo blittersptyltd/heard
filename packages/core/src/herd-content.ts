@@ -2,6 +2,12 @@
 import { z } from 'zod'
 import { firstLink } from './links.js'
 
+/** v12 IDs are the URL-safe hash of the create event. Earlier IDs include a server name. */
+export const herdRoomIdSchema = z
+  .string()
+  .max(255)
+  .regex(/^!(?:[A-Za-z0-9_-]{43}|[^\s:/]+:[^\s/]+)$/)
+
 /** Room state with a herd's structured profile. Admin-only, like other group state. */
 export const HERD_PROFILE_EVENT_TYPE = 'au.heard.group.profile'
 

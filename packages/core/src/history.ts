@@ -44,10 +44,8 @@ export function shareHistoryOnJoin(client: MatrixClient): () => void {
     const roomId = member.roomId
     const room = client.getRoom(roomId)
     if (!room || room.getMyMembership() !== KnownMembership.Join) return
-    const mine =
-      room.currentState
-        .getStateEvents(EventType.RoomPowerLevels, '')
-        ?.getContent<{ users?: Record<string, number> }>().users?.[me] ?? 0
+    // The creator's implicit v12 power is absent from m.room.power_levels.users.
+    const mine = room.getMember(me)?.powerLevel ?? 0
     if (mine < 50) return
     const key = `${roomId}|${member.userId}`
     if (done.has(key)) return

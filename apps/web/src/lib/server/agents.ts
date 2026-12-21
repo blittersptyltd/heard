@@ -1,4 +1,5 @@
 import 'server-only'
+import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { randomBytes } from 'node:crypto'
 import type { RegisterResult } from './homeserver-admin'
 import type { AgentSession } from './homeserver-agent'
@@ -286,7 +287,7 @@ export async function setPostAsOwner(
   const herdIds = input.ownerHerdIds ?? row.owner_herd_ids ?? []
   const anyHerd = input.canPostInAnyHerd ?? row.can_post_in_any_herd ?? false
   const updateProfile = input.canUpdateOwnerProfile ?? row.can_update_owner_profile ?? false
-  if (herdIds.length > 50 || herdIds.some((id) => !/^![^\s:]+:[^\s]+$/.test(id)))
+  if (herdIds.length > 50 || herdIds.some((id) => !herdRoomIdSchema.safeParse(id).success))
     return { status: 400, error: 'invalid_input' }
   const permissions = {
     can_post_as_owner: input.enabled,

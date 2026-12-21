@@ -7,9 +7,9 @@ import {
   type DirectoryEntry,
 } from './group-directory'
 
-describe('group directory', () => {
+describe.each(['!room:local', '!' + 'a'.repeat(43)])('group directory for %s', (roomId) => {
   const entry: DirectoryEntry = {
-    roomId: '!room:local',
+    roomId,
     name: 'Friends',
     description: 'Our people',
     imageMxc: null,
