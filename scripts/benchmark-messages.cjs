@@ -67,7 +67,10 @@ async function register(prefix) {
     await api('join/' + encodeURIComponent(id), {}, b.access_token)
     rooms.push({ id, peer: b.user_id })
   }
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({
+    executablePath: process.env.BROWSER_PATH,
+    chromiumSandbox: !!process.env.BROWSER_PATH,
+  })
   try {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 850 },
@@ -86,7 +89,8 @@ async function register(prefix) {
       },
       { userId: a.user_id, deviceId: a.device_id, accessToken: a.access_token, homeserverUrl: hs },
     )
-    page.on('pageerror', (e) => console.log('Error', e.message.slice(0, 150)))
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message.slice(0, 150)))
     let requests = 0
     page.on('request', (r) => {
       if (
@@ -106,7 +110,6 @@ async function register(prefix) {
     const links = await page
       .locator('.conversation-row')
       .evaluateAll((els) => els.map((el) => el.getAttribute('href')))
-    console.log('room index, switch ms, draft ms, mounted rows, [heap MiB, DOM nodes]')
     await page.waitForTimeout(1200)
     // Model rows after decryption in a fresh, disposable browser. No synthetic
     // transcript or private user messages are sent to an agent.
@@ -185,9 +188,50 @@ async function register(prefix) {
         (await cdp.send('Memory.getDOMCounters')).nodes,
       ]
     }
+    const list = page.getByTestId('messages')
+    async function sendMessage(draft, body) {
+      await draft.evaluate((field, body) => {
+        const list = document.querySelector('[data-testid="messages"]')
+        field.addEventListener(
+          'keydown',
+          () => {
+            const start = performance.now()
+            window.sendTiming = {}
+            const sample = () => {
+              const ms = Math.round(performance.now() - start)
+              if (!field.value) window.sendTiming.clear ??= ms
+              if (list.textContent.includes(body)) window.sendTiming.echo ??= ms
+              if (window.sendTiming.echo != null && !field.value && !field.readOnly) {
+                window.sendTiming.ready = ms
+              } else if (ms < 15000) requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
+          },
+          { once: true, capture: true },
+        )
+      }, body)
+      const sent = page.waitForResponse(
+        (r) =>
+          r.url().startsWith(hs + '/_matrix/') &&
+          r.request().method() === 'PUT' &&
+          r.url().includes('/send/m.room.encrypted/'),
+      )
+      await draft.press('Enter')
+      expect((await sent).ok()).toBe(true)
+      await page.waitForFunction(() => window.sendTiming?.ready != null, undefined, {
+        timeout: 16000,
+      })
+      await expect(list.locator('.chat-message-row').filter({ hasText: body })).toHaveCount(1)
+      return page.evaluate(() => window.sendTiming)
+    }
+    if (process.argv.includes('--soak') || process.argv.includes('--allocations')) {
+      await soak({ browser, page, cdp, rooms, links, n, sendMessage, history: () => requests })
+      expect(errors).toEqual([])
+      return
+    }
+    console.log('room index, switch ms, draft ms, mounted rows, [heap MiB, DOM nodes]')
     console.log('start', await heap())
-    const list = page.getByTestId('messages'),
-      times = [],
+    const times = [],
       typing = [],
       typingCpu = []
     const startReq = requests
@@ -280,41 +324,11 @@ async function register(prefix) {
         ).toBeInViewport()
         const body = 'Local send check ' + i
         await draft.fill(body)
-        await draft.evaluate((field, body) => {
-          const list = document.querySelector('[data-testid="messages"]')
-          field.addEventListener(
-            'keydown',
-            () => {
-              const start = performance.now()
-              window.sendTiming = {}
-              const sample = () => {
-                const ms = Math.round(performance.now() - start)
-                if (!field.value) window.sendTiming.clear ??= ms
-                if (list.textContent.includes(body)) window.sendTiming.echo ??= ms
-                if (window.sendTiming.echo != null && !field.value && !field.readOnly) {
-                  window.sendTiming.ready = ms
-                } else if (ms < 15000) requestAnimationFrame(sample)
-              }
-              requestAnimationFrame(sample)
-            },
-            { once: true, capture: true },
-          )
-        }, body)
-        const sent = page.waitForResponse(
-          (r) =>
-            r.url().startsWith(hs + '/_matrix/') &&
-            r.request().method() === 'PUT' &&
-            r.url().includes('/send/m.room.encrypted/'),
-        )
-        await draft.press('Enter')
-        expect((await sent).ok()).toBe(true)
-        await page.waitForFunction(() => window.sendTiming?.ready != null, undefined, {
-          timeout: 16000,
-        })
-        await expect(list.locator('.chat-message-row').filter({ hasText: body })).toHaveCount(1)
+        await sendMessage(draft, body)
         console.log('send ms', i, await page.evaluate(() => window.sendTiming), await heap())
       }
     }
+    expect(errors).toEqual([])
   } finally {
     await browser.close()
   }
@@ -322,3 +336,111 @@ async function register(prefix) {
   console.error(e)
   process.exitCode = 1
 })
+
+// Linux PSS counts shared pages proportionally across the isolated browser processes.
+async function soak({ browser, page, cdp, rooms, links, n, sendMessage, history }) {
+  const { readFile } = require('node:fs/promises')
+  const root = await browser.newBrowserCDPSession()
+  const list = page.getByTestId('messages')
+  const draft = page.getByPlaceholder('Message', { exact: true })
+  const initial = history()
+  const latest = rooms.map((_, i) => 'Chat ' + i + ' item ' + (n - 1) + ' ')
+  const start = Date.now()
+  let sends = 0
+  let switches = 0
+  let puts = 0
+  page.on('response', (r) => {
+    if (
+      r.url().startsWith(hs + '/_matrix/') &&
+      r.request().method() === 'PUT' &&
+      r.url().includes('/send/m.room.encrypted/')
+    )
+      puts++
+  })
+  console.log(
+    'browser',
+    browser.version(),
+    'Brave',
+    await page.evaluate(() => navigator.brave?.isBrave()),
+  )
+  async function sample(stage, gc = false) {
+    if (gc) await cdp.send('HeapProfiler.collectGarbage')
+    const usage = await cdp.send('Runtime.getHeapUsage')
+    const dom = await cdp.send('Memory.getDOMCounters')
+    const { processInfo } = await root.send('SystemInfo.getProcessInfo')
+    let kb = 0
+    for (const { id } of processInfo) {
+      const values = await readFile('/proc/' + id + '/smaps_rollup', 'utf8')
+      kb += Number(values.match(/^Pss:\s+(\d+)/m)[1])
+    }
+    console.log(
+      'sample',
+      JSON.stringify({
+        stage,
+        seconds: Math.round((Date.now() - start) / 1000),
+        switches,
+        sends,
+        puts,
+        extraGets: history() - initial,
+        gc,
+        heap: +(usage.usedSize / 1048576).toFixed(1),
+        pss: +(kb / 1024).toFixed(1),
+        ...dom,
+        rows: await list.locator('.chat-message-row').count(),
+      }),
+    )
+  }
+  const allocations = process.argv.includes('--allocations')
+  await sample('start')
+  const total = allocations ? 24 : 248
+  for (let step = 0; step < total; step++) {
+    // Profile two eight-cycle blocks after warmup, separately from the timed run.
+    if (allocations && (step === 8 || step === 16)) {
+      await cdp.send('HeapProfiler.startSampling', {
+        samplingInterval: 128 * 1024,
+        includeObjectsCollectedByMajorGC: true,
+        includeObjectsCollectedByMinorGC: true,
+      })
+    }
+    const i = step % 4
+    const link = links.find((l) => decodeURIComponent(l).includes(rooms[i].id))
+    const t = Date.now()
+    await page.locator('.conversation-row[href="' + link + '"]').click()
+    await expect(list.getByText(latest[i]).first()).toBeInViewport()
+    const switched = Date.now() - t
+    switches++
+    const body = 'Checking typing and sending in a long conversation. Message ' + step + '.'
+    await draft.focus()
+    const typeStart = Date.now()
+    await page.keyboard.type(body)
+    await expect(draft).toHaveValue(body)
+    const typed = Date.now() - typeStart
+    let timing
+    const send = step < 8 ? step >= 4 : allocations ? step >= 16 : step >= 56 && step < 216
+    if (send) {
+      timing = await sendMessage(draft, body)
+      sends++
+      latest[i] = body
+    } else await draft.fill('')
+    console.log('cycle', JSON.stringify({ switches, i, switched, typed, ...timing }))
+    if (allocations && (switches === 16 || switches === 24)) {
+      const { profile } = await cdp.send('HeapProfiler.stopSampling')
+      const bytes = profile.samples.reduce((sum, sample) => sum + sample.size, 0)
+      console.log(
+        'estimated allocated MiB per cycle',
+        send ? 'with send' : 'without send',
+        bytes / 1048576 / 8,
+      )
+    }
+    if (!allocations && switches % 8 === 0) await sample('active')
+  }
+  if (!allocations) {
+    for (const delay of [15, 45, 30]) {
+      await page.waitForTimeout(delay * 1000)
+      await sample('idle')
+    }
+    await sample('collected', true)
+  }
+  expect(puts).toBe(allocations ? 12 : 164)
+  expect(history()).toBe(initial)
+}

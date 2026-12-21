@@ -1,3 +1,4 @@
+import { conversationCaches, type ConversationSummary } from './conversation-cache.js'
 import type { HeardMessage } from './client.js'
 import {
   NotificationCountType,
@@ -12,15 +13,63 @@ import { roomMessages, timelineWithPending } from './timeline.js'
 const pendingReads = new WeakMap<Room, Map<string, Promise<void>>>()
 const readThrough = new WeakMap<MatrixClient, Map<string, { id: string; ts: number }>>()
 
+export function conversationSummary(client: MatrixClient, room: Room): ConversationSummary {
+  const me = client.getUserId()
+  if (!me) return { last: undefined, unreadCount: 0 }
+  const slot = conversationCaches.get(client)?.get(room)
+  const entry = slot?.entry
+  const length = room.getLiveTimeline().getEvents().length
+  const receipt = room.getReadReceiptForUserId(me, true, ReceiptType.Read)
+  const local = readThrough.get(client)?.get(room.roomId)
+  // Only our read position matters. Other members' receipts can arrive frequently.
+  if (
+    entry &&
+    entry.me === me &&
+    entry.length === length &&
+    entry.local === local &&
+    entry.receiptId === receipt?.eventId &&
+    entry.receiptTs === receipt?.data?.ts
+  )
+    return entry.summary
+
+  const messages = roomMessages(room)
+  const last = messages.at(-1)
+  const summary = {
+    last: last && { body: last.body, sender: last.sender, ts: last.ts },
+    unreadCount: countUnread(room, messages, me, receipt, local),
+  }
+  if (slot)
+    slot.entry = {
+      me,
+      length,
+      local,
+      receiptId: receipt?.eventId,
+      receiptTs: receipt?.data?.ts,
+      summary,
+    }
+  return summary
+}
+
 export function unreadConversationMessages(
   client: MatrixClient,
   room: Room,
   messages?: readonly HeardMessage[],
 ): number {
+  if (!messages) return conversationSummary(client, room).unreadCount
   const me = client.getUserId()
   if (!me) return 0
   const receipt = room.getReadReceiptForUserId(me, true, ReceiptType.Read)
   const local = readThrough.get(client)?.get(room.roomId)
+  return countUnread(room, messages, me, receipt, local)
+}
+
+function countUnread(
+  room: Room,
+  messages: readonly HeardMessage[],
+  me: string,
+  receipt: ReturnType<Room['getReadReceiptForUserId']>,
+  local: { id: string; ts: number } | undefined,
+): number {
   const receiptEvent = receipt
     ? timelineWithPending(room).find((event) => event.getId() === receipt.eventId)
     : undefined
@@ -28,7 +77,7 @@ export function unreadConversationMessages(
   // conservative fallback until the actual event is available; unknown order
   // must not turn restored historical messages into fresh unread messages.
   const remoteTs = receiptEvent?.getTs() ?? receipt?.data?.ts
-  return (messages ?? roomMessages(room)).filter((message) => {
+  const isUnread = (message: HeardMessage) => {
     if (message.sender === me || message.eventId.startsWith('~')) return false
     if (
       local &&
@@ -46,7 +95,10 @@ export function unreadConversationMessages(
     const order = room.compareEventOrdering(message.eventId, receipt.eventId)
     if (order !== null) return order > 0
     return typeof remoteTs === 'number' && message.ts > remoteTs
-  }).length
+  }
+  let count = 0
+  for (const message of messages) if (isUnread(message)) count++
+  return count
 }
 
 export function markConversationRead(

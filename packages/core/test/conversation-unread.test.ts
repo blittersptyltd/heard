@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
+import { fixture as hermesFixture, roomId } from './fixtures/hermes-chat.js'
 import { EventEmitter } from 'node:events'
-import { MatrixEvent, RoomEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
-import { markConversationRead, unreadConversationMessages } from '../src/conversation-unread.js'
-import { markDmRead } from '../src/dm.js'
+import {
+  MatrixEvent,
+  MatrixEventEvent,
+  RoomEvent,
+  RoomStateEvent,
+  type MatrixClient,
+  type Room,
+} from 'matrix-js-sdk'
+import {
+  conversationSummary,
+  markConversationRead,
+  unreadConversationMessages,
+} from '../src/conversation-unread.js'
+import { markDmRead, unreadDmRoomCount } from '../src/dm.js'
 import { latestIncomingReceiptId, roomMessages, watchRooms } from '../src/timeline.js'
 
 const cache = vi.hoisted(() => new WeakMap<object, MatrixEvent[]>())
@@ -51,6 +63,105 @@ function fixture(events: MatrixEvent[], receipt?: { eventId: string; data?: { ts
   }) as unknown as MatrixClient
   return { client, room, events }
 }
+describe('watched conversation summaries', () => {
+  it('shares preview and unread work across subscribers, invalidating only the changed room', () => {
+    const x = fixture([message('$one', 1)])
+    const other = fixture([message('$two', 2)])
+    Object.assign(other.room, { roomId: '!second:test' })
+    x.client.getRooms = () => [x.room, other.room]
+    const stop = watchRooms(x.client, vi.fn())
+    const stopSecond = watchRooms(x.client, vi.fn())
+    const read = vi.spyOn(x.events[0]!, 'getContent')
+    const first = conversationSummary(x.client, x.room)
+    expect(first).toEqual({ last: { body: '$one', ts: 1, sender: '@other:test' }, unreadCount: 1 })
+    read.mockClear()
+    expect(unreadDmRoomCount(x.client, x.room)).toBe(1)
+    const second = conversationSummary(x.client, other.room)
+    stop()
+    stop()
+    x.client.emit(RoomEvent.LocalEchoUpdated, other.events[0]!, other.room)
+    expect(conversationSummary(x.client, other.room)).not.toBe(second)
+    expect(conversationSummary(x.client, x.room)).toBe(first)
+    expect(read).not.toHaveBeenCalled()
+    stopSecond()
+    expect(conversationSummary(x.client, x.room)).not.toBe(first)
+    expect(read).toHaveBeenCalled()
+  })
+
+  it('keeps live controls separate and drops the mirrored preview if the room stops being private', () => {
+    const chat = hermesFixture()
+    const client = chat.heard.matrix
+    const room = client.getRoom(roomId)!
+    // The fixture includes a plain message with a later timestamp than the synthetic mirror.
+    room.getLiveTimeline().getEvents().length = 0
+    client.getRooms = () => [room]
+    const stop = watchRooms(client, vi.fn())
+    const ordinary = conversationSummary(client, room)
+    chat.working()
+    expect(conversationSummary(client, room)).toBe(ordinary)
+    chat.finish()
+    expect(conversationSummary(client, room).last?.body).toBe(
+      'The complete saved reply stays here.',
+    )
+    const joined = new MatrixEvent({
+      room_id: roomId,
+      type: 'm.room.member',
+      state_key: '@third:test',
+      sender: '@third:test',
+      event_id: '$third',
+      content: { membership: 'join' },
+    })
+    room.currentState.setStateEvents([joined])
+    client.emit(RoomStateEvent.Members, joined, room.currentState, room.getMember('@third:test')!)
+    expect(conversationSummary(client, room)).toEqual(ordinary)
+    stop()
+  })
+
+  it('tracks local and synced receipt changes without reprocessing unrelated receipts', async () => {
+    const receipt = { eventId: '$a', data: { ts: 1 } }
+    const x = fixture([message('$a', 1), message('$b', 2), message('$c', 3)], receipt)
+    const stop = watchRooms(x.client, vi.fn())
+    const before = conversationSummary(x.client, x.room)
+    expect(before.unreadCount).toBe(2)
+    x.client.emit(RoomEvent.Receipt, x.events[0]!, x.room)
+    expect(conversationSummary(x.client, x.room)).toBe(before)
+    receipt.eventId = '$b'
+    expect(conversationSummary(x.client, x.room).unreadCount).toBe(1)
+    await markConversationRead(x.client, x.room, x.events[2]!)
+    expect(conversationSummary(x.client, x.room).unreadCount).toBe(0)
+    stop()
+  })
+
+  it('refreshes in-place decryptions, redactions, membership changes and same-size resets', () => {
+    const event = message('$one', 1)
+    const x = fixture([event])
+    const stop = watchRooms(x.client, vi.fn())
+    const summary = () => conversationSummary(x.client, x.room)
+    expect(summary().last?.body).toBe('$one')
+    event['setClearData']({
+      clearEvent: { type: 'm.room.message', content: { msgtype: 'm.text', body: 'decrypted' } },
+      senderCurve25519Key: null,
+      claimedEd25519Key: null,
+      forwardingCurve25519KeyChain: [],
+    })
+    event.emit(MatrixEventEvent.Decrypted, event)
+    expect(summary().last?.body).toBe('decrypted')
+    const redacted = vi.spyOn(event, 'isRedacted').mockReturnValue(true)
+    x.client.emit(RoomEvent.Redaction, event, x.room)
+    expect(summary()).toEqual({ last: undefined, unreadCount: 0 })
+    redacted.mockRestore()
+    x.client.emit(RoomEvent.RedactionCancelled, event, x.room)
+    const restored = summary()
+    expect(restored.last?.body).toBe('decrypted')
+    x.client.emit(RoomStateEvent.Members, event, x.room.currentState, {} as never)
+    expect(summary()).not.toBe(restored)
+    x.events[0] = message('$new', 2)
+    x.client.emit(RoomEvent.TimelineReset, x.room, {} as never, true)
+    expect(summary().last?.body).toBe('$new')
+    stop()
+  })
+})
+
 describe('conversation unread state', () => {
   it('does not recount cached history before a live receipt, or own messages', () => {
     const x = fixture(
