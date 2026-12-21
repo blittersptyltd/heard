@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
+import { LocalStore } from '../src/local-store.js'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,10 +20,44 @@ beforeAll(() => {
   )
 }, 30_000)
 
-async function fixture(gatewayStatus: () => number, malformed = false) {
+async function fixture(
+  gatewayStatus: () => number,
+  malformed = false,
+  mode?: 'idle' | 'recovering',
+) {
+  let page: ServerResponse | undefined
+  let polling = false
   const paths: string[] = []
   const server = createServer((request, response) => {
     paths.push(request.url!)
+    if (mode && request.url!.startsWith('/_matrix/')) {
+      const path = request.url!.split('?')[0]!
+      if (path.endsWith('/sync')) {
+        polling = true
+        response.on('close', () => {
+          polling = false
+        })
+        return // Leave the real SDK request open until the child exits.
+      }
+      if (path.endsWith('/messages')) {
+        page = response
+        return
+      }
+      const data = path.endsWith('/whoami')
+        ? { user_id: '@agent:test', device_id: 'TEST' }
+        : path.endsWith('/joined_rooms')
+          ? { joined_rooms: mode === 'recovering' ? ['!existing:test'] : [] }
+          : path.endsWith('/keys/upload')
+            ? { one_time_key_counts: {} }
+            : path.endsWith('/keys/query')
+              ? { device_keys: {} }
+              : path.endsWith('/state')
+                ? []
+                : {}
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(data))
+      return
+    }
     const status = request.url!.endsWith('/v1/capabilities')
       ? gatewayStatus()
       : request.url!.includes('/api/sessions')
@@ -56,6 +91,12 @@ async function fixture(gatewayStatus: () => number, malformed = false) {
       })
   await writeFile(join(storage, 'persona.json'), persona)
   await writeFile(join(storage, 'hermes-control.json'), control)
+  if (mode) await writeFile(join(storage, 'bot.json'), JSON.stringify({ syncToken: 'saved' }))
+  if (mode === 'recovering') {
+    const db = new LocalStore(join(storage, 'activity.json.sqlite'))
+    db.set('timeline_gaps', { '!existing:test': 0 })
+    db.db.close()
+  }
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('HEARD_')),
   )
@@ -66,6 +107,7 @@ async function fixture(gatewayStatus: () => number, malformed = false) {
       env: {
         ...env,
         HEARD_AGENT_STORAGE: storage,
+        HEARD_APP_URL: base,
         HEARD_HERMES_PROFILE: 'default',
         HEARD_HERMES_URL: base,
         HEARD_HERMES_TOKEN: 'PRIVATE-GATEWAY-TOKEN',
@@ -83,6 +125,9 @@ async function fixture(gatewayStatus: () => number, malformed = false) {
   const closed = once(child, 'close')
   return {
     paths,
+    storage,
+    polling: () => polling,
+    page: () => page,
     child,
     closed,
     output: () => output,
@@ -155,3 +200,71 @@ it('authentication failures are explicit and malformed bindings fail before prob
     }
   }
 }, 10_000)
+
+it('exits promptly with an idle Matrix long poll still open', async () => {
+  const f = await fixture(() => 200, false, 'idle')
+  try {
+    await vi.waitFor(
+      () => {
+        expect(f.output(), f.paths.join(',')).toContain('management connector running')
+        expect(f.polling()).toBe(true)
+      },
+      { timeout: 5000 },
+    )
+    f.child.kill('SIGTERM')
+    await vi.waitFor(() => expect(f.child.exitCode).toBe(0), { timeout: 2000 })
+    expect((await f.closed)[0]).toBe(0)
+    await f.unchanged()
+  } finally {
+    await f.close()
+  }
+}, 10000)
+
+it('keeps the lock through an in-flight gap page and saves its cursor before exiting', async () => {
+  const f = await fixture(() => 200, false, 'recovering')
+  try {
+    await vi.waitFor(
+      () => {
+        expect(f.output(), f.paths.join(',')).toContain('management connector running')
+        expect(f.page()).toBeDefined()
+      },
+      { timeout: 5000 },
+    )
+    f.child.kill('SIGINT')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(f.child.exitCode).toBeNull()
+    expect(JSON.parse(await readFile(join(f.storage, 'connector.lock'), 'utf8')).pid).toBe(
+      f.child.pid,
+    )
+    f.page()!.writeHead(200, { 'content-type': 'application/json' })
+    const message = {
+      event_id: '$incoming',
+      type: 'm.room.message',
+      sender: '@owner:test',
+      origin_server_ts: 2000,
+      content: { msgtype: 'm.text', body: 'fixture' },
+    }
+    f.page()!.end(JSON.stringify({ chunk: [message], end: 'resume-here' }))
+    await vi.waitFor(() => expect(f.child.exitCode).toBe(0), { timeout: 2000 })
+    await f.closed
+    await f.unchanged()
+    const db = new LocalStore(join(f.storage, 'activity.json.sqlite'))
+    try {
+      const prefix = 'hermes_control:' + db.get<string>('hermes_control_namespace') + ':'
+      const queue = db.get<string[]>(prefix + 'queue')
+      expect(queue).toHaveLength(1)
+      expect(db.get(prefix + queue![0])).toMatchObject({
+        sourceEventId: '$incoming',
+        state: 'queued',
+      })
+      expect(db.get('management_sync:!existing:test')).toMatchObject({
+        gaps: [{ from: 'resume-here' }],
+      })
+    } finally {
+      db.db.close()
+    }
+    expect(f.paths.filter((p) => p.includes('/messages'))).toHaveLength(1)
+  } finally {
+    await f.close()
+  }
+}, 10000)

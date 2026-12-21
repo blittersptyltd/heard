@@ -31,6 +31,7 @@ for line in sys.stdin:
         pidfile.write_text(str(os.getpid()))
         time.sleep(10)
     elif req['operation'] == 'submit':
+        pidfile.with_name('replacement.pid').write_text(str(os.getpid()))
         try:
             os.kill(int(pidfile.read_text()), 0)
         except ProcessLookupError:
@@ -49,8 +50,11 @@ for line in sys.stdin:
     })
     const pid = Number(await readFile(join(home, 'stalled.pid'), 'utf8'))
     expect(() => process.kill(pid, 0)).toThrow(/ESRCH/)
+    const replacement = Number(await readFile(join(home, 'replacement.pid'), 'utf8'))
+    await client.close()
+    expect(() => process.kill(replacement, 0)).toThrow(/ESRCH/)
   } finally {
-    client.close()
+    await client.close()
     await rm(home, { recursive: true, force: true })
   }
 })

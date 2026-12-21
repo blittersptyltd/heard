@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.50
+
+- Hermes Direct Chat wakes idle workers on shutdown and exits after active work, Matrix journal updates and native bridges finish. An idle Matrix long poll no longer delays restarts.
+
 ## 0.3.49
 
 - Hermes and GrokBot Social Chat resume from the saved Matrix position. New rooms and missing timelines recover in the background on warm starts.
