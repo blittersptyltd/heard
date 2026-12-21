@@ -187,3 +187,112 @@ it('retains a second limited timeline that arrives during a repair', async () =>
   await vi.waitFor(() => expect(x.agent.connectionStatus().pendingTimelineGaps).toBe(0))
   expect(x.requests).toHaveBeenCalledTimes(2)
 })
+
+function ciphertext(n: number, ts = 1000 + n) {
+  return {
+    ...event(n),
+    type: 'm.room.encrypted',
+    origin_server_ts: ts,
+    content: {
+      algorithm: 'm.megolm.v1.aes-sha2',
+      session_id: 'session-' + n,
+      ciphertext: 'sealed',
+    },
+  }
+}
+function recover(agent: HeardAgent) {
+  return (agent as unknown as { recoverActivity(): Promise<void> }).recoverActivity()
+}
+
+it('retries past 100 blocked events across a restart and never defers Direct Chat', async () => {
+  const dir = directory()
+  const a = setup(dir)
+  a.agent.activity.rooms.observe(room, { kind: 'dm', members: 2, public: false })
+  const decrypt = vi.fn().mockRejectedValue(Error('missing session'))
+  Object.assign(a.client.crypto!, { decryptRoomEvent: decrypt })
+  for (let i = 0; i < 101; i++) a.client.emit('room.failed_decryption', room, ciphertext(i))
+  await recover(a.agent)
+  expect(decrypt).toHaveBeenCalledTimes(100)
+  expect(a.agent.connectionStatus()).toMatchObject({
+    pendingDecryption: 101,
+    deferredProfileHistory: 0,
+  })
+  await a.close()
+  const b = setup(dir)
+  const next = vi.fn().mockResolvedValue({ raw: event(100) })
+  Object.assign(b.client.crypto!, { decryptRoomEvent: next })
+  await recover(b.agent)
+  expect(next).toHaveBeenCalledTimes(1)
+  expect(next.mock.calls[0]![0].raw.event_id).toBe('$100')
+  expect(b.agent.connectionStatus().pendingDecryption).toBe(100)
+  await recover(b.agent)
+  expect(next).toHaveBeenCalledTimes(101)
+})
+
+it('keeps older profile ciphertext recoverable without blocking new events and wakes for matching room keys', async () => {
+  const x = setup(directory())
+  x.agent.activity.rooms.observe(room, { kind: 'profile', members: 2, public: false })
+  const decrypt = vi.fn().mockRejectedValue(Error('missing room key'))
+  Object.assign(x.client.crypto!, { decryptRoomEvent: decrypt })
+  for (let i = 0; i < 174; i++) x.client.emit('room.failed_decryption', room, ciphertext(i))
+  // An existing v0.3.51 queue may contain tombstones with no encrypted content.
+  const removed = {
+    ...ciphertext(174),
+    content: {},
+    unsigned: { redacted_because: { type: 'm.room.redaction' } },
+  }
+  x.agent.activity.store.db
+    .prepare('INSERT INTO encrypted_retry VALUES(?,?,?)')
+    .run('removed', room, JSON.stringify(removed))
+  await recover(x.agent)
+  await recover(x.agent)
+  expect(decrypt).toHaveBeenCalledTimes(174)
+  expect(x.agent.connectionStatus()).toMatchObject({
+    pendingDecryption: 0,
+    deferredProfileHistory: 174,
+    undecryptableEvents: 174,
+  })
+  const key = { session_id: 'session-101', room_id: room }
+  x.client.emit('to_device.decrypted', {
+    type: 'm.room_key',
+    content: { ...key, room_id: '!other:test' },
+  })
+  await recover(x.agent)
+  expect(decrypt).toHaveBeenCalledTimes(174)
+  x.client.emit('to_device.decrypted', { type: 'm.forwarded_room_key', content: key })
+  decrypt.mockResolvedValueOnce({ raw: event(101) })
+  await recover(x.agent)
+  expect(decrypt).toHaveBeenCalledTimes(175)
+  expect(decrypt.mock.calls.at(-1)![0].raw.event_id).toBe('$101')
+  expect(x.agent.connectionStatus()).toMatchObject({
+    pendingDecryption: 0,
+    deferredProfileHistory: 173,
+  })
+  x.client.emit('room.failed_decryption', room, ciphertext(176, Date.now()))
+  await recover(x.agent)
+  expect(x.agent.connectionStatus().pendingDecryption).toBe(1)
+  x.agent.activity.store.db.exec('UPDATE encrypted_history_wait SET retry_at=0')
+  decrypt.mockClear()
+  await recover(x.agent)
+  expect(decrypt).toHaveBeenCalledTimes(21)
+  expect(decrypt.mock.calls[0]![0].raw.event_id).toBe('$176')
+})
+
+it('keeps a decrypted event queued until its journal write succeeds', async () => {
+  const x = setup(directory())
+  x.agent.activity.rooms.observe(room, { kind: 'profile', members: 2, public: false })
+  Object.assign(x.client.crypto!, {
+    decryptRoomEvent: vi.fn().mockResolvedValue({ raw: event(5) }),
+  })
+  x.client.emit('room.failed_decryption', room, ciphertext(5))
+  vi.spyOn(x.agent.activity, 'ingest').mockImplementationOnce(() => {
+    throw Error('storage unavailable')
+  })
+  await recover(x.agent)
+  expect(x.agent.connectionStatus()).toMatchObject({
+    pendingDecryption: 1,
+    deferredProfileHistory: 0,
+  })
+  await recover(x.agent)
+  expect(x.agent.connectionStatus().undecryptableEvents).toBe(0)
+})
