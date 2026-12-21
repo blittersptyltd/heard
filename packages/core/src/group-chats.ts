@@ -118,7 +118,7 @@ export async function createGroupChat(
         : []),
     ],
     power_level_content_override: {
-      users: { [userId]: 100 },
+      // Let Matrix assign creator power. Room v12 forbids creators in the users map.
       users_default: 0,
       events_default: 0,
       state_default: ADMIN_POWER_LEVEL,

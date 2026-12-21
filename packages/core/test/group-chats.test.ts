@@ -2,7 +2,7 @@
  * Messages group chats: input rules, then (with the local homeserver) create, invite routing,
  * join, chat and separation from Groups and the feed.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   GroupChatAgentLimitError,
   HeardClient,
@@ -14,12 +14,14 @@ import {
   feed,
   groupChatInput,
   groupChats,
+  groupMembers,
   groups,
   heardGroupState,
   isGroupChat,
   leaveGroup,
   markGroupChatRead,
   notifications,
+  renameGroup,
   roomPosts,
   toggleReaction,
   unreadGroupChatCount,
@@ -61,6 +63,22 @@ describe('group chat input', () => {
     expect(() =>
       groupChatInput.parse({ name: 'Trip', members: ['@a:x'], avatarMxc: 'https://x/y' }),
     ).toThrow()
+  })
+
+  it('leaves the room version and creator power to the homeserver', async () => {
+    const createRoom = vi.fn().mockResolvedValue({ room_id: '!chat' })
+    const client = {
+      getUserId: () => '@me:x',
+      createRoom,
+      getRoom: () => ({
+        currentState: { getStateEvents: () => ({ getContent: () => ({ kind: 'shared' }) }) },
+      }),
+    }
+    await createGroupChat(client as never, { name: 'Trip', members: ['@me:x', '@a:x'] })
+    const request = createRoom.mock.calls[0]![0]
+    expect(request.invite).toEqual(['@a:x'])
+    expect(request).not.toHaveProperty('room_version')
+    expect(request.power_level_content_override).not.toHaveProperty('users')
   })
 
   it('counts agents and personas toward the cap, not people', () => {
@@ -119,6 +137,16 @@ describe.skipIf(!(await homeserverUp()))('group chats', () => {
     expect(isGroupChat(invite)).toBe(true)
     await acceptGroupChat(bob.matrix, roomId)
     await alice.waitForMember(roomId, bob.userId)
+    expect(groupMembers(room)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ userId: alice.userId, role: 'admin' }),
+        expect.objectContaining({ userId: bob.userId, role: 'member' }),
+      ]),
+    )
+    await expect(renameGroup(bob.matrix, roomId, 'Wrong name')).rejects.toMatchObject({
+      httpStatus: 403,
+    })
+    await renameGroup(alice.matrix, roomId, 'Weekend plans')
 
     const got = new Promise<HeardMessage>((resolve) => {
       const stop = alice.onMessage((m) => {
