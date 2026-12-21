@@ -17,7 +17,7 @@ import { isGroupChat } from './group-chats.js'
 import { HERD_PROFILE_EVENT_TYPE, herdProfileSchema, type HerdProfile } from './herds.js'
 import { clearHerdUnfollow } from './herd-feed.js'
 
-/** Power level at and above which a member manages the group. The creator is 100. */
+/** Power level at and above which a member manages the group. */
 export const ADMIN_POWER_LEVEL = 50
 
 export type GroupRole = 'admin' | 'member'
@@ -314,6 +314,9 @@ export async function declineGroupRequest(
 }
 
 export function powerLevelOf(room: Room, userId: string): number {
+  // The SDK includes implicit creator power in v12. Fall back to state for unknown members.
+  const member = room.getMember(userId)
+  if (member) return member.powerLevel
   const levels = room.currentState.getStateEvents(EventType.RoomPowerLevels, '')?.getContent<{
     users?: Record<string, number>
     users_default?: number
