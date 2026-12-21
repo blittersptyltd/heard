@@ -9,6 +9,7 @@ import {
   webhookUrl,
   type AgentEventDeps,
   type AgentWebhookHeaders,
+  type AgentEvent,
 } from './agent-events'
 import { publicAddress } from './link-preview'
 import { createAdminClient } from './supabase-admin'
@@ -17,7 +18,7 @@ import { decryptSecret } from './secrets'
 export async function postAgentWebhook(
   input: string,
   payload: string,
-  signedHeaders: AgentWebhookHeaders,
+  signedHeaders: AgentWebhookHeaders | { Authorization: string },
 ): Promise<'ok' | 'error'> {
   try {
     const url = new URL(webhookUrl(input))
@@ -44,7 +45,13 @@ export async function postAgentWebhook(
         (response) => {
           response.resume()
           resolve(
-            (response.statusCode ?? 0) >= 200 && (response.statusCode ?? 0) < 300 ? 'ok' : 'error',
+            (
+              'Authorization' in signedHeaders
+                ? response.statusCode === 200
+                : (response.statusCode ?? 0) >= 200 && (response.statusCode ?? 0) < 300
+            )
+              ? 'ok'
+              : 'error',
           )
         },
       )
@@ -58,7 +65,7 @@ export async function postAgentWebhook(
   }
 }
 
-export function realAgentEventDeps(): AgentEventDeps {
+export function realAgentEventDeps(onQueued?: (event: AgentEvent) => void): AgentEventDeps {
   const db = createAdminClient()
   return {
     async findSubscriptions(pushkeys) {
@@ -96,8 +103,10 @@ export function realAgentEventDeps(): AgentEventDeps {
         .select(`${AGENT_EVENT_COLUMNS},attempts,delivered_at,acknowledged_at`)
         .single()
       if (error || !data) throw new Error('Could not queue agent event.')
+      const queued = agentEventFromRow(data)
+      onQueued?.(queued)
       return {
-        ...agentEventFromRow(data),
+        ...queued,
         deliverable:
           Number(data.attempts ?? 0) === 0 && !data.delivered_at && !data.acknowledged_at,
       }

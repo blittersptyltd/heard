@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { scheduleWake } from '@/lib/server/grokbot-wake'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { handleNotify, type MatrixNotification } from '@/lib/server/push'
@@ -39,7 +41,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const [web, agents] = await Promise.allSettled([
       handleNotify(realPushDeps(), body),
-      handleAgentNotify(realAgentEventDeps(), body),
+      handleAgentNotify(
+        realAgentEventDeps((event) => scheduleWake(event, after)),
+        body,
+      ),
     ])
     if (web.status === 'rejected')
       console.error(
