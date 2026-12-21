@@ -798,7 +798,7 @@ export class HeardAgent {
       )
         continue
       const current = latest.get(item.roomId)
-      if (!current || item.ts > current.ts) latest.set(item.roomId, item)
+      if (!current || item.ts >= current.ts) latest.set(item.roomId, item)
     }
     await Promise.all(
       [...latest.values()].map((item) =>

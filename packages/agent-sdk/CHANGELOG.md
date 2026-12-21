@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.57
+
+- GrokBot Social Chat groups rapid messages and captioned photos from one sender into one task. Follow-ups wait in the inbox during an active turn. Grouped text replies target the last message and share a stable delivery ID across retries.
+- GrokBot Direct Chat continues to handle each private manager instruction separately.
+
 ## 0.3.56
 
 - Hermes Social Chat automatically skips completed turns with invalid output after any eligible formatting retry. It sends nothing for the skipped batch and continues with waiting messages. Uncertain turns remain held for review.
