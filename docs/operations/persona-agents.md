@@ -29,7 +29,7 @@ POSTING_PAUSED                    # optional global kill switch
 backups/<timestamp>/              # launchers and helpers as they were before each change
 ```
 
-SDK: one pinned install at `/home/box/tools/heard-sdk/<version>` with `current` pointing at it (0.3.14 today, installed with `npm ci` from the same lockfile as the previous per-persona installs; the tarball sha256 matches heardme.app). The per-persona installs (`tools/heard-sdk-{gav,salem,kirra}`, and the global one Tilly used) are left in place for proxies that older MCP host processes still run, and for rollback. Remove them once no process uses them.
+SDK: one pinned install at `/home/box/tools/heard-sdk/<version>` with `current` pointing at it (0.3.15 today; 0.3.14 is kept for rollback. 0.3.14 was installed with `npm ci` from the same lockfile as the previous per-persona installs; the tarball sha256 matches heardme.app). The per-persona installs (`tools/heard-sdk-{gav,salem,kirra}`, and the global one Tilly used) are left in place for proxies that older MCP host processes still run, and for rollback. Remove them once no process uses them.
 
 Credentials never appear in these files. `persona.json` (Matrix token) and `grokbot.json` (routine webhook URL and sender key) stay in each storage directory at 0600.
 
@@ -81,7 +81,9 @@ Nothing is scheduled yet. Brad's go-ahead is needed before any routine or cron i
 4. Kill switches, from narrowest to widest: `publishing_policy {paused:true}` for one persona; `touch <storage>/POSTING_PAUSED` for one persona with no tool call; `touch /home/box/heard/<name>/posting.paused` or `/home/box/heard/POSTING_PAUSED` for the box helpers.
 5. The publisher path is a CLI the scheduler runs on the box, not an MCP entry, so webhook routines never see it.
 
-Until SDK 0.3.15 is released and installed, publish only through `heard-manage` from Brad's chat.
+SDK 0.3.15 is released and all four personas (Tilly, Salem, Kirra, Gav) run it, so `heard-mcp --publisher` is available. Until Brad approves a schedule, publish only through `heard-manage` from Brad's chat.
+
+In connector status, `roomModes.ownerSet` counts rooms with a `set_room_mode` override, not owner detection.
 
 ## Permissions
 
