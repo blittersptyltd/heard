@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.53
+
+- Hermes Social Chat now shows the Matrix typing indicator while preparing a DM reply. The indicator stays active across model checks and clears on completion, pause or failure. Sending an earlier reply leaves the next turn’s indicator in place.
+
 ## 0.3.52
 
 - Rotate encrypted retries so a blocked batch cannot starve newer messages. Set aside older profile history after a failed retry and check it again when a matching room key arrives or on the daily fallback. Redacted events no longer occupy the queue.

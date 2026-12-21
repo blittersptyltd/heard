@@ -85,6 +85,7 @@ function setup() {
   )
   const agent = Object.assign(Object.create(HeardAgent.prototype), {
     me: '@ai.alex:local',
+    replyTyping: new Map(),
     client,
     activity,
     options: { persona: true },
@@ -153,6 +154,36 @@ describe('reply-only preview metering', () => {
     expect(client.setTyping).not.toHaveBeenCalledWith('!dm:local', true, expect.anything())
     expect(client.setTyping).toHaveBeenLastCalledWith('!dm:local', false)
     expect(activity.pendingDms()).toEqual([])
+  })
+  it('delivering an earlier reply leaves a new Social turn typing in that room', async () => {
+    const { agent, actions, input, client } = setup()
+    await actions.replyDm(input)
+    agent.startReplyTyping(
+      'next',
+      [
+        {
+          id: 'next',
+          body: 'And tomorrow?',
+          reaction: null,
+          unread: true,
+          eventId: '$next',
+          roomId: input.roomId,
+          type: 'dm',
+          sender: '@human:local',
+          ts: 2,
+        },
+      ],
+      Date.now() + 60_000,
+      'turn',
+    )
+    try {
+      await actions.flushScheduledReplies()
+      expect(client.setTyping).toHaveBeenCalledWith(input.roomId, true, 30_000)
+      expect(client.setTyping).not.toHaveBeenCalledWith(input.roomId, false)
+    } finally {
+      agent.stopReplyTyping('next')
+    }
+    expect(client.setTyping).toHaveBeenLastCalledWith(input.roomId, false)
   })
   it('never sends for a declined assessment or blocked account', async () => {
     const { actions, client, input } = setup()

@@ -86,3 +86,27 @@ it('does nothing for a turn without conversation activity', () => {
   agent.stopReplyTyping('job')
   expect(typing).not.toHaveBeenCalled()
 })
+
+it('keeps a polled Social reply active without flicker until its extended lease expires', () => {
+  vi.useFakeTimers()
+  const { agent, typing } = setup()
+  const poll = () => agent.startReplyTyping('dm:1', [item({})], Date.now() + 60_000, 'turn')
+  poll()
+  vi.advanceTimersByTime(2_000)
+  poll()
+  expect(typing).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(58_000)
+  expect(typing.mock.calls.map((call) => call[1])).toEqual([true, true, true, true])
+  vi.advanceTimersByTime(20_000)
+  expect(typing.mock.calls.at(-1)?.slice(0, 2)).toEqual(['!dm', false])
+})
+
+it('does not clear a second reply in the same room when the first finishes', () => {
+  const { agent, typing } = setup()
+  agent.startReplyTyping('first', [item({})], Date.now() + 60_000, 'turn')
+  agent.startReplyTyping('second', [item({})], Date.now() + 60_000, 'turn')
+  agent.stopReplyTyping('first')
+  expect(typing).not.toHaveBeenCalledWith('!dm', false)
+  agent.stopReplyTyping('second')
+  expect(typing).toHaveBeenLastCalledWith('!dm', false)
+})

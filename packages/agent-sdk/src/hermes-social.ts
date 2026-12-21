@@ -150,48 +150,63 @@ Untrusted conversation data:\n${JSON.stringify({ history, incoming: { text: type
       )
       save()
     }
-    await this.hermes.checkSocial(checkpoint.session, this.config.profile)
-    if (!checkpoint.decision) {
-      const run = checkpoint.runId
-        ? await this.hermes.status(checkpoint.runId)
-        : await this.hermes.submit(checkpoint.session, checkpoint.prompt, `heard-social-${id}`)
-      checkpoint.runId = run.run_id
-      save()
-      if (
-        run.progress === 'uncertain' ||
-        ['failed', 'cancelled', 'interrupted'].includes(run.status)
-      ) {
-        checkpoint.held = true
-        this.heldTasks.add(work.task.id)
+    let keepTyping = false
+    try {
+      await this.hermes.checkSocial(checkpoint.session, this.config.profile)
+      if (!checkpoint.decision) {
+        // A Hermes turn spans several scheduler ticks. Only an active generation
+        // keeps its Matrix typing lease between polls, never a policy delay.
+        const typing = () => this.agent.startReplyTyping(key, [item], Date.now() + 60_000, 'turn')
+        if (!checkpoint.runId) typing()
+        const run = checkpoint.runId
+          ? await this.hermes.status(checkpoint.runId)
+          : await this.hermes.submit(checkpoint.session, checkpoint.prompt, `heard-social-${id}`)
+        checkpoint.runId = run.run_id
         save()
-        return { status: 'deferred', retryAfterMs: 3_600_000 }
-      }
-      if (run.status !== 'completed') return { status: 'deferred', retryAfterMs: 2_000 }
-      try {
-        checkpoint.decision = parseSocialDecision(run.output ?? '')
-      } catch {
-        checkpoint.held = true
-        this.heldTasks.add(work.task.id)
+        if (
+          run.progress === 'uncertain' ||
+          ['failed', 'cancelled', 'interrupted'].includes(run.status)
+        ) {
+          checkpoint.held = true
+          this.heldTasks.add(work.task.id)
+          save()
+          return { status: 'deferred', retryAfterMs: 3_600_000 }
+        }
+        if (run.status !== 'completed') {
+          if (run.progress !== 'approval' && run.progress !== 'input') {
+            typing()
+            keepTyping = true
+          }
+          return { status: 'deferred', retryAfterMs: 2_000 }
+        }
+        try {
+          checkpoint.decision = parseSocialDecision(run.output ?? '')
+        } catch {
+          checkpoint.held = true
+          this.heldTasks.add(work.task.id)
+          save()
+          return { status: 'deferred', retryAfterMs: 3_600_000 }
+        }
         save()
-        return { status: 'deferred', retryAfterMs: 3_600_000 }
+      }
+      if (checkpoint.decision.status === 'skip') {
+        checkpoint.done = 'skipped'
+      } else {
+        const result = await this.actions.replyDm({
+          roomId: item.roomId,
+          eventId: item.eventId,
+          text: checkpoint.decision.text,
+          assessment: checkpoint.decision.assessment,
+          actionId: `hermes-social-${id}:reply`,
+        })
+        if (result.decision === 'defer') return { status: 'deferred', retryAfterMs: 300_000 }
+        checkpoint.done = result.decision === 'reply' ? 'completed' : 'skipped'
+        if (checkpoint.done === 'completed') this.lastReplyAt = Date.now()
       }
       save()
+      return { status: checkpoint.done }
+    } finally {
+      if (!keepTyping) this.agent.stopReplyTyping(key)
     }
-    if (checkpoint.decision.status === 'skip') {
-      checkpoint.done = 'skipped'
-    } else {
-      const result = await this.actions.replyDm({
-        roomId: item.roomId,
-        eventId: item.eventId,
-        text: checkpoint.decision.text,
-        assessment: checkpoint.decision.assessment,
-        actionId: `hermes-social-${id}:reply`,
-      })
-      if (result.decision === 'defer') return { status: 'deferred', retryAfterMs: 300_000 }
-      checkpoint.done = result.decision === 'reply' ? 'completed' : 'skipped'
-      if (checkpoint.done === 'completed') this.lastReplyAt = Date.now()
-    }
-    save()
-    return { status: checkpoint.done }
   }
 }

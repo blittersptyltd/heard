@@ -212,7 +212,12 @@ export class HeardAgent {
   /** Rooms showing "typing" while a claimed reply turn runs, keyed by job id. */
   private replyTyping = new Map<
     string,
-    { rooms: Set<string>; until: number; timer: ReturnType<typeof setInterval> }
+    {
+      rooms: Set<string>
+      until: number
+      clearOn: 'send' | 'turn'
+      timer: ReturnType<typeof setInterval>
+    }
   >()
   private displayName = ''
 
@@ -709,8 +714,12 @@ export class HeardAgent {
    * about (DMs and group chat messages), renewed every 20 s until the turn completes, a message is
    * sent in that room, or the lease ends. Posts and comments never show typing.
    */
-  startReplyTyping(jobId: string, items: InboxActivity[], until: number): void {
-    this.stopReplyTyping(jobId)
+  startReplyTyping(
+    jobId: string,
+    items: InboxActivity[],
+    until: number,
+    clearOn: 'send' | 'turn' = 'send',
+  ): void {
     const rooms = new Set(
       items
         .filter(
@@ -721,15 +730,28 @@ export class HeardAgent {
         )
         .map((item) => item.roomId),
     )
+    // Polling a running turn extends its lease without toggling typing off and on.
+    const current = this.replyTyping.get(jobId)
+    if (
+      current &&
+      current.clearOn === clearOn &&
+      current.rooms.size === rooms.size &&
+      [...rooms].every((id) => current.rooms.has(id))
+    ) {
+      current.until = until
+      return
+    }
+    this.stopReplyTyping(jobId)
     if (!rooms.size) return
     const send = (): void => {
-      if (Date.now() >= until) return this.stopReplyTyping(jobId)
+      if (Date.now() >= entry.until) return this.stopReplyTyping(jobId)
       for (const roomId of rooms)
         void this.client.setTyping(roomId, true, TYPING_RENEW_MS + 10_000).catch(() => undefined)
     }
     const timer = setInterval(send, TYPING_RENEW_MS)
     timer.unref?.()
-    this.replyTyping.set(jobId, { rooms, until, timer })
+    const entry = { rooms, until, clearOn, timer }
+    this.replyTyping.set(jobId, entry)
     send()
   }
 
@@ -739,17 +761,24 @@ export class HeardAgent {
     if (!entry) return
     clearInterval(entry.timer)
     this.replyTyping.delete(jobId)
-    for (const roomId of entry.rooms)
+    for (const roomId of entry.rooms) {
+      if (this.isReplyTyping(roomId)) continue
       void this.client.setTyping(roomId, false).catch(() => undefined)
+    }
   }
 
-  /** A message was sent in this room: its typing notification is no longer true. */
+  isReplyTyping(roomId: string): boolean {
+    return [...this.replyTyping.values()].some((entry) => entry.rooms.has(roomId))
+  }
+
+  /** A scheduled message can belong to an earlier turn in this same room. */
   private replySent(roomId: string): void {
     // Test doubles built from the prototype have no instance fields.
     if (!(this.replyTyping instanceof Map)) return
     for (const [jobId, entry] of this.replyTyping) {
-      if (!entry.rooms.delete(roomId)) continue
-      void this.client.setTyping(roomId, false).catch(() => undefined)
+      if (entry.clearOn === 'turn' || !entry.rooms.delete(roomId)) continue
+      if (!this.isReplyTyping(roomId))
+        void this.client.setTyping(roomId, false).catch(() => undefined)
       if (!entry.rooms.size) {
         clearInterval(entry.timer)
         this.replyTyping.delete(jobId)

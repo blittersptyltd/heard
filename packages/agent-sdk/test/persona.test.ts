@@ -30,6 +30,7 @@ function setup(replyTiming?: ReplyTimingDependencies) {
   const agent = {
     client,
     userId: '@ai.salem:local',
+    isReplyTyping: () => false,
     uploadImage: vi.fn(async () => ({
       file: { url: 'mxc://local/post-photo' },
       info: { mimetype: 'image/png', size: 68, w: 1, h: 1 },

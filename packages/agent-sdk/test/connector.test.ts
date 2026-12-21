@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
 import { startConnector, proxyConnectorMcp } from '../src/connector.js'
+import { HermesSocialRuntime } from '../src/hermes-social.js'
 import { GrokBotRuntime } from '../src/grokbot.js'
 import type { RuntimeAdapter, RuntimeWork } from '../src/runtime.js'
 
@@ -183,6 +184,37 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
         sdkVersion: expect.stringMatching(/^\d+\.\d+\.\d+/),
         toolCount: (await tools.listTools()).tools.length,
       })
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('shows Hermes Social typing through Matrix until the model finishes the DM turn', async () => {
+    const work = tasks.find(
+      (task) => task.task.kind === 'dm' && task.activity[0]?.roomId === roomId,
+    )!
+    const soulPath = join(storageDir, 'typing-fixture.md')
+    await writeFile(soulPath, 'Local typing test persona')
+    const runtime = new HermesSocialRuntime(
+      connector.agent,
+      {
+        probeSocial: async () => undefined,
+        socialSession: async () => 'fixture',
+        checkSocial: async () => 'fixture',
+        submit: async () => ({ run_id: 'test', status: 'queued' }),
+        status: async () => ({ run_id: 'test', status: 'completed', output: '{"status":"skip"}' }),
+      },
+      { profile: 'fixture', soulPath, appUrl: 'https://heard.test' },
+    )
+    let typing = false
+    const unsubscribe = alice.onTyping(roomId, (users) => {
+      typing = users.includes(userId)
+    })
+    try {
+      expect((await runtime.run(work)).status).toBe('deferred')
+      await waitFor(() => typing)
+      expect((await runtime.run(work)).status).toBe('skipped')
+      await waitFor(() => !typing)
     } finally {
       unsubscribe()
     }
