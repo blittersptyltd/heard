@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.56
+
+- Hermes Social Chat automatically skips completed turns with invalid output after any eligible formatting retry. It sends nothing for the skipped batch and continues with waiting messages. Uncertain turns remain held for review.
+
 ## 0.3.55
 
 - Hermes Social Chat groups rapid messages and photos from the same conversation and queues follow-ups while a reply is in progress. A validated final decision can follow a preamble. Plain-text responses get one isolated retry before being held.

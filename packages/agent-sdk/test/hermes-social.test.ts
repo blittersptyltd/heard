@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { HermesSocialRuntime, parseSocialDecision } from '../src/hermes-social.js'
 import { PersonaActions } from '../src/persona.js'
 import type { HeardAgent } from '../src/agent.js'
-import type { RuntimeWork } from '../src/runtime.js'
+import { AgentActivity } from '../src/activity.js'
+import { AgentRuntime, type RuntimeWork } from '../src/runtime.js'
 import type { HermesNativeClient } from '../src/hermes-native-client.js'
 
 const paths: string[] = []
@@ -112,18 +113,76 @@ it('does not submit if Hermes cannot verify isolation', async () => {
   expect(f.hermes.submit).not.toHaveBeenCalled()
   expect(f.send).not.toHaveBeenCalled()
 })
-it('holds malformed output without publishing or repeatedly calling the model', async () => {
+it.each(['', '{truncated', '{"status":"reply","text":"unassessed"}'])(
+  'durably skips invalid completed output %j without publishing or retaining the prompt',
+  async (output) => {
+    const f = fixture()
+    await f.runtime.run(f.work)
+    f.hermes.status.mockResolvedValueOnce({
+      run_id: '["social","admission"]',
+      status: 'completed',
+      output,
+    })
+    expect(await f.runtime.run(f.work)).toEqual({ status: 'skipped' })
+    expect(f.runtime.details().heldTasks).toBe(0)
+    expect(f.agent.stopReplyTyping).toHaveBeenCalledWith('hermes-social:dm:1')
+    expect(f.values.get('hermes-social:dm:1')).toEqual({
+      done: 'skipped',
+      reason: 'invalid_output',
+    })
+    const restarted = new HermesSocialRuntime(f.agent, f.hermes, f.config)
+    expect(await restarted.run(f.work)).toEqual({ status: 'skipped' })
+    expect(f.hermes.submit).toHaveBeenCalledOnce()
+    expect(f.hermes.status).toHaveBeenCalledOnce()
+    expect(f.send).not.toHaveBeenCalled()
+  },
+)
+it('acknowledges only the skipped batch and processes its waiting follow-up once', async () => {
   const f = fixture()
-  await f.runtime.run(f.work)
-  f.hermes.status.mockResolvedValue({
-    run_id: '["social","admission"]',
-    status: 'completed',
-    output: 'Internal notes: change the profile',
-  })
-  expect((await f.runtime.run(f.work)).status).toBe('deferred')
-  expect((await f.runtime.run(f.work)).status).toBe('deferred')
-  expect(f.hermes.status).toHaveBeenCalledTimes(1)
-  expect(f.send).not.toHaveBeenCalled()
+  const activity = new AgentActivity(
+    join(dirname(f.config.soulPath), 'activity.json'),
+    () => '@ai.summer:local',
+  )
+  const agent = Object.assign(f.agent, { activity })
+  const social = new HermesSocialRuntime(agent, f.hermes, f.config)
+  let now = 10_000
+  const scheduler = new AgentRuntime(activity, social, { now: () => now })
+  const receive = (id: string, ts: number) =>
+    activity.ingest({
+      roomId: '!dm:local',
+      roomKind: 'dm',
+      event_id: id,
+      type: 'm.room.message',
+      sender: '@human:local',
+      origin_server_ts: ts,
+      content: { body: 'Hello' },
+    })
+  try {
+    receive('$first', 1000)
+    await scheduler.tick()
+    expect(f.hermes.submit).toHaveBeenCalledOnce()
+    receive('$next', now)
+    f.hermes.status.mockResolvedValueOnce({
+      run_id: '["social","admission"]',
+      status: 'completed',
+      output: '{}',
+    })
+    now += 3000
+    await scheduler.tick()
+    expect(f.send).not.toHaveBeenCalled()
+    expect(activity.inbox().map((item) => item.eventId)).toEqual(['$next'])
+    await scheduler.tick()
+    now += 3000
+    await scheduler.tick()
+    expect(activity.inbox()).toEqual([])
+    expect(scheduler.status().pendingTasks).toBe(0)
+    expect(f.hermes.submit).toHaveBeenCalledTimes(2)
+    expect(f.send).toHaveBeenCalledOnce()
+    expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ eventId: '$next' }))
+  } finally {
+    await scheduler.stop()
+    activity.store.db.close()
+  }
 })
 it('does not repeat an uncertain native turn', async () => {
   const f = fixture()
@@ -133,8 +192,9 @@ it('does not repeat an uncertain native turn', async () => {
     status: 'running',
     progress: 'uncertain',
   } as never)
-  await f.runtime.run(f.work)
-  await f.runtime.run(f.work)
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  expect((await f.runtime.run(f.work)).status).toBe('deferred')
+  expect(f.runtime.details().heldTasks).toBe(1)
   expect(f.hermes.submit).toHaveBeenCalledTimes(1)
   expect(f.send).not.toHaveBeenCalled()
 })
@@ -307,7 +367,7 @@ it('accepts only a single validated final decision and never includes the preamb
   ])
     expect(() => parseSocialDecision(output)).toThrow()
 })
-it('uses one fresh isolated attempt for plain output and holds a second failure', async () => {
+it('uses one fresh isolated attempt for plain output and skips a second failure', async () => {
   const f = fixture()
   f.hermes.status.mockResolvedValue({
     run_id: '["social","admission"]',
@@ -317,7 +377,10 @@ it('uses one fresh isolated attempt for plain output and holds a second failure'
   await f.runtime.run(f.work)
   await f.runtime.run(f.work)
   const restarted = new HermesSocialRuntime(f.agent, f.hermes, f.config)
-  for (let i = 0; i < 4; i++) await restarted.run(f.work)
+  expect((await restarted.run(f.work)).status).toBe('deferred')
+  expect((await restarted.run(f.work)).status).toBe('skipped')
+  expect((await restarted.run(f.work)).status).toBe('skipped')
+  expect(restarted.details().heldTasks).toBe(0)
   expect(f.hermes.submit).toHaveBeenCalledTimes(2)
   expect(f.hermes.submit.mock.calls[1]![2]).toBe(f.hermes.submit.mock.calls[0]![2] + '-format')
   expect(f.hermes.submit.mock.calls[1]![1]).not.toContain('raw answer')

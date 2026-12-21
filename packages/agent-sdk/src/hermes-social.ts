@@ -283,10 +283,10 @@ Untrusted conversation data:\n${JSON.stringify({ history, incoming })}\nYour ent
             keepTyping = true
             return { status: 'deferred', retryAfterMs: 1000 }
           }
-          checkpoint.held = true
-          this.heldTasks.add(work.task.id)
-          save()
-          return { status: 'deferred', retryAfterMs: 3_600_000 }
+          // Generation finished before any send. Persist the skip before the
+          // scheduler acknowledges the batch so a restart cannot replay it.
+          store.set(key, { done: 'skipped', reason: 'invalid_output' })
+          return { status: 'skipped' }
         }
         save()
       }
