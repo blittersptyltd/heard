@@ -280,3 +280,27 @@ it('reads the latest displayed Hermes carrier even when the transcript has a dif
     'incoming message',
   )
 })
+
+it('expires a cached Hermes preview and unread count without another sync', () => {
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const x = fixture([message('$one', now - 7 * 86400000)])
+  Object.assign(x.room, {
+    currentState: {
+      getStateEvents: () => ({
+        getContent: () => ({ version: 1, owner: '@me:test', profile: 'desktop' }),
+      }),
+    },
+    hasEncryptionStateEvent: () => true,
+    getMembers: () => [],
+  })
+  const stop = watchRooms(x.client, vi.fn())
+  try {
+    expect(conversationSummary(x.client, x.room).unreadCount).toBe(1)
+    clock.mockReturnValue(now + 1)
+    expect(conversationSummary(x.client, x.room)).toEqual({ last: undefined, unreadCount: 0 })
+  } finally {
+    clock.mockRestore()
+    stop()
+  }
+})

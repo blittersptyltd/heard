@@ -300,3 +300,29 @@ it('omits historical tool activity and Hermes’ synthetic owner prompt from bot
     )?.[0]?.body,
   ).toBe(text)
 })
+
+it('applies the cutoff to source times inside newly imported history and complete recent snapshots', () => {
+  const events = [
+    event(row(0, 'user', 'old history')),
+    event(row(1, 'assistant', 'on boundary', { timestamp: 2000 })),
+    commit(),
+    event({
+      version: 1,
+      commit: true,
+      recent: true,
+      session: 'bot',
+      epoch: 2,
+      startedAt: 10000,
+      total: 2,
+      rows: [
+        row(2, 'user', 'old snapshot'),
+        row(3, 'assistant', 'new snapshot', { timestamp: 3000 }),
+      ],
+    }),
+  ]
+  expect(projectHermesMirror(room(), events, [], 2000)?.map((m) => m.body)).toEqual([
+    'on boundary',
+    'new snapshot',
+  ])
+  expect(projectHermesMirror(room(), events, [])).toHaveLength(4)
+})

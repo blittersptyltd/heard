@@ -159,10 +159,16 @@ it('uploads explicit Desktop images once and reuses the encrypted attachment dur
     images: [{ id: 'image-key', reference: 'MEDIA:/photo.png' }],
   }
   x.page([imageRow])
-  const sync = new HermesDesktopSync(x.store, config, { ...x.hermes, displayImage }, {
-    ...x.room,
-    mirrorImage,
-  } as never)
+  const sync = new HermesDesktopSync(
+    x.store,
+    config,
+    { ...x.hermes, displayImage },
+    {
+      ...x.room,
+      mirrorImage,
+    } as never,
+    () => 10000,
+  )
   await sync.tick()
   expect(x.room.mirror.mock.calls[0]![0]).toMatchObject({ text: 'A photo', images: [image] })
   x.page([imageRow], 'rewritten', true)
@@ -275,4 +281,40 @@ it('republishes once if a new history generation supersedes the recent snapshot'
   await x.make(50000).recentTick()
   await x.make(90000).recentTick()
   expect(x.room.mirror.mock.calls.filter(([content]) => content.recent)).toHaveLength(2)
+})
+
+it('skips expired rows and attachments in both mirrors while preserving cursors and reply sources', async () => {
+  const x = setup()
+  const now = 8 * 86400 * 1000
+  const old = {
+    ...row('old', 'user', 86399, 'job'),
+    images: [{ id: 'old-image', reference: 'photo' }],
+  }
+  const reply = row('answer', 'assistant', 86400)
+  const displayImage = vi.fn()
+  const mirrorImage = vi.fn()
+  x.store.set('hermes_submission:job', ['$source'])
+  Object.assign(x.hermes, {
+    displayImage,
+    recent: async () => ({ session: 'bot', rows: [old, reply] }),
+  })
+  Object.assign(x.room, { mirrorImage })
+  x.page([old], 'past')
+  x.page([reply], 'current')
+  const sync = x.make(now)
+  await sync.recentTick()
+  await sync.tick()
+  expect(x.hermes.transcript.mock.calls.map(([, cursor]) => cursor)).toEqual([
+    undefined,
+    'past',
+    'current',
+  ])
+  expect(displayImage).not.toHaveBeenCalled()
+  expect(mirrorImage).not.toHaveBeenCalled()
+  const sent = x.room.mirror.mock.calls.map(([content]) => content)
+  const expected = { rowId: 'answer', sourceEventIds: ['$source'] }
+  expect(sent).toHaveLength(3)
+  expect(sent[0]).toMatchObject({ recent: true, total: 1, rows: [expected] })
+  expect(sent[1]).toMatchObject({ ...expected, index: 1 })
+  expect(sent[2]).toMatchObject({ commit: true, total: 2 })
 })

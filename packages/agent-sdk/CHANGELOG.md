@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.51
+
+- Hermes Direct Chat mirrors the last seven days of conversation. Older rows and attachments are skipped during catch-up. The original transcript remains in Hermes.
+
 ## 0.3.50
 
 - Hermes Direct Chat wakes idle workers on shutdown and exits after active work, Matrix journal updates and native bridges finish. An idle Matrix long poll no longer delays restarts.

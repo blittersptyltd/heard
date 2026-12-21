@@ -1,5 +1,6 @@
 import { conversationCaches, type ConversationCacheEntry } from './conversation-cache.js'
 import { watchDecryption as subscribeDecryption } from './watch-decryption.js'
+import { hermesHistoryCutoff, inChatWindow } from './hermes-history.js'
 import { projectHermesMirror } from './hermes-mirror.js'
 import { startChatTiming } from './chat-performance.js'
 import { cachedHistoryEvents, watchCachedHistory } from './history-cache.js'
@@ -72,16 +73,18 @@ export function toHeardMessage(event: MatrixEvent): HeardMessage | null {
 
 /** Text messages currently loaded for a room, oldest first. Undecryptable events are skipped. */
 /** Live timeline plus our own not-yet-acknowledged sends (detached pending events). */
-export function timelineWithPending(room: Room): MatrixEvent[] {
+export function timelineWithPending(room: Room, since = hermesHistoryCutoff(room)): MatrixEvent[] {
   let pending: MatrixEvent[] = []
   try {
     pending = room.getPendingEvents()
   } catch {
     // chronological ordering keeps them in the timeline already
   }
-  const live = room.getLiveTimeline().getEvents()
-  const cached = cachedHistoryEvents(room)
-  if (!cached.length) return [...live, ...pending]
+  const events = room.getLiveTimeline().getEvents()
+  const live = since ? events.filter((event) => inChatWindow(event, since)) : events
+  const history = cachedHistoryEvents(room)
+  const cached = since ? history.filter((event) => inChatWindow(event, since)) : history
+  if (!cached.length) return since && !pending.length ? live : [...live, ...pending]
   const ids = new Set(live.map((event) => event.getId()))
   const deleted = new Set(
     live
@@ -111,19 +114,23 @@ export function hasHermesMirror(room: Room): boolean {
 }
 
 /** A chat needs the mirror switch and the displayed transcript from the same projection. */
-export function roomMessageSnapshot(room: Room) {
-  const events = timelineWithPending(room)
+export function roomMessageSnapshot(room: Room, since = hermesHistoryCutoff(room)) {
+  const events = timelineWithPending(room, since)
   const ordinary = events.map(toHeardMessage).filter((m): m is HeardMessage => m !== null)
-  const mirror = projectHermesMirror(room, events, ordinary)
+  const mirror = projectHermesMirror(room, events, ordinary, since)
   return { ordinary, mirror }
 }
 
-export function roomMessages(room: Room, options: { mirror?: boolean } = {}): HeardMessage[] {
+export function roomMessages(
+  room: Room,
+  options: { mirror?: boolean; fullHistory?: boolean } = {},
+): HeardMessage[] {
+  const since = options.fullHistory ? 0 : hermesHistoryCutoff(room)
   if (options.mirror === false)
-    return timelineWithPending(room)
+    return timelineWithPending(room, since)
       .map(toHeardMessage)
       .filter((m): m is HeardMessage => m !== null)
-  const { mirror, ordinary } = roomMessageSnapshot(room)
+  const { mirror, ordinary } = roomMessageSnapshot(room, since)
   return mirror ?? ordinary
 }
 
@@ -164,9 +171,33 @@ export async function loadOlder(client: MatrixClient, room: Room, limit = 30): P
   }
 }
 
+/** Only the live Matrix cursor defines the boundary. Detached cache entries,
+ * state events and timestamps inside a replayed transcript can be much older. */
+function reachedHistoryLimit(room: Room, since: number) {
+  if (!since) return false
+  // A restored timeline without a cursor may have missed newer messages.
+  if (room.oldState.paginationToken === null && !historyStarted.has(room)) return false
+  const oldest = room
+    .getLiveTimeline()
+    .getEvents()
+    .find((event) => !event.isState() && !sendStateOf(event) && !event.getId()?.startsWith('~'))
+  return !!oldest && oldest.getTs() < since
+}
+
+export function chatHistoryState(room: Room) {
+  const since = hermesHistoryCutoff(room)
+  const events = room.getLiveTimeline().getEvents()
+  const reachedLimit = reachedHistoryLimit(room, since)
+  const undecryptable = events.filter(
+    (event) => inChatWindow(event, since) && event.isDecryptionFailure(),
+  ).length
+  return { reachedLimit, undecryptable }
+}
+
 /** Fill the gap behind a cached display without moving the network cursor into the cache. */
 export async function catchUpHistory(client: MatrixClient, room: Room, cancelled: () => boolean) {
-  const cached = cachedHistoryEvents(room)
+  const since = hermesHistoryCutoff(room)
+  const cached = cachedHistoryEvents(room).filter((event) => inChatWindow(event, since))
   if (!cached.length) return
   const anchor = cached[cached.length - 1]!.getId()
   // A bounded pass avoids runaway scans of the legacy heartbeat backlog.
@@ -196,6 +227,15 @@ export async function loadOlderMessages(
     mirror?: boolean
   } = {},
 ): Promise<{ hasMore: boolean; undecryptable: number }> {
+  const since = hermesHistoryCutoff(room)
+  const result = () => {
+    const { reachedLimit, undecryptable } = chatHistoryState(room)
+    return {
+      hasMore:
+        !reachedLimit && (room.oldState.paginationToken !== null || !historyStarted.has(room)),
+      undecryptable,
+    }
+  }
   const decryptForDisplay = async (events: MatrixEvent[]) => {
     if (options.initial && roomMessages(room, { mirror: options.mirror }).length > 0) {
       // Restored ciphertext is detached from normal sync. One readable message
@@ -220,7 +260,8 @@ export async function loadOlderMessages(
         if (
           toHeardMessage(event) ||
           (event.getType() === 'au.heard.hermes.mirror' &&
-            projectHermesMirror(room, [event], [])?.length)
+            event.getContent()?.commit === true &&
+            projectHermesMirror(room, [event], [], since)?.length)
         )
           ready?.()
       }),
@@ -253,15 +294,10 @@ export async function loadOlderMessages(
       options.cancelled?.() ||
       roomMessages(room, { mirror: options.mirror }).length > 0
     ) {
-      return {
-        hasMore: room.oldState.paginationToken !== null || !historyStarted.has(room),
-        undecryptable: room
-          .getLiveTimeline()
-          .getEvents()
-          .filter((event) => event.isDecryptionFailure()).length,
-      }
+      return result()
     }
   }
+  if (reachedHistoryLimit(room, since)) return result()
   const initial = roomMessages(room, { mirror: options.mirror }).length
   // An empty chat needs its first visible reply, not 30 additional messages before settling.
   const count = options.count ?? (options.initial ? 1 : 30)
@@ -286,7 +322,10 @@ export async function loadOlderMessages(
       .getLiveTimeline()
       .getEvents()
       .filter(
-        (event) => event.getType() === EventType.RoomMessageEncrypted && !decrypted.has(event),
+        (event) =>
+          inChatWindow(event, since) &&
+          event.getType() === EventType.RoomMessageEncrypted &&
+          !decrypted.has(event),
       )
     pending.forEach((event) => decrypted.add(event))
     await decryptForDisplay(pending)
@@ -299,17 +338,12 @@ export async function loadOlderMessages(
     if (
       options.cancelled?.() ||
       room.oldState.paginationToken === null ||
+      reachedHistoryLimit(room, since) ||
       roomMessages(room, { mirror: options.mirror }).length >= initial + count
     )
       break
   }
-  return {
-    hasMore: room.oldState.paginationToken !== null,
-    undecryptable: room
-      .getLiveTimeline()
-      .getEvents()
-      .filter((event) => event.isDecryptionFailure()).length,
-  }
+  return result()
 }
 
 /** Matrix can replace a live timeline after a limited sync. Drop references to
@@ -342,7 +376,7 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
   const room = client.getRoom(roomId)
   if (room) timelineWithPending(room).forEach(watchDecryption)
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
-    if (room?.roomId !== roomId) return
+    if (room?.roomId !== roomId || !inChatWindow(event, hermesHistoryCutoff(room))) return
     watchDecryption(event)
     // Sync can leave events before the latest read receipt encrypted. The open
     // timeline needs those messages too, including Hermes transcript updates.
@@ -448,6 +482,7 @@ function observeRooms(client: MatrixClient, onChange: () => void): () => void {
     timelineWithPending(room).forEach(watchDecryption)
   }
   const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
+    if (room && !inChatWindow(event, hermesHistoryCutoff(room))) return
     watchDecryption(event)
     onEvent(event, room)
   }

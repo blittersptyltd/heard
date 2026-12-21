@@ -36,6 +36,10 @@ import {
   markGroupChatRead,
   dmLikesByMessage,
   toggleDmLike,
+  chatHistoryState,
+  HERMES_HISTORY_MS,
+  hermesHistoryCutoff,
+  nextHermesExpiry,
   roomMessageSnapshot,
   latestIncomingReceiptId,
   sendImage,
@@ -368,6 +372,7 @@ export function RoomChat({
     const finishTiming = startChatTiming('first-readable')
     let loading = false
     let cacheTimer: ReturnType<typeof setTimeout> | undefined
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined
     let refreshFrame: number | undefined
     const targetId = new URLSearchParams(window.location.search).get('event')
     const refresh = (): void => {
@@ -388,13 +393,19 @@ export function RoomChat({
         cacheTimer = undefined
         if (!cancelled) void saveHistoryCache(matrix, target)
       }, 500)
-      const undecryptable = target
-        .getLiveTimeline()
-        .getEvents()
-        .filter((event) => event.isDecryptionFailure()).length
+      // An idle conversation can stay open across the seven-day boundary.
+      // Wake only when a message expires, grouping nearby expirations.
+      if (expiryTimer) clearTimeout(expiryTimer)
+      const expiresAt = nextHermesExpiry(target, visible)
+      if (expiresAt !== undefined)
+        expiryTimer = setTimeout(
+          refresh,
+          Math.max(1000, Math.min(HERMES_HISTORY_MS, expiresAt - Date.now() + 1)),
+        )
+      const { reachedLimit, undecryptable } = chatHistoryState(target)
       const canPaginate = target.oldState.paginationToken !== null
       setHistory((value) => {
-        const hasMore = value.hasMore || canPaginate
+        const hasMore = !reachedLimit && (value.hasMore || canPaginate)
         return value.undecryptable === undecryptable && value.hasMore === hasMore
           ? value
           : { ...value, undecryptable, hasMore }
@@ -456,6 +467,7 @@ export function RoomChat({
       cancelled = true
       historyLoader.current = null
       if (cacheTimer) clearTimeout(cacheTimer)
+      if (expiryTimer) clearTimeout(expiryTimer)
       if (refreshFrame !== undefined) cancelAnimationFrame(refreshFrame)
       void saveHistoryCache(matrix, target)
       stop()
@@ -610,6 +622,7 @@ export function RoomChat({
         <li>
           <ChatHistoryStatus
             {...history}
+            hermes={!!room && !!hermesHistoryCutoff(room)}
             hasMore={start > 0 || history.hasMore}
             onLoad={() => {
               followingRef.current = false
@@ -1462,12 +1475,14 @@ export function ChatHistoryStatus({
   hasMore,
   error,
   undecryptable,
+  hermes,
   onLoad,
 }: {
   loading: boolean
   hasMore: boolean
   error: boolean
   undecryptable: number
+  hermes?: boolean
   onLoad: () => void
 }) {
   return (
@@ -1485,6 +1500,8 @@ export function ChatHistoryStatus({
         <button className="min-h-11 underline" onClick={onLoad}>
           Load earlier messages
         </button>
+      ) : hermes ? (
+        <p>Heard shows the last 7 days. Open Hermes for older messages.</p>
       ) : null}
       {undecryptable > 0 ? (
         <p role="status">

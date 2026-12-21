@@ -459,6 +459,19 @@ function ActivityPhasesPreview() {
   )
 }
 
+export const HermesHistoryLimit: Story = {
+  render: () => (
+    <ChatHistoryStatus
+      hermes
+      loading={false}
+      error={false}
+      hasMore={false}
+      undecryptable={0}
+      onLoad={() => {}}
+    />
+  ),
+}
+
 export const HistoryRecovery: Story = {
   render: () => <HistoryRecoveryPreview />,
 }
