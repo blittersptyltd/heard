@@ -248,3 +248,98 @@ it('starts with a small agent preview and expands only for hidden status history
   expect(x.client.scrollback).toHaveBeenCalledWith(x.room, 500)
   expect(roomMessages(x.room)).toHaveLength(1)
 })
+
+function managementRoom(room: Room, meta: object = { profile: 'desktop' }) {
+  Object.assign(room, {
+    hasEncryptionStateEvent: () => true,
+    currentState: {
+      getStateEvents: () => ({ getContent: () => ({ version: 1, owner: '@owner:test', ...meta }) }),
+    },
+    getMembers: () =>
+      ['@owner:test', '@bot:test'].map((userId) => ({ userId, membership: 'join' })),
+  })
+}
+
+it('stops Hermes pagination at seven days even with an older Matrix cursor and skips stale decrypts', async () => {
+  const old = event(true)
+  vi.spyOn(old, 'getType').mockReturnValue('m.room.encrypted')
+  vi.spyOn(old, 'isEncrypted').mockReturnValue(true)
+  vi.spyOn(old, 'isDecryptionFailure').mockReturnValue(true)
+  const current = event(true)
+  vi.spyOn(current, 'getTs').mockReturnValue(Date.now())
+  const x = fixture([[old, current], [event(true)]])
+  managementRoom(x.room)
+  expect(await loadOlderMessages(x.client, x.room)).toEqual({ hasMore: false, undecryptable: 0 })
+  expect(x.client.createMessagesRequest).toHaveBeenCalledWith(x.room.roomId, null, 500, 'b')
+  expect(x.room.oldState.paginationToken).toBe('1')
+  expect(await loadOlderMessages(x.client, x.room, { initial: true })).toEqual({
+    hasMore: false,
+    undecryptable: 0,
+  })
+  expect(x.client.decryptEventIfNeeded).not.toHaveBeenCalled()
+  expect(x.client.scrollback).not.toHaveBeenCalled()
+  expect(roomMessages(x.room)).toHaveLength(1)
+})
+
+it('ignores old state events and keeps pending sends and the full export path', async () => {
+  const state = event()
+  vi.spyOn(state, 'isState').mockReturnValue(true)
+  const pending = event(true)
+  vi.spyOn(pending, 'getId').mockReturnValue('~pending')
+  const x = fixture([[event(true)], [event(true)]], [state, pending])
+  managementRoom(x.room)
+  expect((await loadOlderMessages(x.client, x.room)).hasMore).toBe(false)
+  expect(x.client.createMessagesRequest).toHaveBeenCalledOnce()
+  expect(roomMessages(x.room, { mirror: false }).map((m) => m.eventId)).toEqual(['~pending'])
+  expect(roomMessages(x.room, { fullHistory: true })).toHaveLength(2)
+})
+
+it('does not scan any older pages in a dormant Hermes chat', async () => {
+  const x = fixture([[event(true)]], [event(true)])
+  managementRoom(x.room)
+  x.room.oldState.paginationToken = 'next'
+  expect(await loadOlderMessages(x.client, x.room, { initial: true, preview: true })).toEqual({
+    hasMore: false,
+    undecryptable: 0,
+  })
+  expect(x.client.scrollback).not.toHaveBeenCalled()
+  expect(roomMessages(x.room)).toEqual([])
+})
+
+it.each([{ harness: 'GrokBot', profile: 'local' }, {}])(
+  'keeps other management histories intact %o',
+  async (meta) => {
+    const x = fixture([[event(true)]], [event(true)])
+    managementRoom(x.room, meta)
+    await loadOlderMessages(x.client, x.room)
+    expect(roomMessages(x.room)).toHaveLength(2)
+  },
+)
+
+it('checks for new messages when a restored Hermes timeline only contains old events', async () => {
+  const fresh = event(true)
+  vi.spyOn(fresh, 'getTs').mockReturnValue(Date.now())
+  const x = fixture([[fresh]], [event(true)])
+  managementRoom(x.room)
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(x.client.createMessagesRequest).toHaveBeenCalledOnce()
+  expect(roomMessages(x.room).map((message) => message.eventId)).toEqual([fresh.getId()])
+})
+
+it('finds recent Hermes messages behind dense status traffic without extra pages', async () => {
+  const recent = (message = false) => {
+    const e = event(message)
+    vi.spyOn(e, 'getTs').mockReturnValue(Date.now())
+    return e
+  }
+  const x = fixture([
+    ...Array.from({ length: 3 }, () => Array.from({ length: 500 }, () => recent())),
+    [recent(true)],
+    [event(true)],
+  ])
+  managementRoom(x.room)
+  await loadOlderMessages(x.client, x.room, { initial: true })
+  expect(roomMessages(x.room)).toHaveLength(1)
+  expect(x.client.scrollback).toHaveBeenCalledTimes(3)
+  expect(x.client.scrollback).toHaveBeenLastCalledWith(x.room, 500)
+})

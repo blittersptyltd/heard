@@ -3,6 +3,9 @@ import type { LocalStore } from './local-store.js'
 import type { ControlConfig, ControlRoom } from './hermes-control.js'
 import type { HermesTransport } from './hermes-client.js'
 
+// The standalone connector ships without the browser's @heard/core package.
+const HERMES_HISTORY_MS = 7 * 24 * 60 * 60 * 1000
+
 type Cursor = { session: string; cursor?: string; epoch: number; index: number; sources?: string[] }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
@@ -63,6 +66,7 @@ export class HermesDesktopSync {
       const session = this.config.sessionId
       if ((await this.botSession()) !== session) return
       const observedAt = this.now()
+      const since = observedAt - HERMES_HISTORY_MS
       const page = await this.hermes.recent(session)
       if (page.session !== session) throw new Error('Unexpected recent transcript session.')
       const candidates: Record<string, unknown>[] = []
@@ -73,6 +77,8 @@ export class HermesDesktopSync {
           sources = row.submissionId
             ? (this.store.get<string[]>(`hermes_submission:${row.submissionId}`) ?? [])
             : []
+        // Keep the source binding across the boundary for a newer reply.
+        if (row.timestamp * 1000 < since) continue
         let body = row.text
         const images: import('./media.js').HeardAttachment[] = []
         for (const reference of row.images ?? []) {
@@ -170,7 +176,7 @@ export class HermesDesktopSync {
         // A slow turn may finish with its original timestamp. Compare transcript order
         // while the last observed row is still visible. On a gap, only alert for a
         // recent reply that arrived after our last successful snapshot.
-        const rows = page.rows.filter((row) => !row.kind)
+        const rows = page.rows.filter((row) => !row.kind && row.timestamp * 1000 >= since)
         const lastObserved =
           this.store.get<number>(this.prefix + 'recent-observed-at') ?? previous?.epoch ?? 0
         const lastIndex = rows.findIndex((row) => row.id === previous?.lastRowId)
@@ -249,6 +255,7 @@ export class HermesDesktopSync {
           // Persist the generation before any sends: crash/retry uses the same IDs.
           this.store.set(this.prefix + 'cursor', state)
         }
+        const since = this.now() - HERMES_HISTORY_MS
         let index: number = state.index
         let turnSources: string[] = state.sources ?? []
         for (const row of page.rows) {
@@ -256,6 +263,12 @@ export class HermesDesktopSync {
             turnSources = row.submissionId
               ? (this.store.get<string[]>(`hermes_submission:${row.submissionId}`) ?? [])
               : []
+          // Advance even on archive-only pages. Keep indices stable if a retry
+          // crosses the cutoff after some rows have already been sent.
+          if (row.timestamp * 1000 < since) {
+            index++
+            continue
+          }
           const sources = turnSources
           let body = row.text
           const images: import('./media.js').HeardAttachment[] = []

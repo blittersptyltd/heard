@@ -121,8 +121,8 @@ export async function collectExport(
     const messages = []
     // Include the original room archive as well as the authoritative Hermes projection.
     const exportedMessages = [
-      ...roomMessages(room, { mirror: false }),
-      ...roomMessages(room).filter((m) => m.hermesMirror),
+      ...roomMessages(room, { mirror: false, fullHistory: true }),
+      ...roomMessages(room, { fullHistory: true }).filter((m) => m.hermesMirror),
     ]
     for (const m of exportedMessages) {
       messages.push({

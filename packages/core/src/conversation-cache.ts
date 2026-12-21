@@ -9,6 +9,7 @@ export type ConversationSummary = {
 export type ConversationCacheEntry = {
   me: string
   length: number
+  expiresAt?: number
   receiptId?: string
   receiptTs?: number
   local?: { id: string; ts: number }

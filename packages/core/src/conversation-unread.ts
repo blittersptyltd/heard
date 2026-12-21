@@ -7,6 +7,7 @@ import {
   type MatrixEvent,
   type Room,
 } from 'matrix-js-sdk'
+import { nextHermesExpiry } from './hermes-history.js'
 import { roomMessages, timelineWithPending } from './timeline.js'
 
 // Keep a successful local receipt until sync catches up, including cache-only events.
@@ -24,6 +25,7 @@ export function conversationSummary(client: MatrixClient, room: Room): Conversat
   // Only our read position matters. Other members' receipts can arrive frequently.
   if (
     entry &&
+    (entry.expiresAt === undefined || entry.expiresAt >= Date.now()) &&
     entry.me === me &&
     entry.length === length &&
     entry.local === local &&
@@ -42,6 +44,7 @@ export function conversationSummary(client: MatrixClient, room: Room): Conversat
     slot.entry = {
       me,
       length,
+      expiresAt: nextHermesExpiry(room, messages),
       local,
       receiptId: receipt?.eventId,
       receiptTs: receipt?.data?.ts,

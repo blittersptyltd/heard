@@ -81,6 +81,7 @@ export function projectHermesMirror(
   room: Room,
   events: MatrixEvent[],
   ordinary: HeardMessage[],
+  since = 0,
 ): HeardMessage[] | null {
   const pair = hermesMirrorPartner(room)
   if (!pair) return null
@@ -101,6 +102,7 @@ export function projectHermesMirror(
       commits.push({ ...commit.data, eventId: event.getId()!, receiptTs: event.getTs() })
       continue
     }
+    if (since && typeof content?.timestamp === 'number' && content.timestamp < since) continue
     const parsed = hermesMirrorSchema.safeParse(content)
     if (parsed.success) valid.push({ event, row: parsed.data })
   }
@@ -199,7 +201,7 @@ export function projectHermesMirror(
         if (replacing) recent.delete(id)
       }
     }
-    for (const row of rows) recent.set(row.rowId, { row, commit })
+    for (const row of rows) if (row.timestamp >= since) recent.set(row.rowId, { row, commit })
   }
   const historyKeys = new Map<string, number>()
   if (recent.size) history.forEach((item, index) => historyKeys.set(item.key, index))

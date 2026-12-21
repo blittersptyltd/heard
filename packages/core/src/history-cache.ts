@@ -1,3 +1,4 @@
+import { hermesHistoryCutoff } from './hermes-history.js'
 import { startChatTiming } from './chat-performance.js'
 import type { MatrixClient, MatrixEvent, Room } from 'matrix-js-sdk'
 import { z } from 'zod'
@@ -56,11 +57,13 @@ export function forgetHistoryCache(client: MatrixClient) {
 
 /** Store only the original ciphertext. Never serialize getContent() (decrypted bodies). */
 export function historyCiphertext(room: Room): Row['events'] {
+  const since = hermesHistoryCutoff(room)
   return room
     .getLiveTimeline()
     .getEvents()
     .filter(
       (event) =>
+        (!since || event.getTs() >= since) &&
         event.isEncrypted() &&
         !event.isRedacted() &&
         durableTypes.has(event.getType()) &&
@@ -145,7 +148,10 @@ async function readHistoryCache(client: MatrixClient, room: Room): Promise<numbe
     if (!row) return 0
     const current = room.getLiveTimeline().getEvents()
     const ids = new Set(current.map((e) => e.getId()))
-    const events = row.events.filter((e) => e.room_id === room.roomId && !ids.has(e.event_id))
+    const since = hermesHistoryCutoff(room)
+    const events = row.events.filter(
+      (e) => e.origin_server_ts >= since && e.room_id === room.roomId && !ids.has(e.event_id),
+    )
     if (disabled.has(client)) return 0
     restored.set(
       room,
@@ -188,7 +194,9 @@ export function saveHistoryCache(client: MatrixClient, room: Room): Promise<void
       const byId = new Map((old?.events ?? []).map((e) => [e.event_id, e]))
       for (const event of snapshot) byId.set(event.event_id, event)
       for (const deleted of removed) if (deleted) byId.delete(deleted)
+      const since = hermesHistoryCutoff(room)
       const ordered = [...byId.values()]
+        .filter((e) => e.origin_server_ts >= since)
         .sort((a, b) => a.origin_server_ts - b.origin_server_ts)
         .slice(-MAX_EVENTS)
       // Count each ciphertext once, including the array brackets and separating commas.

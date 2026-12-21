@@ -194,3 +194,27 @@ it('upgrades legacy windows and evicts the oldest by key without copying other c
     readAll.mockRestore()
   }
 })
+
+it('excludes old Hermes ciphertext before mapping and prunes it on the next save', async () => {
+  const x = fixture([encrypted('$old', 1), encrypted('$new', Date.now())])
+  await saveHistoryCache(x.client, x.room)
+  const y = fixture()
+  const state = {
+    hasEncryptionStateEvent: () => true,
+    currentState: {
+      getStateEvents: () => ({
+        getContent: () => ({ version: 1, owner: '@owner:test', profile: 'local' }),
+      }),
+    },
+  }
+  Object.assign(y.room, state)
+  Object.assign(x.room, state)
+  expect(historyCiphertext(x.room).map((event) => event.event_id)).toEqual(['$new'])
+  const mapper = vi.spyOn(y.client, 'getEventMapper')
+  expect(await restoreHistoryCache(y.client, y.room)).toBe(1)
+  expect(mapper).toHaveBeenCalledOnce()
+  expect(cachedHistoryEvents(y.room)[0]?.getId()).toBe('$new')
+  await saveHistoryCache(y.client, y.room)
+  const z = fixture()
+  expect(await restoreHistoryCache(z.client, z.room)).toBe(1)
+})
