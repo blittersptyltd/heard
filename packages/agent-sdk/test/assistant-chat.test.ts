@@ -61,7 +61,7 @@ function setup() {
     })),
     getJoinedRooms: vi.fn(async () => [room]),
     getUserProfile: vi.fn(async () => ({ displayname: 'Writer' })),
-    createRoom: vi.fn(async () => room),
+    createRoom: vi.fn<(options: unknown) => Promise<string>>().mockResolvedValue(room),
     sendEvent: vi.fn(async () => '$control'),
     sendReadReceipt: vi.fn(async () => {}),
     crypto: { isRoomEncrypted: async () => true },
@@ -257,10 +257,13 @@ it('creates an encrypted invitation on the same account and recovers an uncertai
         }),
       ]),
       power_level_content_override: expect.objectContaining({
-        users: { [bot]: 100, [owner]: 0 },
+        users_default: 0,
         invite: 100,
       }),
     }),
+  )
+  expect(s.client.createRoom.mock.calls[0]?.[0]).not.toHaveProperty(
+    'power_level_content_override.users',
   )
   await chat.enable()
   expect(s.client.createRoom).toHaveBeenCalledTimes(1)

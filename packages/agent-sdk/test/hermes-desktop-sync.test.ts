@@ -229,7 +229,7 @@ it('bounds a self-contained recent snapshot by encoded bytes and retries uncerta
   expect(content).toMatchObject({ total: 1, rows: [{ rowId: 'long' }] })
   expect((content.rows as { text: string }[])[0]!.text).toContain('[Long reply:')
   await x.make(60000).recentTick()
-  expect(x.room.mirror).toHaveBeenCalledTimes(3) // Refresh for newly opened clients during backfill.
+  expect(x.room.mirror).toHaveBeenCalledTimes(2) // An unchanged snapshot survives an idle restart.
 })
 
 it('alerts once for a new assistant reply across refreshes and connector restarts', async () => {
@@ -245,9 +245,34 @@ it('alerts once for a new assistant reply across refreshes and connector restart
   await check(32000, false)
   rows.push(row('reply', 'assistant', 20)) // Timestamp can precede the latest heartbeat.
   await check(34000, true)
-  await check(55000, false)
+  await x.make(55000).recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(3)
   rows.unshift(row('history', 'assistant', 5))
   await check(56000, false)
   rows.push(row('offline-replay', 'assistant', 60))
   await check(660000, false)
+})
+
+it('keeps idle snapshots fresh locally and alerts on a delayed new answer', async () => {
+  const x = setup()
+  const rows = [row('old', 'user', 1)]
+  Object.assign(x.hermes, { recent: async () => ({ session: 'bot', rows }) })
+  for (const now of [30000, 60000, 900000, 1000000]) await x.make(now).recentTick()
+  expect(x.room.mirror).toHaveBeenCalledOnce()
+  rows.push(row('delayed', 'assistant', 2))
+  await x.make(1000100).recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(2)
+  expect(x.room.mirror.mock.lastCall?.[2]).toBe(true)
+})
+
+it('republishes once if a new history generation supersedes the recent snapshot', async () => {
+  const x = setup()
+  Object.assign(x.hermes, {
+    recent: async () => ({ session: 'bot', rows: [row('old', 'user', 1)] }),
+  })
+  await x.make(30000).recentTick()
+  await x.make(40000).tick()
+  await x.make(50000).recentTick()
+  await x.make(90000).recentTick()
+  expect(x.room.mirror.mock.calls.filter(([content]) => content.recent)).toHaveLength(2)
 })

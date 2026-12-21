@@ -147,28 +147,41 @@ export class HermesDesktopSync {
         session?: string
         lastRowId?: string
       }>(this.prefix + 'recent-commit')
-      if (previous?.fingerprint !== fingerprint || observedAt - previous.epoch >= 20_000) {
+      // Update the local freshness marker on every successful observation, but do
+      // not write another encrypted snapshot just because the clock advanced.
+      // A new transcript generation invalidates older snapshots in the reader.
+      const history = this.store.get<Cursor>(this.prefix + 'cursor')
+      if (
+        previous?.fingerprint !== fingerprint ||
+        (history?.session === session && history.epoch > previous.epoch)
+      ) {
         const pendingKey = this.prefix + 'recent-pending'
         const pending = this.store.get<{ fingerprint: string; epoch: number }>(pendingKey)
         const epoch =
           pending?.fingerprint === fingerprint
             ? pending.epoch
-            : Math.max(observedAt, (previous?.epoch ?? 0) + 1)
+            : Math.max(
+                observedAt,
+                (previous?.epoch ?? 0) + 1,
+                history?.session === session ? history.epoch : 0,
+              )
         this.store.set(pendingKey, { fingerprint, epoch })
         if (!(await this.room.authorised()) || this.config.sessionId !== session) return
         // A slow turn may finish with its original timestamp. Compare transcript order
         // while the last observed row is still visible. On a gap, only alert for a
         // recent reply that arrived after our last successful snapshot.
         const rows = page.rows.filter((row) => !row.kind)
+        const lastObserved =
+          this.store.get<number>(this.prefix + 'recent-observed-at') ?? previous?.epoch ?? 0
         const lastIndex = rows.findIndex((row) => row.id === previous?.lastRowId)
         const notify =
           previous?.session === session &&
           rows.some(
             (row, index) =>
               row.role === 'assistant' &&
-              (lastIndex >= 0 && observedAt - previous.epoch <= 300_000
+              (lastIndex >= 0 && observedAt - lastObserved <= 300_000
                 ? index > lastIndex
-                : row.timestamp * 1000 > Math.max(previous.epoch, observedAt - 300_000)),
+                : row.timestamp * 1000 > Math.max(lastObserved, observedAt - 300_000)),
           )
         await this.room.mirror(
           {

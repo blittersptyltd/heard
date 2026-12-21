@@ -196,7 +196,7 @@ export class AssistantChat {
               },
             ],
             power_level_content_override: {
-              users: { [b.bot]: 100, [b.owner]: 0 },
+              // Matrix assigns creator power. Room v12 forbids an explicit creator entry.
               users_default: 0,
               events_default: 0,
               state_default: 100,

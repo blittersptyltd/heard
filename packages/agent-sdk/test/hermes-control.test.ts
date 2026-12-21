@@ -945,3 +945,9 @@ it('uses a character reference once in a private session without sending message
   )
   expect(characterReference.mock.calls).toEqual([[], []])
 })
+
+it('accepts Matrix v12 Direct Chat room IDs without accepting malformed identifiers', () => {
+  const roomId = '!' + 'a'.repeat(43)
+  expect(controlConfigSchema.parse({ ...config, roomId }).roomId).toBe(roomId)
+  expect(controlConfigSchema.safeParse({ ...config, roomId: '!short' }).success).toBe(false)
+})
