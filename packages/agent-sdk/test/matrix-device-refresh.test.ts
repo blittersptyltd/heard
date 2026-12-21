@@ -4,11 +4,14 @@ import { installMatrixDeviceRefresh } from '../src/matrix-device-refresh.js'
 
 function fixture() {
   const members = vi.fn(async () => ['@member:test'])
-  const update = vi.fn(async (..._args: unknown[]) => {})
+  const update = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined)
   const encrypt = vi.fn(async () => 'encrypted')
   const crypto = {
-    encryptRoomEvent: async (_room: string, _type: string, _content: unknown) => encrypt(),
-    decryptRoomEvent: async (_event: unknown, _room: string) => ({ sender: '@member:test' }),
+    encryptRoomEvent:
+      vi.fn<(room: string, type: string, content: unknown) => Promise<string>>(encrypt),
+    decryptRoomEvent: vi
+      .fn<(event: unknown, room: string) => Promise<{ sender: string }>>()
+      .mockResolvedValue({ sender: '@member:test' }),
     updateSyncData: update,
   }
   installMatrixDeviceRefresh({ crypto, getJoinedRoomMembers: members } as unknown as MatrixClient)

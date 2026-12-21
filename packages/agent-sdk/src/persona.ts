@@ -432,7 +432,7 @@ export class PersonaActions {
         },
       ],
       power_level_content_override: {
-        users: { [me]: 100 },
+        // Matrix assigns creator power. Room v12 forbids an explicit creator entry.
         users_default: 0,
         events_default: 0,
         state_default: 50,
@@ -1796,8 +1796,14 @@ export class PersonaActions {
     if (
       (levels.users?.[event.sender] ?? levels.users_default ?? 0) <
       (group.kind === 'shared' ? 0 : 50)
-    )
-      throw new Error('This account cannot publish posts in this room.')
+    ) {
+      // In v12 the profile creator is absent from power_levels.users. Only
+      // accept the homeserver's create event, never a claim on the post.
+      const state = roomId.includes(':') ? [] : await this.agent.client.getRoomState(roomId)
+      const create = state.find((e) => e.type === 'm.room.create' && e.state_key === '')
+      if (create?.content?.room_version !== '12' || create.sender !== event.sender)
+        throw new Error('This account cannot publish posts in this room.')
+    }
     const visibility = (await this.agent.client.getRoomStateEvent(
       roomId,
       'm.room.history_visibility',

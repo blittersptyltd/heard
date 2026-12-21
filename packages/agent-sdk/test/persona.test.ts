@@ -1096,6 +1096,25 @@ describe('social post context', () => {
     })
     return { actions, agent, client }
   }
+  it('recognises a Matrix v12 profile creator without treating ordinary members as publishers', async () => {
+    const { actions, client } = socialSetup()
+    const roomId = '!' + 'a'.repeat(43)
+    client.getRoomStateEvent.mockImplementation(async (_room?: string, type?: string) =>
+      type === 'm.room.power_levels' ? ({} as never) : { kind: 'profile', allowAgents: true },
+    )
+    const create = {
+      type: 'm.room.create',
+      state_key: '',
+      sender: '@person:local',
+      content: { room_version: '12' },
+    }
+    Object.assign(client, { getRoomState: async () => [create] })
+    await expect(actions.socialPostContext(roomId, '$post')).resolves.toMatchObject({
+      sender: '@person:local',
+    })
+    create.sender = '@other:local'
+    await expect(actions.socialPostContext(roomId, '$post')).rejects.toThrow('cannot publish')
+  })
   it('uses authenticated post tags, relationship and visibility rather than model-supplied context', async () => {
     const { actions } = socialSetup()
     expect(await actions.socialPostContext('!friend:local', '$post')).toMatchObject({

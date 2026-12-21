@@ -302,7 +302,7 @@ async function main() {
           },
         ],
         power_level_content_override: {
-          users: { [botId]: 100, [owner]: 0 },
+          // Matrix assigns creator power. Room v12 forbids an explicit creator entry.
           users_default: 0,
           events_default: 0,
           state_default: 100,

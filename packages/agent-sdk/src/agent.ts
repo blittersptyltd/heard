@@ -2,6 +2,7 @@ import { mkdirSync, existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
+import { ManagementSync } from './management-sync.js'
 import { closeMatrixCryptoOnExit } from './matrix-crypto-shutdown.js'
 import { installMatrixDeviceRefresh } from './matrix-device-refresh.js'
 import { AgentActivity, type InboxActivity } from './activity.js'
@@ -53,9 +54,15 @@ class JournalMatrixClient extends MatrixClient {
     this.persistTokenAfterSync = true
   }
   protected override async processSync(raw: unknown): Promise<void> {
-    if (this.journalStopped) return
+    // Reject a late response so the SDK cannot persist a token for skipped work.
+    if (this.journalStopped) throw new Error('Matrix journal stopped')
     this.processing = this.processJournalSync(raw)
-    await this.processing
+    try {
+      await this.processing
+    } catch (error) {
+      this.emit('heard.sync_failed', raw)
+      throw error
+    }
   }
   override stop() {
     this.journalStopped = true
@@ -85,7 +92,7 @@ class JournalMatrixClient extends MatrixClient {
     for (const [roomId, room] of Object.entries(joined ?? {}))
       for (const event of room.ephemeral?.events ?? [])
         if (event.type === 'm.receipt') this.emit('heard.receipt', roomId, event.content)
-    this.emit('heard.synced')
+    this.emit('heard.synced', raw)
   }
 }
 
@@ -192,6 +199,7 @@ export class HeardAgent {
   private replyTimer?: ReturnType<typeof setInterval>
   private recoveryTimer?: ReturnType<typeof setInterval>
   private recovering = false
+  private managementSync?: ManagementSync
   private lastSyncedAt: number | null = null
   private gapRooms = new Map<string, number>()
   private acceptingConnections = false
@@ -251,11 +259,40 @@ export class HeardAgent {
     this.client.on('heard.receipt', (roomId: string, content: unknown) => {
       this.activity.recordDmReads(roomId, content)
     })
+    if (options.management) {
+      const { roomId } = options.management
+      const legacyGap = this.gapRooms.has(roomId)
+      this.managementSync = new ManagementSync(
+        this.activity.store,
+        roomId,
+        storage.getSyncToken(),
+        legacyGap,
+        async ({ from, to }) => (await this.readActivityPage(roomId, from, 100, to)).nextCursor,
+      )
+      if (legacyGap) {
+        this.gapRooms.delete(roomId)
+        this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+      }
+      type Batch = {
+        next_batch: string
+        rooms?: { join?: Record<string, { timeline?: { limited?: boolean; prev_batch?: string } }> }
+      }
+      this.client.on('heard.synced', (batch: Batch) => {
+        const timeline = batch.rooms?.join?.[roomId]?.timeline
+        this.managementSync!.record(
+          batch.next_batch,
+          timeline?.limited ? timeline.prev_batch || batch.next_batch : undefined,
+        )
+      })
+      this.client.on('heard.sync_failed', (batch: Batch) => {
+        this.managementSync!.record(batch.next_batch, batch.next_batch)
+      })
+    }
     this.client.on('heard.synced', () => {
       this.lastSyncedAt = Date.now()
     })
     this.client.on('heard.timeline_gap', (roomId: string) => {
-      if (this.options.management && roomId !== this.options.management.roomId) return
+      if (this.options.management) return
       const checkpoint = this.activity.checkpoints()[roomId] ?? 0
       this.gapRooms.set(roomId, Math.min(this.gapRooms.get(roomId) ?? checkpoint, checkpoint))
       this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
@@ -311,7 +348,7 @@ export class HeardAgent {
     return this.options.accessToken
   }
 
-  /** Connects, syncs and starts delivering events. Resolves once the first sync completes. */
+  /** Connect and start the Matrix sync loop. Direct Chat repairs gaps independently. */
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
     this.options.persona =
@@ -337,7 +374,11 @@ export class HeardAgent {
         LogService.info('heard', `Left ${roomId}: ${HERD_DELETED_REASON}.`)
         continue
       }
-      if (this.options.management) await this.markSelf(roomId)
+      if (this.options.management) {
+        await this.markSelf(roomId)
+        this.managementSync!.recover()
+        continue
+      }
       try {
         let cursor: string | undefined
         do {
@@ -361,6 +402,7 @@ export class HeardAgent {
       }
     }
     this.recoveryTimer = setInterval(() => {
+      this.managementSync?.recover()
       void this.recoverActivity()
     }, 30_000)
     this.recoveryTimer.unref()
@@ -402,7 +444,7 @@ export class HeardAgent {
       lastSyncedAt: this.lastSyncedAt,
       syncHealthy: this.lastSyncedAt !== null && Date.now() - this.lastSyncedAt < 90_000,
       undecryptableEvents: Number(pending?.count ?? 0),
-      pendingTimelineGaps: this.gapRooms.size,
+      pendingTimelineGaps: this.gapRooms.size + (this.managementSync?.pending ? 1 : 0),
       roomModes: this.activity.rooms.summary(),
     }
   }
@@ -568,6 +610,7 @@ export class HeardAgent {
     clearInterval(this.connectionTimer)
     clearInterval(this.replyTimer)
     clearInterval(this.recoveryTimer)
+    this.managementSync?.stop()
     this.client.stop()
   }
 
@@ -575,6 +618,7 @@ export class HeardAgent {
     for (const jobId of [...(this.replyTyping?.keys() ?? [])]) this.stopReplyTyping(jobId)
     this.stop()
     if (this.client instanceof JournalMatrixClient) await this.client.idle()
+    await this.managementSync?.idle()
     while (this.recovering || this.processingReplies || this.acceptingConnections)
       await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -1096,10 +1140,27 @@ export class HeardAgent {
 
   /** Page history into the durable journal, including reactions and redactions. */
   async refreshActivity(roomId: string, from?: string, limit = 100) {
+    return this.readActivityPage(roomId, from, limit)
+  }
+
+  private async readActivityPage(
+    roomId: string,
+    from: string | undefined,
+    limit: number,
+    to?: string,
+  ) {
     const result = (await this.client.doRequest(
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`,
-      { dir: 'b', limit, ...(from ? { from } : {}) },
+      {
+        dir: 'b',
+        limit,
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(this.options.management && this.ownerUserId
+          ? { filter: JSON.stringify({ senders: [this.ownerUserId] }) }
+          : {}),
+      },
     )) as { chunk: RawEvent[]; end?: string }
     let undecryptable = 0
     for (const raw of result.chunk) {

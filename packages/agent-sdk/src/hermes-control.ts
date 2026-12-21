@@ -1,3 +1,4 @@
+import { herdRoomIdSchema } from './herds.js'
 import { firstLinkInText } from './links.js'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -16,7 +17,7 @@ export const controlConfigSchema = z.object({
     .string()
     .regex(/^@[^:]+:.+$/)
     .optional(),
-  roomId: z.string().regex(/^![^:]+:.+$/),
+  roomId: herdRoomIdSchema,
   sessionId: z.string().min(1).max(500),
   profile: z.string().min(1).max(100),
   gatewayUrl: z.string().url(),

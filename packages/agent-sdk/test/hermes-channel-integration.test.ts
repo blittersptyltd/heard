@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   HeardClient,
   joinManagementChannels,
@@ -41,16 +41,20 @@ async function register(username: string) {
   if (!result.ok) throw new Error('Local test registration failed')
 }
 describe.skipIf(!(await available()))('encrypted management channel integration', () => {
-  const alice = new HeardClient({
-    homeserverUrl: HOMESERVER_URL,
-    cryptoStore: 'memory',
-    logLevel: 'silent',
-  })
-  const storageDir = mkdtempSync(join(tmpdir(), 'heard-channel-'))
+  let alice: HeardClient
+  const makeClient = () =>
+    new HeardClient({
+      homeserverUrl: HOMESERVER_URL,
+      cryptoStore: 'memory',
+      logLevel: 'silent',
+    })
+  let storageDir: string
   let agent: HeardAgent | null = null
   let agentToken = '',
     agentUserId = ''
-  beforeAll(async () => {
+  beforeEach(async () => {
+    alice = makeClient()
+    storageDir = mkdtempSync(join(tmpdir(), 'heard-channel-'))
     const unique = randomUUID().slice(0, 8)
     const owner = `channel-owner-${unique}`,
       bot = `channel-bot-${unique}`
@@ -70,7 +74,7 @@ describe.skipIf(!(await available()))('encrypted management channel integration'
     agentToken = session.access_token
     agentUserId = session.user_id
   })
-  afterAll(async () => {
+  afterEach(async () => {
     agent?.stop()
     await alice.logout()
     await fetch(`${HOMESERVER_URL}/_matrix/client/v3/logout`, {
@@ -244,6 +248,75 @@ describe.skipIf(!(await available()))('encrypted management channel integration'
       agent = null
     }
   }, 90_000)
+  it('recovers offline encrypted instructions on restart and skips history when current', async () => {
+    const dir = storageDir
+    const seen = new Set<string>()
+    const room = await alice.matrix.createRoom({
+      preset: 'private_chat' as never,
+      invite: [agentUserId],
+      initial_state: [
+        {
+          type: 'm.room.encryption',
+          state_key: '',
+          content: { algorithm: 'm.megolm.v1.aes-sha2' },
+        },
+      ],
+    })
+    const roomId = room.room_id
+    let pages = 0
+    const make = () => {
+      const bot = new HeardAgent({
+        homeserverUrl: HOMESERVER_URL,
+        accessToken: agentToken,
+        storageDir: dir,
+        ownerUserId: alice.userId,
+        logLevel: 'silent',
+        management: {
+          roomId,
+          onMessage: async (m) => {
+            seen.add(m.body)
+          },
+        },
+      })
+      const request = bot.client.doRequest.bind(bot.client)
+      bot.client.doRequest = (...args: Parameters<typeof request>) => {
+        if (args[1].endsWith('/messages')) pages++
+        return request(...args)
+      }
+      return bot
+    }
+    const send = async (body: string) =>
+      alice.matrix.sendMessage(roomId, { msgtype: 'm.text', body } as never)
+    let bot = make()
+    try {
+      await bot.client.joinRoom(roomId)
+      await bot.start()
+      await alice.waitForMember(roomId, agentUserId)
+      await send('before')
+      await waitFor(async () => seen.has('before'))
+      await bot.close()
+      for (let i = 0; i < 35; i++) await send('away-' + i)
+      pages = 0
+      bot = make()
+      await bot.start()
+      await send('after')
+      await waitFor(
+        async () => seen.size === 37 && bot.connectionStatus().pendingTimelineGaps === 0,
+      )
+      expect(pages).toBeGreaterThan(0)
+      expect(pages).toBeLessThanOrEqual(2)
+      await bot.close()
+      pages = 0
+      bot = make()
+      await bot.start()
+      await send('live')
+      await waitFor(async () => seen.has('live'))
+      expect(pages).toBe(0)
+    } finally {
+      await bot.close()
+      await alice.matrix.leave(roomId).catch(() => undefined)
+    }
+  }, 90000)
 })
 async function waitFor(probe: () => Promise<boolean>, timeoutMs = 15_000) {
   const end = Date.now() + timeoutMs
