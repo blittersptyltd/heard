@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { LocalStore } from '../src/local-store.js'
+import { AgentActivity } from '../src/activity.js'
 import { GrokBotRuntime, grokBotConfigSchema } from '../src/grokbot.js'
-import type { RuntimeWork } from '../src/runtime.js'
+import { AgentRuntime, type RuntimeWork } from '../src/runtime.js'
 import { SOCIAL_BOUNDARY_INSTRUCTIONS } from '../src/social-boundary.js'
 
 const cleanups: (() => void)[] = []
@@ -20,7 +20,8 @@ const work = (id = 'dm:1'): RuntimeWork => ({
 })
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'heard-grokbot-'))
-  const store = new LocalStore(join(dir, 'state.sqlite'))
+  const activity = new AgentActivity(join(dir, 'activity.json'), () => '@ai.fixture:local')
+  const store = activity.store
   cleanups.push(() => {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })
@@ -38,6 +39,8 @@ function setup() {
   const make = () => new GrokBotRuntime(store, config, { fetch: fetcher, now: () => now })
   return {
     store,
+    activity,
+    now: () => now,
     deliveries,
     fetcher,
     make,
@@ -79,7 +82,9 @@ it('claims once, authenticates both steps, and completes only after the routine 
   if (claim.status !== 'claimed') throw new Error('Expected claim')
   expect(claim.work).toEqual({
     ...work(),
-    instructions: `${SOCIAL_BOUNDARY_INSTRUCTIONS}\n${work().instructions}`,
+    instructions: expect.stringContaining(
+      `${SOCIAL_BOUNDARY_INSTRUCTIONS}\n${work().instructions}`,
+    ),
   })
   expect(runtime.claim(wake.jobId, wake.claimToken).status).toBe('busy')
   expect(() => runtime.complete(wake.jobId, 'wrong', { status: 'completed' })).toThrow(
@@ -146,7 +151,9 @@ it('honours a deliberate deferral, rotates its claim and retains the stable task
   const wake = deliveries.at(-1)!
   const claim = runtime.claim(wake.jobId, wake.claimToken)
   if (claim.status !== 'claimed') throw new Error('Expected claim')
+  expect(runtime.dmInFlight(wake.jobId)).toBe(true)
   runtime.complete(wake.jobId, claim.leaseToken, { status: 'deferred', retryAfterMs: 60_000 })
+  expect(runtime.dmInFlight(wake.jobId)).toBe(false)
   expect(await runtime.run(work())).toEqual({ status: 'deferred', retryAfterMs: 60_000 })
   expect(() => runtime.claim(wake.jobId, wake.claimToken)).toThrow('Invalid task claim')
   const count = deliveries.length
@@ -184,4 +191,73 @@ it('applies the current social boundary to work persisted by an older connector'
   if (claim.status !== 'claimed') throw new Error('Expected claim')
   expect(claim.work.instructions).toContain(SOCIAL_BOUNDARY_INSTRUCTIONS)
   expect(claim.work.instructions).toContain('Private instructions')
+})
+
+it('groups captioned photos and queues one ordered follow-up turn across scheduler restarts', async () => {
+  const env = setup()
+  const bot = env.make()
+  await verify(bot, env.deliveries)
+  const start = () => new AgentRuntime(env.activity, bot, { now: env.now })
+  let scheduler = start()
+  const ingest = (id: string, body: string, photos = 0) =>
+    env.activity.ingest({
+      roomId: '!dm:local',
+      roomKind: 'dm',
+      event_id: id,
+      type: 'm.room.message',
+      sender: '@person:local',
+      origin_server_ts: env.now(),
+      content: {
+        msgtype: 'm.text',
+        body,
+        ...(photos
+          ? { images: Array.from({ length: photos }, () => ({})), 'au.heard.caption': body }
+          : {}),
+      },
+    })
+  const claimLatest = () => {
+    const wake = env.deliveries.at(-1)!
+    const claim = bot.claim(wake.jobId, wake.claimToken)
+    if (claim.status !== 'claimed' || claim.work.type !== 'task')
+      throw new Error('Expected a DM task')
+    return { ...claim, work: claim.work }
+  }
+  ingest('$photos', 'Mango', 2)
+  await scheduler.tick()
+  expect(env.deliveries).toHaveLength(1)
+  env.advance(250)
+  ingest('$question', 'What shapes?')
+  env.advance(1550)
+  await scheduler.tick()
+  expect(JSON.stringify(env.deliveries)).not.toContain('Mango')
+  const first = claimLatest()
+  expect(first.work.activity.map((i) => i.body)).toEqual(['Mango', 'What shapes?'])
+  expect(first.work.activity[0]?.images).toEqual(
+    [0, 1].map((imageIndex) => ({ roomId: '!dm:local', eventId: '$photos', imageIndex })),
+  )
+  expect(first.work.instructions).toContain('one combined reply')
+  expect(() => bot.groupedReplyActionId('!dm:local', '$photos')).toThrow('last eventId')
+  expect(bot.groupedReplyActionId('!dm:local', '$question')).toBe(first.jobId + ':reply')
+  expect(bot.groupedReplyActionId('!else:local', '$question')).toBeUndefined()
+  ingest('$one', 'beach')
+  ingest('$two', 'picnic')
+  await scheduler.stop()
+  scheduler = start()
+  env.advance(2000)
+  await scheduler.tick()
+  expect(env.deliveries).toHaveLength(2)
+  expect(scheduler.status().pendingTasks).toBe(1)
+  bot.complete(first.jobId, first.leaseToken, { status: 'completed' })
+  env.advance(3100)
+  await scheduler.tick()
+  await scheduler.tick()
+  const second = claimLatest()
+  expect(second.work.activity.map((i) => i.body)).toEqual(['beach', 'picnic'])
+  bot.complete(second.jobId, second.leaseToken, { status: 'completed' })
+  env.advance(5100)
+  await scheduler.tick()
+  expect(env.deliveries).toHaveLength(3)
+  expect(env.activity.inbox()).toEqual([])
+  expect(scheduler.status().pendingTasks).toBe(0)
+  await scheduler.stop()
 })

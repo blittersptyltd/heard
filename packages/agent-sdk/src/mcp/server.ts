@@ -1582,7 +1582,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           ),
       },
     },
-    async (input) => text(await persona.replyDm(input)),
+    async (input) => {
+      const actionId = context?.grokBot?.groupedReplyActionId(input.roomId, input.eventId)
+      return text(await persona.replyDm(actionId ? { ...input, actionId } : input))
+    },
   )
   registerTool(
     'reply_dm_image',

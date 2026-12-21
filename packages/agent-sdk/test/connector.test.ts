@@ -8,6 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { PNG } from 'pngjs'
 import {
   sendImage,
+  uploadAttachment,
   HeardClient,
   createGroup,
   inviteToGroup,
@@ -409,6 +410,27 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
       await call('react', { roomId, eventId: claimed.work.activity[0].eventId })
       const sent = await call('send_message', outgoing)
       expect(await call('send_message', outgoing)).toEqual(sent)
+
+      // Keep this lease while the next turn arrives, so even a slow upload
+      // cannot cause the routine to consume part of the follow-up early.
+      const mark = wakes.length
+      const bytes = PNG.sync.write(new PNG({ width: 18, height: 12 }))
+      const photo = await uploadAttachment(alice.matrix, alice.matrix.getRoom(roomId)!, {
+        blob: new Blob([Uint8Array.from(bytes)], { type: 'image/png' }),
+        mimetype: 'image/png',
+      })
+      await alice.matrix.sendMessage(roomId, {
+        msgtype: 'm.text',
+        body: 'Mango',
+        'au.heard.caption': 'Mango',
+        images: [photo],
+      } as never)
+      await alice.sendText(roomId, 'beach')
+      await alice.sendText(roomId, 'picnic')
+      await waitFor(
+        () => connector.agent.activity.inbox().filter((item) => item.type === 'dm').length === 4,
+      )
+      expect(wakes).toHaveLength(mark)
       await call('complete_grokbot_task', {
         jobId: claimed.jobId,
         leaseToken: claimed.leaseToken,
@@ -424,6 +446,25 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
             .some((item) => item.body === 'Wake the existing Grok persona'),
       )
       expect(replies.filter((message) => message.body === outgoing.text)).toHaveLength(1)
+
+      await waitFor(() => wakes.length > mark)
+      const batch = await call('claim_grokbot_task', wakes[mark]!)
+      const items = batch.work.activity
+      expect(items.map((item: { body: string }) => item.body)).toEqual(['Mango', 'beach', 'picnic'])
+      const result = await tools.callTool({ name: 'read_image', arguments: items[0].images[0] })
+      if (!Array.isArray(result.content)) throw new Error('Expected MCP image content')
+      const [metadata, image] = result.content
+      if (metadata?.type !== 'text' || image?.type !== 'image')
+        throw new Error('Expected caption metadata and the photo')
+      expect(JSON.parse(metadata.text).caption).toBe('Mango')
+      expect(Buffer.from(image.data, 'base64').equals(bytes)).toBe(true)
+      await call('complete_grokbot_task', {
+        jobId: batch.jobId,
+        leaseToken: batch.leaseToken,
+        status: 'completed',
+      })
+      await waitFor(() => !connector.agent.activity.inbox().some((item) => item.type === 'dm'))
+      expect(wakes).toHaveLength(mark + 1)
       await expect(call('update_profile', { name: 'Changed after completion' })).rejects.toThrow(
         'heard_social_boundary',
       )
