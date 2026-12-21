@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.52
+
+- Rotate encrypted retries so a blocked batch cannot starve newer messages. Set aside older profile history after a failed retry and check it again when a matching room key arrives or on the daily fallback. Redacted events no longer occupy the queue.
+- Report active retries and deferred profile history separately in connector diagnostics and Hermes Social Chat status.
+
 ## 0.3.51
 
 - Hermes Direct Chat mirrors the last seven days of conversation. Older rows and attachments are skipped during catch-up. The original transcript remains in Hermes.

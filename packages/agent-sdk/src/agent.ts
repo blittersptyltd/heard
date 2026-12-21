@@ -2,6 +2,7 @@ import { mkdirSync, existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
+import { EncryptedRetry } from './encrypted-retry.js'
 import { ManagementSync } from './management-sync.js'
 import { closeMatrixCryptoOnExit } from './matrix-crypto-shutdown.js'
 import { installMatrixDeviceRefresh } from './matrix-device-refresh.js'
@@ -198,6 +199,7 @@ export class HeardAgent {
   private connectionTimer?: ReturnType<typeof setInterval>
   private replyTimer?: ReturnType<typeof setInterval>
   private recoveryTimer?: ReturnType<typeof setInterval>
+  private readonly encryptedRetry: EncryptedRetry
   private recovering = false
   private managementSync?: ManagementSync
   private lastSyncedAt: number | null = null
@@ -228,9 +230,7 @@ export class HeardAgent {
     this.gapRooms = new Map(
       Object.entries(this.activity.store.get<Record<string, number>>('timeline_gaps') ?? {}),
     )
-    this.activity.store.db.exec(
-      'CREATE TABLE IF NOT EXISTS encrypted_retry (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, value TEXT NOT NULL)',
-    )
+    this.encryptedRetry = new EncryptedRetry(this.activity.store)
     this.activity.store.db.exec(
       'CREATE TABLE IF NOT EXISTS outgoing_actions (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, event_id TEXT)',
     )
@@ -311,11 +311,10 @@ export class HeardAgent {
         }
       },
     )
+    this.client.on('to_device.decrypted', (event) => this.encryptedRetry.keyArrived(event))
     this.client.on('room.failed_decryption', (roomId: string, event: RawEvent) => {
       if (this.options.management && roomId !== this.options.management.roomId) return
-      this.activity.store.db
-        .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
-        .run(JSON.stringify([roomId, event.event_id]), roomId, JSON.stringify(event))
+      this.encryptedRetry.add(roomId, event)
     })
     this.client.on('account_data', (event: { type?: string; content?: unknown }) => {
       if (event?.type === 'm.ignored_user_list') this.applyIgnoredUsers(event.content)
@@ -476,13 +475,10 @@ export class HeardAgent {
   }
 
   connectionStatus() {
-    const pending = this.activity.store.db
-      .prepare('SELECT COUNT(*) AS count FROM encrypted_retry')
-      .get()
     return {
       lastSyncedAt: this.lastSyncedAt,
       syncHealthy: this.lastSyncedAt !== null && Date.now() - this.lastSyncedAt < 90_000,
-      undecryptableEvents: Number(pending?.count ?? 0),
+      ...this.encryptedRetry.status(),
       pendingTimelineGaps: this.gapRooms.size + (this.managementSync?.pending ? 1 : 0),
       roomModes: this.activity.rooms.summary(),
     }
@@ -602,23 +598,48 @@ export class HeardAgent {
         this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
       }
       if (gapsOnly) return
-      for (const row of this.activity.store.db
-        .prepare('SELECT id,room_id,value FROM encrypted_retry LIMIT 100')
-        .all()) {
+      for (const row of this.encryptedRetry.batch()) {
+        const roomId = row.room_id
+        let raw: RawEvent
         try {
-          const raw = JSON.parse(String(row.value)) as RawEvent
-          const event = (
-            await this.client.crypto!.decryptRoomEvent(
-              new sdk.EncryptedRoomEvent(raw),
-              String(row.room_id),
-            )
-          ).raw as RawEvent
-          await this.observeActivity(String(row.room_id), event)
-          this.activity.store.db
-            .prepare('DELETE FROM encrypted_retry WHERE id=?')
-            .run(String(row.id))
+          raw = JSON.parse(row.value) as RawEvent
         } catch {
-          /* Keys may arrive later. Keep ciphertext for another attempt. */
+          // One damaged local record must not block the rest of the batch.
+          continue
+        }
+        if (!raw) continue
+        if (raw.unsigned?.redacted_because) {
+          this.encryptedRetry.done(row.id)
+          continue
+        }
+        let event: RawEvent
+        try {
+          event = (
+            await this.client.crypto!.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
+          ).raw as RawEvent
+        } catch (error) {
+          // A shared profile can list history from before this agent first saw
+          // the room. Never slow down retries for DMs, commands or recent posts.
+          const info = this.activity.rooms.roomInfo(roomId)
+          const session = raw.content?.session_id
+          if (
+            this.options.persona &&
+            !this.isPrivateChatRoom(roomId) &&
+            info?.kind === 'profile' &&
+            raw.origin_server_ts > 0 &&
+            raw.origin_server_ts < info.firstSeenAt &&
+            raw.origin_server_ts < Date.now() - 86_400_000 &&
+            typeof session === 'string' &&
+            session
+          )
+            this.encryptedRetry.defer(row, session, error)
+          continue
+        }
+        try {
+          await this.observeActivity(roomId, event)
+          this.encryptedRetry.done(row.id)
+        } catch {
+          LogService.warn('heard', 'Decrypted activity could not be recorded. Will retry.')
         }
       }
     } catch {
@@ -1216,19 +1237,22 @@ export class HeardAgent {
     for (const raw of result.chunk) {
       let event = raw
       if (raw.type === 'm.room.encrypted' && this.client.crypto) {
+        if (raw.unsigned?.redacted_because) {
+          this.encryptedRetry.done(JSON.stringify([roomId, raw.event_id]))
+          continue
+        }
         try {
           event = (
             await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
           ).raw as RawEvent
         } catch {
           undecryptable++
-          this.activity.store.db
-            .prepare('INSERT OR IGNORE INTO encrypted_retry VALUES (?,?,?)')
-            .run(JSON.stringify([roomId, raw.event_id]), roomId, JSON.stringify(raw))
+          this.encryptedRetry.add(roomId, raw)
           continue
         }
       }
       await this.observeActivity(roomId, event)
+      if (event !== raw) this.encryptedRetry.done(JSON.stringify([roomId, raw.event_id]))
     }
     return {
       roomId,

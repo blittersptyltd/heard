@@ -198,7 +198,13 @@ async function main() {
   ) as { version: string }
   const report = async () => {
     const status = connector.runtime.status()
-    const { syncHealthy, lastSyncedAt, pendingTimelineGaps } = connector.agent.connectionStatus()
+    const {
+      syncHealthy,
+      lastSyncedAt,
+      pendingTimelineGaps,
+      pendingDecryption,
+      deferredProfileHistory,
+    } = connector.agent.connectionStatus()
     const tmp = `${statusPath}.${process.pid}.tmp`
     await writeFile(
       tmp,
@@ -212,6 +218,8 @@ async function main() {
         syncHealthy,
         lastSyncedAt,
         pendingTimelineGaps,
+        pendingDecryption,
+        deferredProfileHistory,
       }),
       { mode: 0o600 },
     )
