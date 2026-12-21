@@ -197,6 +197,8 @@ async function main() {
     await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
   ) as { version: string }
   const report = async () => {
+    const status = connector.runtime.status()
+    const { syncHealthy, lastSyncedAt, pendingTimelineGaps } = connector.agent.connectionStatus()
     const tmp = `${statusPath}.${process.pid}.tmp`
     await writeFile(
       tmp,
@@ -206,11 +208,15 @@ async function main() {
         sdkVersion: sdk.version,
         executable: fileURLToPath(import.meta.url),
         nodeExecutable: process.execPath,
-        ...connector.runtime.status(),
+        ...status,
+        syncHealthy,
+        lastSyncedAt,
+        pendingTimelineGaps,
       }),
       { mode: 0o600 },
     )
     await rename(tmp, statusPath)
+    return status.runnerReady
   }
   const stopIdentity = config.owner
     ? startIdentityReport(async () =>
@@ -223,16 +229,30 @@ async function main() {
         ),
       )
     : undefined
-  await report()
-  const timer = setInterval(() => {
-    void report().catch(() => undefined)
-  }, 5_000)
+  // Check for the first successful probe without racing heartbeat writes.
   let stopping = false
+  const started = Date.now()
+  let timer: ReturnType<typeof setTimeout>
+  const schedule = (ready: boolean) => {
+    if (stopping) return
+    const checking = !ready && Date.now() - started < 5_000
+    timer = setTimeout(
+      () => {
+        if (checking && !connector.runtime.status().runnerReady && Date.now() - started < 5_000) {
+          schedule(false)
+          return
+        }
+        void report().then(schedule, () => schedule(false))
+      },
+      checking ? 200 : 5_000,
+    )
+  }
+  schedule(await report())
   const stop = async () => {
     if (stopping) return
     stopping = true
     stopIdentity?.()
-    clearInterval(timer)
+    clearTimeout(timer)
     hermes.close()
     await connector.stop()
     process.exit(0)
