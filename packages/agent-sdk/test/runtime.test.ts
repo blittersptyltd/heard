@@ -442,3 +442,51 @@ it('wakes for posts inside the owner catch-up window before activation, but not 
     activity: [{ eventId: '$recent', type: 'post' }],
   })
 })
+
+it('groups quick DMs and keeps follow-ups behind an active admission across restart without stalling other chats', async () => {
+  const { activity } = setup()
+  const runner = adapter()
+  let now = 1500
+  runner.dmInFlight = () => true
+  const run = vi.mocked(runner.run)
+  run.mockResolvedValueOnce({ status: 'deferred', retryAfterMs: 5000 })
+  const runtime = new AgentRuntime(activity, runner, { now: () => now })
+  activity.ingest(dm('$one'))
+  await runtime.tick()
+  expect(run).not.toHaveBeenCalled()
+  activity.ingest(dm('$two', 1800))
+  now = 3400
+  await runtime.tick()
+  expect(run.mock.calls[0]![0].activity.map((a) => a.eventId)).toEqual(['$one', '$two'])
+  await runtime.stop()
+  const restored = new AgentRuntime(activity, runner, { now: () => now })
+  activity.ingest(dm('$follow', 3600))
+  activity.ingest({ ...dm('$elsewhere', 3700), roomId: '!other' })
+  now = 5400
+  await restored.tick()
+  expect(run.mock.calls[1]![0].activity.map((a) => a.eventId)).toEqual(['$elsewhere'])
+  now = 8500
+  await restored.tick()
+  expect(run.mock.calls[2]![0].task).toEqual(run.mock.calls[0]![0].task)
+  await restored.tick()
+  expect(run.mock.calls[3]![0].activity.map((a) => a.eventId)).toEqual(['$follow'])
+  expect(activity.inbox()).toEqual([])
+})
+
+it('splits batches before dropping photos and lets new messages past a held task', async () => {
+  const { activity } = setup()
+  const runner = adapter()
+  runner.dmInFlight = () => false
+  const run = vi.mocked(runner.run)
+  run.mockResolvedValueOnce({ status: 'deferred', retryAfterMs: 3600000 })
+  const runtime = new AgentRuntime(activity, runner, { now: () => 10000 })
+  for (let i = 0; i < 5; i++)
+    activity.ingest({
+      ...dm('$photo' + i, 1000 + i),
+      content: { msgtype: 'm.image', body: 'Photo' },
+    })
+  await runtime.tick()
+  await runtime.tick()
+  expect(run.mock.calls.map(([w]) => w.activity.length)).toEqual([4, 1])
+  expect(activity.inbox()).toHaveLength(4)
+})

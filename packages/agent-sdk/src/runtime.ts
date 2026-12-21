@@ -31,6 +31,8 @@ export interface RuntimeWork {
   instructions: string
 }
 export interface RuntimeAdapter {
+  /** Opt into ordered DM batches. A held decision must not stall the next message. */
+  dmInFlight?(taskId: string): boolean
   /** Must validate a real runner endpoint, not merely the Matrix connection. */
   probe(): Promise<{ runtime: string }>
   details?(): Record<string, unknown>
@@ -123,21 +125,77 @@ export class AgentRuntime {
     }
     if (!this.dirty && now < this.collectAt) return
     this.dirty = false
-    const assigned = new Set(
-      this.activity.store.db
-        .prepare('SELECT value FROM runtime_tasks')
-        .all()
-        .flatMap((row) => taskSchema.parse(JSON.parse(String(row.value))).activityIds),
+    const assigned = new Map<string, string>()
+    for (const row of this.activity.store.db.prepare('SELECT value FROM runtime_tasks').all()) {
+      const task = taskSchema.parse(JSON.parse(String(row.value)))
+      for (const id of task.activityIds) assigned.set(id, task.id)
+    }
+    const inbox = this.activity.inbox(Number.MAX_SAFE_INTEGER, true, social.settings.enabled)
+    const unread = inbox.filter(
+      (item) => !assigned.has(item.id) && this.includeActivity(item, social),
     )
-    const unread = this.activity
-      .inbox(Number.MAX_SAFE_INTEGER, true, social.settings.enabled)
-      .filter((item) => !assigned.has(item.id))
-      .filter((item) => this.includeActivity(item, social))
-    for (const item of unread.filter((item) => item.type === 'dm'))
-      this.enqueue(
-        { id: `dm:${hash(item.id)}`, kind: 'dm', activityIds: [item.id], createdAt: item.ts },
-        0,
-      )
+    const dms = unread.filter((item) => item.type === 'dm')
+    let nextDm = Infinity
+    if (this.adapter?.dmInFlight) {
+      // Keep follow-ups unassigned in the persistent inbox until the previous admission
+      // finishes. Never mutate a submitted batch or block an unrelated conversation.
+      const busy = new Set<string>()
+      for (const item of inbox) {
+        const taskId = assigned.get(item.id)
+        if (item.type === 'dm' && taskId && this.adapter.dmInFlight(taskId)) busy.add(item.roomId)
+      }
+      const groups = new Map<string, InboxActivity[]>()
+      for (const item of dms) {
+        if (busy.has(item.roomId)) continue
+        const group = groups.get(item.roomId) ?? []
+        group.push(item)
+        groups.set(item.roomId, group)
+      }
+      for (const items of groups.values()) {
+        const first = items[0]!
+        const ids: string[] = []
+        let images = 0,
+          chars = 0,
+          last = first.ts
+        for (const item of items) {
+          const count = item.images?.length ?? 0
+          const length = typeof item.body === 'string' ? item.body.length : 0
+          if (
+            ids.length &&
+            (item.sender !== first.sender ||
+              ids.length >= 6 ||
+              item.ts - last > 6000 ||
+              images + count > 4 ||
+              chars + length > 8000)
+          )
+            break
+          ids.push(item.id)
+          images += count
+          chars += length
+          last = item.ts
+        }
+        const ready = Math.min(last + 1500, first.ts + 5000)
+        if (ids.length === items.length && ready > now) {
+          nextDm = Math.min(nextDm, ready)
+          continue
+        }
+        this.enqueue(
+          {
+            id: 'dm:' + hash(ids.length === 1 ? first.id : JSON.stringify(ids)),
+            kind: 'dm',
+            activityIds: ids,
+            createdAt: first.ts,
+          },
+          0,
+        )
+      }
+    } else {
+      for (const item of dms)
+        this.enqueue(
+          { id: 'dm:' + hash(item.id), kind: 'dm', activityIds: [item.id], createdAt: item.ts },
+          0,
+        )
+    }
     const comments = unread.filter(
       (item) =>
         item.type === 'comment' ||
@@ -189,6 +247,7 @@ export class AgentRuntime {
       this.activity.store.set('runtime_digest_at', now)
     }
     this.collectAt = Math.min(
+      nextDm,
       previous + interval > now ? previous + interval : now + interval,
       ...comments.filter((item) => item.ts > now - 5_000).map((item) => item.ts + 5_000),
     )
@@ -278,6 +337,12 @@ export class AgentRuntime {
   }
 
   private finish(task: RuntimeTask, result: RuntimeResult) {
+    if (
+      task.kind === 'dm' &&
+      this.adapter?.dmInFlight &&
+      (result.status !== 'deferred' || !this.adapter.dmInFlight(task.id))
+    )
+      this.dirty = true
     this.activity.store.transaction(() => {
       if (result.status === 'deferred') {
         this.activity.store.db

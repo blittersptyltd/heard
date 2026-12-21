@@ -295,3 +295,54 @@ it('bounds the number of reads and falls back to text for removed photos', async
   expect(f.hermes.submitSocialImages).not.toHaveBeenCalled()
   expect(f.hermes.submit).toHaveBeenCalledOnce()
 })
+
+it('accepts only a single validated final decision and never includes the preamble', () => {
+  expect(parseSocialDecision('Extra text.\n' + JSON.stringify(decision))).toMatchObject({
+    text: decision.text,
+  })
+  for (const output of [
+    JSON.stringify(decision) + ' trailing',
+    JSON.stringify(decision) + JSON.stringify(decision),
+    'draft {"status":"reply","text":"unassessed"}',
+  ])
+    expect(() => parseSocialDecision(output)).toThrow()
+})
+it('uses one fresh isolated attempt for plain output and holds a second failure', async () => {
+  const f = fixture()
+  f.hermes.status.mockResolvedValue({
+    run_id: '["social","admission"]',
+    status: 'completed',
+    output: 'raw answer',
+  })
+  await f.runtime.run(f.work)
+  await f.runtime.run(f.work)
+  const restarted = new HermesSocialRuntime(f.agent, f.hermes, f.config)
+  for (let i = 0; i < 4; i++) await restarted.run(f.work)
+  expect(f.hermes.submit).toHaveBeenCalledTimes(2)
+  expect(f.hermes.submit.mock.calls[1]![2]).toBe(f.hermes.submit.mock.calls[0]![2] + '-format')
+  expect(f.hermes.submit.mock.calls[1]![1]).not.toContain('raw answer')
+  expect(f.hermes.socialSession).toHaveBeenCalledTimes(2)
+  expect(f.send).not.toHaveBeenCalled()
+  expect(restarted.dmInFlight(f.work.task.id)).toBe(false)
+})
+it('combines a photo with a follow-up and targets the latest message once', async () => {
+  const f = photoFixture()
+  f.work.activity.push({
+    ...f.item,
+    id: '2',
+    eventId: '$follow',
+    ts: 4,
+    body: 'Compare them',
+    images: [],
+  })
+  f.work.task.activityIds.push('2')
+  await f.runtime.run(f.work)
+  expect(f.runtime.dmInFlight(f.work.task.id)).toBe(true)
+  const prompt = f.hermes.submitSocialImages.mock.calls[0]![2]
+  expect(prompt).toContain('Compare them')
+  expect(prompt.indexOf('Hello!')).toBeLessThan(prompt.indexOf('Compare them'))
+  expect(f.read).toHaveBeenCalledTimes(2)
+  await f.runtime.run(f.work)
+  expect(f.send).toHaveBeenCalledOnce()
+  expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ eventId: '$follow' }))
+})

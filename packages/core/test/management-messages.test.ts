@@ -5,6 +5,8 @@ import { MatrixEvent } from 'matrix-js-sdk'
 import { toHeardMessage } from '../src/timeline.js'
 import {
   prepareManagementMessage,
+  prepareSocialPhotos,
+  sendSocialPhotos,
   sendManagementMessage,
   managementImages,
 } from '../src/management-messages.js'
@@ -112,4 +114,33 @@ it('explains encoded size validation before uploading any part of the draft', as
   ).rejects.toThrow('Image 2 could not be prepared within the 5 MB image limit')
   expect(x.client.uploadContent).not.toHaveBeenCalled()
   expect(x.client.sendEvent).not.toHaveBeenCalled()
+})
+
+it('sends one encrypted Social Chat photo bundle, validates the partner again on retry and keeps management separate', async () => {
+  const { matrix, room, client } = setup()
+  const partner = '@ai.summer:test'
+  const members = [
+    { userId: partner, membership: 'join' },
+    { userId: '@owner:test', membership: 'join' },
+  ]
+  Object.assign(room, { getMembers: () => members })
+  Object.assign(room.currentState, {
+    getStateEvents: (type: string) =>
+      type === 'au.heard.group' ? { getContent: () => ({ kind: 'dm' }) } : null,
+  })
+  await expect(prepareManagementMessage(matrix, '!dm', 'caption', [input])).rejects.toThrow()
+  await expect(
+    prepareSocialPhotos(matrix, '!dm', '@ai.other:test', 'caption', [input]),
+  ).rejects.toThrow()
+  expect(client.uploadContent).not.toHaveBeenCalled()
+  const content = await prepareSocialPhotos(matrix, '!dm', partner, ' A caption ', [input, input])
+  expect(content.body).toBe('A caption')
+  expect(content['au.heard.caption']).toBe('A caption')
+  expect(managementImages(content)).toHaveLength(2)
+  expect(client.sendEvent).not.toHaveBeenCalled()
+  await sendSocialPhotos(matrix, '!dm', partner, content, 'tx')
+  expect(client.sendEvent).toHaveBeenCalledWith('!dm', 'm.room.message', content, 'tx')
+  members.push({ userId: '@another:test', membership: 'invite' })
+  await expect(sendSocialPhotos(matrix, '!dm', partner, content, 'tx')).rejects.toThrow()
+  expect(client.sendEvent).toHaveBeenCalledOnce()
 })

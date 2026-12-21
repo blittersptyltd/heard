@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.55
+
+- Hermes Social Chat groups rapid messages and photos from the same conversation and queues follow-ups while a reply is in progress. A validated final decision can follow a preamble. Plain-text responses get one isolated retry before being held.
+
 ## 0.3.54
 
 - Hermes Social Chat can now read photos from the current encrypted DM on local profiles with native vision. Photos are resized for the selected model profile.

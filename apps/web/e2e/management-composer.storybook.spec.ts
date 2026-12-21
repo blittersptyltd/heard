@@ -757,3 +757,32 @@ test('same-session reset waits for its own acknowledgement, including repeat res
   await expect(reset).toBeEnabled()
   await expect(page.getByText('Session: desktop-session', { exact: true })).toBeVisible()
 })
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test('Social Chat waits for a photo caption at ' + width + 'px', async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(
+      '/iframe.html?id=heard-hermes-chat-integration--social-photos&viewMode=story&globals=theme:' +
+        (width === 390 ? 'dark' : 'light'),
+    )
+    const file = { name: 'pic.png', mimeType: 'image/png', buffer: png }
+    await page.getByTestId('chat-photo-input').setInputFiles([file, file])
+    await page.getByRole('button', { name: 'Remove image 2' }).click()
+    const field = page.getByRole('textbox', { name: 'Message' })
+    await field.fill('What colour is this?')
+    await expect(page.getByText('Nothing sent')).toBeVisible()
+    await expect(page.getByText('1/4 images')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await page.screenshot({ path: '/tmp/h55-photo-' + width + '.png' })
+    await field.press('Enter')
+    await expect(page.getByText('1 photos • What colour is this?')).toBeVisible()
+    await expect(field).toHaveValue('')
+    await expect(page.getByLabel('Attached images')).toHaveCount(0)
+    await page.getByTestId('chat-photo-input').setInputFiles([file, file])
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(page.getByText('2 photos • Images')).toBeVisible()
+  })
+}
