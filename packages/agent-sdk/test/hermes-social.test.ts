@@ -32,6 +32,8 @@ function fixture() {
   const agent = {
     userId: '@ai.summer:local',
     client: {},
+    startReplyTyping: vi.fn(),
+    stopReplyTyping: vi.fn(),
     activity: {
       store: {
         get: (key: string) => values.get(key),
@@ -168,4 +170,42 @@ it('uses a smaller history and identity budget for local models while retaining 
   const prompt = f.hermes.submit.mock.calls[0]![1]
   expect(prompt).toContain('Hello!')
   expect(prompt).not.toContain('end-of-identity')
+})
+
+it('signals typing across model polls and clears it when the reply is scheduled', async () => {
+  const f = fixture()
+  await f.runtime.run(f.work)
+  expect(f.agent.startReplyTyping).toHaveBeenCalledWith(
+    'hermes-social:dm:1',
+    f.work.activity,
+    expect.any(Number),
+    'turn',
+  )
+  expect(f.agent.stopReplyTyping).not.toHaveBeenCalled()
+  await f.runtime.run(f.work)
+  expect(f.send).toHaveBeenCalledTimes(1)
+  expect(f.agent.stopReplyTyping).toHaveBeenCalledWith('hermes-social:dm:1')
+})
+
+it('clears typing on a failed poll and never signals for feed work', async () => {
+  const f = fixture()
+  f.work.task.kind = 'engagement'
+  await f.runtime.run(f.work)
+  expect(f.agent.startReplyTyping).not.toHaveBeenCalled()
+  f.work.task.kind = 'dm'
+  await f.runtime.run(f.work)
+  f.hermes.status.mockRejectedValueOnce(new Error('unreachable'))
+  await expect(f.runtime.run(f.work)).rejects.toThrow('unreachable')
+  expect(f.agent.stopReplyTyping).toHaveBeenCalledWith('hermes-social:dm:1')
+})
+
+it('does not keep typing through a policy delay or start it for a saved decision', async () => {
+  const f = fixture()
+  await f.runtime.run(f.work)
+  f.send.mockResolvedValue({ decision: 'defer' } as never)
+  await f.runtime.run(f.work)
+  expect(f.agent.stopReplyTyping).toHaveBeenCalledWith('hermes-social:dm:1')
+  vi.mocked(f.agent.startReplyTyping).mockClear()
+  await f.runtime.run(f.work)
+  expect(f.agent.startReplyTyping).not.toHaveBeenCalled()
 })

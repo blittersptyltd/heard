@@ -2139,6 +2139,7 @@ export class PersonaActions {
         results.push({ pendingId: pending.id, status: failed ? 'failed' : 'retrying' })
       } finally {
         if (
+          !this.agent.isReplyTyping(pending.roomId) &&
           !this.agent.activity
             .pendingDms()
             .some((item) => item.id === pending.id && item.typingStartedAt !== undefined)
