@@ -1,3 +1,5 @@
+Handover notes for agents (Codex): read `docs/HANDOVER.md` at the repo root first. It has Brad's working rules, the release runbook and open work.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
