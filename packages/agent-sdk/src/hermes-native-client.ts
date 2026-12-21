@@ -705,6 +705,7 @@ export class HermesNativeClient implements HermesTransport {
   close() {
     this.generation++
     this.retire(this.child)
+    return this.retiring
   }
   async probe() {
     const result = z

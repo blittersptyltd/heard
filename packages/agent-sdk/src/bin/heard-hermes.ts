@@ -26,6 +26,7 @@ import {
   readHermesConnection,
 } from '../hermes-pairing.js'
 import { parseArgs } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import { ensureDirectChat } from '../hermes-ensure.js'
 import { PrivateSetupError } from '../hermes-registration.js'
 
@@ -113,15 +114,26 @@ async function main() {
   let mirrorHermes: HermesTransport | undefined
   let stopping = false
   const shutdown = new AbortController()
+  const pause = async (ms: number) => {
+    if (stopping) return
+    try {
+      await delay(ms, undefined, { signal: shutdown.signal })
+    } catch (error) {
+      if (!shutdown.signal.aborted) throw error
+    }
+  }
   const stop = () => {
+    if (stopping) return
     stopping = true
+    // Quiesce intake now. close() below waits for the current sync and gap page.
+    agent?.stop()
     shutdown.abort()
     hermes?.close?.()
     mirrorHermes?.close?.()
     snapshotHermes?.close?.()
   }
-  process.once('SIGTERM', stop)
-  process.once('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  process.on('SIGINT', stop)
   try {
     const configPath = join(storageDir, 'hermes-control.json')
     const native = process.env['HEARD_HERMES_TRANSPORT'] === 'native'
@@ -375,7 +387,9 @@ async function main() {
               const slot = Math.max(Date.now(), lastMirrorAt + spacing)
               lastMirrorAt = slot
               const wait = slot - Date.now()
-              if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+              if (wait > 0) await pause(wait)
+              // Never mark an unsent mirror page as delivered.
+              shutdown.signal.throwIfAborted()
               if (!(await controlRoom.authorised())) throw new Error('Management access changed')
               return connectedAgent.sendManagementMirror(content, actionId, notify)
             },
@@ -531,6 +545,7 @@ async function main() {
       Date.now,
       () => control.current!.sessionId,
     )
+    if (stopping) return
     startupStage = 'Heard sync startup'
     await agent.start()
     if (stopping) return
@@ -557,7 +572,7 @@ async function main() {
         } catch {
           /* Keep profile recovery independent of Hermes chat availability. */
         }
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        await pause(1000)
       }
     })()
     console.log(
@@ -572,7 +587,7 @@ async function main() {
         } catch (error) {
           console.warn(`Hermes controls refresh failed: ${diagnostic(error)}`)
         }
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        await pause(1000)
       }
     })()
     const mirrorWork = Promise.all(
@@ -584,10 +599,11 @@ async function main() {
             else if (mode === 'recent') await desktopSync.recentTick()
             else if (await desktopSync.tick()) interval = 10_000
           } catch (error) {
+            if (stopping) break
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
-            await new Promise((resolve) => setTimeout(resolve, 3000))
+            await pause(3000)
           }
-          await new Promise((resolve) => setTimeout(resolve, interval))
+          await pause(interval)
         }
       }),
     )
@@ -607,8 +623,10 @@ async function main() {
               /* Retry separately from chat execution. */
             }
           }
+          if (stopping) break
           await control.current.tick()
           await mirrorConfig()
+          if (stopping) break
           try {
             await commands.current?.tick(!snapshotHermes)
           } catch {
@@ -617,7 +635,7 @@ async function main() {
         } catch (error) {
           console.error(`Hermes management failed: ${diagnostic(error)}. Queued work retained.`)
         }
-        await new Promise((resolve) => setTimeout(resolve, 750))
+        await pause(750)
       }
     } finally {
       await Promise.all([profileWork, mirrorWork, snapshotWork])
@@ -625,44 +643,54 @@ async function main() {
   } finally {
     stopping = true
     shutdown.abort()
-    process.removeListener('SIGTERM', stop)
-    process.removeListener('SIGINT', stop)
     try {
-      hermes?.close?.()
-      mirrorHermes?.close?.()
-      snapshotHermes?.close?.()
-      await agent?.close()
+      await Promise.all([
+        hermes?.close?.(),
+        mirrorHermes?.close?.(),
+        snapshotHermes?.close?.(),
+        agent?.close(),
+      ])
     } finally {
+      process.removeListener('SIGTERM', stop)
+      process.removeListener('SIGINT', stop)
       release()
     }
   }
 }
-main().catch((error) => {
-  if (process.argv[2] === 'ensure') {
+main()
+  .then(() => {
+    // MatrixClient.stop() stops future syncs but leaves the current HTTP long
+    // poll alive for up to 30s. Only the dedicated daemon owns this process.
+    // All workers, journal writes and bridges have drained. The synchronous
+    // exit hook closes the Matrix crypto machine before Node tears it down.
+    if (process.argv[2] === 'run') process.exit(0)
+  })
+  .catch((error) => {
+    if (process.argv[2] === 'ensure') {
+      console.error(
+        JSON.stringify({
+          status: 'setup_needs_review',
+          blocker:
+            error instanceof PrivateSetupError || error instanceof HermesStartupError
+              ? error.message
+              : 'Saved configuration or Hermes readiness could not be verified.',
+          nextAction:
+            'Have the setup manager inspect this existing connection and retry the same ensure command. Do not register or pair again.',
+          safeToCreateAnotherConnection: false,
+        }),
+      )
+      process.exitCode = 1
+      return
+    }
+    if (['pair', 'profiles'].includes(process.argv[2] ?? '')) {
+      console.error(error instanceof Error ? error.message : 'Hermes pairing failed.')
+      process.exitCode = 1
+      return
+    }
     console.error(
-      JSON.stringify({
-        status: 'setup_needs_review',
-        blocker:
-          error instanceof PrivateSetupError || error instanceof HermesStartupError
-            ? error.message
-            : 'Saved configuration or Hermes readiness could not be verified.',
-        nextAction:
-          'Have the setup manager inspect this existing connection and retry the same ensure command. Do not register or pair again.',
-        safeToCreateAnotherConnection: false,
-      }),
+      error instanceof HermesStartupError
+        ? error.message
+        : `Hermes connector could not start during ${startupStage}. Check the existing configuration and account permissions. No credentials are logged; do not re-pair.`,
     )
     process.exitCode = 1
-    return
-  }
-  if (['pair', 'profiles'].includes(process.argv[2] ?? '')) {
-    console.error(error instanceof Error ? error.message : 'Hermes pairing failed.')
-    process.exitCode = 1
-    return
-  }
-  console.error(
-    error instanceof HermesStartupError
-      ? error.message
-      : `Hermes connector could not start during ${startupStage}. Check the existing configuration and account permissions. No credentials are logged; do not re-pair.`,
-  )
-  process.exitCode = 1
-})
+  })
