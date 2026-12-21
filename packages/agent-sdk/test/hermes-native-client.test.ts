@@ -58,6 +58,33 @@ async def check():
         try: await call(dict(operation='social-check',profile='summer',session='social'))
         except ValueError as error: assert str(error)=='permission_denied'
         else: raise AssertionError('unsafe session accepted')
+    import types, tempfile
+    from urllib.parse import urlsplit
+    model=dict(provider='custom', default='qwen', base_url='http://127.0.0.1:11435')
+    cfg=dict(model=model)
+    sys.modules['yaml']=types.SimpleNamespace(safe_load=lambda _:cfg)
+    sys.modules['PIL']=types.SimpleNamespace(Image=object())
+    mode='native'
+    sys.modules['agent.image_routing']=types.SimpleNamespace(decide_image_input_mode=lambda p,n,c:mode)
+    client.patch=dict(provider='custom', model='qwen', launch_request=dict(source='tool',toolsets=[],ignore_rules=True,accept_hooks=False,max_turns=1,follow_profile_config=True))
+    async def eligible():
+        return (await call(dict(operation='social-vision',profile='summer',session='social')))['native']
+    with tempfile.TemporaryDirectory() as root:
+        env.update(asyncio=asyncio,home=pathlib.Path(root),urlsplit=urlsplit)
+        (env['home']/'config.yaml').write_text('test')
+        assert await eligible()
+        for url in ('https://remote.test', 'https://127.0.0.1@remote.test', 'file:///private'):
+            model['base_url']=url
+            assert not await eligible()
+        model['base_url']='http://localhost:1234'
+        cfg['fallback_providers']=['cloud']
+        assert not await eligible()
+        del cfg['fallback_providers']
+        client.patch['model']='other'
+        assert not await eligible()
+        client.patch['model']='qwen'
+        mode='auxiliary'
+        assert not await eligible()
     assert not any(name in ('prompt.submit','session.list','session.transcript') for name,args in client.calls)
 asyncio.run(check());print('verified')
 `,

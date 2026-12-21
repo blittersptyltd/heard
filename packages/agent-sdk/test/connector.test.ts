@@ -5,7 +5,15 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { HeardClient, createGroup, inviteToGroup, leaveGroup, type HeardMessage } from '@heard/core'
+import { PNG } from 'pngjs'
+import {
+  sendImage,
+  HeardClient,
+  createGroup,
+  inviteToGroup,
+  leaveGroup,
+  type HeardMessage,
+} from '@heard/core'
 import { startConnector, proxyConnectorMcp } from '../src/connector.js'
 import { HermesSocialRuntime } from '../src/hermes-social.js'
 import { GrokBotRuntime } from '../src/grokbot.js'
@@ -189,6 +197,29 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
     }
   })
 
+  it('reads a fresh encrypted Social Chat photo only for its original DM sender', async () => {
+    const bytes = PNG.sync.write(new PNG({ width: 24, height: 24 }))
+    const eventId = await sendImage(
+      alice.matrix,
+      roomId,
+      {
+        blob: new Blob([Uint8Array.from(bytes)], { type: 'image/png' }),
+        mimetype: 'image/png',
+      },
+      'sample.png',
+    )
+    const incoming = () =>
+      tasks.find((t) => t.task.kind === 'dm' && t.activity[0]?.eventId === eventId)
+    await waitFor(() => !!incoming())
+    expect(incoming()!.activity[0]?.images).toEqual([{ roomId, eventId, imageIndex: 0 }])
+    const read = (sender: string) =>
+      connector.agent.readImage(roomId, eventId, 0, false, 4096, sender)
+    await expect(read(userId)).rejects.toThrow('encrypted DM')
+    const image = await read(alice.userId!)
+    expect(Buffer.from(image.bytes)).toEqual(bytes)
+    expect(image.path).toBeUndefined()
+  })
+
   it('shows Hermes Social typing through Matrix until the model finishes the DM turn', async () => {
     const work = tasks.find(
       (task) => task.task.kind === 'dm' && task.activity[0]?.roomId === roomId,
@@ -199,6 +230,10 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
       connector.agent,
       {
         probeSocial: async () => undefined,
+        socialVision: async () => false,
+        submitSocialImages: async () => {
+          throw new Error('Unexpected image')
+        },
         socialSession: async () => 'fixture',
         checkSocial: async () => 'fixture',
         submit: async () => ({ run_id: 'test', status: 'queued' }),

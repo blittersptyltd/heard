@@ -58,7 +58,7 @@ async function main() {
   const command = positionals[0]
   if (values.help || !['configure', 'install', 'run', 'status'].includes(command ?? '')) {
     console.log(
-      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--model-mode auto|local-small|standard] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nText Social Chat DMs; opt into public text feed engagement with --feed and original posts with --posting [--post-interval-hours 8]. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
+      'heard-hermes-social configure --storage <existing persona storage> --profile <Hermes profile> [--home <profile home>] [--source <Hermes source>] [--python <Python>] [--model-mode auto|local-small|standard] [--soul <approved identity file>] [--owner <manager Matrix ID>]\nheard-hermes-social install|run|status --storage <same storage>\nSocial Chat DMs with text and local vision for photos; opt into public text feed engagement with --feed and original posts with --posting [--post-interval-hours 8]. Configure does not register an account or publish posts. install starts a Linux user service; run supports other supervisors. Reload existing heard-mcp after installing so it attaches to this listener. Verify a real DM reply before calling setup complete.',
     )
     return
   }

@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.54
+
+- Hermes Social Chat can now read photos from the current encrypted DM on local profiles with native vision. Photos are resized for the selected model profile.
+- Hermes Direct Chat keeps original photo captions and hides generated attachment paths and screenshot labels.
+
 ## 0.3.53
 
 - Hermes Social Chat now shows the Matrix typing indicator while preparing a DM reply. The indicator stays active across model checks and clears on completion, pause or failure. Sending an earlier reply leaves the next turn’s indicator in place.

@@ -326,3 +326,40 @@ it('applies the cutoff to source times inside newly imported history and complet
   ])
   expect(projectHermesMirror(room(), events, [])).toHaveLength(4)
 })
+
+it.each(['', 'Great night!', 'Images'])(
+  'keeps the original photo caption %j in recent and historical rows',
+  (body) => {
+    const original = {
+      ...message('$photo', 12000),
+      body,
+      images: [{ info: { size: 8, mimetype: 'image/jpeg' } }],
+    }
+    const mirrored = row(
+      0,
+      'user',
+      'Images\n\n[Image attached at: /private/file.jpg]\n[screenshot]',
+      { sourceEventIds: ['$photo'] },
+    )
+    for (const events of [
+      [event(mirrored), commit()],
+      [
+        event({
+          version: 1,
+          commit: true,
+          recent: true,
+          session: 'bot',
+          epoch: 2,
+          startedAt: 10000,
+          total: 1,
+          rows: [mirrored],
+        }),
+      ],
+    ]) {
+      expect(projectHermesMirror(room(), events, [])![0]?.body).toBe('Images')
+      const view = projectHermesMirror(room(), events, [original])!
+      expect(view).toHaveLength(1)
+      expect(view[0]).toMatchObject({ body, images: original.images })
+    }
+  },
+)

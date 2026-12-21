@@ -3,6 +3,24 @@ import { z } from 'zod'
 import type { Room, MatrixEvent } from 'matrix-js-sdk'
 import type { HeardMessage } from './client.js'
 
+// Older connectors included Hermes cache paths in user rows. The source
+// event can arrive after the mirror, or be outside the loaded history.
+function mirrorBody(role: string, text: string, original?: HeardMessage) {
+  if (role !== 'user') return text
+  if (original?.images?.length || original?.image) return original.body
+  if (!text.includes('[Image attached at:')) return text
+  const lines = text.split(/\r?\n/)
+  const isPath = (line: string) =>
+    /^\[Image attached at: (?:\/|[A-Za-z]:[\\/]).+\]$/.test(line.trim())
+  if (!lines.some(isPath)) return text
+  return (
+    lines
+      .filter((line) => !isPath(line) && line.trim() !== '[screenshot]')
+      .join('\n')
+      .trim() || 'Image'
+  )
+}
+
 const commitSchema = z.object({
   version: z.literal(1),
   commit: z.literal(true),
@@ -149,7 +167,7 @@ export function projectHermesMirror(
         eventId: first.event.getId()!,
         receiptTs: first.event.getTs(),
         sender: row.role === 'user' ? pair.owner : pair.bot,
-        body,
+        body: mirrorBody(row.role, body, original),
         ts: row.timestamp,
         wasEncrypted: true,
         hermesMirror: true,
@@ -236,7 +254,7 @@ export function projectHermesMirror(
         hermesMirror: true,
         wasEncrypted: true,
         sender: row.role === 'user' ? pair.owner : pair.bot,
-        body: row.text,
+        body: mirrorBody(row.role, row.text, original),
         ts: row.timestamp,
         ...(images ? { images } : {}),
         ...(original?.image ? { image: original.image } : {}),

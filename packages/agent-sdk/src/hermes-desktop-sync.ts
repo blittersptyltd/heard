@@ -9,6 +9,22 @@ const HERMES_HISTORY_MS = 7 * 24 * 60 * 60 * 1000
 type Cursor = { session: string; cursor?: string; epoch: number; index: number; sources?: string[] }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
+// Hermes adds internal attachment paths to user transcript rows. Never mirror
+// those paths or the generated screenshot labels into a conversation.
+function displayText(row: { role: string; text: string }) {
+  if (row.role !== 'user' || !row.text.includes('[Image attached at:')) return row.text
+  const lines = row.text.split(/\r?\n/)
+  const isPath = (line: string) =>
+    /^\[Image attached at: (?:\/|[A-Za-z]:[\\/]).+\]$/.test(line.trim())
+  if (!lines.some(isPath)) return row.text
+  return (
+    lines
+      .filter((line) => !isPath(line) && line.trim() !== '[screenshot]')
+      .join('\n')
+      .trim() || 'Image'
+  )
+}
+
 /** An authoritative display projection, never an instruction queue or another model session. */
 export class HermesDesktopSync {
   private prefix: string
@@ -79,7 +95,7 @@ export class HermesDesktopSync {
             : []
         // Keep the source binding across the boundary for a newer reply.
         if (row.timestamp * 1000 < since) continue
-        let body = row.text
+        let body = displayText(row)
         const images: import('./media.js').HeardAttachment[] = []
         for (const reference of row.images ?? []) {
           if (!this.hermes.displayImage || !this.room.mirrorImage) break
@@ -270,7 +286,7 @@ export class HermesDesktopSync {
             continue
           }
           const sources = turnSources
-          let body = row.text
+          let body = displayText(row)
           const images: import('./media.js').HeardAttachment[] = []
           for (const reference of row.images ?? []) {
             if (!this.hermes.displayImage || !this.room.mirrorImage) break
