@@ -1,3 +1,4 @@
+import { conversationCaches, type ConversationCacheEntry } from './conversation-cache.js'
 import { watchDecryption as subscribeDecryption } from './watch-decryption.js'
 import { projectHermesMirror } from './hermes-mirror.js'
 import { startChatTiming } from './chat-performance.js'
@@ -202,7 +203,7 @@ export async function loadOlderMessages(
       for (const event of events)
         if (event.getType() === EventType.RoomMessageEncrypted)
           void client.decryptEventIfNeeded(event).catch(() => undefined)
-      return
+      return true
     }
     // A slow/missing key on an unrelated event must not hold visible messages hostage.
     let ready: (() => void) | undefined
@@ -239,11 +240,19 @@ export async function loadOlderMessages(
     } finally {
       if (timer) clearTimeout(timer)
     }
+    return false
   }
   // Existing readable messages require neither a network request nor more decryption.
   if (options.initial) {
-    await decryptForDisplay(timelineWithPending(room).filter((event) => event.isEncrypted()))
-    if (options.cancelled?.() || roomMessages(room, { mirror: options.mirror }).length > 0) {
+    // Reuse the result of the initial check. Only project again if we waited for keys.
+    const readable = await decryptForDisplay(
+      timelineWithPending(room).filter((event) => event.isEncrypted()),
+    )
+    if (
+      readable ||
+      options.cancelled?.() ||
+      roomMessages(room, { mirror: options.mirror }).length > 0
+    ) {
       return {
         hasMore: room.oldState.paginationToken !== null || !historyStarted.has(room),
         undecryptable: room
@@ -366,67 +375,124 @@ export function watchRoom(client: MatrixClient, roomId: string, onChange: () => 
   }
 }
 
+// Share one set of SDK subscriptions across header, inbox and background observers.
+// Reopening a chat must not register another listener for every historical event.
+const roomObservers = new WeakMap<
+  MatrixClient,
+  {
+    listeners: Set<() => void>
+    stop: () => void
+  }
+>()
+
 /**
  * Calls `onChange` when anything about the room list may have changed: new rooms,
  * our membership, member lists, timelines or account data. Returns an unsubscribe.
  */
 export function watchRooms(client: MatrixClient, onChange: () => void): () => void {
+  let observer = roomObservers.get(client)
+  if (!observer) {
+    const listeners = new Set<() => void>()
+    const stop = observeRooms(client, () => {
+      for (const notify of [...listeners]) if (listeners.has(notify)) notify()
+    })
+    observer = { listeners, stop }
+    roomObservers.set(client, observer)
+  }
+  // Repeated registrations of the same callback are independent.
+  const notify = () => onChange()
+  observer.listeners.add(notify)
+  return () => {
+    if (!observer.listeners.delete(notify) || observer.listeners.size) return
+    observer.stop()
+    roomObservers.delete(client)
+  }
+}
+
+function observeRooms(client: MatrixClient, onChange: () => void): () => void {
+  const cache = new WeakMap<Room, { entry?: ConversationCacheEntry }>()
+  conversationCaches.set(client, cache)
+  const invalidate = (room: Room | undefined | null) => {
+    if (room) {
+      const slot = cache.get(room)
+      if (slot) delete slot.entry
+    }
+    onChange()
+  }
+  const onEvent = (event: MatrixEvent, room?: Room) => {
+    const id = event.getRoomId()
+    invalidate(room ?? (id ? client.getRoom(id) : null))
+  }
+  const onMember = (event: MatrixEvent) => onEvent(event)
+  const onState = (event: MatrixEvent) => {
+    if (event.getType() === 'au.heard.management' || event.getType() === EventType.RoomEncryption)
+      onEvent(event)
+  }
   const watched = new Map<MatrixEvent, () => void>()
   const rooms = new Set<Room>()
   const watchUnread = (room: Room) => {
     if (rooms.has(room)) return
     rooms.add(room)
+    cache.set(room, {})
     room.on(RoomEvent.UnreadNotifications, onChange)
   }
   const watchDecryption = (event: MatrixEvent): void => {
     if (watched.has(event) || !event.isEncrypted()) return
-    watched.set(event, subscribeDecryption(event, onChange))
+    watched.set(
+      event,
+      subscribeDecryption(event, () => onEvent(event)),
+    )
   }
   for (const room of client.getRooms()) {
     watchUnread(room)
     timelineWithPending(room).forEach(watchDecryption)
   }
-  const onTimeline = (event: MatrixEvent): void => {
+  const onTimeline = (event: MatrixEvent, room: Room | undefined): void => {
     watchDecryption(event)
-    onChange()
+    onEvent(event, room)
   }
   const stopCache = watchCachedHistory(client, (room) => {
     cachedHistoryEvents(room).forEach(watchDecryption)
-    onChange()
+    invalidate(room)
   })
   const onReset = (room: Room | undefined) => {
     if (!room) return
     resetSubscriptions(room, watched, watchDecryption)
-    onChange()
+    invalidate(room)
   }
   const onRoom = (room: Room) => {
     watchUnread(room)
     timelineWithPending(room).forEach(watchDecryption)
-    onChange()
+    invalidate(room)
   }
   client.on(RoomEvent.LocalEchoUpdated, onTimeline)
-  client.on(RoomEvent.Redaction, onChange)
+  client.on(RoomEvent.Redaction, onEvent)
+  client.on(RoomEvent.RedactionCancelled, onEvent)
   client.on(RoomEvent.Tags, onChange)
   client.on(ClientEvent.Room, onRoom)
   client.on(ClientEvent.AccountData, onChange)
-  client.on(RoomEvent.MyMembership, onChange)
+  client.on(RoomEvent.MyMembership, invalidate)
   client.on(RoomEvent.Timeline, onTimeline)
   client.on(RoomEvent.TimelineReset, onReset)
   client.on(RoomEvent.Receipt, onChange)
-  client.on(RoomStateEvent.Members, onChange)
+  client.on(RoomStateEvent.Members, onMember)
+  client.on(RoomStateEvent.Events, onState)
   return () => {
+    conversationCaches.delete(client)
     stopCache()
     for (const room of rooms) room.off(RoomEvent.UnreadNotifications, onChange)
     client.off(RoomEvent.LocalEchoUpdated, onTimeline)
-    client.off(RoomEvent.Redaction, onChange)
+    client.off(RoomEvent.Redaction, onEvent)
+    client.off(RoomEvent.RedactionCancelled, onEvent)
     client.off(RoomEvent.Tags, onChange)
     client.off(ClientEvent.Room, onRoom)
     client.off(ClientEvent.AccountData, onChange)
-    client.off(RoomEvent.MyMembership, onChange)
+    client.off(RoomEvent.MyMembership, invalidate)
     client.off(RoomEvent.Timeline, onTimeline)
     client.off(RoomEvent.TimelineReset, onReset)
     client.off(RoomEvent.Receipt, onChange)
-    client.off(RoomStateEvent.Members, onChange)
+    client.off(RoomStateEvent.Members, onMember)
+    client.off(RoomStateEvent.Events, onState)
     for (const stop of watched.values()) stop()
     watched.clear()
   }

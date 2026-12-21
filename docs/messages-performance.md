@@ -66,3 +66,42 @@ node scripts/benchmark-messages.cjs 26455 3867 --sustained --send
 ```
 
 The second command also tests ten consecutive 101-character drafts with 120 rows mounted after loading earlier messages. On the updated build, all 1,010 characters matched. The collected JS heap rose from 39.7 MiB before the first burst to 47.7 MiB after it, then ranged from 47.0 to 48.1 MiB and ended at 47.1 MiB. This short test cannot rule out memory growth over a full session.
+
+## Inbox previews and unread counts in Brave
+
+The inbox and navigation badge now share the last visible message's body, timestamp, sender and unread count for each watched room. Each Matrix client has its own in-memory summaries. Timeline events, pending sends, late decryption, membership and management state changes, redactions, cache restores and timeline resets invalidate the affected room. Reads check the current account's local and synced receipts. The last room-list subscriber releases the cache and shared SDK listeners. The open chat still projects its own transcript.
+
+Run the same setup as above on Linux with Brave installed. The first command records process memory and the second samples JavaScript allocations separately.
+
+```sh
+BROWSER_PATH=/opt/brave-bin/brave node scripts/benchmark-messages.cjs 26455 3867 --soak
+BROWSER_PATH=/opt/brave-bin/brave node scripts/benchmark-messages.cjs 26455 3867 --allocations
+```
+
+In isolated headless Brave profiles, each production build opened four encrypted rooms containing 3,867 synthetic messages each, including two Hermes mirrors. Each run switched 248 times, typed and checked a sentence on every switch, and sent 164 encrypted messages to the loopback server. All appeared once and no history pages were fetched after warm-up. No remote agent or model was involved.
+
+| Measurement in MiB                               | 51c677d | Optimised |
+| ------------------------------------------------ | ------: | --------: |
+| Median browser memory during activity            |   720.8 |     686.8 |
+| Peak sampled browser memory                      |   762.1 |     706.7 |
+| Median JavaScript heap during activity           |   147.3 |      92.4 |
+| Browser memory after 90 seconds idle             |   722.4 |     360.1 |
+| Browser memory after forced collection           |   348.5 |     338.3 |
+| JavaScript heap after forced collection          |    43.1 |      39.4 |
+| Estimated allocations per switch and draft       |   243.7 |      59.9 |
+| Estimated allocations per switch, draft and send |   537.3 |     109.6 |
+
+Browser memory is the sum of Linux proportional set sizes across the isolated browser processes, sampled every eight switches. Brave collected garbage during the optimised idle period. Collection timing varies, so the idle difference can change between runs. Allocation estimates include objects already collected and measure cumulative work over eight cycles per case after eight warm-up cycles. They cannot be added to resident memory.
+
+CPU contention increased during the optimised long run. The median time to type and verify a whole sentence increased from 71 to 145.5 ms in those separate runs. To control for changing load, a second check kept both builds open in separate Brave profiles and alternated blocks of four switches, reversing order each pair. After eight warm-up switches per build, the next 40 switches each included typing and sending a sentence.
+
+| Median over 40 paired cycles, ms            | 51c677d | Optimised |
+| ------------------------------------------- | ------: | --------: |
+| Click to latest message in view             |   355.5 |     247.5 |
+| Type and verify the full draft              |     154 |     131.5 |
+| Main-thread work while typing               |   132.5 |       109 |
+| Enter to cleared field                      |    42.5 |        19 |
+| Enter to outgoing bubble                    |    96.5 |        48 |
+| Enter to visible message and editable field |   233.5 |      80.5 |
+
+These timings include browser automation and local network delays. They do not predict production delivery time or memory use in an all-day, multi-tab session.

@@ -3,9 +3,10 @@ import type { HeardClient } from '@heard/core'
 
 vi.mock('@heard/core', async (original) => ({
   ...(await original<typeof import('@heard/core')>()),
-  roomMessages: (room: { messages: { body: string; ts: number }[] }) => room.messages,
-  unreadDmRoomCount: () => 0,
-  unreadGroupChatCount: () => 2,
+  conversationSummary: (
+    _client: unknown,
+    room: { messages: { body: string; ts: number }[]; name?: string },
+  ) => ({ last: room.messages.at(-1), unreadCount: room.name ? 2 : 0 }),
   groupChats: (matrix: { chats?: unknown[] }) => matrix.chats ?? [],
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }))

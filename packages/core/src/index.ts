@@ -49,6 +49,7 @@ export * from './chat-performance.js'
 
 export * from './agent-identities.js'
 
+export { conversationSummary } from './conversation-unread.js'
 export { watchConversationPreviews } from './conversation-previews.js'
 
 export { hermesLive, type HermesLive } from './hermes-mirror.js'
