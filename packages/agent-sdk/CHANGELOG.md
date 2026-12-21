@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.49
+
+- Hermes and GrokBot Social Chat resume from the saved Matrix position. New rooms and missing timelines recover in the background on warm starts.
+- Start checking connections in parallel with live service and report the first successful Hermes Social Chat probe promptly.
+
 ## 0.3.48
 
 - Hermes Direct Chat resumes from its saved Matrix position. Missing ranges recover in the background and retain their progress across restarts.

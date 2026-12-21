@@ -202,6 +202,8 @@ export class HeardAgent {
   private managementSync?: ManagementSync
   private lastSyncedAt: number | null = null
   private gapRooms = new Map<string, number>()
+  private gapQueued = false
+  private recoveringRoom?: string
   private acceptingConnections = false
   private processingReplies = false
   private me = ''
@@ -290,13 +292,25 @@ export class HeardAgent {
     }
     this.client.on('heard.synced', () => {
       this.lastSyncedAt = Date.now()
+      if (this.options.persona && this.recoveryTimer && this.gapQueued)
+        void this.recoverActivity(true)
     })
     this.client.on('heard.timeline_gap', (roomId: string) => {
-      if (this.options.management) return
-      const checkpoint = this.activity.checkpoints()[roomId] ?? 0
-      this.gapRooms.set(roomId, Math.min(this.gapRooms.get(roomId) ?? checkpoint, checkpoint))
-      this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+      if (!this.options.management) this.queueGap(roomId, this.activity.checkpoints()[roomId] ?? 0)
     })
+    // The SDK advances its in-memory token even when a listener throws. A
+    // partially processed timeline may already have moved the local checkpoint.
+    this.client.on(
+      'heard.sync_failed',
+      (batch: { rooms?: { join?: Record<string, { timeline?: { events?: RawEvent[] } }> } }) => {
+        if (!this.options.persona) return
+        for (const [roomId, room] of Object.entries(batch.rooms?.join ?? {})) {
+          const events = room.timeline?.events
+          if (events?.length)
+            this.queueGap(roomId, Math.min(...events.map((e) => e.origin_server_ts ?? 0)))
+        }
+      },
+    )
     this.client.on('room.failed_decryption', (roomId: string, event: RawEvent) => {
       if (this.options.management && roomId !== this.options.management.roomId) return
       this.activity.store.db
@@ -348,6 +362,14 @@ export class HeardAgent {
     return this.options.accessToken
   }
 
+  private queueGap(roomId: string, checkpoint: number) {
+    // Another limited batch during a history read needs a fresh pass from the head.
+    this.gapQueued = true
+    if (this.recoveringRoom === roomId) this.recoveringRoom = undefined
+    this.gapRooms.set(roomId, Math.min(this.gapRooms.get(roomId) ?? checkpoint, checkpoint))
+    this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+  }
+
   /** Connect and start the Matrix sync loop. Direct Chat repairs gaps independently. */
   async start(): Promise<void> {
     this.me = await this.client.getUserId()
@@ -364,9 +386,25 @@ export class HeardAgent {
     this.displayName = profile.displayname ?? this.me
     await this.refreshBlocked()
     const checkpoints = this.activity.checkpoints()
+    const resume = this.options.persona && !!(await this.client.storageProvider.getSyncToken())
+    // Before 0.3.49 only rooms with journalled activity had a checkpoint.
+    // Also remember empty rooms, but never infer a successful cold start from
+    // a token written while the initial history scan was still running.
+    const knownRooms = new Set(
+      resume ? (this.activity.store.get<string[]>('social_rooms') ?? Object.keys(checkpoints)) : [],
+    )
+    if (this.options.persona) {
+      this.activity.store.set('social_rooms', [...knownRooms])
+      const timeout = this.client.syncingTimeout
+      this.client.syncingTimeout = 0
+      this.client.once('heard.synced', () => {
+        this.client.syncingTimeout = timeout
+      })
+    }
     await this.client.start()
     // The crypto store creates its SQLite and WAL files on first use: tighten them now too.
     secureStorage(this.options.storageDir)
+    const socialRooms: string[] = []
     for (const roomId of await this.client.getJoinedRooms()) {
       if (this.options.management && roomId !== this.options.management.roomId) continue
       // A herd deleted while the connector was off: leave it rather than catch up on it.
@@ -379,22 +417,19 @@ export class HeardAgent {
         this.managementSync!.recover()
         continue
       }
+      if (this.options.persona && !this.isPrivateChatRoom(roomId)) {
+        socialRooms.push(roomId)
+        if (resume) {
+          // Live /sync covers known rooms. Backfill unfamiliar rooms once,
+          // independently of serving live messages. Persist before marking known.
+          if (!knownRooms.has(roomId)) this.queueGap(roomId, 0)
+          continue
+        }
+      }
       try {
-        let cursor: string | undefined
-        do {
-          const page = await this.refreshActivity(roomId, cursor)
-          if (
-            !page.scanned ||
-            !page.nextCursor ||
-            page.nextCursor === cursor ||
-            page.oldestTs < (checkpoints[roomId] ?? 0)
-          )
-            break
-          cursor = page.nextCursor
-        } while (cursor)
+        await this.scanActivity(roomId, checkpoints[roomId] ?? 0)
       } catch {
-        this.gapRooms.set(roomId, checkpoints[roomId] ?? 0)
-        this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
+        this.queueGap(roomId, checkpoints[roomId] ?? 0)
         LogService.warn(
           'heard',
           'Activity history refresh incomplete; use refresh_activity to retry.',
@@ -407,15 +442,19 @@ export class HeardAgent {
     }, 30_000)
     this.recoveryTimer.unref()
     if (this.options.persona) {
+      this.activity.store.set('social_rooms', socialRooms)
+      if (this.gapRooms.size) void this.recoverActivity(true)
       const actions = new PersonaActions(this, this.options.appUrl)
-      await actions.profileRoom()
-      await actions.ensureEventDelivery().catch(() => {
-        LogService.warn(
-          'heard',
-          'Durable event delivery is unavailable; live Matrix activity still works.',
-        )
-      })
-      await this.processConnections()
+      await Promise.all([
+        actions.profileRoom(),
+        actions.ensureEventDelivery().catch(() => {
+          LogService.warn(
+            'heard',
+            'Durable event delivery is unavailable; live Matrix activity still works.',
+          )
+        }),
+      ])
+      void this.processConnections()
       await this.processScheduledReplies()
       this.connectionTimer = setInterval(() => {
         void this.processConnections()
@@ -530,30 +569,39 @@ export class HeardAgent {
     return read
   }
 
-  private async recoverActivity() {
+  private async scanActivity(roomId: string, checkpoint: number) {
+    let cursor: string | undefined
+    do {
+      const page = await this.refreshActivity(roomId, cursor)
+      if (!page.scanned || !page.nextCursor || page.oldestTs < checkpoint) break
+      if (page.nextCursor === cursor) throw new Error('Matrix history cursor did not advance')
+      cursor = page.nextCursor
+    } while (cursor)
+  }
+
+  private async recoverActivity(gapsOnly = false) {
     if (this.recovering) return
     this.recovering = true
+    this.gapQueued = false
     try {
       for (const [roomId, checkpoint] of this.gapRooms) {
         if (this.options.management && roomId !== this.options.management.roomId) {
           this.gapRooms.delete(roomId)
           continue
         }
-        let cursor: string | undefined
-        do {
-          const page = await this.refreshActivity(roomId, cursor)
-          if (
-            !page.scanned ||
-            !page.nextCursor ||
-            page.nextCursor === cursor ||
-            page.oldestTs < checkpoint
-          )
-            break
-          cursor = page.nextCursor
-        } while (cursor)
+        this.recoveringRoom = roomId
+        try {
+          await this.scanActivity(roomId, checkpoint)
+        } catch {
+          LogService.warn('heard', 'Room history recovery will retry.')
+          continue
+        }
+        if (this.recoveringRoom !== roomId) continue
+        this.recoveringRoom = undefined
         this.gapRooms.delete(roomId)
         this.activity.store.set('timeline_gaps', Object.fromEntries(this.gapRooms))
       }
+      if (gapsOnly) return
       for (const row of this.activity.store.db
         .prepare('SELECT id,room_id,value FROM encrypted_retry LIMIT 100')
         .all()) {
@@ -576,6 +624,7 @@ export class HeardAgent {
     } catch {
       LogService.warn('heard', 'Activity recovery will retry.')
     } finally {
+      this.recoveringRoom = undefined
       this.recovering = false
     }
   }
@@ -610,6 +659,7 @@ export class HeardAgent {
     clearInterval(this.connectionTimer)
     clearInterval(this.replyTimer)
     clearInterval(this.recoveryTimer)
+    this.recoveryTimer = undefined
     this.managementSync?.stop()
     this.client.stop()
   }
