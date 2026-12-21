@@ -10,7 +10,7 @@ const owner = '@reader:example.test'
 export const bot = '@ai.helper:example.test'
 export const roomId = '!mirror:example.test'
 const channelId = '!controls:example.test'
-export function fixture() {
+export function fixture(social = false) {
   const client = createClient({ baseUrl: 'https://example.test', userId: owner, deviceId: 'STORY' })
   const rooms = new Map<string, Room>()
   const clear = new Map<string, object>()
@@ -27,7 +27,9 @@ export function fixture() {
   for (const id of [roomId, channelId]) {
     const room = new Room(id, client, owner)
     room.currentState.setStateEvents([
-      state(id, 'au.heard.management', { version: 1, owner }),
+      social
+        ? state(id, 'au.heard.group', { kind: 'dm', version: 1, allowAgents: true })
+        : state(id, 'au.heard.management', { version: 1, owner }),
       state(id, 'm.room.encryption', { algorithm: 'm.megolm.v1.aes-sha2' }),
       state(id, 'm.room.join_rules', { join_rule: 'invite' }),
       state(id, 'm.room.history_visibility', { history_visibility: 'joined' }),

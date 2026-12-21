@@ -19,6 +19,9 @@ import { createPortal } from 'react-dom'
 import {
   contactDisplayName,
   isAgentUserId,
+  isPersonaUserId,
+  prepareSocialPhotos,
+  sendSocialPhotos,
   sendManagementApproval,
   sendManagementAnswer,
   managementMessageStatus,
@@ -826,6 +829,15 @@ export function RoomChat({
         roomId={roomId}
         draft={draft}
         management={management}
+        socialPartner={
+          !management &&
+          !groupChat &&
+          chatKind !== 'direct' &&
+          partnerId &&
+          isPersonaUserId(partnerId)
+            ? partnerId
+            : undefined
+        }
         controls={controls}
         previewsOn={previewsOn}
         typingEnabled={Boolean(partnerId || groupChat)}
@@ -852,6 +864,7 @@ function RoomComposer({
   roomId,
   draft,
   management,
+  socialPartner,
   controls,
   previewsOn,
   typingEnabled,
@@ -861,6 +874,7 @@ function RoomComposer({
   roomId: string
   draft: ChatDraft
   management: boolean
+  socialPartner?: string
   controls: ReturnType<typeof useManagementControls>
   previewsOn: boolean
   typingEnabled: boolean
@@ -879,7 +893,7 @@ function RoomComposer({
     event.preventDefault()
     const submitted = draft.getSnapshot().text
     const body = submitted.trim()
-    if (management) {
+    if (management || (socialPartner && staged.length)) {
       if (sendLockRef.current || (!body && !staged.length)) return
       sendLockRef.current = true
       setSending(true)
@@ -890,12 +904,23 @@ function RoomComposer({
           const inputs = []
           for (const file of staged) inputs.push(await prepareManagementImage(file))
           request = {
-            content: await prepareManagementMessage(heard.matrix, roomId, body, inputs),
+            content: socialPartner
+              ? await prepareSocialPhotos(heard.matrix, roomId, socialPartner, body, inputs)
+              : await prepareManagementMessage(heard.matrix, roomId, body, inputs),
             transactionId: heard.matrix.makeTxnId(),
           }
           setPrepared(request)
         }
-        await sendManagementMessage(heard.matrix, roomId, request.content, request.transactionId)
+        if (socialPartner)
+          await sendSocialPhotos(
+            heard.matrix,
+            roomId,
+            socialPartner,
+            request.content,
+            request.transactionId,
+          )
+        else
+          await sendManagementMessage(heard.matrix, roomId, request.content, request.transactionId)
         setPrepared(null)
         setStaged([])
         setText('')
@@ -963,9 +988,17 @@ function RoomComposer({
   }
 
   async function sendPhotos(files: File[]): Promise<void> {
-    if (management) {
+    if (
+      socialPartner &&
+      files.some(isVideoFile) &&
+      (files.some((file) => !isVideoFile(file)) || staged.length)
+    ) {
+      setError('Send videos separately from photos.')
+      return
+    }
+    if (management || (socialPartner && !files.some(isVideoFile))) {
       if (sending || prepared) return
-      const issue = managementImageSelectionError(files, staged.length)
+      const issue = managementImageSelectionError(files, draft.getSnapshot().staged.length)
       if (issue) {
         setError(issue)
         return
@@ -1020,6 +1053,7 @@ function RoomComposer({
         }}
         onSubmit={send}
         imagesOnly={management}
+        stagePhotos={Boolean(socialPartner)}
         hasAttachments={staged.length > 0}
         attachmentCount={staged.length}
         draftLocked={Boolean(prepared)}
@@ -1115,6 +1149,7 @@ export function ChatComposer({
   hasAttachments = false,
   attachmentCount = 0,
   imagesOnly = false,
+  stagePhotos = false,
   draftLocked = false,
   dragging: forceDragging = false,
 }: {
@@ -1133,13 +1168,15 @@ export function ChatComposer({
   hasAttachments?: boolean
   attachmentCount?: number
   imagesOnly?: boolean
+  stagePhotos?: boolean
   draftLocked?: boolean
   /** Storybook: show the drop highlight without a real drag. */
   dragging?: boolean
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
   // Keep the retry payload in its room draft while the locked field shows the send immediately.
-  const fieldText = imagesOnly && sending ? '' : text
+  const lockedForSend = imagesOnly || (stagePhotos && hasAttachments)
+  const fieldText = lockedForSend && sending ? '' : text
   const shiftEnter = useRef(false)
   // iOS software keyboards may emit beforeinput without an Enter keydown.
   useEffect(() => {
@@ -1195,18 +1232,24 @@ export function ChatComposer({
       {...dropProps}
     >
       <span id={`chat-drop-help-${roomId}`} className="sr-only">
-        {imagesOnly
+        {imagesOnly || stagePhotos
           ? 'Drop or paste images, then press Send.'
           : 'You can also drop or paste photos and videos here.'}
       </span>
       <DropHint
         active={dragging || forceDragging}
-        label={imagesOnly ? 'Drop to attach images' : 'Drop to send photos or videos'}
+        label={
+          stagePhotos
+            ? 'Drop photos to attach or videos to send'
+            : imagesOnly
+              ? 'Drop to attach images'
+              : 'Drop to send photos or videos'
+        }
       />
       {commands}
       {linkPreview}
       {attachments}
-      {imagesOnly && attachmentCount > 0 ? (
+      {lockedForSend && attachmentCount > 0 ? (
         <p
           id={`chat-image-limits-${roomId}`}
           className="col-span-full text-xs text-muted-foreground"
@@ -1233,7 +1276,7 @@ export function ChatComposer({
             rows={1}
             ref={field}
             aria-label="Message"
-            readOnly={imagesOnly && (sending || draftLocked)}
+            readOnly={lockedForSend && (sending || draftLocked)}
             value={fieldText}
             onChange={(e) => {
               setSelectionError(null)
@@ -1266,7 +1309,7 @@ export function ChatComposer({
             target={field}
             value={text}
             onChange={onChange}
-            disabled={sending}
+            disabled={sending || draftLocked}
             className="chat-composer-emoji !absolute top-0.5 right-0.5"
           />
         </div>
@@ -1278,7 +1321,7 @@ export function ChatComposer({
           multiple
           disabled={sending || draftLocked}
           describedBy={
-            imagesOnly && attachmentCount > 0 ? `chat-image-limits-${roomId}` : undefined
+            lockedForSend && attachmentCount > 0 ? `chat-image-limits-${roomId}` : undefined
           }
           onPick={(files) => {
             validatedPick(files, onPick)

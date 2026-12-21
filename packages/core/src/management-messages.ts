@@ -1,5 +1,7 @@
+import { isPersonaUserId } from './agents.js'
+import { heardGroupState } from './heard-rooms.js'
 import { z } from 'zod'
-import { EventStatus, EventType, type MatrixClient } from 'matrix-js-sdk'
+import { EventStatus, EventType, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { uploadAttachment, type UploadInput, type Attachment } from './attachments.js'
 
 export const MAX_MANAGEMENT_SOURCE_BYTES = 24 * 1024 * 1024
@@ -43,13 +45,53 @@ function privateManagementRoom(client: MatrixClient, roomId: string) {
     throw new Error('Images require your private management conversation.')
   return room
 }
+function socialRoom(client: MatrixClient, roomId: string, partner: string) {
+  const room = client.getRoom(roomId)
+  const members = room
+    ?.getMembers()
+    .filter((m) => m.membership === 'join' || m.membership === 'invite')
+  if (
+    !room?.hasEncryptionStateEvent() ||
+    heardGroupState(room)?.kind !== 'dm' ||
+    room.currentState.getStateEvents('au.heard.management', '') ||
+    !isPersonaUserId(partner) ||
+    partner === client.getUserId() ||
+    members?.length !== 2 ||
+    !members.some((m) => m.userId === partner) ||
+    !members.some((m) => m.userId === client.getUserId() && m.membership === 'join')
+  )
+    throw new ManagementInputError('Photos require an encrypted Social Chat with this persona.')
+  return room
+}
+
+export async function prepareSocialPhotos(
+  client: MatrixClient,
+  roomId: string,
+  partner: string,
+  body: string,
+  inputs: UploadInput[],
+) {
+  const room = socialRoom(client, roomId, partner)
+  if (!inputs.length || inputs.reduce((n, i) => n + i.blob.size, 0) > 16 * 1024 * 1024)
+    throw new ManagementInputError('Choose photos totalling up to 16 MB.')
+  return prepareMessage(client, room, body, inputs)
+}
+
 export async function prepareManagementMessage(
   client: MatrixClient,
   roomId: string,
   body: string,
   inputs: UploadInput[],
 ) {
-  const room = privateManagementRoom(client, roomId)
+  return prepareMessage(client, privateManagementRoom(client, roomId), body, inputs)
+}
+
+async function prepareMessage(
+  client: MatrixClient,
+  room: Room,
+  body: string,
+  inputs: UploadInput[],
+) {
   const text = body.trim()
   if (text.length > 16_000)
     throw new ManagementInputError('Keep your message under 16,000 characters.')
@@ -78,7 +120,26 @@ export async function sendManagementMessage(
   content: Awaited<ReturnType<typeof prepareManagementMessage>>,
   transactionId: string,
 ) {
-  const room = privateManagementRoom(client, roomId)
+  return sendPrepared(client, roomId, privateManagementRoom(client, roomId), content, transactionId)
+}
+
+export async function sendSocialPhotos(
+  client: MatrixClient,
+  roomId: string,
+  partner: string,
+  content: Awaited<ReturnType<typeof prepareSocialPhotos>>,
+  transactionId: string,
+) {
+  return sendPrepared(client, roomId, socialRoom(client, roomId, partner), content, transactionId)
+}
+
+async function sendPrepared(
+  client: MatrixClient,
+  roomId: string,
+  room: Room,
+  content: Awaited<ReturnType<typeof prepareMessage>>,
+  transactionId: string,
+) {
   const pending = room.getEventForTxnId(transactionId)
   if (pending) {
     if (pending.status === EventStatus.NOT_SENT) return client.resendEvent(pending, room)
