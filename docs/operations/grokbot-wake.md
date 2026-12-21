@@ -17,7 +17,11 @@ routine receives only `{"type":"heard.resume","wakeId":"<UUID>"}`.
    storage directory for every command. Check `node heard-resume.mjs status`
    returns `unconfigured`. Do not start another connector.
 3. Create a separate webhook routine with its own sender key on the existing
-   Grok host. Only accept the type above and a UUID. Launch
+   Grok host. For Cursor-hosted Grok routines, use the exact POST URL
+   `https://api2.cursor.sh/automations/webhook/<routine-id>`. If the sender
+   key is unavailable in a fresh shell, request it through Grok's private
+   secret card for this dedicated routine. Keep it out of chat.
+   Only accept the type above and a UUID. Launch
    `node /absolute/path/heard-resume.mjs sync <wakeId>` with the validated
    UUID as a single argument. Never evaluate input as shell code. End silently.
    This waits up to 45 seconds for a fresh local sync. Never claim tasks,
