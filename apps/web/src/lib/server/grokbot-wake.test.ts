@@ -26,7 +26,10 @@ vi.mock('./secrets', () => ({
   encryptSecret: encrypt,
 }))
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }))
-const config = { webhookUrl: 'https://api.grok.com/fixture', senderKey: 'fake-fixture-secret-key' }
+const config = {
+  webhookUrl: 'https://api2.cursor.sh/automations/webhook/fixture-123',
+  senderKey: 'fake-fixture-secret-key',
+}
 const event: AgentEvent = {
   roomId: '!test',
   userId: '@test',
@@ -73,7 +76,22 @@ it('seals both URL and bearer credential and returns neither', async () => {
     expect.objectContaining({ config_ciphertext: null, activated_at: null }),
   )
 })
+it.each(['https://api.grok.com/fixture', 'https://api.x.ai/fixture'])(
+  'keeps existing Grok destinations valid at %s',
+  (webhookUrl) => {
+    expect(wakeConfig.safeParse({ ...config, webhookUrl }).success).toBe(true)
+  },
+)
 it.each([
+  'https://api2.cursor.sh/automations/webhook/',
+  'https://api2.cursor.sh/automations/webhook/fixture/other',
+  'https://api2.cursor.sh/automations/webhook/fixture%2fother',
+  'https://api2.cursor.sh/automations/webhook/fixture?token=test',
+  'https://api2.cursor.sh/automations/webhook/fixture#test',
+  'https://api2.cursor.sh/other',
+  'https://api2.cursor.sh.evil.test/automations/webhook/fixture',
+  'https://other.cursor.sh/automations/webhook/fixture',
+  'http://api2.cursor.sh/automations/webhook/fixture',
   'http://grok.com/test',
   'https://grok.com.evil.test/r',
   'https://fakegrok.com/r',

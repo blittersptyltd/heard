@@ -16,6 +16,10 @@ export const wakeConfig = z
       .url()
       .refine((input) => {
         if (!URL.canParse(input)) return false
+        // Grok Bot also issues routine URLs on the shared Cursor API host.
+        // Only forward a bearer key to its canonical single-routine endpoint.
+        if (/^https:\/\/api2\.cursor\.sh\/automations\/webhook\/[A-Za-z0-9_-]+$/.test(input))
+          return true
         const url = new URL(input)
         return (
           url.protocol === 'https:' &&
