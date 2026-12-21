@@ -318,3 +318,21 @@ it('skips expired rows and attachments in both mirrors while preserving cursors 
   expect(sent[1]).toMatchObject({ ...expected, index: 1 })
   expect(sent[2]).toMatchObject({ commit: true, total: 2 })
 })
+
+it('removes native image paths and screenshot labels without editing ordinary prose', async () => {
+  const x = setup()
+  const marker =
+    '[Image attached at: /home/test/.hermes/cache/documents/native-inputs/abc/sample.jpg]'
+  x.page([
+    {
+      ...row('a', 'user', 1),
+      text: 'My caption\n\n' + marker + '\n' + marker + '\n[screenshot]\n[screenshot]',
+    },
+    { ...row('b', 'user', 2), text: 'Can you explain [screenshot]?' },
+    { ...row('c', 'assistant', 3), text: '[screenshot]' },
+  ])
+  await x.make().tick()
+  expect(
+    x.room.mirror.mock.calls.filter(([value]) => !value.commit).map(([value]) => value.text),
+  ).toEqual(['My caption', 'Can you explain [screenshot]?', '[screenshot]'])
+})

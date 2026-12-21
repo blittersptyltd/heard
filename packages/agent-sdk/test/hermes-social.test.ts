@@ -47,6 +47,10 @@ function fixture() {
   } as unknown as HeardAgent
   const hermes = {
     probeSocial: vi.fn(async () => undefined),
+    socialVision: vi.fn(async () => true),
+    submitSocialImages: vi
+      .fn<HermesNativeClient['submitSocialImages']>()
+      .mockResolvedValue({ run_id: '["social","admission"]', status: 'queued' }),
     socialSession: vi.fn(async () => 'social'),
     checkSocial: vi.fn(async () => 'social'),
     submit: vi
@@ -208,4 +212,86 @@ it('does not keep typing through a policy delay or start it for a saved decision
   vi.mocked(f.agent.startReplyTyping).mockClear()
   await f.runtime.run(f.work)
   expect(f.agent.startReplyTyping).not.toHaveBeenCalled()
+})
+
+function photoFixture() {
+  const f = fixture()
+  const item = f.work.activity[0]!
+  item.images = [0, 1].map((imageIndex) => ({
+    roomId: item.roomId,
+    eventId: item.eventId,
+    imageIndex,
+  }))
+  const check = vi
+    .spyOn(PersonaActions.prototype, 'requireIncomingDm')
+    .mockResolvedValue({ sender: item.sender } as never)
+  const read = vi
+    .fn<HeardAgent['readImage']>()
+    .mockResolvedValue({ bytes: Buffer.from('private pixels') } as never)
+  f.agent.readImage = read
+  return { ...f, item, check, read }
+}
+it('submits only current DM photos once, without copying pixels into checkpoints', async () => {
+  const f = photoFixture()
+  f.item.images!.unshift(
+    { roomId: '!other', eventId: '$incoming', imageIndex: 0 },
+    { roomId: '!dm:local', eventId: '$old', imageIndex: 1 },
+  )
+  const runtime = new HermesSocialRuntime(f.agent, f.hermes, {
+    ...f.config,
+    modelProfile: 'local-small',
+  })
+  await runtime.run(f.work)
+  await f.runtime.run(f.work)
+  expect(f.check).toHaveBeenCalledWith('!dm:local', '$incoming')
+  expect(f.read).toHaveBeenCalledTimes(2)
+  expect(f.read).toHaveBeenLastCalledWith(
+    '!dm:local',
+    '$incoming',
+    1,
+    false,
+    16 * 1024 * 1024 - 14,
+    '@human:local',
+  )
+  expect(f.hermes.submit).not.toHaveBeenCalled()
+  expect(f.hermes.submitSocialImages).toHaveBeenCalledTimes(1)
+  expect(f.hermes.submitSocialImages).toHaveBeenCalledWith(
+    'social',
+    'summer',
+    expect.stringContaining('Hello!'),
+    expect.any(String),
+    [Buffer.from('private pixels'), Buffer.from('private pixels')],
+    true,
+  )
+  expect(JSON.stringify([...f.values])).not.toContain('private pixels')
+  expect(f.send).toHaveBeenCalledTimes(1)
+})
+it('keeps a non-vision turn text-only without fetching any photos', async () => {
+  const f = photoFixture()
+  f.hermes.socialVision.mockResolvedValue(false)
+  await f.runtime.run(f.work)
+  expect(f.read).not.toHaveBeenCalled()
+  expect(f.hermes.submitSocialImages).not.toHaveBeenCalled()
+  expect(f.hermes.submit).toHaveBeenCalledOnce()
+})
+it('refuses an unauthorised photo before download or submission', async () => {
+  const f = photoFixture()
+  f.check.mockRejectedValue(new Error('blocked'))
+  await expect(f.runtime.run(f.work)).rejects.toThrow('blocked')
+  expect(f.read).not.toHaveBeenCalled()
+  expect(f.hermes.submitSocialImages).not.toHaveBeenCalled()
+  expect(f.hermes.submit).not.toHaveBeenCalled()
+})
+it('bounds the number of reads and falls back to text for removed photos', async () => {
+  const f = photoFixture()
+  f.item.images = Array.from({ length: 6 }, (_, imageIndex) => ({
+    roomId: f.item.roomId,
+    eventId: f.item.eventId,
+    imageIndex,
+  }))
+  f.read.mockRejectedValue(new Error('redacted'))
+  await f.runtime.run(f.work)
+  expect(f.read).toHaveBeenCalledTimes(4)
+  expect(f.hermes.submitSocialImages).not.toHaveBeenCalled()
+  expect(f.hermes.submit).toHaveBeenCalledOnce()
 })

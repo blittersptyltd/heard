@@ -1,8 +1,8 @@
 {
   "name": "@heard/agent-sdk",
-  "version": "0.3.53",
-  "url": "https://heardme.app/downloads/heard-agent-sdk-0.3.53.tgz",
-  "sha256": "28914511fbce9e83719853ee1cb2a185c79ec41bad4be0a2d6cbc8c5fac4082c",
+  "version": "0.3.54",
+  "url": "https://heardme.app/downloads/heard-agent-sdk-0.3.54.tgz",
+  "sha256": "eee10d28caa0d380c84ecd19ec6f19098e6ee016427c7ed2e21aaa6ae60c62f5",
   "minNode": "22.13",
   "versions": [
     "0.3.12",
@@ -46,6 +46,7 @@
     "0.3.50",
     "0.3.51",
     "0.3.52",
-    "0.3.53"
+    "0.3.53",
+    "0.3.54"
   ]
 }

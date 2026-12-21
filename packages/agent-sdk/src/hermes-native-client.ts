@@ -70,6 +70,7 @@ class NativeRefusal extends Error {
   }
 }
 const absolutePath = z.string().min(1).refine(isAbsolute)
+export const MAX_SOCIAL_IMAGE_BYTES = 16 * 1024 * 1024
 export const nativeConfigSchema = z.object({
   python: absolutePath,
   source: absolutePath,
@@ -81,6 +82,7 @@ type NativeRequest = {
     | 'social-probe'
     | 'social-session'
     | 'social-check'
+    | 'social-vision'
     | 'transcript'
     | 'recent'
     | 'live'
@@ -103,6 +105,8 @@ type NativeRequest = {
   admission?: string
   data?: string
   images?: HermesImage[]
+  socialImages?: string[]
+  maxEdge?: number
   name?: string
   arg?: string
   promptId?: string
@@ -264,7 +268,7 @@ async def run():
                     restoring_live.pop(session, None)
             async def dispatch(request):
                 op = request['operation']
-                if op in ('social-probe', 'social-session', 'social-check'):
+                if op in ('social-probe', 'social-session', 'social-check', 'social-vision'):
                     description = await client.rpc('runtime.describe')
                     required = {'toolsets', 'ignore_rules', 'accept_hooks', 'max_turns', 'follow_profile_config'}
                     if not required <= set(description.get('session_create', {}).get('parameters', [])) or 'local-cli-create-v1' not in description.get('capabilities', []):
@@ -284,6 +288,31 @@ async def run():
                         or launch.get('toolsets') != [] or launch.get('ignore_rules') is not True
                         or launch.get('accept_hooks') is not False or launch.get('max_turns') != 1):
                         raise ValueError('permission_denied')
+                    if op == 'social-vision':
+                        # The gateway socket is local even for cloud profiles. Check the
+                        # selected model separately and never invoke an auxiliary vision API.
+                        def local_vision():
+                            import yaml
+                            from PIL import Image
+                            from agent.image_routing import decide_image_input_mode
+                            cfg = yaml.safe_load((home / 'config.yaml').read_text())
+                            model = cfg['model']
+                            endpoint = urlsplit(model['base_url'])
+                            provider, name = model['provider'], model['default']
+                            if (provider not in ('custom', 'ollama', 'lmstudio', 'lm-studio', 'llamacpp', 'llama.cpp')
+                                or endpoint.scheme not in ('http', 'https')
+                                or endpoint.hostname not in ('127.0.0.1', 'localhost', '::1')
+                                or endpoint.username or endpoint.password
+                                or cfg.get('fallback_providers') or cfg.get('fallback_model')
+                                or info.get('provider') != provider or info.get('model') != name
+                                or info.get('api_mode') == 'codex_app_server'
+                                or not launch.get('follow_profile_config')):
+                                return False
+                            return decide_image_input_mode(provider, name, cfg) == 'native'
+                        try:
+                            return {'native': await asyncio.to_thread(local_vision)}
+                        except Exception:
+                            return {'native': False}
                     return {'id': session, 'isolated': True}
                 if op == 'probe':
                     result = await client.rpc('runtime.describe')
@@ -509,7 +538,48 @@ async def run():
                     return {'path': str(staged), 'mime': result.get('mime')}
                 if op == 'submit':
                     extra = {'attachments': request['images']} if request.get('images') else {}
-                    result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'], **extra)
+                    staged_social = []
+                    try:
+                        if request.get('socialImages'):
+                            # Revalidate at admission. Only paths created here can reach the
+                            # isolated turn. Hermes retains its own native input on admission.
+                            vision = await dispatch(dict(operation='social-vision', session=request['session'], profile=request['profile']))
+                            if not vision['native']:
+                                raise ValueError('permission_denied')
+                            from PIL import Image
+                            from hermes_constants import get_hermes_dir
+                            from tui_gateway.prompt_attachments import stage_image_bytes
+                            folder = get_hermes_dir('cache/images', 'image_cache', home=home).resolve()
+                            if not folder.is_relative_to(home):
+                                raise ValueError('permission_denied')
+                            def preview(data):
+                                import io, base64
+                                from PIL import Image, ImageOps
+                                with Image.open(io.BytesIO(base64.b64decode(data, validate=True)),
+                                                formats=['JPEG','PNG','GIF','WEBP','AVIF']) as source:
+                                    if source.width * source.height > 24000000:
+                                        raise ValueError('invalid_attachment')
+                                    edge = request['maxEdge']
+                                    source.thumbnail((edge, edge))
+                                    rgba = ImageOps.exif_transpose(source).convert('RGBA')
+                                    rgb = Image.new('RGB', rgba.size, 'white')
+                                    rgb.paste(rgba, mask=rgba.getchannel('A'))
+                                    buf = io.BytesIO()
+                                    rgb.save(buf, 'JPEG', quality=84)
+                                    return stage_image_bytes(folder, buf.getvalue(), '.jpg', prefix='heard_social')
+                            for encoded in request['socialImages']:
+                                try:
+                                    path = await asyncio.to_thread(preview, encoded)
+                                except (ValueError, OSError, SyntaxError, KeyError, Image.DecompressionBombError):
+                                    continue
+                                staged_social.append(path)
+                            if staged_social:
+                                extra = {'attachments': [{'path': str(path), 'mime': 'image/jpeg'} for path in staged_social]}
+                        result = await client.rpc('prompt.submit', session_id=request['session'], text=request['text'], submission_id=request['key'], **extra)
+                    finally:
+                        for path in staged_social:
+                            with contextlib.suppress(OSError):
+                                path.unlink(missing_ok=True)
                 elif op == 'cancel':
                     # The admission-targeted API fences a running turn by its own generation.
                     # Unknown execution is never cleared or treated as safely stopped.
@@ -855,6 +925,39 @@ export class HermesNativeClient implements HermesTransport {
       session,
     )
   }
+  async socialVision(session: string, profile: string) {
+    const result = await this.rpc({ operation: 'social-vision', session, profile })
+    return z.object({ native: z.boolean() }).parse(result).native
+  }
+
+  async submitSocialImages(
+    session: string,
+    profile: string,
+    text: string,
+    key: string,
+    images: Uint8Array[],
+    compact: boolean,
+  ) {
+    if (
+      !images.length ||
+      images.length > MAX_CONTROL_IMAGES ||
+      images.reduce((n, image) => n + image.length, 0) > MAX_SOCIAL_IMAGE_BYTES
+    )
+      throw new ControlMediaError('Social Chat image limit exceeded.')
+    return this.receipt(
+      await this.rpc({
+        operation: 'submit',
+        session,
+        profile,
+        text,
+        key,
+        socialImages: images.map((image) => Buffer.from(image).toString('base64')),
+        maxEdge: compact ? 768 : 1280,
+      }),
+      session,
+    )
+  }
+
   async probeSocial() {
     z.object({ supported: z.literal(true) }).parse(await this.rpc({ operation: 'social-probe' }))
   }

@@ -1963,7 +1963,7 @@ export class PersonaActions {
     return { ...result, ...scheduled }
   }
 
-  private async requireIncomingDm(roomId: string, sourceId: string) {
+  async requireIncomingDm(roomId: string, sourceId: string) {
     const client = this.agent.client
     if (!this.agent.userId?.startsWith('@ai.'))
       throw new Error('This tool is for AI persona accounts.')

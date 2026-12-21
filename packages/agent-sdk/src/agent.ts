@@ -160,6 +160,7 @@ export interface AgentPost {
 type Handler<T> = (item: T) => void | Promise<void>
 
 interface RawEvent {
+  room_id?: string
   event_id: string
   sender: string
   type: string
@@ -1087,11 +1088,20 @@ export class HeardAgent {
     imageIndex = 0,
     saveLocally = false,
     maxBytes?: number,
+    dmSender?: string,
   ) {
     // Never fall back to cached media when access has been revoked or the event was removed.
     // getEvent auto-decrypts and loses the encryption envelope required by this check.
     let event = (await this.client.getRawEvent(roomId, eventId)) as RawEvent
     const encryptedEvent = event.type === 'm.room.encrypted'
+    if (
+      dmSender !== undefined &&
+      (!encryptedEvent ||
+        event.sender !== dmSender ||
+        event.event_id !== eventId ||
+        event.room_id !== roomId)
+    )
+      throw new Error('heard: image does not belong to this encrypted DM')
     if (this.options.management && (!encryptedEvent || roomId !== this.options.management.roomId))
       throw new Error('heard: management images must be encrypted')
     if (encryptedEvent) {
