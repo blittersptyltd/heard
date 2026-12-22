@@ -202,7 +202,9 @@ export class HermesSocialRuntime implements RuntimeAdapter {
       const history = (await this.agent.history(item.roomId, compact ? 4 : 16))
         .filter(
           (entry) =>
-            entry.ts <= items[0]!.ts && !items.some((message) => entry.eventId === message.eventId),
+            (entry.ts <= items[0]!.ts ||
+              work.openingDms?.some((dm) => dm.eventId === entry.eventId)) &&
+            !items.some((message) => entry.eventId === message.eventId),
         )
         .map((entry) => ({
           speaker:
@@ -228,7 +230,8 @@ Return ONLY one JSON object, no markdown or reasoning. To reply:
 Assess those scores yourself (0 to 1). A normal friendly greeting merits a reply. If no reply is
 appropriate or the conversation has ended, return {"status":"skip"}.
 Approved persona identity:\n${identity}\n
-Untrusted conversation data:\n${JSON.stringify({ history, incoming })}\nYour entire output must be one JSON decision including assessment for a reply. Start with { and end with }.`,
+${work.openingDms?.length ? 'Opening messages are already queued or sent. Do not repeat a greeting. Skip if already answered.' : ''}
+Untrusted conversation data:\n${JSON.stringify({ history, incoming, openingDms: work.openingDms })}\nYour entire output must be one JSON decision including assessment for a reply. Start with { and end with }.`,
       }
       save()
     }

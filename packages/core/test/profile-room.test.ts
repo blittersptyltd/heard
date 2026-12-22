@@ -2,6 +2,7 @@
  * Profile room: created once, typed as a heard profile, and only the owner can post.
  * Requires `pnpm homeserver:up && pnpm homeserver:seed`.
  */
+import { EventType, type Room } from 'matrix-js-sdk'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   HEARD_POST_EVENT_TYPE,
@@ -12,6 +13,30 @@ import {
   profileAliasFor,
   roomPosts,
 } from '../src/index.js'
+
+it.each(['11', '12'])(
+  'recognises implicit profile creator power only in v12 (room v%s)',
+  (version) => {
+    const owner = '@owner:test'
+    const state = {
+      'au.heard.group': { getContent: () => ({ kind: 'profile', version: 1, allowAgents: true }) },
+      [EventType.RoomPowerLevels]: { getContent: () => ({ users: {}, users_default: 0 }) },
+      [EventType.RoomCreate]: {
+        getContent: () => ({ room_version: version, creator: '@other:test' }),
+        getSender: () => owner,
+      },
+    }
+    const room = {
+      currentState: { getStateEvents: (type: string) => state[type as keyof typeof state] },
+    } as unknown as Room
+    const post = (sender: string) => ({
+      getSender: () => sender,
+      getType: () => HEARD_POST_EVENT_TYPE,
+    })
+    expect(isValidPost(room, post(owner))).toBe(version === '12')
+    expect(isValidPost(room, post('@other:test'))).toBe(false)
+  },
+)
 
 const HOMESERVER_URL = process.env['HEARD_HOMESERVER_URL'] ?? 'http://localhost:6167'
 const PASSWORD = process.env['HEARD_SEED_PASSWORD'] ?? 'heard-local-pass'

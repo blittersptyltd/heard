@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EventType, type MatrixClient, type Room } from 'matrix-js-sdk'
-import { acceptProfileHistory } from '../src/history.js'
+import { acceptProfileHistory, shareJoinedProfileHistory } from '../src/history.js'
 
 function fixture({
   membership = 'join',
@@ -9,25 +9,31 @@ function fixture({
   owner = '@charles:test',
   encrypted = true,
   ignored = false,
+  visibility = 'shared',
+  peerMembership = 'join',
 } = {}) {
   const state = {
+    [EventType.RoomHistoryVisibility]: { getContent: () => ({ history_visibility: visibility }) },
     [EventType.RoomCreate]: { getSender: () => owner },
     [EventType.RoomEncryption]: encrypted ? { getContent: () => ({}) } : null,
     'au.heard.group': { getContent: () => ({ kind, audience }) },
   }
+  const peer = { membership: peerMembership, events: { member: {} } }
   const room = {
+    getMember: () => peer,
     roomId: '!profile:test',
     getMyMembership: () => membership,
     currentState: { getStateEvents: (type: string) => state[type as keyof typeof state] },
   } as unknown as Room
+  const share = vi.fn(async () => {})
   const accept = vi.fn(async () => true)
   const client = {
     getRoom: () => room,
     getUserId: () => '@brad:test',
     isUserIgnored: () => ignored,
-    getCrypto: () => ({ maybeAcceptKeyBundle: accept }),
+    getCrypto: () => ({ maybeAcceptKeyBundle: accept, shareRoomHistoryWithUser: share }),
   } as unknown as MatrixClient
-  return { client, room, accept }
+  return { client, room, accept, share, peer }
 }
 
 describe('profile history recovery', () => {
@@ -66,4 +72,30 @@ describe('profile history recovery', () => {
     vi.spyOn(x.client, 'getCrypto').mockReturnValue(undefined)
     expect(await acceptProfileHistory(x.client, x.room.roomId)).toBe(false)
   })
+})
+
+it('shares once per join, retries failed shares and handles a later rejoin', async () => {
+  const x = fixture({ owner: '@brad:test' })
+  const share = () => shareJoinedProfileHistory(x.client, x.room.roomId, '@person:test')
+  x.share.mockRejectedValueOnce(new Error('temporarily unavailable'))
+  await share()
+  await Promise.all([share(), share()])
+  expect(x.share).toHaveBeenCalledTimes(2)
+  x.peer.events.member = {}
+  await share()
+  expect(x.share).toHaveBeenCalledTimes(3)
+})
+it.each([
+  { ignored: true },
+  { peerMembership: 'invite' },
+  { peerMembership: 'leave' },
+  { membership: 'leave' },
+  { owner: '@someone:test' },
+  { visibility: 'joined' },
+  { audience: 'everyone' },
+  { encrypted: false },
+])('guards shared profile history on reconciliation %j', async (options) => {
+  const x = fixture({ owner: '@brad:test', ...options })
+  await shareJoinedProfileHistory(x.client, x.room.roomId, '@person:test')
+  expect(x.share).not.toHaveBeenCalled()
 })

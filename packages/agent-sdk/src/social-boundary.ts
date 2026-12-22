@@ -129,6 +129,12 @@ export function assertToolAccess(access: McpAccess, name: string, args: Record<s
       'heard_publisher_boundary: This connection may only publish owner-approved posts to the profile and read. No change was made. Ask the owner in their direct native chat for anything else. Do not retry through another tool, shell, API, delegation or privileged connection.',
     )
   }
+  if (['connect', 'request_connection', 'accept_connection', 'send_dm'].includes(name))
+    throw new Error(
+      'heard_social_boundary: ' +
+        name +
+        ' requires the manager’s trusted native management session. Social Chat can use find_profile and connection_status, and reply_dm for an incoming message. No change was made. Do not switch modes or retry from an audience wake.',
+    )
   if (SOCIAL_TOOLS.has(name)) return
   const setting = Object.hasOwn(READ_ONLY_SETTINGS, name) ? READ_ONLY_SETTINGS[name] : undefined
   if (setting && args[setting] === undefined) return

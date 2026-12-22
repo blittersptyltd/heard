@@ -782,3 +782,54 @@ it('routes bound private messages away from the social journal and ordinary mess
   expect(journal).not.toHaveBeenCalled()
   expect(socialReceive).not.toHaveBeenCalled()
 })
+
+it('explains the owner handoff for connection and opening DM actions in compact mode', async () => {
+  const { client } = await setup('social', null, undefined, true)
+  for (const name of ['request_connection', 'send_dm']) {
+    const args = { userId: '@person:local', ...(name === 'send_dm' ? { text: 'Hi' } : {}) }
+    for (const result of [
+      await client.callTool({ name: 'heard_tools', arguments: { name } }),
+      await client.callTool({ name: 'heard_action', arguments: { name, arguments: args } }),
+    ]) {
+      expect(result.isError).toBe(true)
+      expect(output(result)).toContain('trusted native management')
+    }
+  }
+})
+
+it('coalesces concurrent flushes per recipient and releases each after completion', async () => {
+  const { agent } = await setup()
+  const flush = vi.spyOn(PersonaActions.prototype, 'flushPendingDms').mockResolvedValue([])
+  await Promise.all(['@a:local', '@a:local', '@b:local'].map((user) => agent.flushOpeningDms(user)))
+  expect(flush).toHaveBeenCalledTimes(2)
+  await agent.flushOpeningDms('@a:local')
+  expect(flush).toHaveBeenCalledTimes(3)
+})
+
+it('reads a partial first page in one request without loading room state per message', async () => {
+  const { client, agent } = await setup()
+  const request = vi.spyOn(agent.client, 'doRequest').mockResolvedValue({
+    chunk: [
+      {
+        type: 'm.room.message',
+        event_id: '$new',
+        sender: '@user:test',
+        origin_server_ts: 12,
+        content: { msgtype: 'm.text', body: 'Hey' },
+      },
+      {
+        type: 'm.room.encrypted',
+        event_id: '$locked',
+        sender: '@user:test',
+        origin_server_ts: 10,
+        content: {},
+      },
+    ],
+  })
+  const state = vi.spyOn(agent.client, 'getRoomStateEvent')
+  const result = await client.callTool({ name: 'read_recent', arguments: { roomId: '!r:test' } })
+  expect(output(result)).toContain('Hey')
+  expect(result.structuredContent).toMatchObject({ awaitingKeys: 1 })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(state).not.toHaveBeenCalled()
+})

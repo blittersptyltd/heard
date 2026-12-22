@@ -54,6 +54,7 @@ function setup(replyTiming?: ReplyTimingDependencies) {
         if (item) Object.assign(item, changes)
         return item
       }),
+      confirmOpeningDm: vi.fn(),
       removePendingDm: vi.fn((id: string) => {
         const index = pendingDms.findIndex((item) => item.id === id)
         if (index >= 0) pendingDms.splice(index, 1)
@@ -321,7 +322,12 @@ describe('persona permissions', () => {
       { pendingId: 'pending-1', userId: '@person:local', eventId: '$dm' },
     ])
     expect(agent.sendText).toHaveBeenCalledWith('!dm:local', 'Hello', 'pending:pending-1')
-    expect(agent.activity.removePendingDm).toHaveBeenCalledWith('pending-1')
+    expect(agent.activity.confirmOpeningDm).toHaveBeenCalledWith(
+      'pending-1',
+      '!dm:local',
+      '$dm',
+      expect.any(Number),
+    )
   })
 
   it('sends a normal reply on the first queue check without AI reply metadata', async () => {
@@ -386,7 +392,26 @@ describe('persona permissions', () => {
     })
     expect(agent.sendText).not.toHaveBeenCalled()
     expect(agent.activity.queueDm).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: '@person:local', body: 'Fresh hello' }),
+      expect.objectContaining({
+        userId: '@person:local',
+        body: 'Fresh hello',
+        roomId: '!new-dm:local',
+      }),
+    )
+    const id = agent.activity.pendingDms()[0]!.id
+    client.getAccountData.mockResolvedValue({ '@person:local': ['!other:local'] } as never)
+    client.getJoinedRoomMembers.mockResolvedValue(['@ai.salem:local', '@person:local'])
+    await expect(actions.sendDm('@person:local', 'Fresh hello')).resolves.toMatchObject({
+      pendingId: id,
+    })
+    expect(agent.sendText).not.toHaveBeenCalled()
+    await actions.flushPendingDms('@other:local')
+    expect(agent.sendText).not.toHaveBeenCalled()
+    await actions.flushPendingDms('@person:local')
+    expect(agent.sendText).toHaveBeenCalledExactlyOnceWith(
+      '!new-dm:local',
+      'Fresh hello',
+      'pending:' + id,
     )
   })
 
@@ -976,6 +1001,20 @@ describe('retry-safe connections', () => {
     await actions.acceptConnection('@person:local')
     expect(client.setAccountData).toHaveBeenCalledWith('au.heard.connection_requests', {
       users: ['@other:local'],
+    })
+  })
+  it('never claims private feed access for a pending request with unavailable membership', async () => {
+    const { actions, client } = setup()
+    vi.spyOn(actions, 'requireContact').mockResolvedValue()
+    vi.spyOn(actions, 'profileRoom').mockResolvedValue('!own:local')
+    client.doRequest.mockResolvedValue({ room_id: '!their:local' })
+    client.getAccountData.mockResolvedValue({ users: ['@person:local'] })
+    client.getRoomStateEvent.mockRejectedValue({ errcode: 'M_FORBIDDEN' })
+    expect(await actions.connectionStatus('@person:local')).toMatchObject({
+      ourMembership: 'leave',
+      waitingOn: 'them',
+      status: 'pending',
+      detail: expect.stringContaining('not joined'),
     })
   })
   it('says who a half-finished connection is waiting on', async () => {

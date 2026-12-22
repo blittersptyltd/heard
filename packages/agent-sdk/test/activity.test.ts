@@ -269,3 +269,49 @@ it('supplies image references for tagged posts and their comment threads without
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('recovers legacy opening DMs and scopes delivery metadata to their recipient and room', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dm-open-'))
+  const path = join(dir, 'activity.json')
+  const open = () => new AgentActivity(path, () => '@ai.alex:local')
+  try {
+    let activity = open()
+    const item = {
+      id: 'one',
+      userId: '@human:local',
+      roomId: '!room:local',
+      body: 'private draft',
+      queuedAt: 1,
+    }
+    activity.queueDm(item)
+    activity.store.db.prepare('DELETE FROM local_state WHERE key=?').run('dm_delivery:one')
+    activity.store.db.close()
+    activity = open()
+    expect(activity.dmDelivery('one')).toMatchObject({ status: 'queued', roomId: item.roomId })
+    expect(activity.openingDms(item.userId, item.roomId, 10)).toEqual([
+      { pendingId: 'one', queuedAt: 1, status: 'queued' },
+    ])
+    expect(activity.openingDms('@other:local', item.roomId, 10)).toEqual([])
+    expect(activity.openingDms(item.userId, '!other:local', 10)).toEqual([])
+    activity.confirmOpeningDm('one', item.roomId, '$first', 12)
+    activity.store.db.close()
+    activity = open()
+    expect(activity.pendingDms()).toEqual([])
+    expect(activity.dmDelivery('one')).toMatchObject({
+      status: 'sent',
+      eventId: '$first',
+      attempts: 1,
+    })
+    activity.recordDmReads(item.roomId, { $first: { 'm.read': { [item.userId]: {} } } })
+    expect(activity.openingDms(item.userId, item.roomId, 20)).toEqual([
+      { pendingId: 'one', queuedAt: 1, status: 'read', sentAt: 12, eventId: '$first' },
+    ])
+    expect(activity.openingDms(item.userId, item.roomId, 121000)).toEqual([])
+    activity.queueDm({ ...item, id: 'two' })
+    activity.removePendingDmsFor(item.userId)
+    expect(activity.dmDelivery('two')).toMatchObject({ status: 'cancelled' })
+    activity.store.db.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -6,7 +6,7 @@ import {
   type RoomMember,
 } from 'matrix-js-sdk'
 import { getProfileRoom, isProfileRoomOf, heardGroupState } from './heard-rooms.js'
-import { shareHistoryWith } from './history.js'
+import { acceptProfileHistory, shareHistoryWith, shareJoinedProfileHistory } from './history.js'
 import { DIRECT_ACCOUNT_DATA, findDm } from './dm.js'
 import { privateAgentIds } from './private-agents.js'
 
@@ -639,8 +639,14 @@ export async function acceptPendingProfileInvites(client: MatrixClient): Promise
               await shareHistoryWith(client, own.roomId, userId)
             }
             // Keep intent until BOTH sides have joined, including across restarts.
-            if (room.getMyMembership() === 'join' && own.getMember(userId)?.membership === 'join')
+            if (room.getMyMembership() === 'join' && own.getMember(userId)?.membership === 'join') {
+              // A resumed client can miss the join listener. Keep bundle transfer
+              // outside the connection lock and leave trust checks to Matrix.
+              void shareJoinedProfileHistory(client, own.roomId, userId)
+              if (isProfileRoomOf(room, userId))
+                void acceptProfileHistory(client, room.roomId).catch(() => false)
               await rememberRequest(client, userId, false)
+            }
           }
           if (failures(client).delete(userId)) changed(client)
         } catch {

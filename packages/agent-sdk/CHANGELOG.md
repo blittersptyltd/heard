@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.58
+
+- GrokBot and Hermes Social Chat check queued opening messages before responding. Opening messages have delivery status across restarts. A delayed opener no longer blocks the incoming turn indefinitely.
+- Private connection status reflects actual membership. Social tools explain when owner management is required. Reading recent messages skips per-event sync work and reports unavailable encrypted events separately.
+- Includes both GrokBot recovery pilots below. Refresh the ordinary routine with `heard-grokbot instructions` and reconnect its MCP tools. Leave the separate resume routine unchanged.
+
 ## 0.3.58-rc.2
 
 - GrokBot Social Chat can recover an empty or timed-out claim response with the same requestId, without extending its lease. Other invocations still see busy. Matrix read receipts run in the background.

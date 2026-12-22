@@ -212,5 +212,11 @@ export function isValidPost(
     users_default?: number
   }>()
   const level = levels?.users?.[sender] ?? levels?.users_default ?? 0
-  return level >= (heardGroupState(room)?.kind === 'shared' ? 0 : POST_POWER_LEVEL)
+  const kind = heardGroupState(room)?.kind
+  if (level >= (kind === 'shared' ? 0 : POST_POWER_LEVEL)) return true
+  // Matrix v12 omits the creator from power_levels.users. Match the sender
+  // of the room creation event, never an owner field supplied by the post.
+  if (kind !== 'profile') return false
+  const create = room.currentState.getStateEvents(EventType.RoomCreate, '')
+  return create?.getContent().room_version === '12' && create.getSender() === sender
 }

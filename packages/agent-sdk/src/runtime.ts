@@ -14,11 +14,15 @@ export const runtimeResultSchema = z.discriminatedUnion('status', [
   }),
 ])
 export type RuntimeResult = z.infer<typeof runtimeResultSchema>
+const OPENING_WAIT_MS = 30_000
+const OPENING_RECHECK_MS = 3_000
+const OPENING_GRACE_MS = 15_000
 const taskSchema = z.object({
   id: z.string(),
   kind: z.enum(['dm', 'engagement', 'digest']),
   activityIds: z.array(z.string()),
   createdAt: z.number(),
+  openingWaitStartedAt: z.number().optional(),
 })
 export type RuntimeTask = z.infer<typeof taskSchema>
 export interface RuntimeWork {
@@ -26,6 +30,7 @@ export interface RuntimeWork {
   type: 'task'
   task: RuntimeTask
   activity: InboxActivity[]
+  openingDms?: ReturnType<AgentActivity['openingDms']>
   engagement: ReturnType<AgentActivity['scorecard']>
   socialPolicy?: SocialConfig
   instructions: string
@@ -67,6 +72,7 @@ export class AgentRuntime {
     private options: {
       now?: () => number
       digestIntervalMs?: number
+      flushOpeningDms?: (userId: string) => Promise<void>
       markRead?: (items: InboxActivity[]) => Promise<void>
     } = {},
   ) {
@@ -311,6 +317,40 @@ export class AgentRuntime {
         return
       }
       try {
+        const dm = work.activity[0]
+        if (task.kind === 'dm' && dm?.type === 'dm') {
+          const now = this.now()
+          const openings = this.activity.openingDms(dm.sender, dm.roomId, now)
+          if (openings.length) {
+            const pending = openings.some(
+              (item) => item.status === 'queued' || item.status === 'retrying',
+            )
+            // Release the scheduler while the recipient joins. Other rooms keep running.
+            // A failed invite must not suppress a real question forever.
+            if (
+              pending &&
+              this.options.flushOpeningDms &&
+              now - (task.openingWaitStartedAt ?? now) < OPENING_WAIT_MS
+            ) {
+              // A resumed VM may receive an older event for the first time.
+              task.openingWaitStartedAt ??= now
+              void this.options.flushOpeningDms(dm.sender).catch(() => undefined)
+              this.finish(task, { status: 'deferred', retryAfterMs: OPENING_RECHECK_MS })
+              return
+            }
+            const sentAt = openings.find((item) => item.sentAt !== undefined)?.sentAt
+            if (sentAt !== undefined && sentAt >= dm.ts && sentAt + OPENING_GRACE_MS > now) {
+              this.finish(task, {
+                status: 'deferred',
+                retryAfterMs: Math.max(1000, sentAt + OPENING_GRACE_MS - now),
+              })
+              return
+            }
+            work.openingDms = openings
+            work.instructions +=
+              ' Opening messages in work.openingDms are already queued or sent. Check this chat before responding. Never repeat an introduction. Skip if already covered, and answer only what remains.'
+          }
+        }
         const result = runtimeResultSchema.parse(await this.adapter.run(work))
         if (result.status !== 'deferred') {
           await this.options.markRead?.(work.activity)
@@ -347,9 +387,9 @@ export class AgentRuntime {
       if (result.status === 'deferred') {
         this.activity.store.db
           .prepare(
-            "UPDATE runtime_tasks SET status='pending',available_at=?,last_error=NULL WHERE id=?",
+            "UPDATE runtime_tasks SET status='pending',available_at=?,last_error=NULL,value=? WHERE id=?",
           )
-          .run(this.now() + result.retryAfterMs, task.id)
+          .run(this.now() + result.retryAfterMs, JSON.stringify(task), task.id)
       } else {
         this.activity.acknowledge(task.activityIds)
         this.activity.store.db

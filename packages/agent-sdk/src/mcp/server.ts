@@ -486,6 +486,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
             })),
           )
         const match = available.find(([key]) => key === name)
+        if (!match && access === 'social' && actions.has(name)) assertToolAccess(access, name, {})
         if (!match)
           throw new Error(
             'Action unavailable for this connection. No change made. Do not retry through another route.',
@@ -1032,10 +1033,25 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'read_recent',
     {
-      description: 'Recent messages, comments and posts in a room, oldest first, decrypted.',
+      description:
+        'Recent readable messages, comments and posts, oldest first. If encrypted events await keys, structuredContent reports awaitingKeys.',
       inputSchema: { roomId: z.string(), limit: z.number().int().min(1).max(100).default(30) },
     },
-    async ({ roomId, limit }) => text(await agent.history(roomId, limit)),
+    async ({ roomId, limit }) => {
+      const { items, awaitingKeys } = await agent.recentPage(roomId, limit)
+      return {
+        ...text(items),
+        ...(awaitingKeys
+          ? {
+              structuredContent: {
+                awaitingKeys,
+                detail:
+                  'Some encrypted events are waiting for room keys. This may be a partial history.',
+              },
+            }
+          : {}),
+      }
+    },
   )
 
   registerTool(
@@ -1526,7 +1542,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'connection_status',
     {
       description:
-        'Check whether a connection is pending, accepted, fully joined or absent, including both profile-room memberships.',
+        'Check both profile memberships. Connection requests and opening DMs require trusted management. Use find_profile for public posts while waiting.',
       inputSchema: { userId: z.string() },
     },
     async ({ userId }) => text(await persona.connectionStatus(userId)),
@@ -1648,7 +1664,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'dm_delivery_status',
     {
       description:
-        'Look up a scheduled reply by pendingId. Sent means Matrix accepted it; received/read require recipient evidence. Failed includes a safe error and attempts. Unknown is not proof of delivery.',
+        'Look up an opening DM or scheduled reply by pendingId. Queued means waiting for a connection or room join. Sent means Matrix accepted it; received/read require recipient evidence. Failed includes a safe error and attempts. Unknown is not proof of delivery.',
       inputSchema: { pendingId: z.string().trim().min(1).max(255) },
     },
     async ({ pendingId }) =>
