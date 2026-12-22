@@ -633,11 +633,22 @@ it('projects live Desktop events, handles replay and UTF-16 offsets without expo
 import ast, pathlib, sys
 source = pathlib.Path(sys.argv[1]).read_text().split('const BRIDGE = String.raw\x60',1)[1].split('\x60',1)[0]
 node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.FunctionDef) and n.name=='display_event')
-scope={'attached': {'bot'}, 'live_views': {}, 'live_sequences': {}, 'restoring_live': {}}
-exec(compile(ast.Module(body=[node],type_ignores=[]),'bridge','exec'),scope)
+import asyncio, json
+class Client:
+    row={'session_id':'bot', 'title':'Bot Chat', 'resolved_id':'tip', 'message_count':0}
+    async def rpc(self, method, **args):
+        assert method=='session.list' and args=={'title':'Bot Chat','include_hidden':True}
+        return {'sessions':[self.row]}
+client=Client()
+dispatch=next(n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.AsyncFunctionDef) and n.name=='dispatch')
+scope={'attached': {'bot'}, 'live_views': {}, 'live_sequences': {}, 'restoring_live': {}, 'session_activity': {}, 'client':client, 'json':json}
+exec(compile(ast.Module(body=[node,dispatch],type_ignores=[]),'bridge','exec'),scope)
+def revision():
+    return asyncio.run(scope['dispatch']({'operation':'session'}))['sessions'][0].get('revision')
 def send(seq, kind, payload={}, session='bot'):
     scope['display_event']({'session_id':session,'replay_epoch':'epoch','seq':seq,'type':kind,'payload':payload})
 send(1,'message.start')
+assert revision() is None
 send(2,'message.delta',{'text':'Hi 😀', 'offset':0})
 send(2,'message.delta',{'text':'Hi 😀', 'offset':0})
 send(3,'message.delta',{'text':' there', 'offset':5})
@@ -652,7 +663,21 @@ assert scope['live_views']['bot']['text']==''
 send(8,'message.delta',{'text':'Final','offset':0})
 send(9,'message.complete',{'text':'Final','reasoning':'secret'})
 assert scope['live_views']['bot']=={'text':'Final','active':False,'phase':'saving'}
-send(10,'session.replay_gap')
+idle=revision()
+assert idle and idle==revision()
+client.row['resolved_id']='other'
+assert revision()!=idle
+client.row['resolved_id']='tip'
+client.row['message_count']=1
+assert revision()!=idle
+client.row['message_count']=0
+send(10,'message.complete',{'text':'Final'})
+assert revision()!=idle
+del client.row['message_count']
+assert revision() is None
+client.row['message_count']=0
+send(11,'session.replay_gap')
+assert revision() is None
 assert not scope['attached'] and not scope['live_views']
 print('verified')
 `,

@@ -163,6 +163,7 @@ async def run(incoming, wire):
             pending_phase = {}
             live_views = {}
             live_sequences = {}
+            session_activity = {}
             restoring_live = {}
             display_images = {}
             def display_event(event):
@@ -190,6 +191,9 @@ async def run(incoming, wire):
                         live_views.pop(session, None)
                     live_sequences[session] = (epoch, sequence)
                 view = live_views.setdefault(session, {'text': '', 'active': False, 'phase': 'working'})
+                if (kind or '').startswith('message.') or kind in ('session.reset', 'session.interrupted'):
+                    import time
+                    session_activity[session] = time.monotonic_ns()
                 if kind == 'message.start':
                     view.update(text='', active=True, phase='working')
                 elif kind == 'message.delta':
@@ -261,6 +265,8 @@ async def run(incoming, wire):
                     live_views[session] = {'text': '', 'active': bool(snapshot.get('running')), 'phase': 'working'}
                     if isinstance(snapshot.get('last_sequence'), int):
                         live_sequences[session] = (snapshot.get('replay_epoch'), snapshot['last_sequence'])
+                    import time
+                    session_activity[session] = time.monotonic_ns()
                     attached.add(session)
                     for event in restoring_live.pop(session):
                         display_event(event)
@@ -320,7 +326,17 @@ async def run(incoming, wire):
                     return {'capabilities': result.get('capabilities', [])}
                 if op == 'session':
                     result = await client.rpc('session.list', title='Bot Chat', include_hidden=True)
-                    return {'sessions': [{'id': r.get('session_id'), 'title': r.get('title')} for r in result.get('sessions', [])]}
+                    sessions = []
+                    for r in result.get('sessions', []):
+                        sid, tip, count = r.get('session_id'), r.get('resolved_id'), r.get('message_count')
+                        item = {'id': sid, 'title': r.get('title')}
+                        # Only skip a read with a live subscription. Reattachment changes the
+                        # activity stamp even when the gateway resumes at the same sequence.
+                        if (sid in attached and not live_views.get(sid, {}).get('active', True)
+                                and isinstance(tip, str) and tip and type(count) is int and count >= 0):
+                            item['revision'] = json.dumps([tip, count, session_activity[sid]])
+                        sessions.append(item)
+                    return {'sessions': sessions}
                 if op == 'live':
                     session = request['session']
                     await attach(session)
@@ -824,14 +840,23 @@ export class HermesNativeClient implements HermesTransport {
       throw new HermesStartupError('gateway_capabilities_unsupported')
   }
   async botSession() {
+    return (await this.botSessionState()).id
+  }
+  async botSessionState() {
     const result = z
       .object({
-        sessions: z.array(z.object({ id: z.string().min(1), title: z.literal('Bot Chat') })),
+        sessions: z.array(
+          z.object({
+            id: z.string().min(1),
+            title: z.literal('Bot Chat'),
+            revision: z.string().min(1).optional(),
+          }),
+        ),
       })
       .parse(await this.rpc({ operation: 'session' }))
     if (!result.sessions.length) throw new HermesStartupError('bot_chat_unavailable')
     if (result.sessions.length > 1) throw new HermesStartupError('bot_chat_ambiguous')
-    return result.sessions[0]!.id
+    return result.sessions[0]!
   }
   private receipt(value: unknown, session: string): HermesRun {
     const result = z

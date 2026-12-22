@@ -24,13 +24,14 @@ The first pass reads the process trees and queue counts. The second briefly laun
 
 ## Isolated benchmarks
 
-These experiments compare the published SDK 0.3.58 with the local build on Node 22, using the same dependencies. Build the workspace dependencies first. From the repository root run
+These experiments compare the published SDK 0.3.59 with the local build on Node 22, using the same dependencies. Build the workspace dependencies first. From the repository root run
 
 ```sh
 pnpm --filter @heard/agent-sdk build
+node scripts/connector-benchmark/idle.mjs
 node scripts/connector-benchmark/recent.mjs
 node scripts/connector-benchmark/inbox.mjs
 node scripts/connector-benchmark/tasks.mjs
 ```
 
-The scripts unpack the baseline from the repository into a temporary directory. They never rewrite installed files. Results give median milliseconds in the order [0.3.58, local build]. Both compare outputs before timing, alternate order, discard three warm-ups and use nine timed blocks. Direct averages ten unchanged polls per block. Social measures an in-memory inbox or scorecard call. The fixtures cover selected cases only. Run full correctness and stress tests before adopting either approach.
+The scripts unpack the baseline from the repository into a temporary directory. They never rewrite installed files. The idle simulation compares page counts and checks identical delivery of a new reply. Timing results give median milliseconds in the order [0.3.59, local build]. Both compare outputs before timing, alternate order, discard three warm-ups and use nine timed blocks. Direct averages ten unchanged polls per block. Social measures an in-memory inbox or scorecard call. The fixtures cover selected cases only. Run full correctness and stress tests before adopting either approach.

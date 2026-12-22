@@ -33,7 +33,14 @@ export class HermesDesktopSync {
   private publishedReplies = new Set<string>()
   private readingRecent = false
   private checkingRoom?: Promise<boolean>
-  private lookingUpSession?: Promise<string>
+  private lookingUpSession?: Promise<{ id: string; revision?: string }>
+  private recentCheck?: { session: string; revision: string; at: number; expires: number }
+  private invalidation = 0
+
+  invalidateRecent() {
+    this.invalidation++
+    this.recentCheck = undefined
+  }
   private startedAt: number
   constructor(
     private store: LocalStore,
@@ -41,6 +48,7 @@ export class HermesDesktopSync {
     private hermes: HermesTransport,
     private room: ControlRoom,
     private now: () => number = Date.now,
+    private adaptive = true,
   ) {
     this.prefix = `hermes_mirror:${store.get<string>('hermes_control_namespace') ?? hash(JSON.stringify(config))}:`
     this.startedAt = store.get<number>(this.prefix + 'started') ?? now()
@@ -60,8 +68,12 @@ export class HermesDesktopSync {
   }
 
   // Concurrent mirror loops share one live lookup. Never cache the result across checks.
-  private botSession() {
-    return (this.lookingUpSession ??= this.hermes.botSession().finally(() => {
+  private botSession(): Promise<{ id: string; revision?: string }> {
+    return (this.lookingUpSession ??= (
+      this.adaptive && this.hermes.botSessionState
+        ? this.hermes.botSessionState()
+        : this.hermes.botSession().then((id) => ({ id }))
+    ).finally(() => {
       this.lookingUpSession = undefined
     }))
   }
@@ -72,8 +84,9 @@ export class HermesDesktopSync {
     try {
       if (!(await this.preflight())) return
       const session = this.config.sessionId
-      if ((await this.botSession()) !== session) return
+      if ((await this.botSession()).id !== session) return
       const live = await this.hermes.live(session)
+      if (live.active) this.invalidateRecent()
       if (this.config.sessionId === session && (await this.room.authorised()))
         await this.room.live({ version: 1, ...live, expiresAt: this.now() + 15_000 })
       return live.active
@@ -87,11 +100,31 @@ export class HermesDesktopSync {
     if (this.readingRecent || !this.hermes.recent || !this.room.mirror) return
     this.readingRecent = true
     try {
+      // Consume the hint before any await. Errors, loss of access and interrupted
+      // publication must force a fresh read, even if the previous hint returns.
+      const previousCheck = this.recentCheck
+      this.recentCheck = undefined
+      const generation = this.invalidation
       if (!(await this.preflight())) return
       const session = this.config.sessionId
-      if ((await this.botSession()) !== session) return
+      const { id, revision } = await this.botSession()
+      if (id !== session || this.config.sessionId !== session) return
       const observedAt = this.now()
+      // Allow one second of jitter on the aligned five-second poll clock.
+      if (
+        revision &&
+        previousCheck?.session === session &&
+        previousCheck.revision === revision &&
+        generation === this.invalidation &&
+        observedAt >= previousCheck.at &&
+        observedAt - previousCheck.at < 29_000 &&
+        observedAt < previousCheck.expires
+      ) {
+        this.recentCheck = previousCheck
+        return
+      }
       const since = observedAt - HERMES_HISTORY_MS
+      let expires = Infinity
       const page = await this.hermes.recent(session)
       if (page.session !== session) throw new Error('Unexpected recent transcript session.')
       const candidates: Record<string, unknown>[] = []
@@ -104,6 +137,7 @@ export class HermesDesktopSync {
             : []
         // Keep the source binding across the boundary for a newer reply.
         if (row.timestamp * 1000 < since) continue
+        expires = Math.min(expires, row.timestamp * 1000 + HERMES_HISTORY_MS + 1)
         let body = displayText(row)
         const images: import('./media.js').HeardAttachment[] = []
         for (const reference of row.images ?? []) {
@@ -254,6 +288,8 @@ export class HermesDesktopSync {
         }
         this.publishedReplies = published
         this.store.set(this.prefix + 'recent-observed-at', observedAt)
+        if (revision && generation === this.invalidation)
+          this.recentCheck = { session, revision, at: observedAt, expires }
       }
     } finally {
       this.readingRecent = false
@@ -267,10 +303,11 @@ export class HermesDesktopSync {
       this.store.set(this.prefix + 'healthy', false)
       if (!(await this.preflight())) return
       const session = this.config.sessionId
-      if ((await this.botSession()) !== session)
+      if ((await this.botSession()).id !== session)
         throw new Error('Bot Chat changed; waiting for canonical binding reconciliation.')
       let state = this.store.get<Cursor>(this.prefix + 'cursor')
       if (!state || state.session !== session) {
+        this.invalidateRecent()
         state = { session, epoch: Math.max(this.now(), (state?.epoch ?? 0) + 1), index: 0 }
         this.store.set(this.prefix + 'cursor', state)
       }
@@ -279,6 +316,7 @@ export class HermesDesktopSync {
       for (let pageNumber = 0; pageNumber < 4; pageNumber++) {
         const page = await this.hermes.transcript(session, state.cursor)
         if (page.session !== session) throw new Error('Unexpected transcript session.')
+        if (page.reset || page.rows.length) this.invalidateRecent()
         if (page.reset && state.cursor) {
           state = { session, epoch: Math.max(this.now(), state.epoch + 1), index: 0 }
           // Persist the generation before any sends: crash/retry uses the same IDs.

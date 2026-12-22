@@ -364,6 +364,9 @@ async function main() {
         ),
       ...(desktopSyncEnabled
         ? {
+            invalidateRecent() {
+              desktopSync?.invalidateRecent()
+            },
             hasPublishedReply(session: string, sourceId: string, text: string) {
               return desktopSync?.hasPublishedReply(session, sourceId, text) ?? false
             },
@@ -508,7 +511,14 @@ async function main() {
     if (desktopSyncEnabled) mirrorHermes = nativeClient(shared)
     if (native) snapshotHermes = shared ? mirrorHermes : nativeClient()
     const desktopSync: HermesDesktopSync | undefined = desktopSyncEnabled
-      ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
+      ? new HermesDesktopSync(
+          agent.activity.store,
+          config,
+          mirrorHermes!,
+          controlRoom,
+          Date.now,
+          process.env['HEARD_HERMES_ADAPTIVE_RECENT'] !== '0',
+        )
       : undefined
     commands.current = new HermesCommands(
       agent.activity.store,

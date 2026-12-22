@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.60
+
+- Hermes Direct Chat reuses the live Bot Chat lookup to skip unchanged recent pages while idle. Activity, reconnects, history changes and a periodic refresh keep the snapshot current. Older gateways without change metadata retain full polling. Set HEARD_HERMES_ADAPTIVE_RECENT=0 to disable the optimisation.
+- No changes to GrokBot tools, webhook routines, Social Chat or encryption storage.
+
 ## 0.3.59
 
 - Direct Chat on Linux and macOS keeps an independent reply process and shares the Python interpreter for background history and control snapshots. Both readers retain their own sockets and request queues. Set HEARD_HERMES_SHARE_READERS=0 to restore separate reader processes.

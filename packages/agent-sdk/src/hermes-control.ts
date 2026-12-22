@@ -66,6 +66,7 @@ export interface ControlRoom {
     id: string,
   ): Promise<import('./media.js').HeardAttachment>
   mirror?(content: object, actionId: string, notify?: boolean): Promise<unknown>
+  invalidateRecent?(): void
   hasPublishedReply?(session: string, sourceId: string, text: string): boolean
   sendReceipt?(body: string, actionId: string, part: HermesReplyPart): Promise<unknown>
   live?(content: object): Promise<unknown>
@@ -519,6 +520,7 @@ export class HermesControl {
               .map((source) => source.eventId)
               .filter(Boolean),
           )
+          this.room.invalidateRecent?.()
           const run = await this.hermes.submit(
             job.sessionId!,
             job.characterReference
@@ -581,6 +583,7 @@ export class HermesControl {
           return
         }
         if (run.status === 'completed') await this.feedback(job, 'replying')
+        this.room.invalidateRecent?.()
         job.resultAt = this.now()
         job.mirroredResult = run.status === 'completed' && Boolean(this.room.mirror)
         job.output =
