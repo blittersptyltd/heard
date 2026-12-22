@@ -111,8 +111,10 @@ it('serializes tasks, preserves claims across restart, and rejects completion fr
   expect(() => runtime.complete(wake.jobId, claim.leaseToken, { status: 'completed' })).toThrow(
     'Invalid task lease',
   )
-  const retry = runtime.claim(wake.jobId, wake.claimToken)
-  expect(retry.status).toBe('claimed')
+  expect(runtime.claim(wake.jobId, wake.claimToken).status).toBe('unavailable')
+  await runtime.run(work())
+  const next = deliveries.at(-1)!
+  expect(runtime.claim(next.jobId, next.claimToken).status).toBe('claimed')
 })
 it('keeps failures pending and backs off without including endpoint credentials in errors', async () => {
   const { make, fetcher, advance } = setup()
@@ -285,6 +287,49 @@ function take(runtime: GrokBotRuntime, wake: { jobId: string; claimToken: string
   if (result.status !== 'claimed') throw Error('Expected DM claim')
   return result
 }
+
+it('recovers only the original invocation after a lost claim response, even across restart', async () => {
+  const env = setup()
+  const bot = env.make()
+  await verify(bot, env.deliveries)
+  const turn = socialTurn()
+  await bot.run(turn)
+  const { jobId, claimToken } = env.deliveries.at(-1)!
+  const requestId = crypto.randomUUID()
+  const original = bot.claim(jobId, claimToken, requestId)
+  if (original.status !== 'claimed') throw Error('Expected DM claim')
+  env.advance(30000)
+  const resumed = env.make()
+  expect(() => resumed.claim(jobId, 'wrong', requestId)).toThrow('Invalid task claim')
+  expect(resumed.claim(jobId, claimToken, crypto.randomUUID())).toEqual({ status: 'busy' })
+  expect(resumed.claim(jobId, claimToken)).toEqual({ status: 'busy' })
+  expect(resumed.claim(jobId, claimToken, requestId)).toEqual({ ...original, replayed: true })
+  env.advance(60000)
+  expect(resumed.claim(jobId, claimToken, requestId)).toEqual({ status: 'unavailable' })
+  await resumed.run(turn)
+  expect(() => resumed.claim(jobId, claimToken, requestId)).toThrow('Invalid task claim')
+  const next = env.deliveries.at(-1)!
+  const fresh = take(resumed, next)
+  expect(fresh.leaseUntil - env.now()).toBe(180000)
+  expect(() => resumed.dmReply('!dm:local', '$dm', original.leaseToken)).toThrow(
+    'Invalid task lease',
+  )
+})
+
+it('returns handled after a recovered claim has queued its only reply', async () => {
+  const env = setup()
+  const bot = env.make()
+  await verify(bot, env.deliveries)
+  await bot.run(socialTurn())
+  const { jobId, claimToken } = env.deliveries.at(-1)!
+  const requestId = crypto.randomUUID()
+  bot.claim(jobId, claimToken, requestId)
+  const retry = bot.claim(jobId, claimToken, requestId)
+  if (retry.status !== 'claimed') throw Error('Expected DM claim')
+  bot.dmReply('!dm:local', '$dm', retry.leaseToken)!.onQueue()
+  expect(bot.claim(jobId, claimToken, requestId)).toEqual({ status: 'handled' })
+  expect(() => bot.dmReply('!dm:local', '$dm', retry.leaseToken)).toThrow('Invalid task lease')
+})
 
 it('recovers a stalled DM at 90s, fences late workers, and commits one reply even if completion is lost', async () => {
   const env = setup()

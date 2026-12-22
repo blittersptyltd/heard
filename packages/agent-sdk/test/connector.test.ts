@@ -387,7 +387,13 @@ describe.skipIf(!available)('persistent connector on encrypted Matrix', () => {
       await alice.sendText(roomId, 'Wake the existing Grok persona')
       await waitFor(() => wakes.some((wake) => !wake.jobId.startsWith('probe:')))
       const wake = wakes.find((item) => !item.jobId.startsWith('probe:'))!
-      const claimed = await call('claim_grokbot_task', wake)
+      const request = { ...wake, requestId: crypto.randomUUID() }
+      const original = await call('claim_grokbot_task', request)
+      const claimed = await call('claim_grokbot_task', request)
+      expect(claimed).toEqual({ ...original, replayed: true })
+      expect(await call('claim_grokbot_task', { ...wake, requestId: crypto.randomUUID() })).toEqual(
+        { status: 'busy' },
+      )
       expect(
         claimed.work.activity.some(
           (item: { body: string }) => item.body === 'Wake the existing Grok persona',
