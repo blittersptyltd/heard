@@ -133,6 +133,8 @@ export interface HermesTransport {
   close?(): void | Promise<void>
   probe(): Promise<void>
   botSession(): Promise<string>
+  /** A local change hint only. Missing revision always requires a fresh page. */
+  botSessionState?(): Promise<{ id: string; revision?: string }>
   submit(sessionId: string, text: string, key: string, images?: HermesImage[]): Promise<HermesRun>
   status(runId: string): Promise<HermesRun>
 }

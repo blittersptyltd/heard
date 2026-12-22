@@ -9,7 +9,7 @@ const staging = mkdtempSync(join(tmpdir(), 'heard-baseline-'))
 process.on('exit', () => rmSync(staging, { recursive: true, force: true }))
 execFileSync('tar', [
   '-xzf',
-  join(root, 'apps/web/public/downloads/heard-agent-sdk-0.3.58.tgz'),
+  join(root, 'apps/web/public/downloads/heard-agent-sdk-0.3.59.tgz'),
   '-C',
   staging,
   'package/dist',

@@ -379,3 +379,102 @@ it('shares simultaneous preflight reads but rechecks before publishing and on th
   expect(x.hermes.botSession).toHaveBeenCalledTimes(2)
   expect(x.room.live).toHaveBeenCalledOnce()
 })
+
+function adaptiveSetup() {
+  const x = setup()
+  let now = 10000
+  const botSessionState = vi
+    .fn<() => Promise<{ id: string; revision?: string }>>()
+    .mockResolvedValue({ id: 'bot', revision: 'tip-1' })
+  const recent = vi.fn(async () => ({ session: 'bot', rows: [row('1', 'assistant', 1)] }))
+  const sync = new HermesDesktopSync(
+    x.store,
+    { ...config },
+    { ...x.hermes, botSessionState, recent },
+    x.room,
+    () => now,
+  )
+  return {
+    ...x,
+    sync,
+    recent,
+    botSessionState,
+    advance: (ms: number) => {
+      now += ms
+    },
+  }
+}
+
+it('checks access and identity every tick but reads an idle page only twice a minute', async () => {
+  const x = adaptiveSetup()
+  for (let i = 0; i < 12; i++) {
+    await x.sync.recentTick()
+    x.advance(5000)
+  }
+  expect(x.recent).toHaveBeenCalledTimes(2)
+  expect(x.botSessionState).toHaveBeenCalledTimes(12)
+  expect(x.room.authorised).toHaveBeenCalledTimes(13)
+  expect(x.room.mirror).toHaveBeenCalledOnce()
+  x.botSessionState.mockResolvedValue({ id: 'bot', revision: 'tip-2' })
+  await x.sync.recentTick()
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(3)
+  x.botSessionState.mockResolvedValue({ id: 'bot' })
+  await x.sync.recentTick()
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(5)
+})
+
+it('refreshes after interrupted checks, identity changes and failed sends', async () => {
+  const x = adaptiveSetup()
+  await x.sync.recentTick()
+  x.room.authorised.mockResolvedValueOnce(false)
+  await x.sync.recentTick()
+  await x.sync.recentTick()
+  x.botSessionState.mockResolvedValueOnce({ id: 'foreign', revision: 'tip-1' })
+  await x.sync.recentTick()
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(3)
+  x.sync.invalidateRecent()
+  x.recent.mockResolvedValue({ session: 'bot', rows: [row('2', 'assistant', 3)] })
+  x.room.mirror.mockRejectedValueOnce(new Error('offline'))
+  await expect(x.sync.recentTick()).rejects.toThrow('offline')
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(5)
+  expect(x.room.mirror.mock.calls[1]?.[1]).toBe(x.room.mirror.mock.calls[2]?.[1])
+})
+
+it('keeps invalidations arriving during a page read and observes live and cursor changes', async () => {
+  const x = adaptiveSetup()
+  x.recent.mockImplementationOnce(async () => {
+    x.sync.invalidateRecent()
+    return { session: 'bot', rows: [] }
+  })
+  await x.sync.recentTick()
+  await x.sync.recentTick()
+  await x.sync.streamTick()
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(3)
+  await x.sync.tick()
+  await x.sync.recentTick()
+  x.page([row('new', 'user', 2)])
+  await x.sync.tick()
+  await x.sync.recentTick()
+  x.page([], 'replacement', true)
+  await x.sync.tick()
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(6)
+})
+
+it('expires old rows at the seven day boundary and recovers equal-count edits', async () => {
+  const x = adaptiveSetup()
+  x.advance(7 * 86400000 - 9000)
+  await x.sync.recentTick()
+  x.advance(5000)
+  await x.sync.recentTick()
+  expect(x.room.mirror.mock.lastCall?.[0].rows).toEqual([])
+  x.recent.mockResolvedValue({ session: 'bot', rows: [row('replacement', 'assistant', 120)] })
+  x.advance(30000)
+  await x.sync.recentTick()
+  expect(x.room.mirror.mock.lastCall?.[0].rows).toMatchObject([{ rowId: 'replacement' }])
+})
