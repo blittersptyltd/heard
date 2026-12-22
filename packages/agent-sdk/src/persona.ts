@@ -1862,6 +1862,7 @@ export class PersonaActions {
     eventId: string
     text: string
     assessment: unknown
+    onQueue?: () => void
     actionId?: string
   }) {
     const roomId = roomIdSchema.parse(input.roomId)
@@ -1885,6 +1886,8 @@ export class PersonaActions {
       },
       units,
       input.actionId,
+      undefined,
+      input.onQueue,
     )
     return { ...result, ...scheduled }
   }
@@ -1895,6 +1898,7 @@ export class PersonaActions {
     eventId: string
     text: string
     image: ImageSource
+    onQueue?: () => void
     review: unknown
     assessment: unknown
   }) {
@@ -1959,6 +1963,7 @@ export class PersonaActions {
       record.units,
       `dm-image:${requestId}`,
       record.image,
+      input.onQueue,
     )
     return { ...result, ...scheduled }
   }
@@ -2213,6 +2218,7 @@ export class PersonaActions {
     aiReplyUnits?: number,
     actionId?: string,
     image?: PendingDm['image'],
+    onQueue?: () => void,
   ) {
     const now = this.replyTiming.now()
     const active = this.agent.activity.hasRecentOwnDm(incoming.roomId, now - 10 * 60 * 1_000)
@@ -2251,7 +2257,7 @@ export class PersonaActions {
       sendAt: timing.sendAt,
       typingDurationMs: timing.typingDurationMs,
     }
-    this.agent.activity.queueDm(pending)
+    this.agent.activity.queueDm(pending, onQueue)
     const delivery = this.agent.activity.dmDelivery(id)!
     return {
       ...delivery,

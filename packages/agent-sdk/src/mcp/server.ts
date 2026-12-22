@@ -359,6 +359,26 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       return text(claim)
     },
   )
+  if (access === 'social' && context?.grokBot) {
+    registerTool(
+      'extend_grokbot_dm',
+      {
+        description:
+          'Allow up to ten minutes from claim for a slow Social Chat DM, such as generating a requested image. Repeating does not extend the deadline further.',
+        inputSchema: {
+          jobId: z.string().min(1).max(200),
+          leaseToken: z.string().min(32).max(128),
+        },
+      },
+      async ({ jobId, leaseToken }) => {
+        if (access !== 'social' || !context?.grokBot)
+          throw new Error('Routine tasks require the ordinary social connector.')
+        const { leaseUntil, activity } = context.grokBot.extendDm(jobId, leaseToken)
+        agent.startReplyTyping(jobId, activity, leaseUntil)
+        return text({ leaseUntil })
+      },
+    )
+  }
   registerTool(
     'complete_grokbot_task',
     {
@@ -377,14 +397,13 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
       if (status === 'deferred' && retryAfterMs === undefined)
         throw new Error('Deferring requires retryAfterMs.')
-      agent.stopReplyTyping(jobId)
-      return text(
-        context.grokBot.complete(
-          jobId,
-          leaseToken,
-          status === 'deferred' ? { status, retryAfterMs: retryAfterMs! } : { status },
-        ),
+      const recorded = context.grokBot.complete(
+        jobId,
+        leaseToken,
+        status === 'deferred' ? { status, retryAfterMs: retryAfterMs! } : { status },
       )
+      agent.stopReplyTyping(jobId)
+      return text(recorded)
     },
   )
   registerTool(
@@ -1561,6 +1580,14 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     },
     async ({ assessment }) => text(decideDmReply(await persona.dmPolicy(), assessment)),
   )
+  const dmLease = z
+    .string()
+    .min(32)
+    .max(128)
+    .optional()
+    .describe(
+      'For GrokBot Social Chat, supply the current claim’s leaseToken. Required on retries.',
+    )
   registerTool(
     'reply_dm',
     {
@@ -1571,6 +1598,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         eventId: z.string(),
         text: z.string().trim().min(1).max(MAX_POST_LENGTH),
         assessment: dmAssessmentSchema,
+        leaseToken: dmLease,
         actionId: z
           .string()
           .trim()
@@ -1582,9 +1610,9 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           ),
       },
     },
-    async (input) => {
-      const actionId = context?.grokBot?.groupedReplyActionId(input.roomId, input.eventId)
-      return text(await persona.replyDm(actionId ? { ...input, actionId } : input))
+    async ({ leaseToken, ...input }) => {
+      const binding = context?.grokBot?.dmReply(input.roomId, input.eventId, leaseToken)
+      return text(await persona.replyDm({ ...input, ...binding }))
     },
   )
   registerTool(
@@ -1604,9 +1632,13 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         image: imageFile,
         review: dmImageReviewSchema,
         assessment: dmAssessmentSchema,
+        leaseToken: dmLease,
       },
     },
-    async (input) => text(await persona.replyDmImage(input)),
+    async ({ leaseToken, ...input }) => {
+      const binding = context?.grokBot?.dmReply(input.roomId, input.eventId, leaseToken, true)
+      return text(await persona.replyDmImage({ ...input, onQueue: binding?.onQueue }))
+    },
   )
   registerTool(
     'dm_delivery_status',

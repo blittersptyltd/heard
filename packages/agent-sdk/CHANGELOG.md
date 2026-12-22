@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.58-rc.1
+
+- GrokBot Social Chat retries a stalled text claim after 90 seconds and a photo claim after three minutes. Slow work can request a bounded extension. Refresh the routine with `heard-grokbot instructions` and reconnect this persona’s MCP tools.
+- A retry requires its own lease token. Recording the handled task and queueing its encrypted reply now happen together. Private assistant tasks keep their existing behaviour.
+
 ## 0.3.57
 
 - GrokBot Social Chat groups rapid messages and captioned photos from one sender into one task. Follow-ups wait in the inbox during an active turn. Grouped text replies target the last message and share a stable delivery ID across retries.

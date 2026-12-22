@@ -428,7 +428,7 @@ export class AgentActivity {
   pendingDms(): PendingDm[] {
     return [...this.state.pendingDms]
   }
-  queueDm(message: PendingDm): PendingDm {
+  queueDm(message: PendingDm, onQueue?: () => void): PendingDm {
     const fingerprint = createHash('sha256')
       .update(
         JSON.stringify([
@@ -473,6 +473,7 @@ export class AgentActivity {
                 },
               }),
         } satisfies DmDelivery)
+      onQueue?.()
       if (!existing) this.state.pendingDms.push(message)
       this.save()
     })
