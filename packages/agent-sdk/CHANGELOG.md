@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.61
+
+- Hermes Direct Chat removes injected Liven character context from owner messages before mirroring them into Heard. The model still receives the context. Heard also hides these wrappers in existing mirrored history.
+- No changes to Social Chat, GrokBot routines, credentials or encryption storage.
+
 ## 0.3.60
 
 - Hermes Direct Chat reuses the live Bot Chat lookup to skip unchanged recent pages while idle. Activity, reconnects, history changes and a periodic refresh keep the snapshot current. Older gateways without change metadata retain full polling. Set HEARD_HERMES_ADAPTIVE_RECENT=0 to disable the optimisation.
