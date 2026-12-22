@@ -1,5 +1,6 @@
 import { HermesStartupError, nativeStartupFailure } from './hermes-startup.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { Duplex } from 'node:stream'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -128,7 +129,7 @@ request = {'source': sys.argv[1], 'home': sys.argv[2]}
 sys.path.insert(0, request['source'])
 wire = sys.stdout
 stage = 'bootstrap'
-async def run():
+async def run(incoming, wire):
     global stage
     import hermes_bootstrap
     stage = 'imports'
@@ -483,7 +484,6 @@ async def run():
                             'description': detail[:1000] + ('\nOpen Hermes to review the complete request.' if full_review else ''),
                             'choices': [] if full_review else [c for c in p.get('choices', []) if c in ('once', 'deny')]})
                     info = await client.rpc('session.info', session_id=request['session'])
-                    description = await client.rpc('runtime.describe')
                     bots = (await client.rpc('session.list', title='Bot Chat', include_hidden=True)).get('sessions', [])
                     session = {'id': request['session'], 'canStartFresh': len(bots) == 1 and bots[0].get('title') == 'Bot Chat' and bots[0].get('session_id') == request['session']}
                     if isinstance(info.get('model'), str):
@@ -599,7 +599,7 @@ async def run():
                         'output': (result.get('result') or {}).get('final_response')}
             try:
                 while True:
-                    line = await asyncio.to_thread(sys.stdin.readline)
+                    line = await asyncio.to_thread(incoming.readline)
                     if not line:
                         break
                     try:
@@ -617,9 +617,19 @@ async def run():
             finally:
                 consumer.cancel()
 
+async def main():
+    if sys.argv[3:] == ['background']:
+        # Each lane owns a ticket, socket, subscription state and response pipe.
+        # Only the Python interpreter and imported libraries are shared.
+        import os
+        with os.fdopen(3, 'r', encoding='utf-8') as commands, os.fdopen(4, 'w', encoding='utf-8') as results:
+            await asyncio.gather(run(sys.stdin, wire), run(commands, results))
+    else:
+        await run(sys.stdin, wire)
+
 try:
     with contextlib.redirect_stdout(sys.stderr):
-        asyncio.run(run())
+        asyncio.run(main())
 except (Exception, SystemExit) as exc:
     if stage == 'websocket' and getattr(getattr(exc, 'response', None), 'status_code', None) in (401, 403):
         stage = 'authentication'
@@ -633,16 +643,19 @@ export class HermesNativeClient implements HermesTransport {
   private rpc: NativeRpc
   private child?: ChildProcessWithoutNullStreams
   private lines?: AsyncIterator<string>
+  private controlLines?: AsyncIterator<string>
+  private started: Promise<unknown> = Promise.resolve()
   private exited: Promise<void> = Promise.resolve()
   private retiring: Promise<void> = Promise.resolve()
   private generation = 0
-  constructor(config: NativeConfig, rpc?: NativeRpc) {
+  constructor(config: NativeConfig, rpc?: NativeRpc, background = false) {
     const parsed = nativeConfigSchema.parse(config)
     this.rpc =
       rpc ??
       (async (request) => {
         const generation = this.generation
         const timeout = new AbortController()
+        let target: ChildProcessWithoutNullStreams | undefined
         try {
           if (this.child && (this.child.exitCode !== null || this.child.signalCode !== null))
             this.retire(this.child)
@@ -652,9 +665,17 @@ export class HermesNativeClient implements HermesTransport {
           if (!this.child) {
             const child = spawn(
               parsed.python,
-              ['-I', '-u', '-c', BRIDGE, parsed.source, parsed.home],
-              { stdio: 'pipe' },
-            )
+              [
+                '-I',
+                '-u',
+                '-c',
+                BRIDGE,
+                parsed.source,
+                parsed.home,
+                ...(background ? ['background'] : []),
+              ],
+              { stdio: background ? ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'] : 'pipe' },
+            ) as ChildProcessWithoutNullStreams
             this.child = child
             this.exited = new Promise((resolve) => child.once('close', () => resolve()))
             child.stdin.on('error', () => this.retire(child))
@@ -662,11 +683,27 @@ export class HermesNativeClient implements HermesTransport {
             this.lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
               Symbol.asyncIterator
             ]()
-            await once(child, 'spawn')
+            if (background) {
+              const input = child.stdio[3] as Duplex
+              const output = child.stdio[4] as Duplex
+              input.on('error', () => this.retire(child))
+              output.on('error', () => this.retire(child))
+              this.controlLines = createInterface({ input: output, crlfDelay: Infinity })[
+                Symbol.asyncIterator
+              ]()
+            }
+            this.started = once(child, 'spawn')
           }
-          this.child.stdin.write(JSON.stringify(request) + '\n')
+          target = this.child
+          await this.started
+          if (!target || target !== this.child || generation !== this.generation)
+            throw new HermesStartupError('native_connection_failed')
+          const controls = background && request.operation === 'controls'
+          const input = controls ? (target.stdio[3] as Duplex) : target.stdin
+          const lines = controls ? this.controlLines : this.lines
+          input.write(JSON.stringify(request) + '\n')
           const line = await Promise.race([
-            this.lines!.next(),
+            lines!.next(),
             delay(request.operation === 'reset-context' ? 680_000 : 45_000, undefined, {
               signal: timeout.signal,
             }).then(() => {
@@ -722,7 +759,7 @@ export class HermesNativeClient implements HermesTransport {
             )
           return result
         } catch (error) {
-          if (!(error instanceof NativeRefusal && error.reusable)) this.retire(this.child)
+          if (!(error instanceof NativeRefusal && error.reusable)) this.retire(target)
           await this.retiring
           if (error instanceof HermesStartupError) throw error
           if (error instanceof NativeRefusal) {
@@ -748,14 +785,15 @@ export class HermesNativeClient implements HermesTransport {
     // Transcript catch-up and live snapshots share this bridge. Serialize their
     // requests so neither consumes the other's response or fails during overlap.
     const execute = this.rpc
-    let pending = Promise.resolve()
+    const pending = { main: Promise.resolve(), controls: Promise.resolve() }
     this.rpc = (request) => {
       const generation = this.generation
-      const result = pending.then(() => {
+      const lane = background && request.operation === 'controls' ? 'controls' : 'main'
+      const result = pending[lane].then(() => {
         if (generation !== this.generation) throw new HermesStartupError('native_connection_failed')
         return execute(request)
       })
-      pending = result.then(
+      pending[lane] = result.then(
         () => undefined,
         () => undefined,
       )
@@ -769,6 +807,7 @@ export class HermesNativeClient implements HermesTransport {
     this.retiring = this.exited
     this.child = undefined
     this.lines = undefined
+    this.controlLines = undefined
     child.stdin.destroy()
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }

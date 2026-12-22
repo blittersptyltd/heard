@@ -1,46 +1,11 @@
-// Run from a checkout of d20ef60 after building @heard/agent-sdk.
-// Synthetic data only. Load a temporary copy of the compiled module for each variant.
+// Verify outputs and compare the previous published SDK with the local build.
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-const sdk = fileURLToPath(new URL('../../packages/agent-sdk/', import.meta.url))
-const source = readFileSync(join(sdk, 'dist/activity.js'), 'utf8')
+import { AgentActivity as baseline } from './baseline.mjs'
+import { AgentActivity } from '../../packages/agent-sdk/dist/activity.js'
 const folder = mkdtempSync(join(tmpdir(), 'heard-inbox-bench-'))
-const original = source.indexOf('return events\n', source.indexOf('    effective() {'))
-const end = source.indexOf('const content = edit?.content', original)
-assert(original > 0 && end > original, 'Unexpected compiler output. Check SDK revision.')
-// Rebuild both indexes per call so no state survives a redaction or a change of room.
-const prototype =
-  source.slice(0, original) +
-  `
-const edits=new Map()
-for(const change of events){
- const r=relation(change)
- if(r.rel_type!=='m.replace'||typeof r.event_id!=='string')continue
- const id=JSON.stringify([change.roomId,change.sender,r.event_id])
- if(!edits.has(id)||edits.get(id).origin_server_ts<change.origin_server_ts)edits.set(id,change)
-}
-return events.filter(e=>relation(e).rel_type!=='m.replace').map(e=>{
- const edit=edits.size?edits.get(JSON.stringify([e.roomId,e.sender,e.event_id])):undefined
-` +
-  source.slice(end)
-const indexed = prototype
-  .replace(
-    'const ownPosts = new Set(',
-    `
-const parents=new Map(events.map(e=>[key(e.roomId,e.event_id),e]))
-const ownPosts = new Set(`,
-  )
-  .replace(
-    /const parent = events\.find\(.*?;\n/,
-    `
-const ref=relation(e).event_id
-const parent=typeof ref==='string'?parents.get(key(e.roomId,ref)):undefined;
-`,
-  )
-assert(!indexed.includes('const parent = events.find(') && indexed.includes('parents.get('))
 function fixture(n) {
   const events = []
   for (let i = 0; i < n; i++) {
@@ -73,16 +38,9 @@ function fixture(n) {
   return events
 }
 try {
-  for (const dep of ['agent-cap', 'local-store', 'media', 'room-modes', 'links'])
-    symlinkSync(join(sdk, 'dist', dep + '.js'), join(folder, dep + '.js'))
-  symlinkSync(join(sdk, 'node_modules'), join(folder, 'node_modules'), 'dir')
-  const variants = []
-  for (const [name, src] of Object.entries({ original: source, indexed })) {
-    const file = join(folder, name + '.mjs')
-    writeFileSync(file, src)
-    const { AgentActivity } = await import(pathToFileURL(file))
-    variants.push(new AgentActivity(join(folder, name + '.json'), () => '@me:test'))
-  }
+  const variants = [baseline, AgentActivity].map(
+    (Ctor, i) => new Ctor(join(folder, i + '.json'), () => '@me:test'),
+  )
   for (const n of [213, 1000, 3867]) {
     const input = fixture(n)
     for (const a of variants) a.state.events = structuredClone(input)

@@ -58,3 +58,44 @@ for line in sys.stdin:
     await rm(home, { recursive: true, force: true })
   }
 })
+
+it('keeps controls responsive during a stalled mirror and reopens both pipes after timeout', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'heard-readers-'))
+  const python = join(home, 'fixture-python')
+  const client = new HermesNativeClient({ python, home, source: home }, undefined, true)
+  try {
+    await writeFile(
+      python,
+      `#!/usr/bin/env python3
+import json, os, sys, threading, time
+def controls():
+    with os.fdopen(3,'r') as src,os.fdopen(4,'w') as out:
+        for line in src:
+            r=json.loads(line)
+            assert r['operation']=='controls'
+            print(json.dumps(dict(catalog=dict(pairs=[]),approvals=[],questions=[],session=dict(id=r['session'],canStartFresh=True))),file=out,flush=True)
+threading.Thread(target=controls, daemon=True).start()
+for line in sys.stdin:
+    if json.loads(line)['operation']=='live':
+        time.sleep(10)
+    print(json.dumps(dict(sessions=[dict(id='bot',title='Bot Chat')])),flush=True)
+`,
+      { mode: 0o700 },
+    )
+    let finished = false
+    const blocked = expect(
+      client.live('bot').finally(() => {
+        finished = true
+      }),
+    ).rejects.toThrow('native_response_timeout')
+    await expect(client.controls('bot')).resolves.toMatchObject({ session: { id: 'bot' } })
+    expect(finished).toBe(false)
+    await blocked
+    const [session, snapshot] = await Promise.all([client.botSession(), client.controls('new')])
+    expect(session).toBe('bot')
+    expect(snapshot.session?.id).toBe('new')
+  } finally {
+    await client.close()
+    await rm(home, { force: true, recursive: true })
+  }
+})

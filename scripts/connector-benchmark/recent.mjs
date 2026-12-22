@@ -1,25 +1,9 @@
 // Isolate the CPU cost of assembling the 100-row Direct Chat snapshot.
 // No Hermes calls, local databases, or Matrix network traffic.
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
-const url = new URL('../../packages/agent-sdk/dist/hermes-desktop-sync.js', import.meta.url)
-const source = readFileSync(url, 'utf8')
-const candidate = source
-  .replace(
-    'for (const candidate of candidates.reverse()) {',
-    `
-let used = bytes([])
-for (const candidate of candidates.reverse()) {
- const extra = Buffer.byteLength(JSON.stringify(candidate)) + (snapshot.length ? 1 : 0)
- used += extra
-`,
-  )
-  .replace('bytes([candidate, ...snapshot]) > 36_000', 'used > 36_000')
-assert(candidate.includes('used > 36_000') && candidate.includes('let used'))
-const versions = [
-  await import(url),
-  await import('data:text/javascript;base64,' + Buffer.from(candidate).toString('base64')),
-]
+import { HermesDesktopSync as baseline } from './baseline.mjs'
+import { HermesDesktopSync } from '../../packages/agent-sdk/dist/hermes-desktop-sync.js'
+const versions = [{ HermesDesktopSync: baseline }, { HermesDesktopSync }]
 const now = 1700000000000
 function setup({ HermesDesktopSync }, rows) {
   const store = new Map()

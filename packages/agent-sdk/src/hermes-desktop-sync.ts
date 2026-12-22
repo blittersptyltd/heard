@@ -32,6 +32,7 @@ export class HermesDesktopSync {
   private streaming = false
   private publishedReplies = new Set<string>()
   private readingRecent = false
+  private checkingRoom?: Promise<boolean>
   private lookingUpSession?: Promise<string>
   private startedAt: number
   constructor(
@@ -50,6 +51,14 @@ export class HermesDesktopSync {
     return this.publishedReplies.has(JSON.stringify([session, sourceId, hash(text.trim())]))
   }
 
+  // Combine simultaneous preflight reads only. Never reuse an authorization
+  // result for the disclosure check after waiting on Hermes.
+  private preflight() {
+    return (this.checkingRoom ??= this.room.authorised().finally(() => {
+      this.checkingRoom = undefined
+    }))
+  }
+
   // Concurrent mirror loops share one live lookup. Never cache the result across checks.
   private botSession() {
     return (this.lookingUpSession ??= this.hermes.botSession().finally(() => {
@@ -61,7 +70,7 @@ export class HermesDesktopSync {
     if (this.streaming || !this.hermes.live || !this.room.live) return
     this.streaming = true
     try {
-      if (!(await this.room.authorised())) return
+      if (!(await this.preflight())) return
       const session = this.config.sessionId
       if ((await this.botSession()) !== session) return
       const live = await this.hermes.live(session)
@@ -78,7 +87,7 @@ export class HermesDesktopSync {
     if (this.readingRecent || !this.hermes.recent || !this.room.mirror) return
     this.readingRecent = true
     try {
-      if (!(await this.room.authorised())) return
+      if (!(await this.preflight())) return
       const session = this.config.sessionId
       if ((await this.botSession()) !== session) return
       const observedAt = this.now()
@@ -140,8 +149,12 @@ export class HermesDesktopSync {
       }
       const bytes = (rows: Record<string, unknown>[]) =>
         Buffer.byteLength(JSON.stringify({ ...envelope, rows }))
+      // The empty envelope includes both array brackets. Charge one comma per
+      // extra row and count UTF-8 bytes after JSON escaping, including any media.
+      let used = bytes([])
       for (const candidate of candidates.reverse()) {
-        if (bytes([candidate, ...snapshot]) > 36_000) {
+        used += Buffer.byteLength(JSON.stringify(candidate)) + (snapshot.length ? 1 : 0)
+        if (used > 36_000) {
           if (snapshot.length) break
           const points = Array.from(String(candidate.text))
           const suffix =
@@ -252,7 +265,7 @@ export class HermesDesktopSync {
     this.busy = true
     try {
       this.store.set(this.prefix + 'healthy', false)
-      if (!(await this.room.authorised())) return
+      if (!(await this.preflight())) return
       const session = this.config.sessionId
       if ((await this.botSession()) !== session)
         throw new Error('Bot Chat changed; waiting for canonical binding reconciliation.')

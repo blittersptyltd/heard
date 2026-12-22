@@ -130,7 +130,7 @@ async function main() {
     shutdown.abort()
     hermes?.close?.()
     mirrorHermes?.close?.()
-    snapshotHermes?.close?.()
+    if (snapshotHermes !== mirrorHermes) snapshotHermes?.close?.()
   }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
@@ -150,12 +150,16 @@ async function main() {
     const gatewayUrl = native
       ? pathToFileURL(resolve(z.string().min(1).parse(process.env['HEARD_HERMES_HOME']))).href
       : (process.env['HEARD_HERMES_URL'] ?? 'http://127.0.0.1:8377')
-    const nativeClient = () =>
-      new HermesNativeClient({
-        python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
-        source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
-        home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
-      })
+    const nativeClient = (background = false) =>
+      new HermesNativeClient(
+        {
+          python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
+          source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
+          home: z.string().min(1).parse(process.env['HEARD_HERMES_HOME']),
+        },
+        undefined,
+        background,
+      )
     hermes = native
       ? nativeClient()
       : new HermesClient({
@@ -495,8 +499,14 @@ async function main() {
     }
     await control.current.reconcileBotSession()
     await mirrorConfig()
-    if (desktopSyncEnabled) mirrorHermes = nativeClient()
-    if (native) snapshotHermes = nativeClient()
+    // Keep submissions in their own process. Only the background readers for this
+    // profile share an interpreter, with independent sockets and request queues.
+    const shared =
+      desktopSyncEnabled &&
+      process.platform !== 'win32' &&
+      process.env['HEARD_HERMES_SHARE_READERS'] !== '0'
+    if (desktopSyncEnabled) mirrorHermes = nativeClient(shared)
+    if (native) snapshotHermes = shared ? mirrorHermes : nativeClient()
     const desktopSync: HermesDesktopSync | undefined = desktopSyncEnabled
       ? new HermesDesktopSync(agent.activity.store, config, mirrorHermes!, controlRoom)
       : undefined
@@ -590,6 +600,9 @@ async function main() {
         await pause(1000)
       }
     })()
+    // Align idle recent/live polls so they share in-flight room and Bot Chat
+    // lookups. Neither waits for the other to finish. Active turns stay at 750ms.
+    const mirrorStart = performance.now()
     const mirrorWork = Promise.all(
       ['recent', 'history', 'live'].map(async (mode) => {
         while (!stopping && desktopSync) {
@@ -598,6 +611,8 @@ async function main() {
             if (mode === 'live') interval = (await desktopSync.streamTick()) ? 750 : 5000
             else if (mode === 'recent') await desktopSync.recentTick()
             else if (await desktopSync.tick()) interval = 10_000
+            if (interval === 5000)
+              interval = Math.max(750, 5000 - ((performance.now() - mirrorStart) % 5000))
           } catch (error) {
             if (stopping) break
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
@@ -647,7 +662,7 @@ async function main() {
       await Promise.all([
         hermes?.close?.(),
         mirrorHermes?.close?.(),
-        snapshotHermes?.close?.(),
+        snapshotHermes === mirrorHermes ? undefined : snapshotHermes?.close?.(),
         agent?.close(),
       ])
     } finally {

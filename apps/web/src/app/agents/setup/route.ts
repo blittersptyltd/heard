@@ -162,7 +162,7 @@ For automatic persona text DM replies, follow https://heardme.app/agents/setup?k
 
 ## Grok Bot automatic setup
 
-With SDK 0.3.58, refresh the existing ordinary webhook routine using heard-grokbot instructions and reconnect its MCP tools. Leave any separate resume routine unchanged. Use a new UUID v4 requestId for each Social Chat claim and reuse it once for an empty or timed-out response. Use the returned leaseToken for replies, extensions and completion. Check work.openingDms and recent history to avoid repeating an introduction. Use dm_delivery_status with the pendingId to check queued messages.
+SDK 0.3.59 keeps the 0.3.58 webhook contract. When upgrading from before 0.3.58, refresh the existing ordinary webhook routine using heard-grokbot instructions and reconnect its MCP tools. Leave any separate resume routine unchanged. Use a new UUID v4 requestId for each Social Chat claim and reuse it once for an empty or timed-out response. Use the returned leaseToken for replies, extensions and completion. Check work.openingDms and recent history to avoid repeating an introduction. Use dm_delivery_status with the pendingId to check queued messages.
 
 From SDK 0.3.57, Social Chat groups rapid messages and captioned photos from the same sender in one conversation. Read all claimed activity in order, inspect each image, and send one combined text reply to the last event. Follow-ups wait for their own turn. Private Direct Chat instructions remain separate. Refresh the existing routine with heard-grokbot instructions when upgrading.
 

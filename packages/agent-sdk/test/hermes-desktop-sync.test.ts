@@ -336,3 +336,46 @@ it('removes native image paths and screenshot labels without editing ordinary pr
     x.room.mirror.mock.calls.filter(([value]) => !value.commit).map(([value]) => value.text),
   ).toEqual(['My caption', 'Can you explain [screenshot]?', '[screenshot]'])
 })
+
+it('counts commas, escaped characters and multibyte text within the recent snapshot limit', async () => {
+  const x = setup()
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    ...row(String(i), 'user', i + 1),
+    text: '🎧"\n'.repeat(100),
+  }))
+  const sync = new HermesDesktopSync(
+    x.store,
+    config,
+    { ...x.hermes, recent: async () => ({ session: 'bot', rows }) },
+    x.room,
+    () => 100000,
+  )
+  await sync.recentTick()
+  await sync.recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(1)
+  const payload = x.room.mirror.mock.calls[0]![0]
+  const kept = payload['rows'] as { rowId: string }[]
+  expect(kept.length).toBeGreaterThan(1)
+  expect(kept.length).toBeLessThan(100)
+  expect(kept.at(-1)?.rowId).toBe('99')
+  expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(36000)
+  expect(
+    Buffer.byteLength(JSON.stringify({ ...payload, rows: [kept[0], ...kept] })),
+  ).toBeGreaterThan(36000)
+})
+
+it('shares simultaneous preflight reads but rechecks before publishing and on the next poll', async () => {
+  const x = setup()
+  const recent = async () => ({ session: 'bot', rows: [row('new', 'user', 2)] })
+  const sync = new HermesDesktopSync(x.store, config, { ...x.hermes, recent }, x.room, () => 10000)
+  x.room.authorised.mockResolvedValueOnce(true).mockResolvedValue(false)
+  await Promise.all([sync.streamTick(), sync.recentTick()])
+  expect(x.hermes.botSession).toHaveBeenCalledTimes(1)
+  expect(x.room.authorised).toHaveBeenCalledTimes(3)
+  expect(x.room.live).not.toHaveBeenCalled()
+  expect(x.room.mirror).not.toHaveBeenCalled()
+  x.room.authorised.mockResolvedValue(true)
+  await sync.streamTick()
+  expect(x.hermes.botSession).toHaveBeenCalledTimes(2)
+  expect(x.room.live).toHaveBeenCalledOnce()
+})
