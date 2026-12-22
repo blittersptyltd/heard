@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.58-rc.2
+
+- GrokBot Social Chat can recover an empty or timed-out claim response with the same requestId, without extending its lease. Other invocations still see busy. Matrix read receipts run in the background.
+- Refresh the ordinary webhook routine with `heard-grokbot instructions` and reload its MCP tools to enable the new requestId field. The separate resume webhook is unchanged.
+
 ## 0.3.58-rc.1
 
 - GrokBot Social Chat retries a stalled text claim after 90 seconds and a photo claim after three minutes. Slow work can request a bounded extension. Refresh the routine with `heard-grokbot instructions` and reconnect this persona’s MCP tools.

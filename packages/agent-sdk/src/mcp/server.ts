@@ -340,19 +340,23 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'claim_grokbot_task',
     {
       description:
-        'Claim a Heard wake-up in this persona. Only a claimed result authorizes processing; busy/handled/unavailable means stop. Tokens are private.',
-      inputSchema: { jobId: z.string().min(1).max(200), claimToken: z.string().min(32).max(128) },
+        'Use a fresh random UUID v4 requestId per routine invocation. Reuse it only to retry an empty or timed-out claim. Only a claimed result authorizes processing. Stop on busy/handled/unavailable. Keep tokens private.',
+      inputSchema: {
+        jobId: z.string().min(1).max(200),
+        claimToken: z.string().min(32).max(128),
+        requestId: z.uuidv4().optional(),
+      },
     },
-    async ({ jobId, claimToken }) => {
+    async ({ jobId, claimToken, requestId }) => {
       if (access !== 'social')
         throw new Error('Routine tasks require the ordinary social connector.')
       if (!context?.grokBot) throw new Error('Start heard-grokbot with this account storage first.')
-      const claim = context.grokBot.claim(jobId, claimToken)
+      const claim = context.grokBot.claim(jobId, claimToken, requestId)
       if (claim.status === 'claimed' && claim.work.type === 'task') {
         const card = localCharacterContext(agent.activity.store, agent.userId)
         if (card) claim.work.instructions += card
-        // A read receipt describes actual receipt of work by the persona, not webhook acceptance.
-        await agent.markDmsRead(claim.work.activity).catch(() => undefined)
+        // A slow Matrix receipt must never strand a committed claim before MCP returns.
+        if (!claim.replayed) void agent.markDmsRead(claim.work.activity).catch(() => undefined)
         // Honest "typing": the persona's runner is working on this conversation right now.
         agent.startReplyTyping(claim.jobId, claim.work.activity, claim.leaseUntil)
       }
