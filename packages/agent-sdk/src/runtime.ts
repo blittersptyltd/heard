@@ -82,6 +82,28 @@ export class AgentRuntime {
       status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
       available_at INTEGER NOT NULL, last_error TEXT
     )`)
+    // Task membership is immutable, including across retries. Index it once and
+    // keep it current even if a previous connector version writes during rollback.
+    activity.store.transaction(() => {
+      const db = activity.store.db
+      db.exec('CREATE INDEX IF NOT EXISTS runtime_due ON runtime_tasks(status, available_at)')
+      if (
+        db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_assignments'")
+          .get()
+      )
+        return
+      db.exec(`
+        CREATE TABLE runtime_assignments (activity_id TEXT PRIMARY KEY, task_id TEXT NOT NULL) WITHOUT ROWID;
+        INSERT OR REPLACE INTO runtime_assignments
+          SELECT item.value, task.id FROM runtime_tasks AS task, json_each(task.value, '$.activityIds') AS item
+          ORDER BY task.rowid;
+        CREATE TRIGGER runtime_assign AFTER INSERT ON runtime_tasks BEGIN
+          INSERT OR REPLACE INTO runtime_assignments
+            SELECT value, NEW.id FROM json_each(NEW.value, '$.activityIds');
+        END;
+      `)
+    })
     // One connector owns this database; unfinished work must be retried after a crash.
     activity.store.db
       .prepare("UPDATE runtime_tasks SET status = 'pending' WHERE status = 'running'")
@@ -131,12 +153,17 @@ export class AgentRuntime {
     }
     if (!this.dirty && now < this.collectAt) return
     this.dirty = false
-    const assigned = new Map<string, string>()
-    for (const row of this.activity.store.db.prepare('SELECT value FROM runtime_tasks').all()) {
-      const task = taskSchema.parse(JSON.parse(String(row.value)))
-      for (const id of task.activityIds) assigned.set(id, task.id)
-    }
     const inbox = this.activity.inbox(Number.MAX_SAFE_INTEGER, true, social.settings.enabled)
+    const assigned = new Map<string, string>()
+    if (inbox.length) {
+      const lookup = this.activity.store.db.prepare(
+        'SELECT task_id FROM runtime_assignments WHERE activity_id=?',
+      )
+      for (const item of inbox) {
+        const row = lookup.get(item.id)
+        if (row) assigned.set(item.id, String(row.task_id))
+      }
+    }
     const unread = inbox.filter(
       (item) => !assigned.has(item.id) && this.includeActivity(item, social),
     )

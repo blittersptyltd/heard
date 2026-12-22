@@ -1,5 +1,12 @@
 # @heard/agent-sdk changelog
 
+## 0.3.59
+
+- Direct Chat on Linux and macOS keeps an independent reply process and shares the Python interpreter for background history and control snapshots. Both readers retain their own sockets and request queues. Set HEARD_HERMES_SHARE_READERS=0 to restore separate reader processes.
+- Idle live and recent checks share concurrent lookups. Direct Chat counts serialized rows once when building a recent snapshot.
+- Hermes and GrokBot Social Chat index edits, likes and parent events. The local scheduler indexes activity assignments, including completed tasks, across upgrades and restarts.
+- Existing GrokBot 0.3.58 webhook instructions and tool schemas are unchanged. Keep the current account, encryption store and resume routine.
+
 ## 0.3.58
 
 - GrokBot and Hermes Social Chat check queued opening messages before responding. Opening messages have delivery status across restarts. A delayed opener no longer blocks the incoming turn indefinitely.

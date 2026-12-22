@@ -220,6 +220,22 @@ export class AgentActivity {
   }
   private effective() {
     const active = this.active()
+    const messages = new Map<string, ActivityEvent>()
+    const edits = new Map<string, ActivityEvent>()
+    for (const event of active) {
+      if (event.type === 'm.room.message') messages.set(key(event.roomId, event.event_id), event)
+      const rel = relation(event)
+      if (
+        event.type === 'au.heard.dm.like' ||
+        rel.rel_type !== 'm.replace' ||
+        typeof rel.event_id !== 'string'
+      )
+        continue
+      const id = JSON.stringify([event.roomId, event.sender, rel.event_id])
+      const previous = edits.get(id)
+      // Preserve the first edit when timestamps tie, as in the stable descending sort.
+      if (!previous || previous.origin_server_ts < event.origin_server_ts) edits.set(id, event)
+    }
     const latestLikes = new Map<string, ActivityEvent>()
     for (const event of active.slice().sort((a, b) => a.origin_server_ts - b.origin_server_ts)) {
       if (
@@ -230,14 +246,8 @@ export class AgentActivity {
         typeof event.content.liked !== 'boolean'
       )
         continue
-      const target = active.find(
-        (item) =>
-          item.roomId === event.roomId &&
-          item.event_id === event.content.eventId &&
-          item.type === 'm.room.message' &&
-          item.sender !== event.sender,
-      )
-      if (target)
+      const target = messages.get(key(event.roomId, event.content.eventId))
+      if (target && target.sender !== event.sender)
         latestLikes.set(JSON.stringify([event.roomId, event.content.eventId, event.sender]), event)
     }
     const events: ActivityEvent[] = [
@@ -259,15 +269,9 @@ export class AgentActivity {
     return events
       .filter((e) => relation(e).rel_type !== 'm.replace')
       .map((e) => {
-        const edit = events
-          .filter(
-            (change) =>
-              change.roomId === e.roomId &&
-              change.sender === e.sender &&
-              relation(change).rel_type === 'm.replace' &&
-              relation(change).event_id === e.event_id,
-          )
-          .sort((a, b) => b.origin_server_ts - a.origin_server_ts)[0]
+        const edit = edits.size
+          ? edits.get(JSON.stringify([e.roomId, e.sender, e.event_id]))
+          : undefined
         const content = edit?.content['m.new_content']
         return content && typeof content === 'object'
           ? { ...e, content: content as Record<string, unknown> }
@@ -276,6 +280,7 @@ export class AgentActivity {
   }
   inbox(limit = 50, unreadOnly = true, includePosts = false): InboxActivity[] {
     const events = this.effective()
+    const parents = new Map(events.map((event) => [key(event.roomId, event.event_id), event]))
     const ownPosts = new Set(
       events
         .filter((e) => e.type === 'au.heard.post' && e.sender === this.user())
@@ -352,9 +357,8 @@ export class AgentActivity {
         return false
       })
       .map((e) => {
-        const parent = events.find(
-          (item) => item.roomId === e.roomId && item.event_id === relation(e).event_id,
-        )
+        const ref = relation(e).event_id
+        const parent = typeof ref === 'string' ? parents.get(key(e.roomId, ref)) : undefined
         const media = parent ?? e
         const link = e.type === 'm.reaction' ? undefined : sharedLinkOf(e.content)
         const parentLink = parent ? sharedLinkOf(parent.content) : undefined

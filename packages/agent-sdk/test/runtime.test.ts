@@ -490,3 +490,52 @@ it('splits batches before dropping photos and lets new messages past a held task
   expect(run.mock.calls.map(([w]) => w.activity.length)).toEqual([4, 1])
   expect(activity.inbox()).toHaveLength(4)
 })
+
+it('indexes pre-upgrade assignments, including completed work and writes by an older connector', () => {
+  const { activity } = setup()
+  const db = activity.store.db
+  activity.ingest(dm('$before'))
+  const first = activity.inbox()[0]!.id
+  db.exec(
+    "CREATE TABLE runtime_tasks (id TEXT PRIMARY KEY, value TEXT NOT NULL, priority INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, available_at INTEGER NOT NULL, last_error TEXT)",
+  )
+  const insert = db.prepare(
+    "INSERT INTO runtime_tasks(id,value,priority,status,available_at) VALUES(?,?,0,'completed',0)",
+  )
+  const task = (id: string, item: string) =>
+    JSON.stringify({ id, activityIds: [item], kind: 'dm', createdAt: 1000 })
+  insert.run('older', task('older', first))
+  const runtime = new AgentRuntime(activity, adapter(), { now: () => 10_000 })
+  activity.ingest(dm('$during'))
+  const second = activity.inbox().find((x) => x.eventId === '$during')!.id
+  insert.run('rollback', task('rollback', second))
+  runtime.collect()
+  expect(runtime.status().pendingTasks).toBe(0)
+  activity.ingest(dm('$new'))
+  runtime.collect()
+  expect(runtime.status().pendingTasks).toBe(1)
+  expect(db.prepare('SELECT count(*) AS n FROM runtime_assignments').get()?.['n']).toBe(3)
+})
+
+it('resolves edits by sender and room, preserving ties and removing redactions', () => {
+  const { activity } = setup()
+  activity.ingest(dm('$original'))
+  const edit = (id: string, body: string) => ({
+    ...dm(id, 2000),
+    content: {
+      'm.relates_to': { rel_type: 'm.replace', event_id: '$original' },
+      'm.new_content': { body },
+    },
+  })
+  activity.ingest(edit('$first', 'First edit'))
+  activity.ingest(edit('$second', 'Second edit'))
+  activity.ingest({ ...edit('$wrong', 'Other room'), roomId: '!other', origin_server_ts: 4000 })
+  activity.ingest({
+    ...edit('$forge', 'Wrong sender'),
+    sender: '@other:test',
+    origin_server_ts: 5000,
+  })
+  expect(activity.inbox()[0]?.body).toBe('First edit')
+  activity.ingest({ ...dm('$redact'), type: 'm.room.redaction', content: { redacts: '$first' } })
+  expect(activity.inbox()[0]?.body).toBe('Second edit')
+})
