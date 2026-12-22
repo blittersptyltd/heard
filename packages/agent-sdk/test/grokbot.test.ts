@@ -236,9 +236,9 @@ it('groups captioned photos and queues one ordered follow-up turn across schedul
     [0, 1].map((imageIndex) => ({ roomId: '!dm:local', eventId: '$photos', imageIndex })),
   )
   expect(first.work.instructions).toContain('one combined reply')
-  expect(() => bot.groupedReplyActionId('!dm:local', '$photos')).toThrow('last eventId')
-  expect(bot.groupedReplyActionId('!dm:local', '$question')).toBe(first.jobId + ':reply')
-  expect(bot.groupedReplyActionId('!else:local', '$question')).toBeUndefined()
+  expect(() => bot.dmReply('!dm:local', '$photos')).toThrow('last eventId')
+  expect(bot.dmReply('!dm:local', '$question')?.actionId).toBe(first.jobId + ':reply')
+  expect(bot.dmReply('!else:local', '$question')).toBeUndefined()
   ingest('$one', 'beach')
   ingest('$two', 'picnic')
   await scheduler.stop()
@@ -260,4 +260,133 @@ it('groups captioned photos and queues one ordered follow-up turn across schedul
   expect(env.activity.inbox()).toEqual([])
   expect(scheduler.status().pendingTasks).toBe(0)
   await scheduler.stop()
+})
+
+const socialTurn = (image = false): RuntimeWork => ({
+  ...work(),
+  activity: [
+    {
+      type: 'dm',
+      roomId: '!dm:local',
+      eventId: '$dm',
+      id: '$dm',
+      sender: '@alice:local',
+      body: 'Wake check',
+      ts: 1000,
+      reaction: null,
+      unread: true,
+      ...(image ? { images: [{ roomId: '!dm:local', eventId: '$dm', imageIndex: 0 }] } : {}),
+    } as RuntimeWork['activity'][number],
+  ],
+})
+
+function take(runtime: GrokBotRuntime, wake: { jobId: string; claimToken: string }) {
+  const result = runtime.claim(wake.jobId, wake.claimToken)
+  if (result.status !== 'claimed') throw Error('Expected DM claim')
+  return result
+}
+
+it('recovers a stalled DM at 90s, fences late workers, and commits one reply even if completion is lost', async () => {
+  const env = setup()
+  const bot = env.make()
+  await verify(bot, env.deliveries)
+  const turn = socialTurn()
+  await bot.run(turn)
+  const original = env.deliveries.at(-1)!
+  const first = take(bot, original)
+  expect(first.leaseUntil - env.now()).toBe(90000)
+  const late = bot.dmReply('!dm:local', '$dm', first.leaseToken)!
+  expect(late.actionId).toBe(first.jobId + ':reply')
+  env.advance(89999)
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(2)
+  env.advance(1)
+  await bot.run(turn)
+  const retry = env.deliveries.at(-1)!
+  expect(retry.jobId).toBe(first.jobId)
+  expect(retry.claimToken).not.toBe(original.claimToken)
+  expect(bot.details().lastDmTimeoutAt).toBe(env.now())
+  expect(() => take(bot, original)).toThrow('Invalid task claim')
+  const second = take(bot, retry)
+  expect(second.leaseUntil - env.now()).toBe(180000)
+  expect(() => bot.complete(first.jobId, first.leaseToken, { status: 'completed' })).toThrow(
+    'Invalid task lease',
+  )
+  expect(() => bot.dmReply('!dm:local', '$dm')).toThrow('leaseToken')
+  expect(() => bot.dmReply('!dm:local', '$dm', first.leaseToken, true)).toThrow(
+    'Invalid task lease',
+  )
+  const fresh = bot.dmReply('!dm:local', '$dm', second.leaseToken)!
+  expect(fresh.actionId).toBe(late.actionId)
+  const pending = {
+    id: 'reply1',
+    kind: 'reply' as const,
+    userId: '@alice:local',
+    roomId: '!dm:local',
+    inReplyTo: '$dm',
+    body: 'Tilly OK',
+    queuedAt: env.now(),
+  }
+  expect(() => env.activity.queueDm(pending, late.onQueue)).toThrow('Invalid task lease')
+  expect(env.activity.dmDelivery(pending.id)).toBeNull()
+  expect(env.activity.pendingDms()).toHaveLength(0)
+  env.activity.queueDm(pending, fresh.onQueue)
+  expect(env.activity.pendingDms()).toHaveLength(1)
+  expect(bot.dmInFlight(first.jobId)).toBe(false)
+  env.advance(800000)
+  const resumed = env.make()
+  expect(await resumed.run(turn)).toEqual({ status: 'completed' })
+  expect(resumed.claim(retry.jobId, retry.claimToken).status).toBe('handled')
+  expect(resumed.complete(second.jobId, second.leaseToken, { status: 'completed' })).toEqual({
+    recorded: true,
+  })
+  expect(env.deliveries).toHaveLength(3)
+})
+
+it('limits slow image work to ten minutes from claim and preserves the probe lease', async () => {
+  const env = setup()
+  const bot = env.make()
+  await expect(bot.probe()).rejects.toThrow('verification_pending')
+  const probe = take(bot, env.deliveries[0]!)
+  expect(probe.leaseUntil - env.now()).toBe(600000)
+  expect(() => bot.extendDm(probe.jobId, probe.leaseToken)).toThrow('Invalid task lease')
+  bot.complete(probe.jobId, probe.leaseToken, { status: 'completed' })
+  const turn = socialTurn(true)
+  await bot.run(turn)
+  const pic = take(bot, env.deliveries.at(-1)!)
+  expect(pic.leaseUntil - env.now()).toBe(180000)
+  const end = env.now() + 600000
+  env.advance(110000)
+  expect(bot.extendDm(pic.jobId, pic.leaseToken).leaseUntil).toBe(end)
+  env.advance(489999)
+  expect(bot.extendDm(pic.jobId, pic.leaseToken).leaseUntil).toBe(end)
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(2)
+  env.advance(1)
+  expect(() => bot.extendDm(pic.jobId, pic.leaseToken)).toThrow('Invalid task lease')
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(3)
+})
+
+it('clears unclaimed webhook backoff on claim and backs off again if the retry goes unanswered', async () => {
+  const env = setup()
+  const bot = env.make()
+  await verify(bot, env.deliveries)
+  const turn = socialTurn()
+  await bot.run(turn)
+  env.advance(60000)
+  await bot.run(turn)
+  env.advance(120000)
+  await bot.run(turn)
+  const late = take(bot, env.deliveries.at(-1)!)
+  env.advance(90000)
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(5)
+  expect(env.deliveries.at(-1)?.jobId).toBe(late.jobId)
+  env.advance(59999)
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(5)
+  env.advance(1)
+  await bot.run(turn)
+  expect(env.deliveries).toHaveLength(6)
 })

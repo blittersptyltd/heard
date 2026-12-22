@@ -21,6 +21,7 @@ const SOCIAL_TOOLS = new Set([
   'assistant_access',
   'runtime_status',
   'claim_grokbot_task',
+  'extend_grokbot_dm',
   'complete_grokbot_task',
   'whoami',
   'list_rooms',
