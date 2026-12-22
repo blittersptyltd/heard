@@ -32,6 +32,12 @@ function fixture() {
     getMxcAvatarUrl: () => null,
     events: { member: event({ membership }, ME) },
   })
+  const encryption = (type: string) =>
+    type === 'm.room.encryption'
+      ? event({ algorithm: 'm.megolm.v1.aes-sha2' }, ME)
+      : type === 'm.room.history_visibility'
+        ? event({ history_visibility: 'shared' }, ME)
+        : null
   const own = {
     roomId: '!alice:test',
     getMyMembership: () => 'join',
@@ -41,7 +47,7 @@ function fixture() {
           ? event({ kind: 'profile' }, ME)
           : type === 'm.room.create'
             ? event({}, ME)
-            : null,
+            : encryption(type),
     },
     getJoinedMembers: () =>
       [...members].filter(([, m]) => m === 'join').map(([id, m]) => member(id, m)),
@@ -61,7 +67,7 @@ function fixture() {
             ? event({ kind: 'profile', audience }, userId)
             : type === 'm.room.create'
               ? event({}, userId)
-              : null,
+              : encryption(type),
       },
       getMember: (id: string) => ({
         ...member(id, id === ME ? current : 'join'),
@@ -160,6 +166,26 @@ describe('one-acceptance connection recovery', () => {
     expect(x.data.get(REQUESTS)?.users).toEqual([])
     expect(relationTo(x.matrix, BOB)).toBe('connected')
     expect(connectionProgress(x.matrix)).toEqual([])
+  })
+  it('recovers shared profile history on mutual join after missing the membership event', async () => {
+    const x = fixture()
+    const theirs = x.remote(BOB, 'join')
+    const share = vi.fn(async () => {})
+    const accept = vi.fn(async () => true)
+    vi.spyOn(x.matrix, 'getCrypto').mockReturnValue({
+      shareRoomHistoryWithUser: share,
+      maybeAcceptKeyBundle: accept,
+    } as never)
+    x.data.set(REQUESTS, { users: [BOB] })
+    x.members.set(BOB, 'invite')
+    await acceptPendingProfileInvites(x.matrix)
+    expect(share).not.toHaveBeenCalled()
+    expect(accept).not.toHaveBeenCalled()
+    x.members.set(BOB, 'join')
+    await acceptPendingProfileInvites(x.matrix)
+    await acceptPendingProfileInvites(x.matrix)
+    expect(share).toHaveBeenCalledExactlyOnceWith(x.own.roomId, BOB)
+    expect(accept).toHaveBeenCalledExactlyOnceWith(theirs.room.roomId, BOB)
   })
   it('accepts the return knock automatically after one original request', async () => {
     const x = fixture()

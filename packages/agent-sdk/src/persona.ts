@@ -1151,9 +1151,9 @@ export class PersonaActions {
     const waitingOn =
       status === 'joined' || status === 'none'
         ? null
-        : ours === 'invite'
+        : ours === 'invite' || theirs === 'knock'
           ? 'us'
-          : theirs === 'invite' || ours === 'knock' || theirs === 'knock' || status === 'pending'
+          : theirs === 'invite' || ours === 'knock' || status === 'pending'
             ? 'them'
             : null
     return {
@@ -1168,9 +1168,11 @@ export class PersonaActions {
         status === 'joined'
           ? 'Fully connected: both profile rooms are joined.'
           : waitingOn === 'them'
-            ? 'Waiting on their side: they have not yet joined your connections profile. You are in theirs, so you can see and engage with their posts under your connection rules.'
+            ? ours === 'join'
+              ? 'Waiting on their side. You have joined their profile and can engage under your connection rules.'
+              : 'Waiting for them to accept. You have not joined their private profile. Use find_profile for any public posts.'
             : waitingOn === 'us'
-              ? 'Waiting on us: accept their invitation to complete the connection.'
+              ? 'Waiting on us to accept their request or invitation.'
               : 'No connection.',
     }
   }
@@ -1999,6 +2001,10 @@ export class PersonaActions {
   async sendDm(userId: string, text: string) {
     await this.requireContact(userId)
     const body = z.string().trim().min(1).max(25_000).parse(text)
+    // A retry after the peer joins must not race the pending opener or
+    // reinterpret the same draft as a reply to their first message.
+    const existing = this.pendingOpeningDm(userId, body)
+    if (existing) return existing
     const own = await this.profileRoom()
     const member = (await this.agent.client
       .getRoomStateEvent(own, 'm.room.member', userId)
@@ -2026,29 +2032,51 @@ export class PersonaActions {
     })
   }
 
-  async flushPendingDms() {
+  async flushPendingDms(recipient?: string) {
     const results: { pendingId: string; userId: string; eventId?: string }[] = []
     for (const pending of this.agent.activity.pendingDms()) {
-      if (pending.kind === 'reply') continue
-      const own = await this.profileRoom()
-      const member = (await this.agent.client
-        .getRoomStateEvent(own, 'm.room.member', pending.userId)
-        .catch((error: { errcode?: string }) => {
-          if (error.errcode === 'M_NOT_FOUND') return {}
-          throw error
-        })) as { membership?: string }
-      if (member.membership !== 'join') continue
+      if (pending.kind === 'reply' || (recipient && pending.userId !== recipient)) continue
+      const activity = this.agent.activity
       try {
+        const own = await this.profileRoom()
+        const member = (await this.agent.client
+          .getRoomStateEvent(own, 'm.room.member', pending.userId)
+          .catch((error: { errcode?: string }) => {
+            if (error.errcode === 'M_NOT_FOUND') return {}
+            throw error
+          })) as { membership?: string }
+        if (
+          member.membership !== 'join' ||
+          !activity.pendingDms().some((item) => item.id === pending.id)
+        )
+          continue
+        await this.requireContact(pending.userId)
         const sent = await this.sendConnectedDm(
           pending.userId,
           pending.body,
           `pending:${pending.id}`,
+          pending.roomId,
         )
         if (sent.status === 'sent') {
-          this.agent.activity.removePendingDm(pending.id)
+          activity.confirmOpeningDm(pending.id, sent.roomId, sent.eventId, this.replyTiming.now())
           results.push({ pendingId: pending.id, userId: pending.userId, eventId: sent.eventId })
-        } else results.push({ pendingId: pending.id, userId: pending.userId })
+        } else {
+          activity.updatePendingDm(pending.id, { roomId: sent.roomId })
+          activity.updateDmDelivery(pending.id, {
+            roomId: sent.roomId,
+            status: 'queued',
+            lastError: undefined,
+          })
+          results.push({ pendingId: pending.id, userId: pending.userId })
+        }
       } catch {
+        const delivery = activity.dmDelivery(pending.id)
+        if (delivery && activity.pendingDms().some((item) => item.id === pending.id))
+          activity.updateDmDelivery(pending.id, {
+            status: 'retrying',
+            attempts: delivery.attempts + 1,
+            lastError: 'Opening message delivery unconfirmed.',
+          })
         results.push({ pendingId: pending.id, userId: pending.userId })
       }
     }
@@ -2155,7 +2183,23 @@ export class PersonaActions {
     return results
   }
 
-  private async sendConnectedDm(userId: string, body: string, actionId?: string) {
+  private async sendConnectedDm(
+    userId: string,
+    body: string,
+    actionId?: string,
+    queuedRoom?: string,
+  ) {
+    if (queuedRoom) {
+      // Never silently move a queued message into a different conversation.
+      const members = await this.agent.client.getJoinedRoomMembers(queuedRoom)
+      if (members.length !== 2 || !members.includes(userId) || !members.includes(this.agent.userId))
+        return { status: 'waiting' as const, roomId: queuedRoom }
+      return {
+        status: 'sent' as const,
+        roomId: queuedRoom,
+        eventId: await this.agent.sendText(queuedRoom, body, actionId),
+      }
+    }
     const map = await this.agent.client
       .getAccountData<Record<string, string[]>>('m.direct')
       .catch((): Record<string, string[]> => ({}))
@@ -2203,11 +2247,32 @@ export class PersonaActions {
     return { status: 'waiting' as const, roomId }
   }
 
+  private pendingOpeningDm(userId: string, body: string) {
+    const pending = this.agent.activity
+      .pendingDms()
+      .find((item) => item.kind !== 'reply' && item.userId === userId && item.body === body)
+    if (pending)
+      return {
+        status: 'queued' as const,
+        queued: true,
+        pendingId: pending.id,
+        roomId: pending.roomId,
+      }
+  }
+
   private queueDm(userId: string, body: string, details: Record<string, string>) {
-    const id = createHash('sha256')
-      .update(JSON.stringify([this.agent.userId, userId, body]))
-      .digest('hex')
-    this.agent.activity.queueDm({ id, userId, body, queuedAt: Date.now() })
+    // Recheck after asynchronous room setup. A later connection can reuse the same greeting.
+    const existing = this.pendingOpeningDm(userId, body)
+    if (existing) return existing
+    const id = randomBytes(32).toString('hex')
+    this.agent.activity.queueDm({
+      id,
+      kind: 'connection',
+      roomId: details.roomId,
+      userId,
+      body,
+      queuedAt: this.replyTiming.now(),
+    })
     return { status: 'queued' as const, queued: true, pendingId: id, ...details }
   }
 

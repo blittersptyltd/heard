@@ -656,13 +656,32 @@ export class HeardAgent {
     }
   }
 
+  // The regular connection sweep and a newly-arrived DM can request the same flush.
+  private openingFlushes = new Map<string, Promise<void>>()
+  flushOpeningDms(userId: string) {
+    const running = this.openingFlushes.get(userId)
+    if (running) return running
+    const flush = this.personaActions()
+      .flushPendingDms(userId)
+      .then(() => undefined)
+      .finally(() => this.openingFlushes.delete(userId))
+    this.openingFlushes.set(userId, flush)
+    return flush
+  }
+
   private async processConnections() {
     if (this.acceptingConnections) return
     this.acceptingConnections = true
     try {
       const actions = new PersonaActions(this, this.options.appUrl)
       await actions.autoAcceptConnections()
-      await actions.flushPendingDms()
+      const recipients = new Set(
+        this.activity
+          .pendingDms()
+          .filter((item) => item.kind !== 'reply')
+          .map((item) => item.userId),
+      )
+      for (const user of recipients) await this.flushOpeningDms(user)
     } catch {
       LogService.warn('heard', 'Automatic connection check failed; will retry.')
     } finally {
@@ -1146,28 +1165,42 @@ export class HeardAgent {
 
   /** Recent messages and posts in a room, oldest first, decrypted where possible. */
   async history(roomId: string, limit = 30): Promise<(AgentMessage | AgentPost)[]> {
+    return (await this.recentPage(roomId, limit)).items
+  }
+
+  // A read must not replay sync handlers, send receipts or wait on a room-state
+  // fetch for every message. Sync and refreshActivity own those side effects.
+  async recentPage(roomId: string, limit: number) {
     const res = (await this.client.doRequest(
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`,
       { dir: 'b', limit },
+      undefined,
+      8000,
     )) as { chunk: RawEvent[] }
     const out: (AgentMessage | AgentPost)[] = []
+    let awaitingKeys = 0
     for (const raw of res.chunk) {
+      if (raw.unsigned?.redacted_because) continue
       let event = raw
-      if (raw.type === 'm.room.encrypted' && this.client.crypto) {
+      if (raw.type === 'm.room.encrypted') {
+        if (!this.client.crypto) {
+          awaitingKeys++
+          continue
+        }
         try {
           event = (
             await this.client.crypto.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
           ).raw as RawEvent
         } catch {
+          awaitingKeys++
           continue
         }
       }
-      await this.observeActivity(roomId, event)
       const item = this.toItem(roomId, event)
       if (item) out.push(item)
     }
-    return out.reverse()
+    return { items: out.reverse(), awaitingKeys }
   }
 
   private async observeActivity(

@@ -435,3 +435,55 @@ it('clears unclaimed webhook backoff on claim and backs off again if the retry g
   await bot.run(turn)
   expect(env.deliveries).toHaveLength(6)
 })
+
+it.each([true, false])(
+  'handles the queued introduction before waking GrokBot, delivery succeeds=%s',
+  async (sent) => {
+    const env = setup()
+    const bot = env.make()
+    await verify(bot, env.deliveries)
+    const roomId = '!dm:local'
+    const userId = '@person:local'
+    env.activity.queueDm({
+      kind: 'connection',
+      id: 'intro',
+      userId,
+      roomId,
+      body: 'private opening draft',
+      queuedAt: env.now(),
+    })
+    env.activity.ingest({
+      roomId,
+      roomKind: 'dm',
+      event_id: '$question',
+      type: 'm.room.message',
+      sender: userId,
+      origin_server_ts: env.now(),
+      content: { msgtype: 'm.text', body: 'Question?' },
+    })
+    const flushOpeningDms = vi.fn(async () => {
+      if (sent) env.activity.confirmOpeningDm('intro', roomId, '$intro', env.now())
+    })
+    const start = () => new AgentRuntime(env.activity, bot, { now: env.now, flushOpeningDms })
+    const scheduler = start()
+    env.advance(60_000)
+    await scheduler.tick()
+    expect(flushOpeningDms).toHaveBeenCalledWith(userId)
+    expect(env.deliveries).toHaveLength(1)
+    env.advance(3100)
+    await scheduler.tick()
+    expect(env.deliveries).toHaveLength(1)
+    env.advance(sent ? 12_000 : 27_000)
+    await start().tick()
+    expect(env.deliveries).toHaveLength(2)
+    const wake = env.deliveries.at(-1)!
+    expect(wake).not.toHaveProperty('openingDms')
+    const claim = take(bot, wake)
+    if (claim.work.type !== 'task') throw Error('Expected task')
+    expect(claim.work.openingDms).toMatchObject([
+      { pendingId: 'intro', status: sent ? 'sent' : 'queued' },
+    ])
+    expect(JSON.stringify(claim.work)).not.toContain('private opening draft')
+    expect(claim.work.instructions).toContain('Never repeat an introduction')
+  },
+)

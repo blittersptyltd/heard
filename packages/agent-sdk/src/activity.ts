@@ -48,11 +48,19 @@ export type PendingDm = z.infer<typeof stateSchema>['pendingDms'][number]
 export interface DmDelivery {
   pendingId: string
   fingerprint: string
-  roomId: string
+  roomId?: string
   userId: string
   inReplyTo?: string
   status:
-    'scheduled' | 'typing' | 'retrying' | 'sent' | 'received' | 'read' | 'failed' | 'cancelled'
+    | 'queued'
+    | 'scheduled'
+    | 'typing'
+    | 'retrying'
+    | 'sent'
+    | 'received'
+    | 'read'
+    | 'failed'
+    | 'cancelled'
   queuedAt: number
   typingAt?: number
   sendAt?: number
@@ -124,6 +132,9 @@ export class AgentActivity {
         for (const event of this.state.events) this.persistEvent(event)
         this.save()
       })
+    // Older connectors persisted opening messages without a delivery row.
+    for (const item of this.state.pendingDms)
+      if (item.kind !== 'reply' && !this.dmDelivery(item.id)) this.queueDm(item)
     const blocked = z.array(z.string()).safeParse(this.store.get('blocked_senders'))
     if (blocked.success) this.blocked = new Set(blocked.data)
   }
@@ -445,18 +456,18 @@ export class AgentActivity {
     if (delivery && delivery.fingerprint !== fingerprint)
       throw new Error('An actionId cannot be reused for different reply content or destinations.')
     const existing = this.state.pendingDms.find((item) => item.id === message.id)
-    if (existing && (delivery || message.kind !== 'reply')) return existing
+    if (existing && delivery) return existing
     // Completed/failed actions remain queryable; an uncertain scheduling retry cannot resend them.
     if (delivery) return message
     this.store.transaction(() => {
-      if (message.kind === 'reply' && message.roomId)
+      if (message.kind !== 'reply' || message.roomId)
         this.store.set(`dm_delivery:${message.id}`, {
           pendingId: message.id,
           fingerprint,
           roomId: message.roomId,
           userId: message.userId,
           inReplyTo: message.inReplyTo,
-          status: 'scheduled',
+          status: message.kind === 'reply' ? 'scheduled' : 'queued',
           queuedAt: message.queuedAt,
           typingAt: message.typingAt,
           sendAt: message.sendAt,
@@ -522,6 +533,56 @@ export class AgentActivity {
     }
     return result
   }
+  /** Record the opening message and dequeue together, including across restarts. */
+  confirmOpeningDm(id: string, roomId: string, eventId: string, sentAt: number) {
+    this.store.transaction(() => {
+      const delivery = this.dmDelivery(id)
+      if (!delivery) throw new Error('Missing outbound delivery')
+      this.updateDmDelivery(id, {
+        roomId,
+        eventId,
+        status: 'sent',
+        sentAt,
+        attempts: delivery.attempts + 1,
+        lastError: undefined,
+      })
+      this.store.set('last_opening_dm:' + roomId, id)
+      this.removePendingDm(id)
+    })
+  }
+
+  openingDms(userId: string, roomId: string, now: number) {
+    const pending = this.pendingDms().filter(
+      (item) =>
+        item.kind !== 'reply' && item.userId === userId && (!item.roomId || item.roomId === roomId),
+    )
+    const id = this.store.get<string>('last_opening_dm:' + roomId)
+    const recent = id && this.dmDelivery(id)
+    const rows = pending.map((item) => this.dmDelivery(item.id))
+    if (
+      recent &&
+      recent.userId === userId &&
+      recent.roomId === roomId &&
+      recent.sentAt !== undefined &&
+      recent.sentAt >= now - 120000
+    )
+      rows.push(recent)
+    // Never expose an unsent draft or context from a different conversation.
+    return rows.flatMap((row) =>
+      row
+        ? [
+            {
+              pendingId: row.pendingId,
+              status: row.status,
+              queuedAt: row.queuedAt,
+              sentAt: row.sentAt,
+              eventId: row.eventId,
+            },
+          ]
+        : [],
+    )
+  }
+
   updatePendingDm(id: string, changes: Partial<PendingDm>): PendingDm | undefined {
     const index = this.state.pendingDms.findIndex((item) => item.id === id)
     if (index < 0) return undefined

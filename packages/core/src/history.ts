@@ -31,6 +31,37 @@ export async function shareHistoryWith(
   }
 }
 
+// Sync and connection reconciliation can see the same join. Deduplicate by
+// membership event so a later rejoin (or a failed share) can try again.
+const sharedJoins = new WeakSet<MatrixEvent>()
+export async function shareJoinedProfileHistory(
+  client: MatrixClient,
+  roomId: string,
+  userId: string,
+) {
+  const room = client.getRoom(roomId)
+  const me = client.getUserId()
+  const member = room?.getMember(userId)
+  const join = member?.events.member
+  if (
+    !room ||
+    !me ||
+    me === userId ||
+    client.isUserIgnored(userId) ||
+    !isProfileRoomOf(room, me) ||
+    room.getMyMembership() !== KnownMembership.Join ||
+    member?.membership !== KnownMembership.Join ||
+    !join ||
+    sharedJoins.has(join) ||
+    !room.currentState.getStateEvents(EventType.RoomEncryption, '') ||
+    room.currentState.getStateEvents(EventType.RoomHistoryVisibility, '')?.getContent()
+      .history_visibility !== 'shared'
+  )
+    return
+  sharedJoins.add(join)
+  if (!(await shareHistoryWith(client, roomId, userId))) sharedJoins.delete(join)
+}
+
 /**
  * Belt and braces for late joiners: whenever someone joins a room we created or
  * administer, share the room's history keys with them once. The invite-time share
@@ -44,6 +75,10 @@ export function shareHistoryOnJoin(client: MatrixClient): () => void {
     const roomId = member.roomId
     const room = client.getRoom(roomId)
     if (!room || room.getMyMembership() !== KnownMembership.Join) return
+    if (isProfileRoomOf(room, me)) {
+      void shareJoinedProfileHistory(client, roomId, member.userId)
+      return
+    }
     // The creator's implicit v12 power is absent from m.room.power_levels.users.
     const mine = room.getMember(me)?.powerLevel ?? 0
     if (mine < 50) return

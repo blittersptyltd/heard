@@ -409,3 +409,34 @@ it('combines a photo with a follow-up and targets the latest message once', asyn
   expect(f.send).toHaveBeenCalledOnce()
   expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ eventId: '$follow' }))
 })
+
+it('shows Hermes the confirmed opening message without pulling in the next incoming turn', async () => {
+  const f = fixture()
+  f.work.openingDms = [
+    { pendingId: 'intro', queuedAt: 1, sentAt: 3, eventId: '$intro', status: 'sent' },
+  ]
+  const roomId = '!dm:local'
+  vi.mocked(f.agent.history).mockResolvedValue([
+    {
+      mentioned: false,
+      roomId,
+      eventId: '$intro',
+      sender: f.agent.userId,
+      ts: 3,
+      body: 'Welcome to the chat!',
+    },
+    {
+      mentioned: false,
+      roomId,
+      eventId: '$later',
+      sender: '@human:local',
+      ts: 4,
+      body: 'Next turn',
+    },
+  ])
+  await f.runtime.run(f.work)
+  const prompt = f.hermes.submit.mock.calls[0]![1]
+  expect(prompt).toContain('Welcome to the chat!')
+  expect(prompt).toContain('Do not repeat a greeting')
+  expect(prompt).not.toContain('Next turn')
+})

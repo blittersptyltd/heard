@@ -87,6 +87,7 @@ async function startOwnedConnector(
   const adapter = typeof adapterFactory === 'function' ? adapterFactory(agent) : adapterFactory
   const runtime = new AgentRuntime(agent.activity, adapter, {
     markRead: (items) => agent.markDmsRead(items),
+    flushOpeningDms: (userId) => agent.flushOpeningDms(userId),
     digestIntervalMs: limits.digestIntervalMs,
   })
   const assistantChat =
