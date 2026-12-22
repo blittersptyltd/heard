@@ -363,3 +363,49 @@ it.each(['', 'Great night!', 'Images'])(
     }
   },
 )
+
+it.each([
+  '\n\nLiven character reference (voice and background only):\n## biography\nPrivate card…',
+  'Liven character reference: {"voice":"private"}',
+])('removes the Liven prompt from older owner echoes, including split history (%s)', (card) => {
+  const body = 'My question\n\nOwner message:\nThis part is mine too.'
+  const text = card + '\n\nOwner message:\n' + body
+  const mirrored = row(0, 'user', text, { sourceEventIds: ['$sent'] })
+  const cut = card.length + 6
+  const split = [text.slice(0, cut), text.slice(cut)].map((chunk, part) =>
+    event({ ...mirrored, text: chunk, part, parts: 2 }, bot, true, '$part' + part),
+  )
+  for (const events of [
+    [...split, commit()],
+    [
+      event({
+        version: 1,
+        commit: true,
+        recent: true,
+        session: 'bot',
+        epoch: 2,
+        startedAt: 10000,
+        total: 1,
+        rows: [mirrored],
+      }),
+    ],
+  ]) {
+    expect(projectHermesMirror(room(), events, [])?.map((m) => m.body)).toEqual([body])
+    const source = { ...message('$sent', 11000), body }
+    expect(projectHermesMirror(room(), events, [source])?.map((m) => m.body)).toEqual([body])
+  }
+})
+
+it('leaves genuine prose, standalone headers and assistant text intact', () => {
+  const example = 'Liven character reference: {"voice":"sample"}\n\nOwner message:\nExample'
+  const texts = [
+    'Explain this:\n' + example,
+    'Owner message:\nHello',
+    'Liven character reference: example',
+    example,
+  ]
+  const events = texts.map((text, i) =>
+    event(row(i, i === 3 ? 'assistant' : 'user', text), bot, true, '$event' + i),
+  )
+  expect(projectHermesMirror(room(), [...events, commit()], [])?.map((m) => m.body)).toEqual(texts)
+})

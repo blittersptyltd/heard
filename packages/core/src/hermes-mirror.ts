@@ -3,11 +3,17 @@ import { z } from 'zod'
 import type { Room, MatrixEvent } from 'matrix-js-sdk'
 import type { HeardMessage } from './client.js'
 
-// Older connectors included Hermes cache paths in user rows. The source
+// Older connectors included Liven prompts and Hermes cache paths in user rows. The source
 // event can arrive after the mirror, or be outside the loaded history.
 function mirrorBody(role: string, text: string, original?: HeardMessage) {
   if (role !== 'user') return text
   if (original?.images?.length || original?.image) return original.body
+  // Hermes saves the injected compact card or on-demand fields with the owner turn.
+  // Anchor on the generated header so ordinary mentions of "Owner message:" survive.
+  text = text.replace(
+    /^\s*Liven character reference(?: \(voice and background only\):\r?\n|: )[\s\S]*?\r?\n\r?\nOwner message:\r?\n/,
+    '',
+  )
   if (!text.includes('[Image attached at:')) return text
   const lines = text.split(/\r?\n/)
   const isPath = (line: string) =>
