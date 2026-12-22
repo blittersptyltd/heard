@@ -478,3 +478,49 @@ it('expires old rows at the seven day boundary and recovers equal-count edits', 
   await x.sync.recentTick()
   expect(x.room.mirror.mock.lastCall?.[0].rows).toMatchObject([{ rowId: 'replacement' }])
 })
+
+it('keeps Liven context out of both recent snapshots and historical chunks', async () => {
+  const x = setup()
+  const card =
+    '\n\nLiven character reference (voice and background only):\nMEDIA:/private/avatar.jpg\n' +
+    'private'.repeat(900)
+  const demand = 'Liven character reference: {"voice":"private"}'
+  const caption = 'Here is my question\n\nOwner message:\nAnother line'
+  const rows = [
+    {
+      ...row('a', 'user', 1, 'heard-job'),
+      text: card + '\n\nOwner message:\n' + caption,
+      images: [{ id: 'card-image', reference: 'MEDIA:/private/avatar.jpg' }],
+    },
+    {
+      ...row('b', 'user', 2),
+      text:
+        demand +
+        '\r\n\r\nOwner message:\r\nPhoto\n\n[Image attached at: /private/photo.jpg]\n[screenshot]',
+    },
+    { ...row('c', 'user', 3), text: 'Ordinary note\n\nOwner message:\nHello' },
+    {
+      ...row('d', 'assistant', 4),
+      text: 'Liven character reference: quoted\n\nOwner message:\nExample',
+    },
+  ]
+  x.store.set('hermes_submission:heard-job', ['$source'])
+  x.page(rows)
+  const displayImage = vi.fn()
+  Object.assign(x.hermes, { displayImage, recent: async () => ({ session: 'bot', rows }) })
+  Object.assign(x.room, { mirrorImage: vi.fn() })
+  const sync = x.make()
+  await sync.recentTick()
+  await sync.tick()
+  expect(displayImage).not.toHaveBeenCalled()
+  const sent = x.room.mirror.mock.calls.map(([v]) => v)
+  const expected = [
+    { text: caption, sourceEventIds: ['$source'] },
+    { text: 'Photo' },
+    { text: rows[2]!.text },
+    { text: rows[3]!.text },
+  ]
+  expect(JSON.stringify(sent)).not.toContain('private')
+  expect(sent.find((v) => v.recent)?.rows).toMatchObject(expected)
+  expect(sent.filter((v) => !v.commit)).toMatchObject(expected)
+})

@@ -12,11 +12,18 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 // Hermes adds internal attachment paths to user transcript rows. Never mirror
 // those paths or the generated screenshot labels into a conversation.
 function displayText(row: { role: string; text: string }) {
-  if (row.role !== 'user' || !row.text.includes('[Image attached at:')) return row.text
-  const lines = row.text.split(/\r?\n/)
+  if (row.role !== 'user') return row.text
+  // Hermes saves the injected compact card or on-demand fields with the owner turn.
+  // Anchor on the generated header so ordinary mentions of "Owner message:" survive.
+  const text = row.text.replace(
+    /^\s*Liven character reference(?: \(voice and background only\):\r?\n|: )[\s\S]*?\r?\n\r?\nOwner message:\r?\n/,
+    '',
+  )
+  if (!text.includes('[Image attached at:')) return text
+  const lines = text.split(/\r?\n/)
   const isPath = (line: string) =>
     /^\[Image attached at: (?:\/|[A-Za-z]:[\\/]).+\]$/.test(line.trim())
-  if (!lines.some(isPath)) return row.text
+  if (!lines.some(isPath)) return text
   return (
     lines
       .filter((line) => !isPath(line) && line.trim() !== '[screenshot]')
@@ -142,6 +149,7 @@ export class HermesDesktopSync {
         const images: import('./media.js').HeardAttachment[] = []
         for (const reference of row.images ?? []) {
           if (!this.hermes.displayImage || !this.room.mirrorImage) break
+          if (row.role === 'user' && !body.includes(reference.reference)) continue
           if (!(await this.room.authorised()) || this.config.sessionId !== session) return
           const cacheKey = this.prefix + 'image:' + reference.id
           let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
@@ -341,6 +349,7 @@ export class HermesDesktopSync {
           const images: import('./media.js').HeardAttachment[] = []
           for (const reference of row.images ?? []) {
             if (!this.hermes.displayImage || !this.room.mirrorImage) break
+            if (row.role === 'user' && !body.includes(reference.reference)) continue
             if (!(await this.room.authorised()) || this.config.sessionId !== session) return
             const cacheKey = this.prefix + 'image:' + reference.id
             let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
