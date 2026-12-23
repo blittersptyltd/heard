@@ -126,7 +126,7 @@ class Client:
     async def rpc(self, name, **args):
         assert name == 'session.transcript'
         if 'heard_window' in args:
-            assert args['heard_window'] is True and args['order']=='oldest'
+            assert args['heard_window'] is True and args['order']=='oldest' and args['limit']==100
             assert not hasattr(self, 'rejected')
             self.rejected=True
             raise ValueError('invalid_params')
@@ -165,6 +165,25 @@ assert [r['text'] for r in activity] == ['Used read_file', 'Context compacted in
 assert all(r['id'].startswith('activity:') and r['kind'] == 'activity' for r in activity)
 assert activity[0]['id'] != activity[1]['id']
 assert run()['rows'] == activity
+# Simulate a window-capable gateway keeping a call's tool results on the same page.
+scope['window_options']={'heard_window':True}
+async def accepted(name, **args):
+    assert args['heard_window'] and args['limit']==100 and args['order']=='oldest'
+    return client.page
+previous_rpc=client.rpc
+previous_rows=client.page['rows']
+client.rpc=accepted
+tools=[dict(base, role='tool', name='read_file')]*64
+client.page['rows'] = [dict(base,row_id=i) for i in range(100)] + tools
+assert len(run()['rows']) == 100
+client.page['rows']=tools
+only_tools=run()
+assert not only_tools['rows'] and not only_tools['caughtUp']
+client.page['rows']=[]
+assert run()['caughtUp']
+scope['window_options'].clear()
+client.rpc=previous_rpc
+client.page['rows']=previous_rows
 client.page['rows'].append(dict(base, row_id=3, text='Latest Desktop message'))
 recent = asyncio.run(scope['dispatch']({'operation': 'recent', 'session': 'bot'}))
 assert [r['text'] for r in recent['rows']] == ['Latest Desktop message']

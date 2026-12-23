@@ -567,6 +567,10 @@ async function main() {
     )
     if (stopping) return
     startupStage = 'Heard sync startup'
+    // Warm the existing background interpreter during Matrix setup. This only
+    // reads runtime capabilities. Normal mirror reads still check the room and
+    // canonical session, and retry independently if this socket fails.
+    void mirrorHermes?.probe().catch(() => {})
     await agent.start()
     if (stopping) return
     try {

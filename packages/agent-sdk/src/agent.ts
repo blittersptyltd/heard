@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { mkdirSync, existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -385,11 +386,13 @@ export class HeardAgent {
         'room.invite',
         (roomId: string, event?: { sender?: string }) => void this.autojoin(roomId, event?.sender),
       )
-    const profile = (await this.client.getUserProfile(this.me).catch(() => ({}))) as {
-      displayname?: string
-    }
+    // Both reads depend only on the authenticated user. Finish the ignored
+    // user lookup before starting sync so inbound policy is ready as usual.
+    const [profile] = await Promise.all([
+      this.client.getUserProfile(this.me).catch(() => ({ displayname: undefined })),
+      this.refreshBlocked(),
+    ])
     this.displayName = profile.displayname ?? this.me
-    await this.refreshBlocked()
     const checkpoints = this.activity.checkpoints()
     const resume = this.options.persona && !!(await this.client.storageProvider.getSyncToken())
     // Before 0.3.49 only rooms with journalled activity had a checkpoint.
@@ -1435,14 +1438,23 @@ export class HeardAgent {
         'm.room.member',
         this.me,
       )) as Record<string, unknown>
+      // Compare the wire representation (JSON omits absent model labels).
+      // A restart alone shouldn't create another membership event.
+      const badge = {
+        owner: this.options.ownerUserId ?? null,
+        runtime: this.options.runtimeLabel ?? null,
+        ...Object.fromEntries(
+          Object.entries(this.options.runtimeDetails ?? {}).filter(
+            ([, value]) => value !== undefined,
+          ),
+        ),
+      }
+      if (state.membership === 'join' && isDeepStrictEqual(state[HEARD_AGENT_MEMBER_KEY], badge))
+        return
       await this.client.sendStateEvent(roomId, 'm.room.member', this.me, {
         ...state,
         membership: 'join',
-        [HEARD_AGENT_MEMBER_KEY]: {
-          owner: this.options.ownerUserId ?? null,
-          runtime: this.options.runtimeLabel ?? null,
-          ...this.options.runtimeDetails,
-        },
+        [HEARD_AGENT_MEMBER_KEY]: badge,
       })
     } catch {
       // Not fatal: the badge falls back to the heard service lookup.
