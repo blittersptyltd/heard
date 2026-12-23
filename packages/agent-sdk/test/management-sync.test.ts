@@ -200,7 +200,7 @@ function recover(agent: HeardAgent) {
   return (agent as unknown as { recoverActivity(): Promise<void> }).recoverActivity()
 }
 
-it('defers old Direct Chat failures across restart and retires them on key arrival without replay', async () => {
+it('archives old Direct Chat missing keys across restart and retires them on key arrival without replay', async () => {
   const dir = directory()
   const a = setup(dir)
   const old = Date.now() - 8 * day
@@ -212,7 +212,8 @@ it('defers old Direct Chat failures across restart and retires them on key arriv
   expect(decrypt).toHaveBeenCalledTimes(1)
   expect(a.agent.connectionStatus()).toMatchObject({
     pendingDecryption: 0,
-    deferredDirectHistory: 1,
+    deferredDirectHistory: 0,
+    archivedDirectHistory: 1,
     deferredProfileHistory: 0,
     undecryptableEvents: 1,
   })
@@ -236,7 +237,7 @@ it('defers old Direct Chat failures across restart and retires them on key arriv
   expect(b.agent.connectionStatus().undecryptableEvents).toBe(0)
 })
 
-it('keeps live retries at the seven-day boundary and retries older failures daily', async () => {
+it('keeps live retries at the seven-day boundary and skips archived rows on the daily sweep', async () => {
   const x = setup(directory())
   const now = Date.now()
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
@@ -248,7 +249,8 @@ it('keeps live retries at the seven-day boundary and retries older failures dail
     await recover(x.agent)
     expect(x.agent.connectionStatus()).toMatchObject({
       pendingDecryption: 1,
-      deferredDirectHistory: 1,
+      deferredDirectHistory: 0,
+      archivedDirectHistory: 1,
     })
     decrypt.mockResolvedValueOnce({ raw: { ...event(1), origin_server_ts: now - 7 * day } })
     await recover(x.agent)
@@ -259,10 +261,11 @@ it('keeps live retries at the seven-day boundary and retries older failures dail
     clock.mockReturnValue(now + day)
     await recover(x.agent)
     await recover(x.agent)
-    expect(decrypt).toHaveBeenCalledTimes(4)
+    expect(decrypt).toHaveBeenCalledTimes(3)
     expect(x.agent.connectionStatus()).toMatchObject({
       pendingDecryption: 0,
-      deferredDirectHistory: 1,
+      deferredDirectHistory: 0,
+      archivedDirectHistory: 1,
     })
   } finally {
     clock.mockRestore()

@@ -249,7 +249,8 @@ it('keeps older profile ciphertext recoverable without blocking new events and w
   expect(decrypt).toHaveBeenCalledTimes(174)
   expect(x.agent.connectionStatus()).toMatchObject({
     pendingDecryption: 0,
-    deferredProfileHistory: 174,
+    deferredProfileHistory: 0,
+    archivedProfileHistory: 174,
     undecryptableEvents: 174,
   })
   const key = { session_id: 'session-101', room_id: room }
@@ -266,7 +267,8 @@ it('keeps older profile ciphertext recoverable without blocking new events and w
   expect(decrypt.mock.calls.at(-1)![0].raw.event_id).toBe('$101')
   expect(x.agent.connectionStatus()).toMatchObject({
     pendingDecryption: 0,
-    deferredProfileHistory: 173,
+    deferredProfileHistory: 0,
+    archivedProfileHistory: 173,
   })
   x.client.emit('room.failed_decryption', room, ciphertext(176, Date.now()))
   await recover(x.agent)

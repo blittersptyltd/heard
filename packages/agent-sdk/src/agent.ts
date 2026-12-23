@@ -621,6 +621,7 @@ export class HeardAgent {
           this.encryptedRetry.done(row.id)
           continue
         }
+        const generation = this.encryptedRetry.generation
         let event: RawEvent
         try {
           event = (
@@ -639,7 +640,7 @@ export class HeardAgent {
             raw.origin_server_ts < Date.now() - 86_400_000
           const oldDirect =
             this.options.management?.roomId === roomId && isDirectHistory(raw.origin_server_ts)
-          if (oldProfile || oldDirect) this.encryptedRetry.defer(row, session, error)
+          if (oldProfile || oldDirect) this.encryptedRetry.defer(row, session, error, generation)
           continue
         }
         try {
