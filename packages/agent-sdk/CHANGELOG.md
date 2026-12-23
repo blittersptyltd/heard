@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.62
+
+- Hermes Direct Chat moves failed decryptions older than seven days to the daily history retry queue. Matching room keys wake the affected entries sooner. Connection status reports these as `deferredDirectHistory` separately from `pendingDecryption` and `deferredProfileHistory`.
+- Recovered owner messages older than seven days no longer run as new commands or trigger replies. Existing queued jobs, Matrix history and Social Chat retry rules are unchanged.
+
 ## 0.3.61
 
 - Hermes Direct Chat removes injected Liven character context from owner messages before mirroring them into Heard. The model still receives the context. Heard also hides these wrappers in existing mirrored history.

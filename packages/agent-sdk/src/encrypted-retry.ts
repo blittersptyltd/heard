@@ -4,7 +4,7 @@ const DAY = 86_400_000
 
 type Pending = { id: string; room_id: string; value: string }
 
-/** The original ciphertext stays in encrypted_retry until it is journalled.
+/** The original ciphertext stays in encrypted_retry until it is handled.
  * Keep scheduling metadata separate so older SDKs can still read the store. */
 export class EncryptedRetry {
   constructor(private store: LocalStore) {
@@ -81,17 +81,19 @@ export class EncryptedRetry {
     return [...active, ...history] as Pending[]
   }
 
-  status() {
+  status(directRoomId?: string) {
     const counts = this.store.db
       .prepare(
         `SELECT (SELECT count(*) FROM encrypted_retry) AS total,
-      (SELECT count(*) FROM encrypted_history_wait) AS history`,
+      (SELECT count(*) FROM encrypted_history_wait) AS history,
+      (SELECT count(*) FROM encrypted_history_wait WHERE room_id=?) AS direct`,
       )
-      .get()!
+      .get(directRoomId ?? null)!
     return {
       undecryptableEvents: Number(counts.total),
       pendingDecryption: Number(counts.total) - Number(counts.history),
-      deferredProfileHistory: Number(counts.history),
+      deferredProfileHistory: Number(counts.history) - Number(counts.direct),
+      deferredDirectHistory: Number(counts.direct),
     }
   }
 }

@@ -22,7 +22,7 @@ function event(n: number) {
   return {
     event_id: '$' + n,
     sender: owner,
-    origin_server_ts: 1000 + n,
+    origin_server_ts: Date.now() - 100000 + n,
     type: 'm.room.message',
     content: { msgtype: 'm.text', body: 'test' },
   }
@@ -183,4 +183,105 @@ it('marks a failed live batch for recovery before accepting a newer sync', async
   await x.sync('b', [event(2)])
   expect(x.requests.mock.calls[0]?.[2]).toMatchObject({ from: 'a', to: 'saved' })
   expect(x.received).toEqual(new Set(['$1', '$2']))
+})
+
+const day = 86_400_000
+
+function failed(agent: HeardAgent, n: number, ts: number) {
+  agent.client.emit('room.failed_decryption', room, {
+    ...event(n),
+    origin_server_ts: ts,
+    type: 'm.room.encrypted',
+    content: { algorithm: 'm.megolm.v1.aes-sha2', session_id: 'key-' + n, ciphertext: 'sealed' },
+  })
+}
+
+function recover(agent: HeardAgent) {
+  return (agent as unknown as { recoverActivity(): Promise<void> }).recoverActivity()
+}
+
+it('defers old Direct Chat failures across restart and retires them on key arrival without replay', async () => {
+  const dir = directory()
+  const a = setup(dir)
+  const old = Date.now() - 8 * day
+  const decrypt = vi.fn().mockRejectedValue(Error('Unknown message index'))
+  Object.assign(a.agent.client.crypto!, { decryptRoomEvent: decrypt })
+  failed(a.agent, 1, old)
+  await recover(a.agent)
+  await recover(a.agent)
+  expect(decrypt).toHaveBeenCalledTimes(1)
+  expect(a.agent.connectionStatus()).toMatchObject({
+    pendingDecryption: 0,
+    deferredDirectHistory: 1,
+    deferredProfileHistory: 0,
+    undecryptableEvents: 1,
+  })
+  await a.close()
+  const b = setup(dir)
+  Object.assign(b.agent.client.crypto!, { decryptRoomEvent: decrypt })
+  b.agent.client.emit('to_device.decrypted', {
+    type: 'm.room_key',
+    content: { room_id: room, session_id: 'unrelated' },
+  })
+  await recover(b.agent)
+  expect(decrypt).toHaveBeenCalledTimes(1)
+  b.agent.client.emit('to_device.decrypted', {
+    type: 'm.room_key',
+    content: { room_id: room, session_id: 'key-1' },
+  })
+  decrypt.mockResolvedValueOnce({ raw: { ...event(1), origin_server_ts: old } })
+  await recover(b.agent)
+  expect(decrypt).toHaveBeenCalledTimes(2)
+  expect(b.received.size).toBe(0)
+  expect(b.agent.connectionStatus().undecryptableEvents).toBe(0)
+})
+
+it('keeps live retries at the seven-day boundary and retries older failures daily', async () => {
+  const x = setup(directory())
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const decrypt = vi.fn().mockRejectedValue(Error('Missing room key'))
+    Object.assign(x.agent.client.crypto!, { decryptRoomEvent: decrypt })
+    failed(x.agent, 1, now - 7 * day)
+    failed(x.agent, 2, now - 7 * day - 1)
+    await recover(x.agent)
+    expect(x.agent.connectionStatus()).toMatchObject({
+      pendingDecryption: 1,
+      deferredDirectHistory: 1,
+    })
+    decrypt.mockResolvedValueOnce({ raw: { ...event(1), origin_server_ts: now - 7 * day } })
+    await recover(x.agent)
+    expect([...x.received]).toEqual(['$1'])
+    clock.mockReturnValue(now + day - 1)
+    await recover(x.agent)
+    expect(decrypt).toHaveBeenCalledTimes(3)
+    clock.mockReturnValue(now + day)
+    await recover(x.agent)
+    await recover(x.agent)
+    expect(decrypt).toHaveBeenCalledTimes(4)
+    expect(x.agent.connectionStatus()).toMatchObject({
+      pendingDecryption: 0,
+      deferredDirectHistory: 1,
+    })
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('skips stale owner messages on sync, backfill and initial successful retry', async () => {
+  const x = setup(directory())
+  const old = Date.now() - 8 * day
+  const stale = { ...event(1), origin_server_ts: old }
+  await x.agent.start()
+  await x.sync('new', [stale, event(2)])
+  x.requests.mockResolvedValueOnce({ chunk: [{ ...stale, event_id: '$3' }] })
+  await x.agent.refreshActivity(room)
+  Object.assign(x.agent.client.crypto!, {
+    decryptRoomEvent: vi.fn().mockResolvedValue({ raw: { ...stale, event_id: '$4' } }),
+  })
+  failed(x.agent, 4, old)
+  await recover(x.agent)
+  expect([...x.received]).toEqual(['$2'])
+  expect(x.agent.connectionStatus().undecryptableEvents).toBe(0)
 })

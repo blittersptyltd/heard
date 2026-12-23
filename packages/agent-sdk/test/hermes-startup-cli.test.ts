@@ -241,10 +241,11 @@ it('keeps the lock through an in-flight gap page and saves its cursor before exi
       event_id: '$incoming',
       type: 'm.room.message',
       sender: '@owner:test',
-      origin_server_ts: 2000,
+      origin_server_ts: Date.now(),
       content: { msgtype: 'm.text', body: 'fixture' },
     }
-    f.page()!.end(JSON.stringify({ chunk: [message], end: 'resume-here' }))
+    const stale = { ...message, event_id: '$stale', origin_server_ts: Date.now() - 8 * 86_400_000 }
+    f.page()!.end(JSON.stringify({ chunk: [message, stale], end: 'resume-here' }))
     await vi.waitFor(() => expect(f.child.exitCode).toBe(0), { timeout: 2000 })
     await f.closed
     await f.unchanged()
