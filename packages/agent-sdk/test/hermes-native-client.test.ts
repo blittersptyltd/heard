@@ -125,6 +125,11 @@ base = {'row_kind': 'message', 'role': 'user', 'row_id': 1, 'text': 'Hello', 'ti
 class Client:
     async def rpc(self, name, **args):
         assert name == 'session.transcript'
+        if 'heard_window' in args:
+            assert args['heard_window'] is True and args['order']=='oldest'
+            assert not hasattr(self, 'rejected')
+            self.rejected=True
+            raise ValueError('invalid_params')
         assert args == ({'session_id': 'bot', 'order': 'oldest', 'limit': 25, 'inline_images': False, 'cursor': 'previous'} if args['order'] == 'oldest' else {'session_id': 'bot', 'order': 'latest', 'limit': 100, 'inline_images': False})
         return self.page
 client = Client()
@@ -134,13 +139,14 @@ client.page = {'session_id': 'bot', 'next_cursor': 'next', 'reset': False, 'rows
     dict(base, role='tool', text='secret'), dict(base, role='system', text='secret'),
     dict(base, text=''),
 ]}
-scope = {'client': client, 'json': json}
+scope = {'client': client, 'json': json, 'window_options': {'heard_window': True}}
 exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dispatch>', 'exec'), scope)
 def run(): return asyncio.run(scope['dispatch']({'operation': 'transcript', 'session': 'bot', 'cursor': 'previous'}))
 assert run() == {'session': 'bot', 'cursor': 'next', 'reset': False, 'caughtUp': False, 'rows': [
     {'id': '1', 'role': 'user', 'text': 'Hello', 'timestamp': 123, 'submissionId': 'heard-job'},
     {'id': '2', 'role': 'assistant', 'text': 'Answer', 'timestamp': 123},
 ]}
+assert client.rejected and not scope['window_options']
 client.page['rows'] = [dict(base, truncated=True)]
 assert 'Long message truncated' in run()['rows'][0]['text']
 for bad in [dict(base, timestamp=True)]:
@@ -715,9 +721,9 @@ fastapi=types.ModuleType('fastapi');fastapi.HTTPException=type('HTTPException',(
 sys.modules['fastapi']=fastapi
 class Client:
     async def rpc(self, method, **args):
-        assert method=='session.transcript'
+        assert method=='session.transcript' and args['heard_window'] is True
         return self.page
-client=Client();scope={'client':client,'Path':Path,'display_images':{}}
+client=Client();scope={'client':client,'Path':Path,'display_images':{},'window_options':{'heard_window':True}}
 exec(compile(ast.Module(body=[node],type_ignores=[]),'bridge','exec'),scope)
 async def check():
     with tempfile.TemporaryDirectory() as root:

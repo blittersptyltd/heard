@@ -1,5 +1,9 @@
 # @heard/agent-sdk changelog
 
+## 0.3.63
+
+- Native Hermes Direct Chat requests the recent seven-day window on compatible gateways and falls back to normal paging on older gateways. Encrypted history batches reuse unchanged messages after a transcript reset. Install the matching Heard web reader before upgrading the connectors.
+
 ## 0.3.62
 
 - Hermes Direct Chat moves failed decryptions older than seven days to the daily history retry queue. Matching room keys wake the affected entries sooner. Connection status reports these as `deferredDirectHistory` separately from `pendingDecryption` and `deferredProfileHistory`.
