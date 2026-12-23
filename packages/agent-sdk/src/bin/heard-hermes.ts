@@ -29,8 +29,9 @@ import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ensureDirectChat } from '../hermes-ensure.js'
 import { PrivateSetupError } from '../hermes-registration.js'
+import { HermesLifecycle } from '../hermes-lifecycle.js'
 
-let startupStage = 'local configuration'
+const lifecycle = new HermesLifecycle()
 
 function diagnostic(error: unknown) {
   // Keep the real reason without credentials from transport errors.
@@ -124,6 +125,7 @@ async function main() {
   }
   const stop = () => {
     if (stopping) return
+    lifecycle.stopping()
     stopping = true
     // Quiesce intake now. close() below waits for the current sync and gap page.
     agent?.stop()
@@ -168,7 +170,7 @@ async function main() {
           token: z.string().min(16).parse(process.env['HEARD_HERMES_TOKEN']),
         })
     if (command === 'probe') {
-      startupStage = 'Hermes readiness probe'
+      lifecycle.enter('Hermes readiness probe')
       await hermes.probe()
       await hermes.botSession()
       console.log(
@@ -199,14 +201,14 @@ async function main() {
     // Reject bad or changed local bindings before waiting for an unavailable gateway.
     if (existing && (existing.profile !== profile || existing.gatewayUrl !== gatewayUrl))
       throw new Error('Hermes profile or gateway changed. Refusing to reroute this conversation.')
-    startupStage = 'Hermes readiness'
+    lifecycle.enter('Hermes readiness')
     if (command === 'run') {
       if (!(await waitForHermes(hermes, { signal: shutdown.signal, report: console.warn }))) return
     } else {
       await hermes.probe()
     }
     if (stopping) return
-    startupStage = 'Heard account initialization'
+    lifecycle.enter('Heard account initialization (local stores)')
     const commands: { current?: HermesCommands } = {}
     const control: { current?: HermesControl } = {}
     agent = new HeardAgent({
@@ -251,7 +253,9 @@ async function main() {
           }
         : {}),
     })
+    lifecycle.enter('Heard account initialization (Matrix identity)')
     const botId = await agent.client.getUserId()
+    lifecycle.enter('account binding')
     if (botId === socialUserId || botId === owner)
       throw new Error(
         'Use a separate management account and storage, never the social persona or operator account.',
@@ -500,6 +504,7 @@ async function main() {
       await rename(`${configPath}.tmp`, configPath)
       mirroredConfig = value
     }
+    lifecycle.enter('Bot Chat reconciliation')
     await control.current.reconcileBotSession()
     await mirrorConfig()
     // Keep submissions in their own process. Only the background readers for this
@@ -508,6 +513,7 @@ async function main() {
       desktopSyncEnabled &&
       process.platform !== 'win32' &&
       process.env['HEARD_HERMES_SHARE_READERS'] !== '0'
+    if (stopping) return
     if (desktopSyncEnabled) mirrorHermes = nativeClient(shared)
     if (native) snapshotHermes = shared ? mirrorHermes : nativeClient()
     const desktopSync: HermesDesktopSync | undefined = desktopSyncEnabled
@@ -566,18 +572,20 @@ async function main() {
       () => control.current!.sessionId,
     )
     if (stopping) return
-    startupStage = 'Heard sync startup'
+    lifecycle.enter('Heard sync startup')
     // Warm the existing background interpreter during Matrix setup. This only
     // reads runtime capabilities. Normal mirror reads still check the room and
     // canonical session, and retry independently if this socket fails.
     void mirrorHermes?.probe().catch(() => {})
     await agent.start()
     if (stopping) return
+    lifecycle.enter('control channel')
     try {
       controlChannel = await ensureHermesChannel(connectedAgent.client, config.roomId, owner, botId)
     } catch {
       console.warn('Control channel setup unavailable; chat remains active')
     }
+    if (stopping) return
     let channelRetryAt = Date.now() + 15_000
     const profiles = new ProfileConnection(
       connectedAgent,
@@ -599,6 +607,7 @@ async function main() {
         await pause(1000)
       }
     })()
+    lifecycle.report('ready')
     console.log(
       'Heard Hermes management connector running. Social persona execution remains separate.',
     )
@@ -616,6 +625,7 @@ async function main() {
     })()
     // Align idle recent/live polls so they share in-flight room and Bot Chat
     // lookups. Neither waits for the other to finish. Active turns stay at 750ms.
+    let synced = false
     const mirrorStart = performance.now()
     const mirrorWork = Promise.all(
       ['recent', 'history', 'live'].map(async (mode) => {
@@ -624,7 +634,11 @@ async function main() {
           try {
             if (mode === 'live') interval = (await desktopSync.streamTick()) ? 750 : 5000
             else if (mode === 'recent') await desktopSync.recentTick()
-            else if (await desktopSync.tick()) interval = 10_000
+            else if (await desktopSync.tick()) {
+              if (!synced && !stopping) lifecycle.synced()
+              synced = true
+              interval = 10_000
+            }
             if (interval === 5000)
               interval = Math.max(750, 5000 - ((performance.now() - mirrorStart) % 5000))
           } catch (error) {
@@ -670,6 +684,7 @@ async function main() {
       await Promise.all([profileWork, mirrorWork, snapshotWork])
     }
   } finally {
+    if (stopping) lifecycle.enter('close transports and storage')
     stopping = true
     shutdown.abort()
     try {
@@ -692,7 +707,10 @@ main()
     // poll alive for up to 30s. Only the dedicated daemon owns this process.
     // All workers, journal writes and bridges have drained. The synchronous
     // exit hook closes the Matrix crypto machine before Node tears it down.
-    if (process.argv[2] === 'run') process.exit(0)
+    if (process.argv[2] === 'run') {
+      lifecycle.report('complete')
+      process.exit(0)
+    }
   })
   .catch((error) => {
     if (process.argv[2] === 'ensure') {
@@ -716,10 +734,12 @@ main()
       process.exitCode = 1
       return
     }
+    const stage = lifecycle.stage
+    if (process.argv[2] === 'run') lifecycle.report('failed', error)
     console.error(
       error instanceof HermesStartupError
         ? error.message
-        : `Hermes connector could not start during ${startupStage}. Check the existing configuration and account permissions. No credentials are logged; do not re-pair.`,
+        : `Hermes connector could not start during ${stage}. Check the stage and error code above. No credentials are logged; do not re-pair.`,
     )
     process.exitCode = 1
   })

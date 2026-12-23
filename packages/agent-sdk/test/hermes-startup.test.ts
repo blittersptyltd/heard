@@ -8,7 +8,7 @@ describe('Hermes startup readiness', () => {
     const hermes = {
       probe: vi.fn(),
       botSession: vi.fn(async () => 'existing-bot'),
-      close: vi.fn(),
+      resetBridge: vi.fn(),
       submit: vi.fn(),
     }
     for (let i = 0; i < 15; i++)
@@ -28,7 +28,7 @@ describe('Hermes startup readiness', () => {
     expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, ...Array(10).fill(30000)])
     expect(hermes.botSession).toHaveBeenCalledOnce()
     expect(hermes.submit).not.toHaveBeenCalled()
-    expect(hermes.close).toHaveBeenCalledTimes(15)
+    expect(hermes.resetBridge).toHaveBeenCalledTimes(15)
     expect(report.mock.calls.at(-1)?.[0]).toContain('Resuming the existing Heard connection')
   })
   it('waits for Bot Chat after the gateway is ready without creating a session', async () => {

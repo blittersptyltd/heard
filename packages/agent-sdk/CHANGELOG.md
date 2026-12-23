@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.65
+
+- Install the SQLite busy timeout before opening the journal in WAL mode and retry temporary lock conflicts during setup. Retries never replay chat messages or account operations.
+- Stop late room checks and queued requests from reopening native Python bridges during shutdown. Gateway readiness retries can still reconnect.
+- Log Hermes startup stages, first sync and shutdown timings with safe failure codes. Existing accounts, Matrix devices and GrokBot routines are unchanged.
+
 ## 0.3.64
 
 - Hermes Direct Chat starts the background reader during Matrix setup and requests up to 100 rows per page on gateways with seven-day history support. Older gateways keep their existing page size.

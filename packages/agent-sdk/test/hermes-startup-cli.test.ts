@@ -160,7 +160,7 @@ it('the actual run CLI survives late gateway startup and resumes its saved confi
     expect(f.output()).toContain('Retrying in 1s')
     expect(f.output()).toContain('Retrying in 2s')
     expect(f.output()).toContain('Resuming the existing Heard connection')
-    expect(f.output()).toContain('Heard account initialization')
+    expect(f.output()).toContain('Heard account initialization (Matrix identity) reason=http=401')
     expect(calls).toBe(3)
     expect(f.paths.some((path) => path.includes('createRoom') || path.includes('/v1/runs'))).toBe(
       false,
@@ -211,8 +211,10 @@ it('exits promptly with an idle Matrix long poll still open', async () => {
       },
       { timeout: 5000 },
     )
+    expect(f.output()).toMatch(/Hermes startup ready pid=\d+ total=\d+ms/)
     f.child.kill('SIGTERM')
     await vi.waitFor(() => expect(f.child.exitCode).toBe(0), { timeout: 2000 })
+    expect(f.output()).toMatch(/Hermes shutdown complete pid=\d+ total=\d+ms .*drain workers=\d+ms/)
     expect((await f.closed)[0]).toBe(0)
     await f.unchanged()
   } finally {

@@ -680,6 +680,7 @@ export class HermesNativeClient implements HermesTransport {
   private exited: Promise<void> = Promise.resolve()
   private retiring: Promise<void> = Promise.resolve()
   private generation = 0
+  private closed = false
   constructor(config: NativeConfig, rpc?: NativeRpc, background = false) {
     const parsed = nativeConfigSchema.parse(config)
     this.rpc =
@@ -822,7 +823,8 @@ export class HermesNativeClient implements HermesTransport {
       const generation = this.generation
       const lane = background && request.operation === 'controls' ? 'controls' : 'main'
       const result = pending[lane].then(() => {
-        if (generation !== this.generation) throw new HermesStartupError('native_connection_failed')
+        if (this.closed || generation !== this.generation)
+          throw new HermesStartupError('native_connection_failed')
         return execute(request)
       })
       pending[lane] = result.then(
@@ -843,7 +845,13 @@ export class HermesNativeClient implements HermesTransport {
     child.stdin.destroy()
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
+  // Readiness can recover on a fresh bridge. Shutdown is terminal, even for
+  // readers that finish a room check and enqueue new work after close().
   close() {
+    this.closed = true
+    return this.resetBridge()
+  }
+  resetBridge() {
     this.generation++
     this.retire(this.child)
     return this.retiring

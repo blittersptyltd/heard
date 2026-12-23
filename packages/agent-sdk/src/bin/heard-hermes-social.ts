@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { HermesLifecycle } from '../hermes-lifecycle.js'
 import { hermesIdentity, reportHarnessIdentity, startIdentityReport } from '../harness-identity.js'
 import { parseArgs } from 'node:util'
 import { promisify } from 'node:util'
@@ -36,6 +37,7 @@ const accountSchema = z.object({
   homeserverUrl: z.string().url(),
 })
 
+const lifecycle = new HermesLifecycle()
 async function main() {
   process.umask(0o077)
   const { values, positionals } = parseArgs({
@@ -178,6 +180,7 @@ async function main() {
   if (account.userId !== config.userId)
     throw new Error('The configured persona and saved account differ.')
   const hermes = new HermesNativeClient(config)
+  lifecycle.enter('Heard account initialization')
   const connector = await startConnector(
     {
       ...account,
@@ -190,12 +193,16 @@ async function main() {
       appUrl: config.appUrl,
       logLevel: 'silent',
     },
-    (agent) => new HermesSocialRuntime(agent, hermes, { ...config, storageDir: storage }),
+    (agent) => {
+      lifecycle.enter('Social Chat sync startup')
+      return new HermesSocialRuntime(agent, hermes, { ...config, storageDir: storage })
+    },
     { digestIntervalMs: config.feed?.enabled ? 15 * 60_000 : undefined },
   )
   const sdk = JSON.parse(
     await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
   ) as { version: string }
+  let synced = false
   const report = async () => {
     const status = connector.runtime.status()
     const {
@@ -224,6 +231,10 @@ async function main() {
       { mode: 0o600 },
     )
     await rename(tmp, statusPath)
+    if (!synced && status.runnerReady && syncHealthy && lastSyncedAt && lastSyncedAt >= started) {
+      lifecycle.synced()
+      synced = true
+    }
     return status.runnerReady
   }
   const stopIdentity = config.owner
@@ -256,13 +267,20 @@ async function main() {
     )
   }
   schedule(await report())
+  lifecycle.report('ready')
   const stop = async () => {
     if (stopping) return
+    lifecycle.stopping()
     stopping = true
     stopIdentity?.()
     clearTimeout(timer)
-    hermes.close()
-    await connector.stop()
+    try {
+      await Promise.all([hermes.close(), connector.stop()])
+    } catch (error) {
+      lifecycle.report('failed', error)
+      process.exit(1)
+    }
+    lifecycle.report('complete')
     process.exit(0)
   }
   process.on('SIGINT', () => {
@@ -275,7 +293,8 @@ async function main() {
     'Hermes Social Chat listener started. Use status to verify the runner and a real DM for delivery.',
   )
 }
-main().catch(() => {
+main().catch((error) => {
+  if (process.argv[2] === 'run') lifecycle.report('failed', error)
   console.error(
     'Hermes Social Chat listener could not complete this step. Check selected profile/paths, native gateway and the existing crypto owner. Account and keys are preserved.',
   )
