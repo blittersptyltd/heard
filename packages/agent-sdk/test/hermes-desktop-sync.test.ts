@@ -524,3 +524,74 @@ it('keeps Liven context out of both recent snapshots and historical chunks', asy
   expect(sent.find((v) => v.recent)?.rows).toMatchObject(expected)
   expect(sent.filter((v) => !v.commit)).toMatchObject(expected)
 })
+
+it('batches visible native rows and reuses them across maintenance, edits and deletions', async () => {
+  const x = setup()
+  Object.assign(x.hermes, { windowedHistory: true })
+  const a = row('a', 'user', 1),
+    b = row('b', 'assistant', 2)
+  const tool = { ...row('tool', 'assistant', 2), kind: 'activity' as const }
+  const sync = x.make()
+  x.page([a, tool], 'p', true)
+  x.page([b])
+  expect(await sync.tick()).toBe(true)
+  const writes = () => x.room.mirror.mock.calls.map(([data]) => data)
+  expect(writes()).toMatchObject([
+    { batch: [{ rowId: 'a' }, { rowId: 'b' }] },
+    { commit: true, ranges: [[0, 2]] },
+  ])
+  x.page([a, { ...tool, text: 'trimmed' }, b], 'p2', true)
+  await x.make().tick()
+  expect(writes()).toHaveLength(2)
+  x.page([a, { ...b, text: 'edited' }], 'p3', true)
+  await sync.tick()
+  expect(writes().slice(2)).toMatchObject([
+    { batch: [{ text: 'edited' }] },
+    {
+      ranges: [
+        [0, 1],
+        [2, 1],
+      ],
+    },
+  ])
+  x.page([a], 'p4', true)
+  await sync.tick()
+  expect(writes().slice(4)).toMatchObject([{ total: 1, ranges: [[0, 1]] }])
+  x.page([row('c', 'assistant', 3)])
+  await sync.tick()
+  expect(writes().slice(5)).toMatchObject([
+    { batch: [{ rowId: 'c' }] },
+    {
+      ranges: [
+        [0, 1],
+        [3, 1],
+      ],
+    },
+  ])
+})
+it('keeps the committed cursor on a failed batch and retries with isolated slots', async () => {
+  const x = setup()
+  Object.assign(x.hermes, { windowedHistory: true })
+  const sync = x.make()
+  const page = () =>
+    x.page([{ ...row('long', 'assistant', 2), text: '🎤'.repeat(17000) }], 'next', true)
+  page()
+  x.room.mirror.mockResolvedValueOnce().mockRejectedValueOnce(new Error('interrupted'))
+  await expect(sync.tick()).rejects.toThrow('interrupted')
+  page()
+  await sync.tick()
+  expect(x.hermes.transcript.mock.calls[1]?.[1]).toBeUndefined()
+  for (const [content] of x.room.mirror.mock.calls)
+    expect(Buffer.byteLength(JSON.stringify(content))).toBeLessThan(39000)
+  expect(x.room.mirror.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, ranges: [[1, 1]] })
+})
+it('retains the source of a recent reply across the seven-day cutoff', async () => {
+  const x = setup()
+  Object.assign(x.hermes, { windowedHistory: true })
+  x.store.set('hermes_submission:origin', ['$owner'])
+  x.page([row('old', 'user', 1, 'origin'), row('new', 'assistant', 86400)], 'p', true)
+  await x.make(7 * 86400000 + 5000).tick()
+  expect(x.room.mirror.mock.calls[0]?.[0]).toMatchObject({
+    batch: [{ rowId: 'new', sourceEventIds: ['$owner'] }],
+  })
+})

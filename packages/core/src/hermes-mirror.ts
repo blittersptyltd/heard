@@ -54,6 +54,23 @@ const commitSchema = z.object({
     .optional(),
 })
 
+// A v2 commit orders immutable slots. Never expand an untrusted range
+// into an array of the advertised size. Only map actually loaded parts.
+const windowCommit = commitSchema
+  .pick({ session: true, startedAt: true, total: true, epoch: true, commit: true })
+  .extend({
+    version: z.literal(2),
+    revision: z.number().int().positive(),
+    ranges: z
+      .array(z.tuple([z.number().int().nonnegative(), z.number().int().positive()]))
+      .max(6000),
+  })
+  .refine((c) => c.ranges.reduce((n, [, count]) => n + count, 0) === c.total)
+const windowBatch = commitSchema.pick({ session: true, startedAt: true }).extend({
+  version: z.literal(2),
+  batch: z.array(z.record(z.string(), z.unknown())).min(1).max(80),
+})
+
 const receiptPart = z.object({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   version: z.literal(1),
@@ -109,8 +126,17 @@ export function projectHermesMirror(
 ): HeardMessage[] | null {
   const pair = hermesMirrorPartner(room)
   if (!pair) return null
-  const commits: (z.infer<typeof commitSchema> & { eventId: string; receiptTs: number })[] = []
-  const valid: { event: MatrixEvent; row: z.infer<typeof hermesMirrorSchema> }[] = []
+  const commits: (z.infer<typeof commitSchema> & {
+    ranges?: [number, number][]
+    revision?: number
+    eventId: string
+    receiptTs: number
+  })[] = []
+  const valid: {
+    event: MatrixEvent
+    part?: Record<string, unknown>
+    row: z.infer<typeof hermesMirrorSchema>
+  }[] = []
   for (const event of events) {
     if (
       event.getType() !== 'au.heard.hermes.mirror' ||
@@ -121,6 +147,28 @@ export function projectHermesMirror(
     )
       continue
     const content = event.getContent()
+    if (content?.version === 2) {
+      if (content.commit === true) {
+        const c = windowCommit.safeParse(content)
+        if (c.success)
+          commits.push({ ...c.data, version: 1, eventId: event.getId()!, receiptTs: event.getTs() })
+      } else {
+        const batch = windowBatch.safeParse(content)
+        if (batch.success)
+          for (const part of batch.data.batch) {
+            const row = hermesMirrorSchema.safeParse({
+              ...part,
+              session: batch.data.session,
+              startedAt: batch.data.startedAt,
+              epoch: 1,
+              version: 1,
+            })
+            if (row.success && row.data.timestamp >= since)
+              valid.push({ event, row: row.data, part })
+          }
+      }
+      continue
+    }
     const commit = content?.commit === true ? commitSchema.safeParse(content) : null
     if (commit?.success) {
       commits.push({ ...commit.data, eventId: event.getId()!, receiptTs: event.getTs() })
@@ -138,7 +186,7 @@ export function projectHermesMirror(
     const first = group[0]!
     const row = first.row
     let body = row.text
-    let imageEvent = first.event
+    let imagePart = first
     // Most messages fit in one validated part. Only assemble chunks for split or repeated rows.
     if (group.length !== 1 || row.parts !== 1) {
       const parts = new Map(group.map((item) => [item.row.part, item]))
@@ -153,13 +201,13 @@ export function projectHermesMirror(
         )
       )
         return null
-      imageEvent = parts.get(0)!.event
+      imagePart = parts.get(0)!
       body = [...parts]
         .sort(([a], [b]) => a - b)
         .map(([, item]) => item.row.text)
         .join('')
     }
-    const images = managementImages(imageEvent.getContent())
+    const images = managementImages(imagePart.part ?? imagePart.event.getContent())
     const original =
       row.role === 'user'
         ? row.sourceEventIds.map((id) => ordinaryById.get(id)).find(Boolean)
@@ -194,20 +242,47 @@ export function projectHermesMirror(
   const current = complete.filter((commit) => commit.session === newest.session)
   const historicalCommits = current.filter((commit) => !commit.recent)
   const epoch = Math.max(0, ...historicalCommits.map((commit) => commit.epoch))
+  const manifest = historicalCommits
+    .filter((c) => c.epoch === epoch && c.ranges)
+    .sort((a, b) => b.revision! - a.revision!)[0]
   const groups = new Map<number, typeof valid>()
-  for (const part of valid.filter(
-    ({ row }) => row.session === newest.session && row.epoch === epoch,
-  )) {
-    const group = groups.get(part.row.index) ?? []
+  for (const part of valid) {
+    const row = part.row
+    if (row.session !== newest.session) continue
+    if (
+      manifest
+        ? !part.part || row.startedAt !== manifest.startedAt
+        : part.part || row.epoch !== epoch
+    )
+      continue
+    const group = groups.get(row.index) ?? []
     group.push(part)
-    groups.set(part.row.index, group)
+    groups.set(row.index, group)
   }
-  const history = [...groups]
-    .sort(([a], [b]) => a - b)
-    .flatMap(([, group]) => {
-      const item = decode(group)
-      return item ? [item] : []
-    })
+  const sorted = [...groups].sort(([a], [b]) => a - b)
+  const ordered: typeof sorted = []
+  if (manifest) {
+    const used = new Set<number>()
+    for (const [start, count] of manifest.ranges!) {
+      let low = 0,
+        high = sorted.length
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (sorted[mid]![0] < start) low = mid + 1
+        else high = mid
+      }
+      while (low < sorted.length && sorted[low]![0] < start + count) {
+        const entry = sorted[low++]!
+        if (used.has(entry[0])) return null
+        used.add(entry[0])
+        ordered.push(entry)
+      }
+    }
+  }
+  const history = (manifest ? ordered : sorted).flatMap(([, group]) => {
+    const item = decode(group)
+    return item ? [item] : []
+  })
   // Recent commits are bounded suffixes. Keep rows that scroll out of the next
   // window, but replace its overlap so corrected or removed rows do not linger.
   const snapshots = current

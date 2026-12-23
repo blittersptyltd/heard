@@ -166,6 +166,7 @@ async def run(incoming, wire):
             session_activity = {}
             restoring_live = {}
             display_images = {}
+            window_options = {'heard_window': True}
             def display_event(event):
                 session = event.get('session_id')
                 if session in restoring_live:
@@ -369,7 +370,15 @@ async def run(incoming, wire):
                     params = {'session_id': request['session'], 'order': 'latest' if op == 'recent' else 'oldest', 'limit': 100 if op == 'recent' else 25, 'inline_images': False}
                     if request.get('cursor'):
                         params['cursor'] = request['cursor']
-                    page = await client.rpc('session.transcript', **params)
+                    options = window_options if op == 'transcript' else {}
+                    try:
+                        page = await client.rpc('session.transcript', **params, **options)
+                    except ValueError as exc:
+                        if not options or (str(exc) != 'invalid_params' and getattr(exc, 'code', None) != -32602):
+                            raise
+                        # Unmodified gateways reject the optional seek. Negotiate once.
+                        window_options.clear()
+                        page = await client.rpc('session.transcript', **params)
                     if page.get('session_id') != request['session']:
                         raise ValueError('request_failed')
                     rows = []
@@ -656,6 +665,7 @@ except (Exception, SystemExit) as exc:
 
 /** Native desktop transport; stable submissions share the existing Bot Chat. */
 export class HermesNativeClient implements HermesTransport {
+  readonly windowedHistory = true
   private rpc: NativeRpc
   private child?: ChildProcessWithoutNullStreams
   private lines?: AsyncIterator<string>

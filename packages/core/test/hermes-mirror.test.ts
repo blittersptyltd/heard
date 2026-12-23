@@ -409,3 +409,33 @@ it('leaves genuine prose, standalone headers and assistant text intact', () => {
   )
   expect(projectHermesMirror(room(), [...events, commit()], [])?.map((m) => m.body)).toEqual(texts)
 })
+
+it('applies only committed batch slots from the encrypted partner, in manifest order', () => {
+  const header = { version: 2, session: 'bot', startedAt: 10000 }
+  const batch = event({
+    ...header,
+    batch: [
+      row(0, 'user', 'question'),
+      row(1, 'assistant', 'old'),
+      row(2, 'assistant', 'edit'),
+      row(3, 'assistant', 'staged'),
+    ],
+  })
+  const manifest = (revision: number, ranges: number[][]) =>
+    event({ ...header, commit: true, epoch: 2, total: 2, revision, ranges })
+  const current = manifest(2, [
+    [0, 1],
+    [2, 1],
+  ])
+  const history = [current, manifest(1, [[0, 2]]), batch, commit(), event(row(0, 'user', 'legacy'))]
+  expect(projectHermesMirror(room(), history, [])?.map((m) => m.body)).toEqual(['question', 'edit'])
+  expect(
+    projectHermesMirror(
+      room(),
+      [current, event(batch.getContent(), owner), event(batch.getContent(), bot, false)],
+      [],
+    ),
+  ).toEqual([])
+  expect(projectHermesMirror(room(), [batch], [])).toBeNull()
+  expect(projectHermesMirror(room(), history, [], 2000)).toEqual([])
+})

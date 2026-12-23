@@ -1,3 +1,5 @@
+import { HermesWindow } from './hermes-window.js'
+import type { HermesTranscript } from './hermes-transcript.js'
 import { createHash } from 'node:crypto'
 import type { LocalStore } from './local-store.js'
 import type { ControlConfig, ControlRoom } from './hermes-control.js'
@@ -302,6 +304,33 @@ export class HermesDesktopSync {
     }
   }
 
+  private window?: HermesWindow
+  private async project(session: string, row: HermesTranscript['rows'][number]) {
+    let body = displayText(row)
+    const images: import('./media.js').HeardAttachment[] = []
+    for (const reference of row.images ?? []) {
+      if (!this.hermes.displayImage || !this.room.mirrorImage) break
+      if (row.role === 'user' && !body.includes(reference.reference)) continue
+      if (!(await this.room.authorised()) || this.config.sessionId !== session)
+        throw new Error('Management access changed')
+      const cacheKey = this.prefix + 'image:' + reference.id
+      let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
+      if (!image) {
+        const source = await this.hermes.displayImage(session, reference.id)
+        if (!source) continue // Missing/oversized files remain explicit transcript references.
+        image = await this.room.mirrorImage(source.data, source.mimetype, reference.id)
+        this.store.set(cacheKey, image)
+      }
+      images.push(image)
+      body = body
+        .replace(reference.reference, '')
+        .replace(/!?\[([^\]]*)\]\(\)/g, '$1')
+        .trim()
+    }
+
+    return { body, images }
+  }
+
   async tick() {
     if (this.busy || this.readingRecent || !this.hermes.transcript || !this.room.mirror) return
     this.busy = true
@@ -311,6 +340,20 @@ export class HermesDesktopSync {
       const session = this.config.sessionId
       if ((await this.botSession()).id !== session)
         throw new Error('Bot Chat changed; waiting for canonical binding reconciliation.')
+      if (this.hermes.windowedHistory) {
+        this.window ??= new HermesWindow(this.store, this.prefix, this.startedAt, this.now)
+        return await this.window.tick(
+          session,
+          (cursor) => this.hermes.transcript!(session, cursor),
+          (row) => this.project(session, row),
+          async (content, id) => {
+            if (!(await this.room.authorised()) || this.config.sessionId !== session)
+              throw new Error('Management access changed')
+            await this.room.mirror!(content, id)
+          },
+          () => this.invalidateRecent(),
+        )
+      }
       let state = this.store.get<Cursor>(this.prefix + 'cursor')
       if (!state || state.session !== session) {
         this.invalidateRecent()
@@ -343,26 +386,7 @@ export class HermesDesktopSync {
             continue
           }
           const sources = turnSources
-          let body = displayText(row)
-          const images: import('./media.js').HeardAttachment[] = []
-          for (const reference of row.images ?? []) {
-            if (!this.hermes.displayImage || !this.room.mirrorImage) break
-            if (row.role === 'user' && !body.includes(reference.reference)) continue
-            if (!(await this.room.authorised()) || this.config.sessionId !== session) return
-            const cacheKey = this.prefix + 'image:' + reference.id
-            let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
-            if (!image) {
-              const source = await this.hermes.displayImage(session, reference.id)
-              if (!source) continue // Missing/oversized files remain explicit transcript references.
-              image = await this.room.mirrorImage(source.data, source.mimetype, reference.id)
-              this.store.set(cacheKey, image)
-            }
-            images.push(image)
-            body = body
-              .replace(reference.reference, '')
-              .replace(/!?\[([^\]]*)\]\(\)/g, '$1')
-              .trim()
-          }
+          const { body, images } = await this.project(session, row)
           // Code-point chunks bound the UTF-8/encryption overhead below Matrix's event limit.
           const points = Array.from(body)
           const parts = Math.max(1, Math.ceil(points.length / 6000))

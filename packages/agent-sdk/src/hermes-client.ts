@@ -116,6 +116,7 @@ export const hermesCommandResultSchema = z.object({
 })
 export type HermesCommandResult = z.infer<typeof hermesCommandResultSchema>
 export interface HermesTransport {
+  readonly windowedHistory?: boolean
   displayImage?(session: string, id: string): Promise<{ data: string; mimetype: string } | null>
   live?(session: string): Promise<HermesLive>
   transcript?(session: string, cursor?: string): Promise<HermesTranscript>
