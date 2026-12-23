@@ -770,3 +770,24 @@ asyncio.run(check());print('verified')
   )
   expect(result.trim()).toBe('verified')
 })
+
+it('allows readiness recovery but rejects both lanes after shutdown, including late room checks', async () => {
+  const rpc = vi.fn().mockResolvedValue({ sessions: [{ id: 'bot', title: 'Bot Chat' }] })
+  const client = new HermesNativeClient(config, rpc, true)
+  await client.resetBridge()
+  await expect(client.botSession()).resolves.toBe('bot')
+  let release!: () => void
+  const room = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const late = room.then(() => client.botSession())
+  const queued = client.botSession()
+  const closing = client.close()
+  release()
+  await expect(queued).rejects.toThrow('native_connection_failed')
+  await expect(late).rejects.toThrow('native_connection_failed')
+  await closing
+  await client.resetBridge()
+  await expect(client.controls('bot')).rejects.toThrow('native_connection_failed')
+  expect(rpc).toHaveBeenCalledTimes(1)
+})

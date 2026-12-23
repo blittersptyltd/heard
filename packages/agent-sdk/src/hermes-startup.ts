@@ -85,7 +85,7 @@ export function nativeStartupFailure(code: string): HermesStartupError | undefin
 
 /** Read-only readiness checks, indefinitely. Never registers, binds, submits or publishes presence. */
 export async function waitForHermes(
-  hermes: Pick<HermesTransport, 'probe' | 'botSession' | 'close'>,
+  hermes: Pick<HermesTransport, 'probe' | 'botSession' | 'resetBridge'>,
   options: {
     signal: AbortSignal
     report: (message: string) => void
@@ -108,7 +108,7 @@ export async function waitForHermes(
     } catch (error) {
       if (options.signal.aborted) return false
       if (!(error instanceof HermesStartupError) || !error.retryable) throw error
-      hermes.close?.()
+      await hermes.resetBridge?.()
       const milliseconds = Math.min(30_000, 1000 * 2 ** Math.min(attempt++, 5))
       options.report(
         `Waiting for Hermes (${error.message}) Retrying in ${milliseconds / 1000}s; existing pairing and queued work retained.`,

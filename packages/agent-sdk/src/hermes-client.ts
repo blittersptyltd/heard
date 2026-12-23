@@ -131,6 +131,7 @@ export interface HermesTransport {
   answer?(session: string, id: string, generation: number, answer: string): Promise<void>
   approve?(session: string, id: string, generation: number, choice: 'once' | 'deny'): Promise<void>
   stageImage?(session: string, bytes: Uint8Array, mime: string): Promise<HermesImage>
+  resetBridge?(): void | Promise<void>
   close?(): void | Promise<void>
   probe(): Promise<void>
   botSession(): Promise<string>
