@@ -211,6 +211,7 @@ async function main() {
       pendingTimelineGaps,
       pendingDecryption,
       deferredProfileHistory,
+      archivedProfileHistory,
     } = connector.agent.connectionStatus()
     const tmp = `${statusPath}.${process.pid}.tmp`
     await writeFile(
@@ -227,6 +228,7 @@ async function main() {
         pendingTimelineGaps,
         pendingDecryption,
         deferredProfileHistory,
+        archivedProfileHistory,
       }),
       { mode: 0o600 },
     )

@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.66
+
+- Archive historical Direct Chat and profile events waiting for missing keys. Existing deferred entries migrate at startup without deleting encrypted events or replaying old commands.
+- A matching room key or forwarded key reactivates the affected events. Other historical failures still retry daily.
+- Report archived events separately from scheduled history and live decryption retries. Account bindings and GrokBot webhook instructions are unchanged.
+
 ## 0.3.65
 
 - Install the SQLite busy timeout before opening the journal in WAL mode and retry temporary lock conflicts during setup. Retries never replay chat messages or account operations.
