@@ -479,7 +479,7 @@ it('management sync and history bypass social journal and normal message handler
     event_id: '$control',
     sender: config.ownerUserId,
     type: 'm.room.message',
-    origin_server_ts: 1001,
+    origin_server_ts: Date.now(),
     content: { msgtype: 'm.text', body: 'Manage this bot' },
   }
   try {
@@ -555,7 +555,7 @@ it('management routing ignores edits, threaded messages and redactions but route
     event_id: '$control',
     sender: config.ownerUserId,
     type: 'm.room.message',
-    origin_server_ts: 1001,
+    origin_server_ts: Date.now(),
   }
   try {
     for (const content of [

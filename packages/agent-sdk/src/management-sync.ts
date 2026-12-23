@@ -1,5 +1,12 @@
 import type { LocalStore } from './local-store.js'
 
+// Use the same seven-day window for the transcript, retries and incoming commands.
+export const HERMES_HISTORY_MS = 7 * 24 * 60 * 60 * 1000
+
+export function isDirectHistory(timestamp: number) {
+  return timestamp > 0 && timestamp < Date.now() - HERMES_HISTORY_MS
+}
+
 type Gap = { from?: string; to?: string }
 type Position = { token?: string; gaps: Gap[] }
 

@@ -2,9 +2,7 @@ import { createHash } from 'node:crypto'
 import type { LocalStore } from './local-store.js'
 import type { ControlConfig, ControlRoom } from './hermes-control.js'
 import type { HermesTransport } from './hermes-client.js'
-
-// The standalone connector ships without the browser's @heard/core package.
-const HERMES_HISTORY_MS = 7 * 24 * 60 * 60 * 1000
+import { HERMES_HISTORY_MS } from './management-sync.js'
 
 type Cursor = { session: string; cursor?: string; epoch: number; index: number; sources?: string[] }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')

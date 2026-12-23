@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sdk from 'matrix-bot-sdk'
 import { EncryptedRetry } from './encrypted-retry.js'
-import { ManagementSync } from './management-sync.js'
+import { isDirectHistory, ManagementSync } from './management-sync.js'
 import { closeMatrixCryptoOnExit } from './matrix-crypto-shutdown.js'
 import { installMatrixDeviceRefresh } from './matrix-device-refresh.js'
 import { AgentActivity, type InboxActivity } from './activity.js'
@@ -484,7 +484,7 @@ export class HeardAgent {
     return {
       lastSyncedAt: this.lastSyncedAt,
       syncHealthy: this.lastSyncedAt !== null && Date.now() - this.lastSyncedAt < 90_000,
-      ...this.encryptedRetry.status(),
+      ...this.encryptedRetry.status(this.options.management?.roomId),
       pendingTimelineGaps: this.gapRooms.size + (this.managementSync?.pending ? 1 : 0),
       roomModes: this.activity.rooms.summary(),
     }
@@ -624,21 +624,19 @@ export class HeardAgent {
             await this.client.crypto!.decryptRoomEvent(new sdk.EncryptedRoomEvent(raw), roomId)
           ).raw as RawEvent
         } catch (error) {
-          // A shared profile can list history from before this agent first saw
-          // the room. Never slow down retries for DMs, commands or recent posts.
-          const info = this.activity.rooms.roomInfo(roomId)
           const session = raw.content?.session_id
-          if (
+          if (typeof session !== 'string' || !session) continue
+          const info = this.activity.rooms.roomInfo(roomId)
+          const oldProfile =
             this.options.persona &&
             !this.isPrivateChatRoom(roomId) &&
             info?.kind === 'profile' &&
             raw.origin_server_ts > 0 &&
             raw.origin_server_ts < info.firstSeenAt &&
-            raw.origin_server_ts < Date.now() - 86_400_000 &&
-            typeof session === 'string' &&
-            session
-          )
-            this.encryptedRetry.defer(row, session, error)
+            raw.origin_server_ts < Date.now() - 86_400_000
+          const oldDirect =
+            this.options.management?.roomId === roomId && isDirectHistory(raw.origin_server_ts)
+          if (oldProfile || oldDirect) this.encryptedRetry.defer(row, session, error)
           continue
         }
         try {
@@ -1214,6 +1212,9 @@ export class HeardAgent {
     if (this.options.management) {
       if (
         roomId !== this.options.management.roomId ||
+        // Sync, backfill and late keys can all recover an old owner command.
+        // Leave it in Matrix without submitting it to the current Hermes session.
+        isDirectHistory(event.origin_server_ts) ||
         event.type !== 'm.room.message' ||
         event.sender === this.me ||
         event.content['m.relates_to'] ||
