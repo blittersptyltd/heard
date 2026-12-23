@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.64
+
+- Hermes Direct Chat starts the background reader during Matrix setup and requests up to 100 rows per page on gateways with seven-day history support. Older gateways keep their existing page size.
+- Connectors load independent account settings in parallel and skip redundant Matrix membership updates when the agent badge is unchanged.
+
 ## 0.3.63
 
 - Native Hermes Direct Chat requests the recent seven-day window on compatible gateways and falls back to normal paging on older gateways. Encrypted history batches reuse unchanged messages after a transcript reset. Install the matching Heard web reader before upgrading the connectors.

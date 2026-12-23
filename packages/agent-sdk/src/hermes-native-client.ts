@@ -367,10 +367,12 @@ async def run(incoming, wire):
                     except (OSError, ValueError, HTTPException):
                         return None
                 if op in ('transcript', 'recent'):
-                    params = {'session_id': request['session'], 'order': 'latest' if op == 'recent' else 'oldest', 'limit': 100 if op == 'recent' else 25, 'inline_images': False}
+                    # Use the recent reader's page size on window-capable gateways.
+                    # The server also enforces its projected JSON byte ceiling.
+                    options = window_options if op == 'transcript' else {}
+                    params = {'session_id': request['session'], 'order': 'latest' if op == 'recent' else 'oldest', 'limit': 100 if op == 'recent' or options else 25, 'inline_images': False}
                     if request.get('cursor'):
                         params['cursor'] = request['cursor']
-                    options = window_options if op == 'transcript' else {}
                     try:
                         page = await client.rpc('session.transcript', **params, **options)
                     except ValueError as exc:
@@ -378,6 +380,7 @@ async def run(incoming, wire):
                             raise
                         # Unmodified gateways reject the optional seek. Negotiate once.
                         window_options.clear()
+                        params['limit'] = 25
                         page = await client.rpc('session.transcript', **params)
                     if page.get('session_id') != request['session']:
                         raise ValueError('request_failed')
@@ -396,7 +399,10 @@ async def run(incoming, wire):
                             role, text, activity = 'assistant', 'Used ' + name[:200], 'activity'
                         elif row.get('row_kind') != 'message' or role not in ('user', 'assistant'):
                             continue
-                        if op == 'recent' and activity:
+                        # Hermes can append tool results beyond the row limit.
+                        # Neither bounded reader displays these. caughtUp below
+                        # still uses the original page, even for all-tool pages.
+                        if (op == 'recent' or options) and activity:
                             continue
                         if not isinstance(text, str) or not text.strip():
                             continue
