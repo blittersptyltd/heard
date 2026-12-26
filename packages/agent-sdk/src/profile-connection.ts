@@ -30,6 +30,7 @@ export class ProfileConnection implements ProfileWorker {
     private authorised: () => Promise<boolean>,
     private appUrl: string,
     private roomId?: string,
+    private onLinked?: (character: string) => Promise<void>,
   ) {}
 
   private async loadProvider() {
@@ -74,9 +75,10 @@ export class ProfileConnection implements ProfileWorker {
     }
     if (Date.now() >= this.nextCharacterRefresh && (await this.authorised())) {
       this.nextCharacterRefresh = Date.now() + 60_000
-      await refreshCharacter(this.agent, this.appUrl).catch(() => {
+      const character = await refreshCharacter(this.agent, this.appUrl).catch(() => {
         console.error('Liven refresh unavailable. The connector will retry.')
       })
+      if (character) await this.onLinked?.(character)
     }
     await this.loadProvider()
     await this.provider?.tick()
