@@ -70,8 +70,8 @@ export async function POST(req: NextRequest) {
     let data
     const production = v.data.action === 'tools' || v.data.action === 'call'
     if (v.data.action === 'tools' || v.data.action === 'call') {
-      if (role !== 'direct' || !link.production_allowed)
-        throw new ConnectionError(403, 'Production is disabled for this chat.')
+      if (role !== 'direct')
+        throw new ConnectionError(403, 'Liven tools are only available in Direct Chat.')
       data = await productionRequest(c, link, v.data)
     } else if (action === 'refresh' && link.mode === 'on-demand') {
       await liveRead(c, { action: 'status', character: link.character_id })
@@ -90,9 +90,7 @@ export async function POST(req: NextRequest) {
         agent_id: link.agent_id,
         mode: link.mode,
         sync_profile: link.sync_profile,
-        ...(production
-          ? { production_pair_id: link.production_pair_id, production_allowed: true }
-          : {}),
+        ...(production ? { production_pair_id: link.production_pair_id } : {}),
       })
       .select('agent_id,recipient:liven_character_chats!inner(agent_id,chat)')
       .eq('recipient.agent_id', agent)

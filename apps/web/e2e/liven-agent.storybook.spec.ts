@@ -84,6 +84,7 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       page.getByText('Direct and Social Chat use this character’s context.', { exact: false }),
     ).toBeVisible()
     await expect(page.getByRole('checkbox', { name: /Social profile/ })).toBeVisible()
+    await expect(page.getByText('Allow shoot production')).toHaveCount(0)
     await expect(delivery).toHaveValue('compact')
     await expect(delivery).toHaveCSS('padding-inline-end', '44px')
     if (width === 390 || width === 1180)

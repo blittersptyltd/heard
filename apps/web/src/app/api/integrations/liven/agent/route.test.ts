@@ -43,14 +43,14 @@ beforeEach(() => {
   mocks.connection.mockResolvedValue({ id: 'account' })
   mocks.result.mockResolvedValue({ result: { ok: true } })
 })
-async function run(identity: string, allowed: boolean, stillLinked = true) {
+async function run(identity: string, stillLinked = true) {
   mocks.identity.mockResolvedValue(identity)
   const member = chats.filter((c) => c.agent_id === identity)
   const row = {
     connection_id: 'account',
     character_id: 'summer',
     agent_id: direct,
-    production_allowed: allowed,
+    production_allowed: false,
     production_pair_id: 'pair',
     liven_account_connections: { owner_id: 'owner' },
     chats,
@@ -75,19 +75,16 @@ async function run(identity: string, allowed: boolean, stillLinked = true) {
     }),
   )
 }
-it.each([
-  [social, true],
-  [direct, false],
-] as const)('denies production for %s with permission %s', async (identity, enabled) => {
-  expect((await run(identity, enabled)).status).toBe(403)
+it('denies Liven tools in Social Chat', async () => {
+  expect((await run(social)).status).toBe(403)
   expect(mocks.result).not.toHaveBeenCalled()
 })
-it('runs the permitted Direct tool and withholds its response if unlinked during the call', async () => {
-  const res = await run(direct, true, false)
+it('runs the Direct tool and withholds its response if unlinked during the call', async () => {
+  const res = await run(direct, false)
   expect(await res.json()).toEqual({ linked: false })
   expect(mocks.result).toHaveBeenCalledOnce()
 })
-it('delivers a permitted production result only to the linked Direct identity', async () => {
-  const res = await run(direct, true)
+it('delivers Liven tools to a linked Direct Chat, including links saved with the old switch off', async () => {
+  const res = await run(direct)
   expect(await res.json()).toMatchObject({ linked: true, syncProfile: false, result: { ok: true } })
 })

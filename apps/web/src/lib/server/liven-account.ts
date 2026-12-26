@@ -318,7 +318,7 @@ export async function characterLinks(id: string) {
   const { data } = await db()
     .from('liven_character_agents')
     .select(
-      'character_id,agent_id,mode,sync_profile,production_allowed,last_read,chats:liven_character_chats(agent_id,chat)',
+      'character_id,agent_id,mode,sync_profile,last_read,chats:liven_character_chats(agent_id,chat)',
     )
     .eq('connection_id', id)
     .throwOnError()
