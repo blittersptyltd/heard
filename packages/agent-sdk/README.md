@@ -836,7 +836,7 @@ older text-only connectors must not receive image bundles and silently discard t
 
 ### Liven production in Direct Chat
 
-In Heard, connect Liven under **Settings → Integrations**. For an existing read-only connection, choose **Approve production access**. Open the agent’s settings, link its character and enable **Allow shoot production in Direct Chat**.
+In Heard, connect Liven under **Settings → Integrations**. For an existing read-only connection, choose **Approve production access**. Open the agent’s settings and link its character. A linked character’s Direct Chat can then use Liven’s tools. Social Chat cannot.
 
 Add `heard-hermes integrations --connection /path/to/hermes-connection.json` as a stdio MCP server in the private Hermes profile. It uses the connector’s existing Heard identity. Use `integration_tools` to search the catalog or read one tool’s arguments, then `integration_call` to run it. Both take `integration: "liven"`. Keep this transport in the trusted management profile. Social sessions use their existing isolated toolset.
 
