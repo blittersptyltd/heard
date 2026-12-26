@@ -39,6 +39,9 @@ const account = {
 }
 export const Available: Story = {}
 export const Connected: Story = { args: { account } }
+export const Expired: Story = {
+  args: { account: { ...account, expired: true, characters: [] } },
+}
 export const Compact: Story = {
   render: () => <LivenAgentPanel account={account} link={link} busy={false} act={() => {}} />,
 }

@@ -160,18 +160,18 @@ export function LivenAccountCard({ account, busy, act }: { account: LivenAccount
       title="Liven"
       description={
         account.expired
-          ? 'Access expired. Disconnect and reconnect Liven.'
+          ? 'Access expired. Reconnect to keep your linked characters and their settings.'
           : `Connected as ${account.account}`
       }
       action={
         <div className="flex flex-wrap items-center gap-2">
-          {!account.production && (
+          {(account.expired || !account.production) && (
             <button
               className="settings-button"
               disabled={busy}
               onClick={() => act({ action: 'upgrade' })}
             >
-              Approve production access
+              {account.expired ? 'Reconnect Liven' : 'Approve production access'}
             </button>
           )}
           <Link className="settings-button" href="/agents">
