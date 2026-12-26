@@ -45,7 +45,11 @@ export async function characterRequest(
   if (!res.ok) throw new Error('Could not refresh Liven context.')
   return res.json()
 }
-export async function refreshCharacter(agent: HeardAgent, app: string) {
+/** Returns the linked character, or undefined when this agent has no link. */
+export async function refreshCharacter(
+  agent: HeardAgent,
+  app: string,
+): Promise<string | undefined> {
   const store = agent.activity.store,
     old = store.get<Cache | null>(cacheKey)
   const raw = await characterRequest(agent, app, {
@@ -72,7 +76,7 @@ export async function refreshCharacter(agent: HeardAgent, app: string) {
         : result.card
     if (!card || Buffer.byteLength(card) > 8192) {
       store.set(cacheKey, null)
-      return
+      return result.character
     }
     store.set(cacheKey, {
       agent: agent.userId,
@@ -88,7 +92,7 @@ export async function refreshCharacter(agent: HeardAgent, app: string) {
       action: 'profile',
       revision: store.get<string>(key),
     })
-    if (!profile.linked || !profile.profile) return
+    if (!profile.linked || !profile.profile) return result.character
     const projection = z
       .object({
         character: z.string(),
@@ -100,7 +104,8 @@ export async function refreshCharacter(agent: HeardAgent, app: string) {
         }),
       })
       .parse(profile)
-    if (projection.character !== result.character || store.get(key) === projection.revision) return
+    if (projection.character !== result.character || store.get(key) === projection.revision)
+      return result.character
     await new PersonaActions(agent, app).updateProfile({
       name: projection.profile.displayName,
       bio: projection.profile.bio,
@@ -111,6 +116,7 @@ export async function refreshCharacter(agent: HeardAgent, app: string) {
     })
     store.set(key, projection.revision)
   }
+  return result.character
 }
 
 export async function taskCharacterContext(

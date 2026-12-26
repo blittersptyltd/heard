@@ -38,3 +38,34 @@ it('requires local owner authority to register', async () => {
   await new ProfileConnection(agent, '@owner:test', async () => false, 'https://heard.test').tick()
   expect(request).not.toHaveBeenCalled()
 })
+
+it('sets up tools only after Heard confirms a linked character', async () => {
+  const onLinked = vi.fn(async () => {})
+  const request = vi
+    .fn()
+    .mockImplementation(async (url: unknown) =>
+      String(url).includes('/bindings/')
+        ? new Response(null, { status: 204 })
+        : Response.json({ linked: true, character: 'nova', mode: 'on-demand', syncProfile: false }),
+    )
+  vi.stubGlobal('fetch', request)
+  const connect = () =>
+    new ProfileConnection(
+      agent,
+      '@owner:test',
+      async () => true,
+      'https://heard.test',
+      '!room:test',
+      onLinked,
+    ).tick()
+  await connect()
+  expect(onLinked).toHaveBeenCalledWith('nova')
+  onLinked.mockClear()
+  request.mockImplementation(async (url: unknown) =>
+    String(url).includes('/bindings/')
+      ? new Response(null, { status: 204 })
+      : Response.json({ linked: false }),
+  )
+  await connect()
+  expect(onLinked).not.toHaveBeenCalled()
+})

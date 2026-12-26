@@ -6,9 +6,25 @@ import { z } from 'zod'
 import { hermesModelProfile } from './hermes-model-profile.js'
 import { readHermesConnection } from './hermes-pairing.js'
 
+/** Connectors configured through the environment have storage but no connection file. */
+async function savedUsername(storage: string) {
+  const saved = z
+    .object({ userId: z.string() })
+    .parse(JSON.parse(await readFile(join(storage, 'persona.json'), 'utf8')))
+  return saved.userId.match(/^@ai\.([^:]+):heardme\.app$/)?.[1] ?? ''
+}
+
 /** Tool transport for a paired private connector. Account credentials stay at the integration. */
-export async function serveIntegrationTools(path: string) {
-  const connection = await readHermesConnection(path)
+export async function serveIntegrationTools(from: string | { storage: string; home: string }) {
+  const connection =
+    typeof from === 'string'
+      ? await readHermesConnection(from)
+      : {
+          ...from,
+          username: await savedUsername(from.storage),
+          appUrl: 'https://heardme.app',
+          modelMode: undefined,
+        }
   if (
     !/^hm_[a-f0-9]{20}$/.test(connection.username) ||
     new URL(connection.appUrl).origin !== 'https://heardme.app'
@@ -37,9 +53,7 @@ export async function serveIntegrationTools(path: string) {
     })
     const data = await res.json()
     if (!res.ok || !data.linked)
-      throw new Error(
-        data.error || 'Link the character and enable production in Heard agent settings.',
-      )
+      throw new Error(data.error || 'Link a Liven character in Heard agent settings.')
     if (action === 'call') return data.result
     let result = data.tool ?? data.tools
     if (compact && !data.tool && Array.isArray(data.tools)) {

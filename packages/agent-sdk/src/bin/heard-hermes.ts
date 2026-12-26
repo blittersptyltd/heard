@@ -27,6 +27,7 @@ import {
 } from '../hermes-pairing.js'
 import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { integrationSetup } from '../hermes-integration-setup.js'
 import { ensureDirectChat } from '../hermes-ensure.js'
 import { PrivateSetupError } from '../hermes-registration.js'
 import { HermesLifecycle } from '../hermes-lifecycle.js'
@@ -47,10 +48,18 @@ async function main() {
   if (command === 'integrations') {
     const { values } = parseArgs({
       args: process.argv.slice(3),
-      options: { connection: { type: 'string' } },
+      options: {
+        connection: { type: 'string' },
+        storage: { type: 'string' },
+        home: { type: 'string' },
+      },
     })
     const { serveIntegrationTools } = await import('../hermes-integrations.js')
-    return serveIntegrationTools(z.string().min(1).parse(values.connection))
+    return serveIntegrationTools(
+      values.storage && values.home
+        ? { storage: values.storage, home: values.home }
+        : z.string().min(1).parse(values.connection),
+    )
   }
   if (command === 'ensure') {
     const { values } = parseArgs({
@@ -88,12 +97,14 @@ async function main() {
     return
   }
   if (command === 'pair') return pairHermes(process.argv.slice(3))
+  let connectionPath: string | undefined
   if (process.argv.length > 3) {
     const { values } = parseArgs({
       args: process.argv.slice(3),
       options: { connection: { type: 'string' } },
     })
     if (values.connection) {
+      connectionPath = resolve(values.connection)
       const env = connectionEnvironment(await readHermesConnection(values.connection))
       for (const key of Object.keys(process.env))
         if (key.startsWith('HEARD_')) delete process.env[key]
@@ -593,6 +604,21 @@ async function main() {
       () => controlRoom.authorised(),
       process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
       config.roomId,
+      native && process.env['HEARD_HERMES_INTEGRATIONS'] !== '0'
+        ? integrationSetup(
+            connectedAgent.activity.store,
+            {
+              python: z.string().min(1).parse(process.env['HEARD_HERMES_PYTHON']),
+              source: z.string().min(1).parse(process.env['HEARD_HERMES_SOURCE']),
+              home: resolve(z.string().min(1).parse(process.env['HEARD_HERMES_HOME'])),
+              storage: storageDir,
+              username: botId.match(/^@ai\.([^:]+):/)?.[1] ?? '',
+              appUrl: process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+              connection: connectionPath,
+            },
+            shutdown.signal,
+          )
+        : undefined,
     )
     connectedAgent.client.on('room.event', (roomId: string, event: unknown) => {
       profiles.requestRecovery(roomId, event)

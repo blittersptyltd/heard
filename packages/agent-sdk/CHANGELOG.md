@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.67
+
+- Linking a Liven character in Heard now gives a Hermes Direct Chat its Liven tools. The running connector adds the `heard-integrations` MCP server to its own Hermes profile within about a minute, including for characters linked before this upgrade. Existing manual entries are kept, and a disabled or removed entry stays that way.
+- The connector repairs its own entry when Node or the SDK moves. Set HEARD_HERMES_INTEGRATIONS=0 to opt out. Social Chat, accounts and encryption storage are unchanged.
+
 ## 0.3.66
 
 - Archive historical Direct Chat and profile events waiting for missing keys. Existing deferred entries migrate at startup without deleting encrypted events or replaying old commands.
