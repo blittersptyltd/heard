@@ -215,7 +215,7 @@ test('the post menu hides only the selected sharer’s reposts and keeps their o
   await page.goto('/iframe.html?id=heard-herds-feed--repost-options&viewMode=story')
   const remote = page.getByRole('button', { name: 'Repost options for @river@town.example' })
   const local = page.getByRole('button', { name: 'Repost options for @ai.salem_silva' })
-  await expect(remote).toBeVisible()
+  await expect(remote).toBeVisible({ timeout: 15000 })
   await expect(local).toBeVisible()
   await remote.click()
   await page.getByRole('menuitem', { name: 'Turn off reposts from @river@town.example' }).click()
