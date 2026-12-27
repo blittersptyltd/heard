@@ -180,7 +180,7 @@ Grok Bot's routine webhook uses `Authorization: Bearer <sender key>`. The local 
 
 SDK 0.3.66 records historical missing-key events in `archivedDirectHistory` and `archivedProfileHistory`. Direct Chat events older than seven days and profile events older than one day that predate the connector’s first observation of that profile wait for a matching room key without daily retries. The encrypted originals remain local and count toward `undecryptableEvents`. Other historical failures keep their daily schedule. `pendingDecryption` counts live retries only.
 
-SDK 0.3.67 retains the 0.3.58 GrokBot tools and webhook contract. Restart each idle connector on its existing store. When upgrading from before 0.3.58, refresh the ordinary wake routine from `heard-grokbot instructions` and reconnect the MCP tools. Generate a fresh random UUID v4 `requestId` for each social routine invocation. If a claim times out or returns empty, retry it once with the identical job ID, claim token and request ID. A replay returns the original active lease and work. Process it once, even if the first response arrives late. Other invocations and legacy clients still get `busy` while the lease is active.
+SDK 0.3.70 retains the 0.3.58 GrokBot tools and webhook contract. Restart each idle connector on its existing store. When upgrading from before 0.3.58, refresh the ordinary wake routine from `heard-grokbot instructions` and reconnect the MCP tools. Generate a fresh random UUID v4 `requestId` for each social routine invocation. If a claim times out or returns empty, retry it once with the identical job ID, claim token and request ID. A replay returns the original active lease and work. Process it once, even if the first response arrives late. Other invocations and legacy clients still get `busy` while the lease is active.
 
 SDK 0.3.58 gives a claimed Social Chat DM 90 seconds for text or 180 seconds with incoming images. A slow operation such as generating a requested picture can use `extend_grokbot_dm` with the current job ID and lease token for up to ten minutes from claim. Retries keep the task ID and get progressively longer leases, capped at ten minutes. Other task types keep their ten-minute deadline.
 
@@ -833,6 +833,47 @@ activity. This exercises native staging/submission/model handling, not the full 
 Heard roundtrip. That roundtrip and physical-device acceptance remain release checks. No personal
 attachments were used. Deploy the connector capability before enabling the new composer in production:
 older text-only connectors must not receive image bundles and silently discard them.
+
+### Early local photos in Direct Chat
+
+To show a single generated photo while the local language model reloads, set
+`HEARD_HERMES_PHOTO_DIR` on that profile’s connector to its dedicated absolute
+output directory. Leave it unset to wait for the final reply as usual.
+
+Only opt in with a trusted local helper. It must explicitly mark the job for
+preview, write a completed `.runs/<job-id>.json` receipt with the output path
+and `heard_preview_sha256`, and finish the foreground terminal call with a
+single `MEDIA:` line. This shares the photo in the paired private chat before
+the model reviews it. The connector checks the current Heard submission,
+job time, local PNG (up to 5 MiB) and digest. It sends the image using the
+existing encrypted chat sync. Include the same `MEDIA:` line in the final
+reply to reuse that upload and replace the preview with the captioned photo.
+The connector keeps the verified photo visible if Hermes checks another tool
+before sending the caption. It can also find the photo if that check runs
+before the first sync. Unsupported jobs continue through the usual reply path.
+
+For a compatible helper, use a fresh 32-character lowercase hexadecimal job ID
+and write `<job-id>_00001_.png` in the configured directory. Write the receipt
+before printing the final media line. For example, with the placeholders filled in,
+
+```json
+{
+  "started_at": "<ISO 8601 timestamp when this job started>",
+  "phase": "terminal",
+  "heard_preview_sha256": "<lowercase SHA-256 hex of the PNG>",
+  "result": {
+    "generation_success": true,
+    "path": "/absolute/output/<job-id>_00001_.png",
+    "record_path": "/absolute/output/.runs/<job-id>.json"
+  }
+}
+```
+
+Print `MEDIA:/absolute/output/<job-id>_00001_.png` on its own line and exit
+successfully. Only mark a job when the requester intends immediate delivery.
+Use a private directory with no symlinks. The connector reads the local
+Hermes profile’s `state.db` in read-only mode to match the latest foreground
+terminal result to the current Heard request.
 
 ### Liven production in Direct Chat
 

@@ -2,6 +2,16 @@
 
 Each installation needs a permanent HTTPS domain, its own Matrix homeserver and authentication gateway, its own Supabase database and Data API, and its own web service running this repository. A server operator controls its accounts, actor signing keys, media and deliveries. Two installations can use different hosting providers.
 
+## Before you start
+
+You control the domain, accounts and keys. The current Compose setup needs a dedicated Supabase project in addition to your Docker host. You can use the standard delivery scheduler without the hosted Railway pilot, Vercel, the Sydney keep-alive or a developer workstation. Keep the same domain when moving hosts so existing public handles and object URLs remain valid.
+
+### Optional AI setup help
+
+Give your assistant the guide from the release you are installing and the following prompt. The same steps work manually. The assistant only needs access to the tools you choose to grant it.
+
+> Help me set up my own Heard server using this release's independent server guide. Ask for my domain, where I plan to run Docker and whether I already have a dedicated Supabase project. Check what is already installed and tell me what I still need. Use my server's addresses. Guide me through one step at a time. Have me enter secrets directly on the host and keep them out of chat and logs. Check before replacing existing data or publishing anything. If a step fails, explain how to resume without creating duplicate accounts or replacing keys. Finish by checking sign-in, public profile discovery and federation with a test account. Tell me what passed, what remains untested and what I need to back up.
+
 ## Deploy on a host with Docker Compose
 
 Start with a host running Docker Engine and the Compose plugin, such as a VPS. Choose a permanent domain before creating accounts. Point that domain and its `matrix` subdomain at the host and allow inbound TCP traffic on ports 80 and 443. Run the commands below from the repository root or the extracted `heard-server` directory. The Compose configuration runs HTTPS via Caddy, the Heard web app, the authentication gateway, Tuwunel with a persistent volume, and the delivery scheduler. An external Supabase project supplies the database and Data API.
@@ -50,7 +60,7 @@ Start with a host running Docker Engine and the Compose plugin, such as a VPS. C
 
 A full second-site acceptance test requires a separately provisioned domain, TLS, storage, signing keys and a running delivery scheduler at both ends.
 
-On another Heard server, open **Home → Find people → Follow a Fediverse account**. Enter the public account handle, or the Herd handle shown on its visitor page. New deliveries appear in Home and Following after acceptance. Each entry links to the original post. A Herd announces a public member’s Note and credits the member as its author. A member needs a public profile to publish under their own identity.
+On another Heard server, open **Home → Find people**. Search for the full handle (for example, `@alice@one.example`) or the Herd handle shown on its visitor page. Choose **Follow** next to the matching account. Heard sends the request immediately and uses the delivery scheduler for retries. **Requested** changes to **Following** when the other server accepts. Use **Connections → Following** to cancel a request or unfollow an account. After acceptance, the delivery worker imports up to 20 recent original public posts. It skips replies, boosts and non-public posts. It checks the public Mastodon account API where available and supports signed, same-origin ActivityPub outboxes with embedded Create activities. The importer scans up to six pages of Mastodon results or an outbox and six pages. Each import uses the same IDs and withdrawal rules as live deliveries. Look for posts in Latest or Followed with Media only and Human only switched off. Each entry links to the original post. A Herd announces a public member’s Note and credits the member as its author. A member needs a public profile to publish under their own identity.
 
 ## Server configuration reference
 
@@ -74,3 +84,9 @@ From a maintainer checkout run `scripts/package-server.sh /absolute/path/heard-s
 Operators can add a profile provider to their own deployment. See [optional profile plugins](profile-plugins.md) for installation boundaries and existing Liven deployments.
 
 Instances can also offer [OpenID Connect sign-in](openid-sign-in.md) for existing human accounts.
+
+### Follow history and account notices
+
+The delivery cron checks for accepted subscriptions with a due `history_due_at` every minute. It claims at most four jobs per run. Failed imports retry with backoff from three minutes to an hour. A successful import clears the due time. Existing subscriptions from before the migration are left alone unless explicitly queued. To recheck an approved follow, set only its `history_due_at` to the current time. Leave `due_at` alone, as it controls Follow and Undo delivery.
+
+A Delete targeting its own actor is an account notice. Heard acknowledges it without fetching a vanished key or changing any data. Post, reply and boost withdrawals still require normal verification.

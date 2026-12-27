@@ -1,12 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { NextRequest } from 'next/server'
 import { POST } from '@/app/api/agents/grokbot-wake/route'
-import { dispatchWakes, scheduleWake, wakeConfig } from './grokbot-wake'
+import { dispatchWakes, requestHostWake, scheduleWake, wakeConfig } from './grokbot-wake'
 import type { AgentEvent } from './agent-events'
 
 const { mock, send, rpc, identity, encrypt } = vi.hoisted(() => ({
   mock: {
     from: vi.fn(),
+    not: vi.fn(),
+    or: vi.fn(),
     eq: vi.fn(),
     select: vi.fn(),
     lt: vi.fn(),
@@ -144,4 +146,27 @@ it('rejects stale callbacks and passes the authenticated device and checkpoint t
     p_ticket: null,
     p_sync: new Date(lastSyncedAt).toISOString(),
   })
+})
+
+it('claims a pinned host ticket without advancing any message cursor', async () => {
+  mock.maybeSingle.mockResolvedValueOnce({ data: { config_ciphertext: 'sealed' } })
+  expect(await requestHostWake('@test', 'device')).toBe('accepted')
+  const claim = mock.update.mock.calls[0]![0]
+  expect(claim).toMatchObject({ state: 'sending', attempts: 1 })
+  expect(claim).not.toHaveProperty('through_event')
+  expect(mock.eq).toHaveBeenCalledWith('device_id', 'device')
+  expect(mock.eq).toHaveBeenCalledWith('enabled', true)
+  expect(mock.or).toHaveBeenCalledWith(expect.stringMatching(/^sent_at.is.null,sent_at.lt./))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0]![1])).toEqual({
+    type: 'heard.resume',
+    wakeId: claim.wake_id,
+  })
+  expect(mock.eq).toHaveBeenCalledWith('wake_id', claim.wake_id)
+  expect(mock.eq).toHaveBeenCalledWith('state', 'sending')
+})
+it('leaves a recent message wake or disabled registration alone', async () => {
+  mock.maybeSingle.mockResolvedValueOnce({ data: null })
+  expect(await requestHostWake('@test', 'device')).toBe('skipped')
+  expect(send).not.toHaveBeenCalled()
 })

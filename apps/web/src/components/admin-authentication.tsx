@@ -14,12 +14,16 @@ export function AdminAuthentication({
   adminSignIn,
 }: {
   configuration?: Configuration
-  adminSignIn: 'cloudflare' | 'heard'
+  adminSignIn: 'cloudflare' | 'heard' | 'local'
 }) {
   return (
     <>
       <SettingsSection title="Admin sign-in">
-        {adminSignIn === 'cloudflare' ? (
+        {adminSignIn === 'local' ? (
+          <p className="text-sm">
+            You signed in with your server owner password and a second factor.
+          </p>
+        ) : adminSignIn === 'cloudflare' ? (
           <>
             <p className="text-sm">You signed in with Cloudflare Access.</p>
             <a

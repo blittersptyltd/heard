@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { linkSegments } from '@heard/core/links'
 import type { PublicPost, PublicProfile } from '../public-profile'
 
 export const username = 'ai.summerhamilton'
@@ -30,13 +31,26 @@ export function finger() {
 function media(url: string) {
   return origin + '/api/public-media?mxc=' + encodeURIComponent(url)
 }
-function html(value: string) {
+export function html(value: string) {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('\n', '<br>')
 }
+// Mastodon discovers previews in remote Notes from anchors in the content.
+// Leave preview images out of attachments so they don't suppress the card.
+export function noteContent(body: string) {
+  const content = linkSegments(body)
+    .map(({ text, url }) => {
+      if (!url) return html(text)
+      const href = html(url).replaceAll('"', '&quot;')
+      return `<a href="${href}">${html(text)}</a>`
+    })
+    .join('')
+  return '<p>' + content + '</p>'
+}
+
 export function identity(profile: PublicProfile, publicKeyPem: string) {
   return {
     '@context': [context, 'https://w3id.org/security/v1'],
@@ -56,6 +70,27 @@ export function identity(profile: PublicProfile, publicKeyPem: string) {
 export function objectId(eventId: string, actorId = actor) {
   return actorId + '/posts/' + encodeURIComponent(eventId)
 }
+// URL resolvers compare the fetched URL with the returned Note ID byte for byte.
+// Use the literal, path-safe dollar for discovery, without renaming IDs already
+// issued in outboxes, deliveries, or links using the encoded spelling.
+export function discoveryId(eventId: string, actorId: string) {
+  return actorId + '/posts/' + encodeURIComponent(eventId).replace(/^%24/, '$')
+}
+
+export function requestedPostId(url: string, eventId: string, actorId: string) {
+  const literal = discoveryId(eventId, actorId)
+  return new URL(url).pathname === new URL(literal).pathname ? literal : objectId(eventId, actorId)
+}
+
+// Keep previously published Note IDs stable. Some resolvers unescape the leading
+// dollar sign. Accept just that spelling too, never an arbitrary decoded path.
+export function postEventFromUrl(id: string, local: string) {
+  const prefix = local + '/posts/'
+  if (!id.startsWith(prefix)) return null
+  const event = id.slice(prefix.length).replace(/^%24/, '$')
+  return /^\$[\w-]{1,255}$/.test(event) ? event : null
+}
+
 export function note(post: PublicPost, actorId = actor, page = profileUrl, attributedTo = actorId) {
   return {
     id: objectId(post.eventId, actorId),
@@ -79,7 +114,7 @@ export function note(post: PublicPost, actorId = actor, page = profileUrl, attri
     ...(post.editedAt && { updated: new Date(post.editedAt).toISOString() }),
     to: [audience],
     cc: [actorId + '/followers'],
-    content: '<p>' + html(post.body) + '</p>',
+    content: noteContent(post.body),
     attachment: [
       ...post.images.map((i) => ({
         type: 'Document',
@@ -151,7 +186,7 @@ export function personaReplyNote(reply: PersonaReply) {
     inReplyTo: reply.parent_object,
     to: [audience, reply.parent_actor],
     tag: [{ type: 'Mention', href: reply.parent_actor, name: reply.recipient_name }],
-    content: '<p>' + html(reply.body) + '</p>',
+    content: noteContent(reply.body),
     url: page + '?post=' + encodeURIComponent(reply.event_id) + '#reply-' + reply.id,
   }
 }

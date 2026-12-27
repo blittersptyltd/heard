@@ -77,9 +77,39 @@ export interface HeardPost extends PostWarnings {
   /** Public-directory fallback when the author's room is not joined. */
   authorName?: string
   authorAvatarUrl?: string | null
+  /** Imported public Note. Only its authenticated subscription can act on it. */
+  remote?: {
+    author: string
+    href: string
+    subscription: string
+    /** The followed actor who announced this Note. The original author owns the discussion. */
+    repostedBy?: { actor: string; handle: string }
+    photos: { src: string; alt: string }[]
+    /** Public link metadata from the origin. Thumbnails use the authenticated media proxy. */
+    preview?: {
+      url: string
+      title: string
+      description: string
+      provider?: string
+      hasImage: boolean
+    }
+    replyCount?: number
+    /** Refresh an open remote thread after an activity signal, even when totals match. */
+    discussionRevision?: number
+    /** Public origin totals. visible counts only direct replies from outside Heard. */
+    totals?: { likes?: number; reposts?: number; visible?: number }
+    engagement?: {
+      likes: number
+      comments: number
+      reposts: number
+      liked: boolean
+      liked_at?: string | null
+      reposted: boolean
+    }
+  }
   /** A public boost points readers and all engagement to the original post. */
-  remote?: { author: string; href: string; photos: { src: string; alt: string }[] }
   repost?: PostWarnings & {
+    remoteRepostId?: string
     author: string
     href: string
     displayName?: string

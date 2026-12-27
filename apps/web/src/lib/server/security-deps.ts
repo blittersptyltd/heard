@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { serverEnv } from './env'
 import { encryptSecret, decryptSecret } from './secrets'
 import { operatorDeps } from './operator-deps'
-import { kudosityAuthorization, kudosityDelivery } from './kudosity'
+import { deliver } from './delivery'
+import { kudosityDelivery } from './kudosity'
 import { matrixServerFetch } from './matrix-fetch'
 import { securityStore } from './security-store'
 import { createAdminClient } from './supabase-admin'
@@ -74,7 +75,7 @@ export function securityDeps(): SecurityDeps {
       return kudosityDelivery(JSON.parse(decryptSecret(config.encrypted_key)), messageId)
     },
     async send(channel, to, code, resetChallengeId) {
-      const config = await operatorDeps().provider(channel === 'email' ? 'resend' : 'kudosity')
+      const config = await operatorDeps().provider(channel)
       if (!config?.enabled)
         throw new SecurityError(
           503,
@@ -87,49 +88,14 @@ export function securityDeps(): SecurityDeps {
         url.searchParams.set('challenge', resetChallengeId)
         message += `\n\nOpen this page and enter the code above to reset your password:\n${url}\n\nThis link and code belong together. If you requested another code, use the link in that email.`
       }
-      const response = await fetch(
-        channel === 'email'
-          ? 'https://api.resend.com/emails'
-          : 'https://api.transmitsms.com/send-sms.json',
-        {
-          method: 'POST',
-          redirect: 'error',
-          signal: AbortSignal.timeout(15_000),
-          headers:
-            channel === 'email'
-              ? { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
-              : {
-                  Authorization: kudosityAuthorization(JSON.parse(key)),
-                  'Content-Type': 'application/x-www-form-urlencoded',
-                  Accept: 'application/json',
-                },
-          body:
-            channel === 'email'
-              ? JSON.stringify({
-                  from: config.sender,
-                  to: [to],
-                  subject: 'Your heard security code',
-                  text: message,
-                })
-              : new URLSearchParams({
-                  to: to.replace(/^\+/, ''),
-                  message,
-                  ...(config.sender ? { from: config.sender } : {}),
-                }).toString(),
-        },
-      )
-      if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+      const result = await deliver(config.provider, config.sender, key, {
+        to,
+        text: message,
+        subject: channel === 'email' ? 'Your heard security code' : undefined,
+      })
+      if (result.status !== 'accepted')
         throw new SecurityError(503, 'Could not send a code. Try again later.')
-      const data: unknown = await response.json()
-      const accepted =
-        channel === 'email'
-          ? z.object({ id: z.string().min(1) }).safeParse(data).success
-          : z.object({ error: z.object({ code: z.literal('SUCCESS') }) }).safeParse(data).success
-      if (!accepted) throw new SecurityError(503, 'Could not send a code. Try again later.')
-      if (channel === 'sms') {
-        const receipt = z.object({ message_id: z.number().int().positive().safe() }).safeParse(data)
-        return receipt.success ? receipt.data.message_id : undefined
-      }
+      return result.receipt
     },
   }
 }

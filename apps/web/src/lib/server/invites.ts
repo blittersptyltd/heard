@@ -91,7 +91,7 @@ export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, inp
   const rows = await deps.listMine(userId)
   const existing = rows.find((row) => row.code === code)
   if (existing) {
-    // Resend retains idempotency keys for 24 hours. Do not retry beyond that window.
+    // Keep the retry window at 24 hours, even for providers with longer retention.
     if (!isLive(existing, now) || now.getTime() - Date.parse(existing.created_at) >= 86_400_000)
       return { status: 409, error: 'invite_retry_expired' } as const
   } else {
@@ -108,7 +108,7 @@ export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, inp
     await deps.sendEmail(email, code, userId)
     return { status: 200, sent: true } as const
   } catch {
-    // Keep the token so a retry sends the same link with the same provider idempotency key.
+    // Reuse the link on retry. Only providers with idempotency support can suppress duplicate emails.
     return { status: 503, error: 'email_unavailable' } as const
   }
 }

@@ -1,3 +1,5 @@
+import { repostsEnabled } from '@heard/core'
+import { homeViewPosts } from '@/lib/client/home-views'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient, HeardPost, HerdFeedFilter } from '@heard/core'
@@ -559,6 +561,90 @@ export const SensitivePhotos: Story = {
           })),
         }))}
       />
+    </main>
+  ),
+}
+
+function RepostFeed() {
+  const [, refresh] = useState(0)
+  const [viewer] = useState(() => {
+    const data = new Map<string, unknown>()
+    return {
+      ...heard,
+      matrix: {
+        ...heard.matrix,
+        getAccountData: (key: string) => ({ getContent: () => data.get(key) }),
+        setAccountData: async (key: string, value: unknown) => {
+          data.set(key, value)
+          refresh((count) => count + 1)
+        },
+      },
+    } as unknown as HeardClient
+  })
+  const author = 'https://town.example/users/river'
+  const remote = { subscription: 'river-follow', author, photos: [], href: author + '/1' }
+  const items = homeViewPosts(
+    [
+      { ...posts[0]!, repost: { author: '@alex:heardme.app', href: '/u/alex?post=1' } },
+      {
+        ...posts[1]!,
+        author: 'https://social.example/users/avery',
+        remote: {
+          ...remote,
+          author: 'https://social.example/users/avery',
+          href: 'https://social.example/@avery/4',
+          repostedBy: { actor: author, handle: 'river@town.example' },
+        },
+      },
+      { ...posts[2]!, author, remote },
+    ],
+    'main',
+    viewer.userId,
+    { followed: new Set(), connected: new Set() },
+    { showReposts: (source) => repostsEnabled(viewer.matrix, source) },
+  )
+  return (
+    <main className="home-shell">
+      <div className="home-feed">
+        <PostList heard={viewer} posts={items} presentation="home" roomIds={[]} />
+      </div>
+    </main>
+  )
+}
+export const RepostOptions: Story = { render: () => <RepostFeed /> }
+
+const remoteViewer = {
+  ...heard,
+  matrix: { ...heard.matrix, getAccessToken: () => 'fixture-token' },
+} as unknown as HeardClient
+
+// Exercise the same home-feed branch as a signed-in reader, including a neighbouring card.
+export const FediverseLinks: Story = {
+  render: () => (
+    <main className="home-shell">
+      <div className="home-feed">
+        <PostList
+          heard={remoteViewer}
+          presentation="home"
+          roomIds={[]}
+          posts={[
+            {
+              ...posts[0]!,
+              author: 'https://town.example/users/river',
+              body: 'Field notes\nhttps://town.example/@avery/' + '1234567890'.repeat(9),
+              remote: {
+                subscription: 'river-follow',
+                author: 'https://town.example/users/river',
+                href: 'https://town.example/@river/47',
+                photos: [],
+                replyCount: 3,
+                engagement: { comments: 0, likes: 12, reposts: 4, liked: false, reposted: false },
+              },
+            },
+            posts[1]!,
+          ]}
+        />
+      </div>
     </main>
   ),
 }

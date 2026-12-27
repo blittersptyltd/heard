@@ -1,4 +1,5 @@
 import 'server-only'
+import { deliver } from './delivery'
 import { invitationEmail } from './invitation-email'
 import { createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -39,41 +40,37 @@ export function emailInviteDeps(): EmailInviteDeps {
         .update(JSON.stringify(['email-invite', userId, email, requestId]))
         .digest('hex'),
     async sendEmail(email, token) {
-      const config = await operatorDeps().provider('resend')
+      const config = await operatorDeps().provider('email')
       const origin = serverEnv().ACCOUNT_SECURITY_APP_URL
       if (!config?.enabled || !origin) throw new Error('email_unavailable')
       const sender = config.sender.trim()
+      const app = new URL(origin)
+      // Always use the configured origin. Keep the hosted service's sender policy.
       if (
         !z.string().email().safeParse(sender).success ||
-        !sender.toLowerCase().endsWith('@heardme.app')
+        app.username ||
+        app.password ||
+        (app.hostname === 'heardme.app' && !sender.toLowerCase().endsWith('@heardme.app')) ||
+        (app.protocol !== 'https:' &&
+          !(app.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(app.hostname)))
       )
         throw new Error('email_unavailable')
-      const app = new URL(origin)
-      if (process.env.NODE_ENV === 'production' && app.origin !== 'https://heardme.app')
-        throw new Error('email_unavailable')
+      const replyTo = app.hostname === 'heardme.app' ? 'support@heardme.app' : sender
       const link = new URL('/signup', app)
       link.searchParams.set('invite', token)
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
-        headers: {
-          Authorization: `Bearer ${decryptSecret(config.encrypted_key).trim()}`,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': `heard-invite-${token}`,
+      const result = await deliver(
+        config.provider,
+        sender,
+        decryptSecret(config.encrypted_key).trim(),
+        {
+          id: 'heard-invite-' + token,
+          fromName: 'Heard',
+          replyTo,
+          to: email,
+          ...invitationEmail(link, replyTo),
         },
-        body: JSON.stringify({
-          from: `Heard <${sender}>`,
-          reply_to: 'support@heardme.app',
-          to: [email],
-          ...invitationEmail(link),
-        }),
-      })
-      if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-        throw new Error('email_unavailable')
-      const body = await response.text()
-      if (!body || !z.object({ id: z.string().min(1) }).safeParse(JSON.parse(body)).success)
-        throw new Error('email_unavailable')
+      )
+      if (result.status !== 'accepted') throw new Error('email_unavailable')
     },
     makeCode: () => `heard-${randomBytes(4).toString('hex')}`,
     now: () => new Date(),

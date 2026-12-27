@@ -15,6 +15,7 @@ import {
 } from '@heard/core'
 import { AttachmentVideo } from './attachment-video'
 import { Avatar } from './person'
+import { FediverseHandle } from './fediverse-handle'
 import { handleOf } from '@/lib/client/profile'
 
 export const INTRODUCTION_KEY_MISSING =
@@ -28,6 +29,7 @@ export function ProfileAbout({
   avatarUrl,
   userId,
   heading = 'h1',
+  showFediverseHandle,
   nameHref,
   profileHref,
   fallbackBio,
@@ -40,6 +42,7 @@ export function ProfileAbout({
   avatarUrl: string | null
   userId: string
   heading?: 'h1' | 'h3'
+  showFediverseHandle?: boolean
   nameHref?: string
   /**
    * Avatar and name together become one link to this profile. The avatar is then a plain
@@ -102,6 +105,7 @@ export function ProfileAbout({
       name={name}
       userId={userId}
       heading={heading}
+      showFediverseHandle={showFediverseHandle}
       nameHref={nameHref}
       href={profileHref}
       bio={details.bio || fallbackBio}
@@ -166,6 +170,7 @@ export function ProfileSummary({
   avatar,
   bio,
   heading: Heading = 'h1',
+  showFediverseHandle,
   nameHref,
   href,
   bioClassName,
@@ -176,6 +181,7 @@ export function ProfileSummary({
   avatar: React.ReactNode
   bio?: string
   heading?: 'h1' | 'h3'
+  showFediverseHandle?: boolean
   nameHref?: string
   /** The avatar, name and handle together are one link (the avatar must not be interactive). */
   href?: string
@@ -232,9 +238,13 @@ export function ProfileSummary({
                 <>{name}</>
               )}
             </Heading>
-            <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
-              {handleOf(userId)}
-            </p>
+            {showFediverseHandle ? (
+              <FediverseHandle key={userId} userId={userId} />
+            ) : (
+              <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
+                {handleOf(userId)}
+              </p>
+            )}
           </div>
         </div>
       )}

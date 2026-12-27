@@ -1,5 +1,6 @@
 'use client'
-import { HermesLiveReply, useHermesLive } from './hermes-mirror'
+import { TABLET_QUERY } from '@/lib/client/messenger'
+import { HermesLiveReply, useHermesLive, visibleHermesReply, hermesCaption } from './hermes-mirror'
 import { ComposerSubmitButton } from './composer-submit-button'
 
 import { ChatSkeleton } from '@/components/feed-loading'
@@ -274,6 +275,13 @@ export function SenderName({
   )
 }
 
+// On phones opening a conversation always means catching up, even from an old notification.
+function linkedMessage() {
+  return window.matchMedia(TABLET_QUERY).matches
+    ? new URLSearchParams(window.location.search).get('event')
+    : null
+}
+
 const CHAT_PAGE = 60
 const noLikes = { count: 0, mine: false, userIds: [] as string[] }
 
@@ -289,7 +297,7 @@ export function chatWindowStart(
   if (!anchor && !target) return start
   const index = messages.findIndex(
     (message) =>
-      (target && message.eventId === target) ||
+      (target && !message.hermesMirror && message.eventId === target) ||
       (anchor &&
         (anchor.hermesMirrorId
           ? message.hermesMirrorId === anchor.hermesMirrorId
@@ -352,17 +360,7 @@ export function RoomChat({
   const activity = useManagementActivity(heard, management ? roomId : null)
   const controls = useManagementControls(heard, management ? roomId : null)
   const stream = useHermesLive(heard, management ? roomId : null)
-  const savedStream =
-    stream?.text &&
-    messages.some(
-      (message) =>
-        message.hermesMirror &&
-        message.sender !== heard.userId &&
-        message.body.startsWith(stream.text),
-    )
-  const live = stream && (stream.active || !savedStream) ? stream : null
-  const liveText =
-    live && messages.findLast((m) => m.sender !== me)?.body !== live.text ? live.text : ''
+  const live = visibleHermesReply(stream, messages, me)
   const latestOutgoingId = useMemo(() => latestOutgoingMessageId(messages, me), [messages, me])
   // Encrypted chats (nearly all of them) never fetch or show cards: links stay plain text.
   const previewsOn = chatLinkPreviews(room)
@@ -377,7 +375,7 @@ export function RoomChat({
     let cacheTimer: ReturnType<typeof setTimeout> | undefined
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
     let refreshFrame: number | undefined
-    const targetId = new URLSearchParams(window.location.search).get('event')
+    const targetId = linkedMessage()
     const refresh = (): void => {
       if (cancelled) return
       const { ordinary, mirror } = roomMessageSnapshot(target)
@@ -557,12 +555,11 @@ export function RoomChat({
   // Focus that replacement once without pulling readers back on every update.
   const focusedLink = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    const event = new URLSearchParams(window.location.search).get('event')
+    const event = linkedMessage()
     if (!event) return
-    const target =
-      document.getElementById(`message-${event}`) ??
-      timeline.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(event)}"]`)
-    if (target && target !== focusedLink.current) {
+    // A Hermes event can carry many rows. Its first row is not a message deep link.
+    const target = document.getElementById(`message-${event}`)
+    if (target && timeline.current?.contains(target) && target !== focusedLink.current) {
       followingRef.current = false
       focusedLink.current = target
       target.scrollIntoView({ block: 'center' })
@@ -659,11 +656,17 @@ export function RoomChat({
         {displayed.map((m, index) => {
           const run = runs[index]!
           const incoming = m.sender !== me
+          const body =
+            live?.photo === m
+              ? live.text
+              : incoming && m.hermesMirror
+                ? hermesCaption(m.body, 'Image unavailable')
+                : m.body
           const messageBody =
             incoming && isAgentUserId(m.sender) ? (
-              <MessageMarkdown text={m.body} />
+              <MessageMarkdown text={body} />
             ) : (
-              <LinkedText text={m.body} />
+              <LinkedText text={body} />
             )
           const senderName = room?.getMember(m.sender)?.name ?? m.sender
           // Group chats: a portrait at the end of each incoming run, a spacer above it.
@@ -717,7 +720,7 @@ export function RoomChat({
               key={m.hermesMirrorId ?? m.eventId}
               id={`message-${m.eventId}${m.hermesMirrorId ? `-${encodeURIComponent(m.hermesMirrorId)}` : ''}`}
               eventId={m.eventId}
-              messageText={m.body}
+              messageText={body}
               markdown={incoming && isAgentUserId(m.sender)}
               mine={m.sender === me}
               portrait={portrait}
@@ -759,7 +762,7 @@ export function RoomChat({
                       <AttachmentImage heard={heard} attachment={image} alt={`Image ${i + 1}`} />
                     </button>
                   ))}
-                  {m.body && <div className="col-span-full">{messageBody}</div>}
+                  {body && <div className="col-span-full">{messageBody}</div>}
                 </div>
               ) : m.video ? (
                 <div className="w-72 max-w-full">
@@ -789,7 +792,7 @@ export function RoomChat({
             </ChatMessageRow>
           )
         })}
-        {!originalHistory && live ? <HermesLiveMessage live={{ ...live, text: liveText }} /> : null}
+        {!originalHistory && live && !live.photo ? <HermesLiveMessage live={live} /> : null}
         {management && controls?.approvals.length ? (
           <li>
             <CommandApprovals

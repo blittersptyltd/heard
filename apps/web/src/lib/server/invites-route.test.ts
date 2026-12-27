@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const fixture = vi.hoisted(() => ({
+  origin: 'https://heardme.app',
   who: vi.fn(),
   insert: vi.fn(),
   rows: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('./secrets', () => ({ decryptSecret: () => 'fixture-key' }))
 vi.mock('./env', () => ({
   serverEnv: () => ({
     APP_ENCRYPTION_KEY: 'fixture-signing-key',
-    ACCOUNT_SECURITY_APP_URL: 'https://heard.example',
+    ACCOUNT_SECURITY_APP_URL: fixture.origin,
   }),
 }))
 import { POST } from '@/app/api/invites/route'
@@ -40,11 +41,13 @@ function request(
   })
 }
 beforeEach(() => {
+  fixture.origin = 'https://heardme.app'
   vi.resetAllMocks()
   fixture.who.mockResolvedValue('@brad:heard.example')
   fixture.insert.mockResolvedValue({ error: null })
   fixture.rows.mockResolvedValue({ data: [], error: null })
   fixture.provider.mockResolvedValue({
+    provider: 'resend',
     enabled: true,
     sender: 'hello@heardme.app',
     encrypted_key: 'fixture',
@@ -75,11 +78,26 @@ describe('email invitation route', () => {
     expect(payload.reply_to).toBe('support@heardme.app')
     expect(payload.html).toContain('https://heardme.app/icon-192.png')
     expect(payload.html).toContain('Join Heard')
-    expect(payload.text).toContain('https://heard.example/signup?invite=')
+    expect(payload.text).toContain('https://heardme.app/signup?invite=')
     expect(payload.text).not.toContain('untrusted.example')
     const token = fixture.insert.mock.calls[0]![0].code
     expect(token).toMatch(/^[a-f0-9]{64}$/)
     expect(options.headers['Idempotency-Key']).toBe(`heard-invite-${token}`)
+  })
+  it('uses the self-hosted domain and routes invitations via the enabled email service', async () => {
+    fixture.origin = 'https://community.example'
+    fixture.provider.mockResolvedValue({
+      provider: 'resend',
+      enabled: true,
+      sender: 'team@community.example',
+      encrypted_key: 'fixture',
+    })
+    expect((await POST(request())).status).toBe(200)
+    expect(fixture.provider).toHaveBeenCalledWith('email')
+    const payload = JSON.parse(fixture.fetch.mock.calls[0]![1].body)
+    expect(payload.html).toContain('https://community.example/signup?invite=')
+    expect(payload.reply_to).toBe('team@community.example')
+    expect(payload.html).not.toContain('heardme.app')
   })
   it('rejects malformed inputs without sending', async () => {
     expect((await POST(request({ email: 'bad' }))).status).toBe(400)

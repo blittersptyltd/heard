@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto'
 import { postQuote, type PostQuote } from '@heard/core/post-identity'
 import { actorPage, actorUrl, scopeOf, discoverActor } from './actors'
 import { localMember } from './group-post'
-import { context, digestId, note, objectId, origin } from './protocol'
+import { context, digestId, note, objectId, origin, postEventFromUrl } from './protocol'
 import { publicPhoto } from './source'
 import { pilot, signingKey, registerActor, type Pilot } from './store'
 import { authenticate, exchange, InvalidActivity, remoteUrl } from './transport'
@@ -14,13 +14,8 @@ export function localPostRef(url: string) {
   if (!url.startsWith(origin + '/ap/')) return
   const parts = url.slice((origin + '/ap/').length).split('/')
   if (parts.length !== 3 || parts[1] !== 'posts') return
-  try {
-    const ref = postQuote({ actor: parts[0], event: decodeURIComponent(parts[2]!) })
-    if (ref && objectId(ref.event, actorUrl(ref.actor)) === url) return ref
-  } catch {
-    // A malformed remote object URI cannot identify a Heard post.
-    return
-  }
+  const actor = parts[0]!
+  return postQuote({ actor, event: postEventFromUrl(url, actorUrl(actor)) })
 }
 
 export async function quoteSource(ref: PostQuote, writer: string) {
@@ -129,8 +124,9 @@ export async function federatedNote(
   actor: string,
   page?: string,
   writer = actor,
+  id = objectId(post.eventId, actor),
 ) {
-  const plain = note(post, actor, page, writer)
+  const plain = { ...note(post, actor, page, writer), id }
   if (!post.quote && post.allowQuotes === undefined) return plain
   const base = {
     ...plain,

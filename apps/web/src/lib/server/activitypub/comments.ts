@@ -1,6 +1,6 @@
 import { actorPage, actorUrl, discoverActor, type ActorRoom } from './actors'
 import { localMember } from './group-post'
-import { context, objectId } from './protocol'
+import { context, noteContent, objectId } from './protocol'
 import { matrixGet, type PublicEvent } from '../public-profile'
 import { historicallyPublic, publicPhoto } from './source'
 import { pilot } from './store'
@@ -78,11 +78,6 @@ export async function publicComment(a: ActorRoom, id: string, since = 0) {
     return null
   const author = actorUrl(member),
     local = actorUrl(a.username)
-  const escaped = content.body
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('\n', '<br>')
   return {
     member,
     writer: writer.actor,
@@ -93,7 +88,7 @@ export async function publicComment(a: ActorRoom, id: string, since = 0) {
       inReplyTo: objectId(rel.event_id, local),
       to: [context + '#Public'],
       cc: [local + '/followers'],
-      content: '<p>' + escaped + '</p>',
+      content: noteContent(content.body),
       published: new Date(e.origin_server_ts).toISOString(),
       ...(updated && { updated: new Date(updated).toISOString() }),
       url:

@@ -1,4 +1,7 @@
 import 'server-only'
+import { deliveryProviders } from '../delivery-providers'
+import { discoverySettings } from './discovery-settings'
+import { ownerSite } from './owner-site'
 import { operatorInfrastructure } from './operator-infrastructure'
 import { runningBuild } from '../build-id'
 import { federationEnabled } from './activitypub/store'
@@ -15,11 +18,12 @@ export function operatorDeps(): OperatorDeps {
   const db = createAdminClient()
   return {
     async provider(name) {
-      const { data, error } = await db
-        .from('delivery_providers')
-        .select('provider, sender, encrypted_key, enabled')
-        .eq('provider', name)
-        .maybeSingle()
+      const query = db.from('delivery_providers').select('provider, sender, encrypted_key, enabled')
+      const { data, error } = await (
+        name === 'email' || name === 'sms'
+          ? query.in('provider', deliveryProviders[name]).eq('enabled', true)
+          : query.eq('provider', name)
+      ).maybeSingle()
       if (error) throw new Error('provider_read_failed')
       return data as ProviderConfig | null
     },
@@ -86,9 +90,11 @@ export async function operatorOverview() {
       clientId: openId?.provider ?? null,
     },
     server: {
+      country: (await ownerSite())?.country,
       domain: process.env.NEXT_PUBLIC_SERVER_NAME || null,
       homeserverUrl: process.env.NEXT_PUBLIC_HOMESERVER_URL ?? 'http://localhost:6167',
       publicFederation: federationEnabled(),
+      discovery: federationEnabled() ? await discoverySettings().catch(() => undefined) : undefined,
       build: runningBuild() || null,
       infrastructure: operatorInfrastructure(),
     },

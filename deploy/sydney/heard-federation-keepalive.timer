@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Heard's Sydney federation route warm every 20 seconds
+
+[Timer]
+OnStartupSec=2s
+OnUnitActiveSec=20s
+AccuracySec=100ms
+
+[Install]
+WantedBy=timers.target

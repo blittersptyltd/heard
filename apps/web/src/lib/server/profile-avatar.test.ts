@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
+vi.mock('undici', () => ({
+  Pool: class {},
+  fetch: (url: URL, init: RequestInit) => fetch(url.href, init),
+}))
+
 vi.mock('./env', () => ({
   serverEnv: () => ({
     HOMESERVER_URL: 'https://matrix.test',

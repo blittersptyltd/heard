@@ -1,8 +1,8 @@
 import 'server-only'
-import { load } from 'cheerio'
+import { plainText } from './plain-text'
 import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
-import { actor, context, objectId } from './protocol'
+import { actor, context, postEventFromUrl } from './protocol'
 import { publicPhoto } from './source'
 import { scopeOf } from './actors'
 import type { Pilot } from './store'
@@ -35,19 +35,6 @@ function sameOrigin(id: string, origin: string) {
     throw new InvalidActivity('Wrong interaction origin')
   return id
 }
-function target(id: string, local: string) {
-  const prefix = local + '/posts/'
-  if (!id.startsWith(prefix)) return null
-  const event = decodeURIComponent(id.slice(prefix.length))
-  return /^\$[\w-]{1,255}$/.test(event) && objectId(event, local) === id ? event : null
-}
-function plain(html: string) {
-  const $ = load(html, {}, false)
-  $('script,style,template').remove()
-  $('br').replaceWith('\n')
-  $('p').append('\n\n')
-  return $.root().text().trim().slice(0, 10000)
-}
 export function interaction(value: unknown, local = actor) {
   const parsed = activity.safeParse(value)
   if (!parsed.success) throw new InvalidActivity('Invalid activity')
@@ -67,7 +54,7 @@ export function interaction(value: unknown, local = actor) {
       const { to, cc } = z.object({ to: addresses, cc: addresses }).parse(value)
       if (![to, cc].flat().includes(context + '#Public')) return null
     }
-    const event = target(reference.parse(a.object), local)
+    const event = postEventFromUrl(reference.parse(a.object), local)
     return event
       ? { ...base, p_kind: a.type === 'Like' ? 'like' : 'repost', p_object: a.id, p_event: event }
       : null
@@ -99,11 +86,11 @@ export function interaction(value: unknown, local = actor) {
   const id = sameOrigin(n.id, origin)
   if (!id.startsWith(a.actor + '/') || new URL(id).hash)
     throw new InvalidActivity('Invalid Note ID')
-  const event = target(n.inReplyTo, local)
+  const event = postEventFromUrl(n.inReplyTo, local)
   if (!event) return null
   const pub = context + '#Public'
   const isPublic = [n.to, n.cc].flat().includes(pub)
-  const body = isPublic ? plain(n.content) : ''
+  const body = isPublic ? plainText(n.content, 10000) : ''
   if (!body && a.type === 'Create') return null
   return {
     ...base,
@@ -114,7 +101,7 @@ export function interaction(value: unknown, local = actor) {
     p_body: body || null,
     p_warning: body
       ? n.summary
-        ? plain(n.summary).slice(0, 500)
+        ? plainText(n.summary, 10000).slice(0, 500)
         : n.sensitive
           ? 'Sensitive content'
           : null
@@ -124,18 +111,29 @@ export function interaction(value: unknown, local = actor) {
 export async function saveInteraction(
   change: NonNullable<ReturnType<typeof interaction>>,
   p: Pilot,
+  expectedAuthor?: string,
 ) {
-  if (
-    change.p_event &&
-    (!p.enabled ||
-      !(await publicPhoto(
-        p.room_id,
-        change.p_event,
-        scopeOf(p) ? 0 : Date.parse(p.enabled_at),
-        scopeOf(p),
-      )))
-  )
-    return
+  if (change.p_event) {
+    if (!p.enabled) return
+    const scope = scopeOf(p)
+    const post = await publicPhoto(
+      p.room_id,
+      change.p_event,
+      scope ? 0 : Date.parse(p.enabled_at),
+      scope,
+      'signed',
+    )
+    if (!post || (expectedAuthor && post.author !== expectedAuthor)) return
+  }
+  return writeInteraction(change, p)
+}
+
+// Shared commit point. Only call after signature verification and fresh visibility checks.
+export async function writeInteraction(
+  change: NonNullable<ReturnType<typeof interaction>>,
+  p: Pilot,
+) {
+  const writeStart = performance.now()
   if (p.username && change.p_event)
     await createAdminClient()
       .from('activitypub_event_actors')
@@ -146,4 +144,5 @@ export async function saveInteraction(
       .throwOnError()
   const { error } = await createAdminClient().rpc('activitypub_interact', change)
   if (error) throw error
+  return { writeStart }
 }

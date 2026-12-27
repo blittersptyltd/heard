@@ -14,6 +14,9 @@ import {
   type ProfilePerson,
 } from '@heard/core'
 import { useRoomsVersion } from '@/lib/client/use-heard'
+import { RemotePerson, useFediverseFollowing, type Contact } from './fediverse-following'
+import { profileFor, type Profile } from '@/lib/client/remote-profile'
+import { RepostPreference } from './repost-preference'
 import { Avatar } from './person'
 
 export type RelationshipTab = 'Following' | 'Followers' | 'Connections'
@@ -21,6 +24,8 @@ export type RelationshipTab = 'Following' | 'Followers' | 'Connections'
 export function RelationshipList({
   heard,
   people,
+  remote = [],
+  ownFollowing = false,
   following,
   onFollow,
   onDisconnect,
@@ -28,6 +33,8 @@ export function RelationshipList({
 }: {
   heard: HeardClient | null
   people: ProfilePerson[]
+  remote?: Contact[]
+  ownFollowing?: boolean
   following: Set<string>
   onFollow: (userId: string, follow: boolean) => Promise<void>
   onDisconnect?: (userId: string) => Promise<void>
@@ -38,6 +45,33 @@ export function RelationshipList({
   const [error, setError] = useState('')
   const lock = useRef(false)
   const input = useId()
+  const [profiles, setProfiles] = useState<Record<string, Profile>>({})
+  useEffect(() => {
+    if (!heard || !remote.length) return
+    let active = true
+    const queue = remote.slice()
+    async function load() {
+      while (active && queue.length) {
+        const person = queue.shift()!
+        const profile = await profileFor(
+          heard!,
+          person.actor,
+          'profile=1&id=' + encodeURIComponent(person.id),
+          '/api/activitypub/subscriptions',
+        )
+        if (active) setProfiles((old) => ({ ...old, [person.actor]: profile }))
+      }
+    }
+    for (let i = 0; i < 4; i++) void load()
+    return () => {
+      active = false
+    }
+  }, [heard, remote])
+  const matches = remote.filter((person) =>
+    ((profiles[person.actor]?.name ?? '') + ' @' + person.handle)
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  )
   const filtered = people.filter((person) =>
     `${person.name} ${person.userId}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
@@ -73,14 +107,14 @@ export function RelationshipList({
           {error}
         </p>
       )}
-      {!filtered.length && (
+      {!filtered.length && !matches.length && (
         <p className="py-4 text-sm text-gray-500">
           {query ? 'No matching people.' : 'No one here yet.'}
         </p>
       )}
       <ul className="divide-y divide-gray-500/20">
         {filtered.map((person) => (
-          <li key={person.userId} className="flex items-center gap-3 py-3">
+          <li key={person.userId} className="flex flex-wrap items-center gap-x-3 py-2">
             <Link
               onClick={onNavigate}
               href={`/u/${encodeURIComponent(localpart(person.userId))}`}
@@ -129,8 +163,23 @@ export function RelationshipList({
                       : 'Follow'}
               </button>
             )}
+            {ownFollowing &&
+              heard &&
+              following.has(person.userId) &&
+              person.userId !== heard.userId && (
+                <RepostPreference heard={heard} source={person.userId} label={person.name} />
+              )}
           </li>
         ))}
+        {heard &&
+          matches.map((contact) => (
+            <RemotePerson
+              key={contact.id + contact.state}
+              heard={heard}
+              inList
+              account={{ ...contact, ...profiles[contact.actor], subscription: contact }}
+            />
+          ))}
       </ul>
     </div>
   )
@@ -147,6 +196,7 @@ export function ProfileRelationships({
 }) {
   useRoomsVersion(heard)
   const self = userId === heard.userId
+  const remote = useFediverseFollowing(self ? heard : null, true)?.following ?? []
   const [social, setSocial] = useState<Awaited<ReturnType<typeof profileSocialLists>> | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -200,6 +250,8 @@ export function ProfileRelationships({
     Followers: social?.followers ?? [],
     Connections: connections,
   }
+  const count = (item: RelationshipTab) =>
+    lists[item].length + (item === 'Following' ? remote.length : 0)
   const tabs: RelationshipTab[] = self
     ? ['Following', 'Followers', 'Connections']
     : social?.visible
@@ -224,7 +276,7 @@ export function ProfileRelationships({
               setRefresh((value) => value + 1)
             }}
           >
-            <strong>{item === 'Followers' && !social ? '—' : lists[item].length}</strong> {item}
+            <strong>{item === 'Followers' && !social ? '—' : count(item)}</strong> {item}
           </button>
         ))}
       </div>
@@ -284,7 +336,7 @@ export function ProfileRelationships({
               aria-pressed={item === tab}
               onClick={() => setTab(item)}
             >
-              {item} ({lists[item].length})
+              {item} ({count(item)})
             </button>
           ))}
         </div>
@@ -293,6 +345,8 @@ export function ProfileRelationships({
             key={tab}
             heard={heard}
             people={lists[tab]}
+            ownFollowing={self && tab === 'Following'}
+            remote={tab === 'Following' ? remote : []}
             following={following}
             onFollow={toggleFollow}
             onNavigate={() => setTab(null)}

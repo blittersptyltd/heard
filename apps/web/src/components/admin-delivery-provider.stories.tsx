@@ -33,3 +33,5 @@ export const SmsPaused: Story = {
   },
 }
 export const FirstSetup: Story = {}
+
+export const OwnMailServer: Story = { args: { provider: 'smtp' } }

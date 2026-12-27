@@ -1,0 +1,23 @@
+{
+  "profile": "vps",
+  "label": "Standalone VPS",
+  "requires": [
+    "Linux VPS",
+    "Node.js 22",
+    "Docker with Compose v2",
+    "Permanent domain and matrix subdomain",
+    "TCP 80 and 443"
+  ],
+  "services": [
+    "Caddy",
+    "Heard web",
+    "authentication gateway",
+    "Tuwunel",
+    "PostgreSQL",
+    "PostgREST",
+    "scheduler"
+  ],
+  "public": true,
+  "commands": ["plan", "prepare", "check", "start", "status", "stop"],
+  "guide": "deploy/profiles/vps.md"
+}

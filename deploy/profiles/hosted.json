@@ -1,0 +1,19 @@
+{
+  "profile": "hosted",
+  "label": "Recommended infrastructure",
+  "requires": [
+    "Permanent domain and DNS",
+    "Supabase project",
+    "Railway project with persistent storage",
+    "Vercel project",
+    "Node.js 22"
+  ],
+  "services": [
+    "Supabase database and Realtime",
+    "Railway Tuwunel and authentication gateway",
+    "Vercel web app and scheduled tasks"
+  ],
+  "public": true,
+  "commands": ["plan", "prepare", "check"],
+  "guide": "deploy/profiles/hosted.md"
+}

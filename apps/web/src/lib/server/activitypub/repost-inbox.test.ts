@@ -84,3 +84,25 @@ it('requires a valid signature and a currently visible original photo', async ()
   expect((await send(boost)).status).toBe(202)
   expect(rpc).not.toHaveBeenCalled()
 })
+
+it('acknowledges self-deletions without fetching a vanished key or writing a reply tombstone', async () => {
+  for (const object of [reader, { id: reader, type: 'Tombstone' }]) {
+    expect(
+      (await send({ type: 'Delete', actor: reader, id: reader + '#delete', object }, false)).status,
+    ).toBe(202)
+  }
+  expect(rpc).not.toHaveBeenCalled()
+  const deletion = {
+    type: 'Delete',
+    actor: reader,
+    id: reader + '#delete',
+    object: reader + '/statuses/23',
+  }
+  await expect(send(deletion, false)).rejects.toThrow()
+  expect(rpc).not.toHaveBeenCalled()
+  expect((await send(deletion)).status).toBe(202)
+  expect(rpc).toHaveBeenCalledWith(
+    'activitypub_interact',
+    expect.objectContaining({ p_object: deletion.object, p_withdrawn: true }),
+  )
+})

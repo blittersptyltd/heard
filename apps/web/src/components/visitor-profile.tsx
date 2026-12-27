@@ -18,7 +18,7 @@ import { profileVisible, type ActorRoom } from '@/lib/server/activitypub/actors'
 import { historicallyPublic, publicPhoto } from '@/lib/server/activitypub/source'
 import { actorForPost } from '@/lib/server/activitypub/store'
 import { POST_AUDIENCE_POINTER } from '@heard/core/post-identity'
-import { handleOf } from '@/lib/client/profile'
+import { FediverseHandle } from './fediverse-handle'
 import { Avatar } from '@/components/person'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
@@ -147,9 +147,13 @@ export function VisitorProfile({
               >
                 {profile.displayName}
               </h1>
-              <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                {herd ? profile.userId.replace(':', '@') : handleOf(profile.userId)}
-              </p>
+              {herd ? (
+                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  {profile.userId.replace(':', '@')}
+                </p>
+              ) : (
+                <FediverseHandle userId={profile.userId} />
+              )}
             </div>
           </header>
           <p data-testid="public-status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">

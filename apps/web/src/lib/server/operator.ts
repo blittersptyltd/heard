@@ -1,13 +1,14 @@
 import 'server-only'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { z } from 'zod'
 import {
-  KudosityError,
-  kudosityAuthorization,
-  kudosityCredentials,
-  kudositySenders,
-  kudositySendRejection,
-} from './kudosity'
+  deliveryProviders,
+  isEmailProvider,
+  type DeliveryProvider,
+  type Channel,
+} from '../delivery-providers'
+import { deliver, providerCredentials } from './delivery'
+import { z } from 'zod'
+import { KudosityError, kudosityCredentials, kudositySenders } from './kudosity'
 
 export function isOperator(userId: string, allowlist: string): boolean {
   return allowlist
@@ -17,7 +18,7 @@ export function isOperator(userId: string, allowlist: string): boolean {
     .includes(userId)
 }
 
-const PROVIDER = z.enum(['resend', 'kudosity'])
+const PROVIDER = z.enum([...deliveryProviders.email, ...deliveryProviders.sms])
 const ACCOUNT_LABEL = z.string().trim().max(100).optional()
 const EMAIL = z.string().trim().email().max(254)
 const PHONE = z
@@ -39,6 +40,9 @@ export const OPERATOR_ACTION = z.discriminatedUnion('action', [
       accountLabel: ACCOUNT_LABEL,
       provider: PROVIDER,
       sender: z.string().trim().max(254),
+      smtp: z.unknown().optional(),
+      identifier: z.string().trim().max(1024).optional(),
+      region: z.string().trim().max(8).optional(),
       apiKey: z.string().trim().max(512).optional(),
       enabled: z.boolean(),
     })
@@ -63,13 +67,13 @@ export const OPERATOR_ACTION = z.discriminatedUnion('action', [
     .strict(),
 ])
 export interface ProviderConfig {
-  provider: 'resend' | 'kudosity'
+  provider: DeliveryProvider
   sender: string
   encrypted_key: string
   enabled: boolean
 }
 export interface OperatorDeps {
-  provider(name: string): Promise<ProviderConfig | null>
+  provider(name: DeliveryProvider | Channel): Promise<ProviderConfig | null>
   mutate(actor: string, action: string, data: Record<string, unknown>): Promise<void>
   finishDelivery(
     id: string,
@@ -135,8 +139,9 @@ export async function operatorAction(
   }
 
   if (data.action === 'provider.save') {
+    let credentials: string | null = null
     if (data.provider === 'kudosity') {
-      if (data.apiKey)
+      if (data.apiKey || data.smtp !== undefined)
         throw new OperatorError(400, 'Use Connect Kudosity to update both credentials.')
       const stored = await deps.provider('kudosity')
       if (!stored) throw new OperatorError(400, 'Connect Kudosity with your key and secret first.')
@@ -153,19 +158,34 @@ export async function operatorAction(
         )
       }
     } else {
-      if (!EMAIL.safeParse(data.sender).success)
-        throw new OperatorError(400, 'Enter a valid sender email.')
-      if (data.apiKey && (data.apiKey.length < 16 || /\s/.test(data.apiKey)))
-        throw new OperatorError(400, 'Enter a valid API key.')
-      if (!data.apiKey && !(await deps.provider('resend')))
-        throw new OperatorError(400, 'An API key is required for first setup.')
+      if (isEmailProvider(data.provider)) {
+        if (!EMAIL.safeParse(data.sender).success)
+          throw new OperatorError(400, 'Enter a valid sender email.')
+      } else if (!/^[a-zA-Z0-9+ ._-]{1,32}$/.test(data.sender)) {
+        throw new OperatorError(400, 'Enter an SMS sender name or international number.')
+      }
+      try {
+        credentials = providerCredentials(data)
+      } catch (error) {
+        throw new OperatorError(
+          400,
+          error instanceof Error ? error.message : 'Check the provider details.',
+        )
+      }
+      if (!credentials && !(await deps.provider(data.provider)))
+        throw new OperatorError(
+          400,
+          data.provider === 'smtp'
+            ? 'Enter the SMTP server settings.'
+            : 'An API key is required for first setup.',
+        )
     }
     await deps.mutate(actor, data.action, {
       provider: data.provider,
       sender: data.sender,
       enabled: data.enabled,
       ...(data.accountLabel !== undefined && { account_label: data.accountLabel }),
-      encrypted_key: data.apiKey ? deps.encrypt(data.apiKey) : null,
+      encrypted_key: credentials ? deps.encrypt(credentials) : null,
     })
     return { message: 'Provider settings saved.' }
   }
@@ -184,73 +204,36 @@ export async function operatorAction(
             : 'Report resolved.',
     }
   }
-  if (!(data.provider === 'resend' ? EMAIL : PHONE).safeParse(data.recipient).success)
+  if (!(isEmailProvider(data.provider) ? EMAIL : PHONE).safeParse(data.recipient).success)
     throw new OperatorError(400, 'Enter a valid email or international phone number, including +.')
   const config = await deps.provider(data.provider)
   if (!config?.enabled) throw new OperatorError(400, 'Save and enable this provider first.')
   const id = randomUUID()
   // Reserve before sending: database locking makes the limit safe across parallel requests.
   await deps.mutate(actor, data.action, { provider: data.provider, id })
-  let status: 'accepted' | 'failed' | 'unknown' = 'unknown'
-  let result = 'No confirmation received; check the provider before retrying.'
+  const email = isEmailProvider(data.provider)
+  let key: string
   try {
-    const key = deps.decrypt(config.encrypted_key)
-    const email = data.provider === 'resend'
-    const response = await deps.fetch(
-      email ? 'https://api.resend.com/emails' : 'https://api.transmitsms.com/send-sms.json',
-      {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
-        headers: email
-          ? {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${key}`,
-              'Idempotency-Key': id,
-            }
-          : {
-              'Content-Type': 'application/x-www-form-urlencoded',
-              Accept: 'application/json',
-              Authorization: kudosityAuthorization(JSON.parse(key)),
-            },
-        body: email
-          ? JSON.stringify({
-              from: config.sender,
-              to: [data.recipient],
-              subject: 'heard delivery check',
-              text: 'This is the delivery check you requested from heard admin. No action is needed.',
-            })
-          : new URLSearchParams({
-              to: data.recipient.slice(1),
-              message: 'heard delivery check. No action is needed.',
-              ...(config.sender ? { from: config.sender } : {}),
-            }).toString(),
-      },
-    )
-    const body = response.headers.get('content-type')?.toLowerCase().includes('application/json')
-      ? await response.json().catch(() => null)
-      : null
-    const providerError = body?.error
-    const rejected =
-      !email && typeof providerError?.code === 'string' && providerError.code !== 'SUCCESS'
-    if (!response.ok || rejected) {
-      status = 'failed'
-      result = email
-        ? `Provider rejected the request (HTTP ${response.status}).`
-        : kudositySendRejection(providerError?.code, providerError?.description, response.status)
-    } else if (
-      email
-        ? typeof body?.id === 'string' && body.id
-        : providerError?.code === 'SUCCESS' &&
-          typeof body?.message_id === 'number' &&
-          body.message_id > 0
-    ) {
-      status = 'accepted'
-      result = 'Provider accepted the message. Delivery is not yet confirmed.'
-    }
+    key = deps.decrypt(config.encrypted_key)
   } catch {
-    // Never log provider response bodies, credentials or recipients.
+    const message = 'Could not read the saved credentials. Replace them and try again.'
+    await deps.finishDelivery(id, 'failed', message)
+    return { message, deliveryStatus: 'failed' }
   }
+  const { status, result } = await deliver(
+    data.provider,
+    config.sender,
+    key,
+    {
+      id,
+      to: data.recipient,
+      subject: email ? 'heard delivery check' : undefined,
+      text: email
+        ? 'This is the delivery check you requested from heard admin. No action is needed.'
+        : 'heard delivery check. No action is needed.',
+    },
+    deps.fetch,
+  )
   await deps.finishDelivery(id, status, result)
   return { message: result, deliveryStatus: status }
 }

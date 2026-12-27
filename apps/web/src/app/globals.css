@@ -3070,6 +3070,9 @@ dialog[data-pointer-focus] :focus {
   text-align: left;
   font-size: 16px;
 }
+.page-options-menu button > span {
+  overflow-wrap: anywhere;
+}
 .page-options-menu button:hover,
 .page-options-menu button:focus-visible {
   background: #8882;
@@ -3520,6 +3523,9 @@ dialog[data-pointer-focus] :focus {
 }
 
 @media (max-width: 767px) {
+  #people-directory {
+    padding-right: 1rem;
+  }
   #people-directory .herds-directory-owned {
     order: 1;
   }
@@ -3529,7 +3535,8 @@ dialog[data-pointer-focus] :focus {
   min-width: 0;
 }
 #people-directory .herds-directory-grid {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 44rem) auto;
+  justify-content: start;
   align-items: start;
 }
 #people-directory .people-invite-action {
@@ -3763,7 +3770,6 @@ dialog[data-pointer-focus] :focus {
   padding: 0.5rem 1rem;
   border: 1px solid var(--workspace-border);
   border-radius: 0.75rem;
-  text-decoration: none;
 }
 .agent-directory {
   container-type: inline-size;

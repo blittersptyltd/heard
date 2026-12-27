@@ -8,6 +8,8 @@ import {
   identitySchema,
   lookupOwner,
   operatorSso,
+  ownerSettings,
+  localOwnerSettings,
   seal,
   unseal,
 } from '@/lib/server/operator-sso'
@@ -92,9 +94,12 @@ export async function GET(req: NextRequest, ctx: Context) {
 }
 
 export async function POST(req: NextRequest, ctx: Context) {
-  const cfg = operatorSso()
+  const cfg = ownerSettings()
   if (!cfg || (await ctx.params).step !== 'logout') return error('Unavailable.', 404)
-  if (req.headers.get('origin') !== cfg.origin || req.nextUrl.origin !== cfg.origin)
+  if (
+    req.headers.get('origin') !== cfg.origin ||
+    (!localOwnerSettings() && req.nextUrl.origin !== cfg.origin)
+  )
     return error('Forbidden.', 403)
   const res = NextResponse.redirect(new URL('/server-admin', cfg.origin), { status: 303, headers })
   for (const name of [FLOW, SESSION]) res.cookies.set(name, '', { ...cookieOptions, maxAge: 0 })

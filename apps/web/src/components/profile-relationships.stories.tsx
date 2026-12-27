@@ -6,6 +6,7 @@ import { ProfileRelationships } from './profile-relationships'
 const ME = '@brad:heardme.app'
 const RIVER = '@river:heardme.app'
 function fixture() {
+  const settings = new Map<string, unknown>()
   let visible = false
   const following = new Set([RIVER])
   const ownFollowing = () => [...following]
@@ -16,6 +17,9 @@ function fixture() {
   }
   const room = (owner: string) => ({
     roomId: owner,
+    on: () => {},
+    off: () => {},
+    removeListener: () => {},
     getLiveTimeline: () => ({ getEvents: () => [] }),
     getMyMembership: () => (owner === ME || following.has(owner) ? 'join' : 'leave'),
     getMember: () => ({ name: names[owner], getMxcAvatarUrl: () => null }),
@@ -38,11 +42,15 @@ function fixture() {
       off: () => {},
       removeListener: () => {},
       getUserId: () => ME,
+      getAccessToken: () => 'fixture-token',
       getRooms: () => rooms,
       getRoom: (id: string) => rooms.find((room) => room.roomId === id),
-      getAccountData: () => undefined,
+      getAccountData: (key: string) =>
+        settings.has(key) ? { getContent: () => settings.get(key) } : undefined,
       getAccountDataFromServer: async () => undefined,
-      setAccountData: async () => {},
+      setAccountData: async (key: string, value: unknown) => {
+        settings.set(key, value)
+      },
       isUserIgnored: () => false,
       getIgnoredUsers: () => [],
       getProfileInfo: async (id: string) => ({ displayname: names[id] }),

@@ -1,13 +1,15 @@
 import { receiveQuoteRequest } from './quotes'
-import { receiveSubscription } from './subscriptions'
+import { inboxVerifier, receiveSubscription } from './subscriptions'
 import 'server-only'
 import { z } from 'zod'
 import { scopeOf, actorUrl } from './actors'
 import { username, actor, origin, domain } from './protocol'
-import { interaction, saveInteraction } from './interactions'
-import { changes, visibleRoom, publicPhoto } from './source'
-import { pilot, signingKey } from './store'
-import { authenticate, InvalidActivity, readActivity, remoteUrl } from './transport'
+import { interaction, saveInteraction, writeInteraction } from './interactions'
+import { checkPilot } from './pilot-check'
+import { preparePublicSession } from '../public-profile'
+import { changes, visibleRoom } from './source'
+import { pilot } from './store'
+import { InvalidActivity, readActivity, remoteUrl } from './transport'
 import { createAdminClient } from '../supabase-admin'
 
 const follow = z.object({
@@ -40,13 +42,26 @@ export function subscription(value: unknown, localActor = actor) {
 }
 
 export async function receive(req: Request, name = username) {
+  const start = performance.now()
   const p = await pilot(name)
   const local = actorUrl(name)
   if (!p) return new Response(null, { status: 404 })
   const bytes = await readActivity(req)
   const value = JSON.parse(bytes.toString())
+  // A server can fan out actor tombstones to unrelated inboxes. They have
+  // no post/reply target, and the actor's key may already be gone. This path
+  // is a no-op: never change a follow or remove content on an unsigned notice.
+  if (
+    value?.type === 'Delete' &&
+    typeof value.actor === 'string' &&
+    (typeof value.object === 'string' ? value.object : value.object?.id) === value.actor
+  ) {
+    remoteUrl(value.actor)
+    return new Response(null, { status: 202 })
+  }
   if (value?.type === 'QuoteRequest') return receiveQuoteRequest(req, bytes, value, name, p)
-  if (p.username && (await receiveSubscription(req, bytes, value, name, p)))
+  const verify = inboxVerifier(req, bytes, p, local)
+  if (p.username && (await receiveSubscription(value, name, verify)))
     return new Response(null, { status: 202 })
   const ambiguousUndo = value?.type === 'Undo' && typeof value.object === 'string'
   if (
@@ -77,27 +92,59 @@ export async function receive(req: Request, name = username) {
       throw new InvalidActivity('Invalid interaction')
     }
     if (change) {
-      await authenticate(req, bytes, change.p_actor, await signingKey(p), undefined, local)
-      if (source !== p && change.p_event) {
-        const post = await publicPhoto(source.room_id, change.p_event, 0, scopeOf(source))
-        if (post?.author !== '@' + name + ':' + domain) return new Response(null, { status: 202 })
+      const verifyStart = performance.now()
+      const checked =
+        source === p ? await checkPilot(req, bytes, p, change.p_actor, change.p_event) : undefined
+      if (checked !== undefined) {
+        if (checked) await writeInteraction(change, p)
+        console.info('Federation pilot delivery', {
+          kind: change.p_kind,
+          withdrawn: change.p_withdrawn,
+          visible: checked,
+          totalMs: Math.round(performance.now() - start),
+        })
+        return new Response(null, { status: 202 })
       }
-      await saveInteraction(change, source)
+      await verify(
+        change.p_actor,
+        true,
+        change.p_event && source.enabled ? preparePublicSession : undefined,
+      )
+      const verified = performance.now()
+      const saved = await saveInteraction(
+        change,
+        source,
+        source !== p ? '@' + name + ':' + domain : undefined,
+      )
+      const end = performance.now()
+      // Only fixed labels and durations. No actor, post, headers or payload.
+      if (saved && end - start >= 500) {
+        console.info('Slow Fediverse interaction', {
+          kind: change.p_kind,
+          withdrawn: change.p_withdrawn,
+          prepareMs: Math.round(verifyStart - start),
+          verifyMs: Math.round(verified - verifyStart),
+          visibilityMs: Math.round(saved.writeStart - verified),
+          writeMs: Math.round(end - saved.writeStart),
+        })
+      }
     }
     return new Response(null, { status: 202 })
   }
   const { actorId, followId, isUndo } = subscription(value, local)
   if (!isUndo && (!p.enabled || !(await visibleRoom(p.room_id, scopeOf(p)))))
     return new Response(null, { status: 404 })
-  const inbox = await authenticate(req, bytes, actorId, await signingKey(p), undefined, local)
+  const { inbox } = await verify(actorId)
   if (ambiguousUndo) {
     // Record actor-scoped tombstones even when an ID-only Undo arrives first.
-    for (const type of ['Like', 'Announce']) {
-      await saveInteraction(
-        interaction({ ...value, object: { type, id: followId, actor: actorId } })!,
-        p,
-      )
-    }
+    await Promise.all(
+      ['Like', 'Announce'].map((type) =>
+        saveInteraction(
+          interaction({ ...value, object: { type, id: followId, actor: actorId } })!,
+          p,
+        ),
+      ),
+    )
   }
   // The backwards page ends at the latest real event. Its start can be a synthetic
   // end-of-time token on Tuwunel and is unsuitable for subsequent forward polling.

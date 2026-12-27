@@ -2,7 +2,9 @@
 
 import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
-import { FediverseFollowing } from './fediverse-following'
+import { fediverseHandle, peopleQuery, personName } from '@/lib/fediverse-handle'
+import { useMediaQuery } from '@/lib/client/media-query'
+import { findAccount, RemotePerson, type RemoteAccount } from './fediverse-following'
 import Link from 'next/link'
 import { visibleInPeople } from '@/lib/agent-role'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
@@ -88,6 +90,33 @@ export function HomeDiscovery({
 }) {
   const warningsEnabled = useContentWarnings(heard)
   const coverSensitiveMedia = useCoverSensitiveMedia(heard)
+  const narrow = useMediaQuery('(max-width: 639px)')
+  const [account, setAccount] = useState<{ identity: HeardClient; person: RemoteAccount } | null>(
+    null,
+  )
+  const [peers, setPeers] = useState<string[]>([])
+  const [includePeers, setIncludePeers] = useState(false)
+  const [other, setOther] = useState<{
+    identity: HeardClient
+    people: RemoteAccount[]
+    loading?: boolean
+    partial?: boolean
+  } | null>(null)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => {
+    if (!heard) return
+    const controller = new AbortController()
+    void fetch('/api/heard/people?servers=1', {
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + heard.matrix.getAccessToken() },
+    })
+      .then(async (r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!controller.signal.aborted && Array.isArray(data?.peers)) setPeers(data.peers)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [heard])
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ user_id: string; display_name?: string }[] | null>(null)
   const [postResults, setPostResults] = useState<DiscoveryPost[]>([])
@@ -101,22 +130,69 @@ export function HomeDiscovery({
   useEffect(
     () => () => {
       request.current += 1
+      pending.current?.abort()
     },
     [heard],
   )
+  async function searchPeers(identity: HeardClient, term: string) {
+    const controller = new AbortController()
+    pending.current = controller
+    setOther({ identity, people: [], loading: true })
+    try {
+      const response = await fetch('/api/heard/people', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + identity.matrix.getAccessToken(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ q: term, servers: peers }),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw Error()
+      const data = await response.json()
+      if (!Array.isArray(data.accounts)) throw Error()
+      if (!controller.signal.aborted)
+        setOther({ identity, people: data.accounts, partial: data.partial })
+    } catch {
+      if (!controller.signal.aborted) setOther({ identity, people: [], partial: true })
+    }
+  }
   async function search(event?: FormEvent, nextOffset = 0) {
     event?.preventDefault()
-    const term = nextOffset ? searched : query.trim()
-    if (!heard || !term) return
+    if (!heard) return
+    const { term, remote } = peopleQuery(nextOffset ? searched : query, heard.userId)
+    if (!term) return
     const current = ++request.current
     setBusy(true)
     setError('')
     if (!nextOffset) {
+      pending.current?.abort()
+      setOther(null)
+      setAccount(null)
       setResults(null)
       setPostResults([])
       setMore(false)
     }
     try {
+      if (remote) {
+        const person = await findAccount(heard, term)
+        if (request.current !== current) return
+        if (person) setAccount({ identity: heard, person })
+        else setError('No account found. Check the handle and server name.')
+        return
+      }
+      if (term.length > 100) {
+        setError('Use up to 100 characters for names, interests or topics.')
+        return
+      }
+      if (
+        !nextOffset &&
+        includePeers &&
+        peers.length &&
+        personName(term) &&
+        !query.includes('@', 1)
+      )
+        void searchPeers(heard, term)
       const [directory, discovery] = await Promise.allSettled([
         heard.matrix.searchUserDirectory({ term, limit: 20 }),
         searchDiscovery(heard, term, nextOffset),
@@ -169,7 +245,10 @@ export function HomeDiscovery({
         setError('Some search results could not be loaded. Search again to retry.')
       setSearched(term)
     } catch {
-      if (request.current === current) setError('Could not search. Try again.')
+      if (request.current === current)
+        setError(
+          remote ? 'Could not look up this account. Try again.' : 'Could not search. Try again.',
+        )
     } finally {
       if (request.current === current) setBusy(false)
     }
@@ -184,7 +263,6 @@ export function HomeDiscovery({
           <button className="min-h-11 text-sm underline" onClick={() => setInviteOpen(true)}>
             Invite someone
           </button>
-          {heard && <FediverseFollowing heard={heard} />}
         </section>
         <form
           onSubmit={(event) => void search(event)}
@@ -192,14 +270,29 @@ export function HomeDiscovery({
           className="herds-directory-search"
         >
           <label htmlFor="people-search">Find people</label>
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex gap-2 max-[480px]:flex-col">
             <input
               id="people-search"
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              maxLength={100}
-              placeholder="Names, usernames, interests or topics"
+              onChange={(e) => {
+                setQuery(e.target.value)
+                request.current += 1
+                setBusy(false)
+                setError('')
+                setAccount(null)
+                pending.current?.abort()
+                setOther(null)
+                setResults(null)
+                setPostResults([])
+                setMore(false)
+              }}
+              maxLength={255}
+              placeholder={
+                narrow
+                  ? 'Name or Fediverse handle'
+                  : 'Name, username, Fediverse handle, interest or topic'
+              }
               className="min-h-11 min-w-0 flex-1 rounded-full border bg-transparent px-3 text-base"
             />
             <button
@@ -209,9 +302,33 @@ export function HomeDiscovery({
               {busy ? 'Searching…' : 'Search'}
             </button>
           </div>
-          <div aria-live="polite" className="mt-3">
+          {peers.length > 0 && !query.trim().includes('@', 1) && (
+            <label className="flex min-h-11 items-center gap-2 text-sm [overflow-wrap:anywhere]">
+              <input
+                type="checkbox"
+                checked={includePeers}
+                onChange={(e) => {
+                  pending.current?.abort()
+                  setOther(null)
+                  setIncludePeers(e.target.checked)
+                }}
+              />
+              <span>
+                Also search public profiles on {peers.join(', ')}
+                {includePeers && query.trim() && !personName(query)
+                  ? ' (enter a name of 3 to 64 characters)'
+                  : ''}
+              </span>
+            </label>
+          )}
+          <div aria-live="polite" className="mt-3 empty:hidden">
+            {heard && account?.identity === heard && (
+              <ul>
+                <RemotePerson heard={heard} account={account.person} />
+              </ul>
+            )}
             {error && <p role="alert">{error}</p>}
-            {results?.length === 0 && postResults.length === 0 && !error && (
+            {results?.length === 0 && postResults.length === 0 && !error && !other && (
               <p className="text-sm">
                 No people or public posts found. Try another topic or invite someone.
               </p>
@@ -219,16 +336,45 @@ export function HomeDiscovery({
             {results && (
               <ul className="flex flex-wrap gap-2">
                 {results.map((person) => (
-                  <li key={person.user_id}>
+                  <li key={person.user_id} className="min-w-0">
                     <Link
                       href={`/u/${encodeURIComponent(localpart(person.user_id))}`}
-                      className="inline-flex min-h-11 items-center rounded-full border px-3 text-sm"
+                      className="inline-flex min-h-11 max-w-full flex-col justify-center rounded-2xl border px-3 py-1 text-sm [overflow-wrap:anywhere]"
                     >
                       {person.display_name || localpart(person.user_id)}
+                      <span className="text-xs text-muted-foreground">
+                        {fediverseHandle(person.user_id)}
+                      </span>
                     </Link>
                   </li>
                 ))}
               </ul>
+            )}
+            {heard && other?.identity === heard && (
+              <div className="mt-3 text-sm">
+                {other.loading ? (
+                  <p>Searching other Heard servers…</p>
+                ) : (
+                  <>
+                    {other.people.length > 0 && (
+                      <ul aria-label="Public profiles on other Heard servers">
+                        {other.people.map((person) => (
+                          <RemotePerson key={person.actor} heard={heard} account={person} />
+                        ))}
+                      </ul>
+                    )}
+                    {other.partial ? (
+                      <p role="status">
+                        Some servers couldn’t be searched. Try a full Fediverse handle.
+                      </p>
+                    ) : (
+                      other.people.length === 0 && (
+                        <p>No matching public profiles on other servers.</p>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
             )}
           </div>
         </form>

@@ -228,3 +228,44 @@ describe('private identities stay out of People feeds', () => {
     ])
   })
 })
+
+it('filters only the selected sharer, including live reposts, without suppressing originals or personal reposts', () => {
+  const local = '@gav:heardme.app'
+  const author = 'https://remote.example/users/river'
+  const original = {
+    ...post('original', '', author),
+    remote: { subscription: 'river', author, href: author, photos: [] },
+  }
+  const boost = {
+    ...original,
+    eventId: 'boost',
+    remote: {
+      ...original.remote,
+      subscription: 'a',
+      repostedBy: { actor: 'https://town.example/users/alex', handle: 'alex@town.example' },
+    },
+  }
+  const other = {
+    ...boost,
+    eventId: 'other',
+    remote: {
+      ...boost.remote,
+      subscription: 'b',
+      repostedBy: { actor: 'https://town.example/users/sam', handle: 'sam@town.example' },
+    },
+  }
+  const native = { ...post('local', '!public', local), repost: { author, href: author } }
+  const own = { ...native, eventId: 'own', author: me }
+  const feed = [original, boost, other, native, own, post('direct', '!public', local)]
+  const options = { showReposts: (id: string) => !['a', local].includes(id) }
+  expect(homeViewPosts(feed, 'main', me, relationships)).toHaveLength(6)
+  expect(homeViewPosts(feed, 'main', me, relationships, options).map((p) => p.eventId)).toEqual([
+    'original',
+    'other',
+    'own',
+    'direct',
+  ])
+  expect(
+    homeViewPosts(feed, 'following', me, relationships, options).map((p) => p.eventId),
+  ).toEqual(['original', 'other', 'direct'])
+})

@@ -165,3 +165,71 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
+
+for (const [width, suffix] of [
+  [390, '-phone'],
+  [820, '-tablet'],
+  [1440, ''],
+] as const) {
+  test(`Fediverse discussion uses the Heard reader at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 })
+    await page.goto(
+      '/iframe.html?id=heard-post-author-header--fediverse-comments' + suffix + '&viewMode=story',
+    )
+    const reader = page.getByRole('dialog', { name: 'Post and comments' })
+    await expect(reader.getByTestId('comment-bubble')).toHaveCount(2)
+    const input = reader.getByLabel('Public comment')
+    await input.fill('I’ll try that walk!')
+    await input.press('Enter')
+    await expect(reader.getByTestId('comment-bubble')).toHaveCount(3)
+    await page.keyboard.press('Escape')
+    await expect(reader).not.toBeVisible()
+  })
+}
+
+for (const width of [320, 390, 820, 1180, 1440]) {
+  test(`Fediverse link card in the feed and reader at ${width}px`, async ({ page }) => {
+    const external: string[] = []
+    await page.route('https://*.example/**', async (route) => {
+      external.push(route.request().url())
+      await route.abort()
+    })
+    await page.setViewportSize({ width, height: 860 })
+    const suffix = width < 500 ? '-phone' : ''
+    await page.goto(
+      '/iframe.html?id=heard-post-author-header--fediverse-article' + suffix + '&viewMode=story',
+    )
+    const card = page.getByTestId('link-preview')
+    await expect(card).toHaveAttribute('href', 'https://trails.example/news/the-ridge-walk-reopens')
+    await expect(card).toHaveAttribute('target', '_blank')
+    await expect(card).toContainText('Trail Guide')
+    await expect(card).toContainText('By River Green')
+    await expect(card.locator('img')).toHaveAttribute('src', /^blob:/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole('button', { name: /Open post by/ }).click()
+    const reader = page.getByRole('dialog', { name: 'Post and comments' })
+    const article = reader.getByTestId('link-preview')
+    await expect(article).toBeVisible()
+    await expect(article.locator('img')).toHaveAttribute('src', /^blob:/)
+    await expect(reader.getByTestId('post-reading-text')).not.toContainText('https://')
+    expect(await reader.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(external).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(reader).not.toBeVisible()
+  })
+}
+
+test('Fediverse edits keep the new link clickable and hide the old preview', async ({ page }) => {
+  await page.goto('/iframe.html?id=heard-post-author-header--fediverse-edited-link&viewMode=story')
+  const url = 'https://trails.example/new'
+  const link = page.getByRole('link', { name: url })
+  await expect(link).toHaveAttribute('href', url)
+  await link.click({ trial: true })
+  await expect(page.getByTestId('link-preview')).toHaveCount(0)
+  await page.getByRole('button', { name: /Open post by/ }).click()
+  await expect(page.getByRole('dialog').getByRole('link', { name: url })).toHaveAttribute(
+    'href',
+    url,
+  )
+  await expect(page.getByTestId('link-preview')).toHaveCount(0)
+})

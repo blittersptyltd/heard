@@ -6,12 +6,13 @@ import {
   StaffAlerts,
   useStaffAlerts,
 } from './admin-staff-workspace'
-import { AdminDeliveryProvider } from './admin-delivery-provider'
+import { DeliveryChannel } from './admin-delivery-provider'
 import { AdminHeader } from '@/components/admin-header'
 import { AdminAuthentication } from '@/components/admin-authentication'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { useLocationHash } from '@/lib/client/use-location-hash'
 import { AdminPersonaApplications } from '@/components/admin-persona-applications'
+import { AdminDiscovery } from './admin-discovery'
 import { AdminServerInfo } from '@/components/admin-server-info'
 import { AdminInviteRequests } from '@/components/admin-invite-requests'
 import { InviteContent } from '@/components/invite-dialog'
@@ -38,6 +39,7 @@ const adminSections = [
   { href: '#audit', label: 'Audit history' },
 ]
 const auditLabels: Record<string, string> = {
+  'discovery.save': 'Discovery settings saved',
   'staff.add': 'Staff access added',
   'staff.remove': 'Staff access removed',
   'delivery.test': 'Test delivery requested',
@@ -58,10 +60,12 @@ export function OperatorConsole({
   heard,
   ownerName,
   primaryOwner = false,
+  localOwner = false,
   connectionError,
 }: {
   heard: HeardClient | null
   primaryOwner?: boolean
+  localOwner?: boolean
   ownerName?: string
   connectionError?: string | null
 }) {
@@ -69,7 +73,7 @@ export function OperatorConsole({
   const hash = useLocationHash()
   const alerts = useStaffAlerts(heard, ready)
   const sections = adminSections
-    .filter((s) => s.href !== '#staff' || primaryOwner)
+    .filter((s) => s.href !== '#staff' || (primaryOwner && !localOwner))
     .map((s) =>
       s.href === '#alerts' && alerts.data?.unread
         ? { ...s, label: 'Alerts (' + alerts.data.unread + ')' }
@@ -209,6 +213,14 @@ export function OperatorConsole({
         <>
           <div hidden={section.href !== '#overview'} id="overview" className="space-y-4">
             {data.server && <AdminServerInfo server={data.server} />}
+            {data.server?.discovery && (
+              <AdminDiscovery
+                key={JSON.stringify(data.server.discovery)}
+                discovery={data.server.discovery}
+                busy={busy}
+                act={act}
+              />
+            )}
           </div>
           <div
             hidden={section.href !== '#authentication'}
@@ -217,7 +229,7 @@ export function OperatorConsole({
           >
             <AdminAuthentication
               configuration={data.authentication}
-              adminSignIn={ownerName ? 'cloudflare' : 'heard'}
+              adminSignIn={localOwner ? 'local' : ownerName ? 'cloudflare' : 'heard'}
             />
           </div>
           <div hidden={section.href !== '#accounts'} id="accounts" className="space-y-4">
@@ -334,11 +346,11 @@ export function OperatorConsole({
           </div>
           <div hidden={section.href !== '#delivery'} id="delivery" className="space-y-4">
             <div className="grid gap-4 xl:grid-cols-2">
-              {(['resend', 'kudosity'] as const).map((provider) => (
-                <AdminDeliveryProvider
-                  key={provider}
-                  provider={provider}
-                  saved={data.providers.find((p) => p.provider === provider)}
+              {(['email', 'sms'] as const).map((channel) => (
+                <DeliveryChannel
+                  key={channel}
+                  channel={channel}
+                  providers={data.providers}
                   heard={heard}
                   act={act}
                   busy={busy}

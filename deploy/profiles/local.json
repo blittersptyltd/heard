@@ -1,0 +1,17 @@
+{
+  "profile": "local",
+  "label": "Local machine",
+  "requires": ["Node.js 22", "Docker with Compose v2", "Free loopback ports 3000 and 6167"],
+  "services": [
+    "Loopback proxy",
+    "Heard web",
+    "authentication gateway",
+    "Tuwunel",
+    "PostgreSQL",
+    "PostgREST",
+    "scheduler"
+  ],
+  "public": false,
+  "commands": ["plan", "prepare", "check", "start", "status", "stop"],
+  "guide": "deploy/profiles/local.md"
+}

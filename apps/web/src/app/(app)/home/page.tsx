@@ -10,7 +10,7 @@ import { HomePostAction } from '@/components/home-post-action'
 import { AppHeader } from '@/components/app-header'
 import { useFediverseFollowing } from '@/components/fediverse-following'
 import { usePublicReposts } from '@/lib/client/public-reposts'
-import { followedPeople, localpart } from '@heard/core'
+import { followedPeople, localpart, repostsEnabled } from '@heard/core'
 import { SavedFeed } from '@/components/saved-feed'
 import { PostList } from '@/components/post-list'
 import { useFeed, useFeedSync } from '@/lib/client/use-feed'
@@ -86,15 +86,30 @@ export default function HomePage() {
       : [],
   )
   const shown = useMemo(() => {
+    const remotePosts =
+      !humanOnly && (view === 'main' || view === 'following' || view === 'liked')
+        ? (remoteFeed?.posts ?? []).map((p) => ({
+            eventId: p.activity_id,
+            roomId: '',
+            author: p.author,
+            ts: Date.parse(p.published),
+            body: p.body,
+            images: [],
+            mentions: [],
+            wasEncrypted: false,
+            remote: p,
+          }))
+        : []
     // Matrix mutates memberships in place, so recompute even without a new post.
     void roomsVersion
     return heard
       ? homeViewPosts(
-          [...posts, ...boosts].sort((a, b) => b.ts - a.ts),
+          [...posts, ...boosts, ...remotePosts].sort((a, b) => b.ts - a.ts),
           view === 'saved' ? 'main' : view,
           heard.userId,
           homeRelationships(heard),
           {
+            showReposts: (source) => repostsEnabled(heard.matrix, source),
             items:
               view === 'trending' || view === 'liked' || view === 'followed-mix'
                 ? homeFeedItems(heard, posts)
@@ -103,27 +118,10 @@ export default function HomePage() {
           },
         )
       : []
-  }, [heard, posts, boosts, view, roomsVersion, seed])
+  }, [heard, posts, boosts, view, roomsVersion, seed, remoteFeed, humanOnly])
 
   const authors = humanOnly ? humanOnlyPosts(shown) : shown
-  const localPosts = mediaOnly ? mediaOnlyPosts(authors) : authors
-  const remotePosts =
-    !mediaOnly && !humanOnly && (view === 'main' || view === 'following')
-      ? (remoteFeed?.posts ?? []).map((p) => ({
-          eventId: p.activity_id,
-          roomId: '',
-          author: p.author,
-          ts: Date.parse(p.published),
-          body: p.body,
-          images: [],
-          mentions: [],
-          wasEncrypted: false,
-          remote: { href: p.href, author: p.author, photos: p.photos },
-        }))
-      : []
-  const visiblePosts = remotePosts.length
-    ? [...localPosts, ...remotePosts].sort((a, b) => b.ts - a.ts)
-    : localPosts
+  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
 
   useEffect(() => {
     if (session === null) {

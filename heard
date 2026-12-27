@@ -1,0 +1,466 @@
+#!/usr/bin/env node
+// No package install is required to run this command from an extracted release.
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, lstatSync, realpathSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { parseArgs, parseEnv } from 'node:util'
+import {
+  profiles,
+  release,
+  serverCommand,
+  setupLink,
+  domainName,
+  statePath,
+  instance,
+  databaseProblems,
+  databaseFields,
+  root,
+} from './heard-server.mjs'
+
+const help = [
+  'Heard server installer',
+  '  heard install                                Guided setup',
+  '  heard install --cloud --domain example.org   Prepare managed hosting',
+  '  heard install --vps --domain example.org     Run on this VPS with public HTTPS',
+  '  heard install --local                        Run on this computer',
+  '  heard plan | doctor | status | verify        Inspect requirements, settings or health',
+  '  heard setup-link --vps                       Issue a private owner link (also --local or --cloud)',
+  '  heard start | stop | restart                 Manage Docker services',
+  '',
+  '  --state PATH          Absolute private state directory (default ~/.heard-PROFILE)',
+  '  --dry-run             Preview the installation without changing anything',
+  '  --prepare-only        Write and validate settings without starting Docker services',
+  '  --supabase-env PATH   Read private Supabase settings for a new cloud installation',
+  '  --yes                 Confirm the installation or public startup without prompts',
+  '  --json                Output one JSON result and never prompt',
+  '  --version             Show the package revision',
+]
+const json = process.argv.slice(2).includes('--json')
+const revision = release?.revision ?? 'checkout'
+const available = release?.profile ? [release.profile] : profiles
+const defaults = (p) => join(homedir(), '.heard-' + p)
+const fail = (message) => {
+  throw new Error(message)
+}
+const progress = (message) => {
+  if (!json) console.error(message)
+}
+let reader, lines
+async function ask(prompt) {
+  if (!reader) {
+    reader = createInterface({
+      input: process.stdin,
+      output: process.stderr,
+      terminal: !!process.stdin.isTTY,
+    })
+    lines = reader[Symbol.asyncIterator]()
+  }
+  process.stderr.write(prompt + ' ')
+  const answer = await lines.next()
+  if (answer.done) fail('Input closed. Setup cancelled.')
+  return answer.value.trim()
+}
+async function choose() {
+  progress('\nWelcome to Heard\n\nWhere would you like to run your server?\n')
+  progress('  1. Recommended cloud   Supabase, Railway and Vercel')
+  progress('  2. Standalone VPS      Your own Linux server and domain')
+  progress('  3. Local               This computer only\n')
+  for (;;) {
+    const answer = (await ask('Choose 1, 2 or 3 (q to cancel)')).toLowerCase()
+    if (answer === 'q') return
+    const profile = { 1: 'hosted', 2: 'vps', 3: 'local', cloud: 'hosted' }[answer] ?? answer
+    if (profiles.includes(profile)) return profile
+    progress('Please choose one of the three options.')
+  }
+}
+async function confirm(yes, message) {
+  if (yes) return true
+  if (json) fail('Use --yes to confirm this action.')
+  return /^(y|yes)$/i.test(await ask(message + ' [y/N]'))
+}
+function dockerCheck(engine) {
+  for (const args of [
+    ['compose', 'version', '--short'],
+    ...(engine ? [['info', '--format', '{{.ServerVersion}}']] : []),
+  ]) {
+    const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 12000 })
+    if (
+      args[0] === 'compose' &&
+      (result.status !== 0 || !(parseInt(result.stdout.trim().replace(/^v/, '')) >= 2))
+    )
+      fail('Install Docker with Compose v2 or newer, then retry.')
+    if (result.status !== 0)
+      fail('Cannot contact Docker. Start the Docker engine on this host and check access.')
+  }
+}
+async function checkPorts(local) {
+  const host = local ? '127.0.0.1' : '0.0.0.0'
+  for (const port of local ? [3000, 6167] : [80, 443]) {
+    await new Promise((resolve, reject) => {
+      const server = createServer((socket) => socket.destroy())
+      server.once('error', (err) => {
+        // Rootless clients may install through a privileged Docker daemon.
+        if (!local && err.code === 'EACCES') resolve()
+        else
+          reject(
+            Error(
+              'Cannot bind ' +
+                host +
+                ' port ' +
+                port +
+                '. Check port availability before installing.',
+            ),
+          )
+      })
+      server.listen({ host, port }, () => server.close(resolve))
+    })
+  }
+}
+function databaseFile(file) {
+  if (
+    !isAbsolute(file) ||
+    !existsSync(file) ||
+    realpathSync(file) !== file ||
+    file.startsWith(root)
+  )
+    fail('Use an absolute private file outside the release.')
+  const stat = lstatSync(file)
+  if (!stat.isFile() || stat.uid !== process.getuid() || stat.mode & 0o077 || stat.size > 65536)
+    fail('Use a private Supabase settings file owned by you with mode 0600.')
+  const data = parseEnv(readFileSync(file, 'utf8'))
+  data.NEXT_PUBLIC_SUPABASE_URL ??= data.SUPABASE_URL
+  const { configured, missing, invalid } = databaseProblems(data)
+  if (!configured) fail('Check database settings for ' + [...missing, ...invalid].join(', '))
+  // Only allow the four expected fields to reach the generated provider file.
+  for (const key of databaseFields.filter((k) => k.endsWith('KEY')))
+    if (!/^[a-zA-Z0-9_.=-]+$/.test(data[key])) fail('Invalid key format for ' + key)
+  return Object.fromEntries(databaseFields.map((k) => [k, data[k]]))
+}
+const hostedSteps = [
+  'Apply the packaged migrations to a dedicated Supabase project without seeding.',
+  'Deploy private Matrix storage on Railway using matrix.env and register admin and service.',
+  'Deploy the Railway gateway using gateway.env and the Vercel web app using vercel.env.',
+  'Point the domain and matrix subdomain at the services and verify HTTPS.',
+  'After verifying HTTPS, run ./heard setup-link --cloud in a private terminal.',
+]
+function hostedReport(opts) {
+  const check = serverCommand('check', opts)
+  return {
+    ...check,
+    stage: check.configured ? 'provider-setup' : 'needs-settings',
+    steps: hostedSteps,
+    next: check.configured
+      ? 'Follow the provider guide, then run heard verify --state ' + opts.state
+      : 'Complete ' +
+        join(opts.state, 'vercel.env') +
+        ' privately, then run heard doctor --state ' +
+        opts.state,
+  }
+}
+async function verify(domain, attempts = 1) {
+  const local = domain === 'localhost'
+  const web = local ? 'http://localhost:3000' : 'https://' + domain
+  const matrix = local ? 'http://localhost:6167' : 'https://matrix.' + domain
+  const get = async (url) => {
+    try {
+      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(3000) })
+      if (res.ok) return await res.json()
+    } catch {}
+    return null
+  }
+  for (let i = 0; i < attempts; i++) {
+    const [discovery, versions] = await Promise.all([
+      get(web + '/.well-known/matrix/client'),
+      get(matrix + '/_matrix/client/versions'),
+    ])
+    const checks = {
+      discovery: discovery?.['m.homeserver']?.base_url === matrix,
+      gateway: Array.isArray(versions?.versions) && versions.versions.length > 0,
+    }
+    const ok = checks.discovery && checks.gateway
+    if (ok || i === attempts - 1) return { ok, web, checks }
+    await sleep(1000)
+  }
+}
+function resolveProfile(flags) {
+  const selected = ['local', 'vps', 'cloud'].filter((k) => flags[k])
+  if (selected.length > 1) fail('Choose only one of --cloud, --vps or --local.')
+  const profile = selected[0] === 'cloud' ? 'hosted' : selected[0]
+  if (profile && !available.includes(profile))
+    fail('This archive supports only ' + available[0] + '.')
+  return profile ?? release?.profile
+}
+async function install(profile, flags) {
+  const interactive = !flags.yes && !json
+  if (!profile) {
+    if (!interactive) fail('Choose --cloud, --vps or --local.')
+    profile = await choose()
+    if (!profile) return { cancelled: true }
+  }
+  const local = profile === 'local',
+    cloud = profile === 'hosted'
+  if (local && flags.domain !== undefined) fail('Local installations use localhost only.')
+  if (!cloud && flags['supabase-env'] !== undefined) fail('--supabase-env requires --cloud.')
+  const plan = serverCommand('plan', { profile })
+  progress('\n' + plan.label + '\nRequires ' + plan.requires.join(', ') + '.')
+  let domain = flags.domain
+  if (!local) {
+    if (domain === undefined && interactive) {
+      do {
+        domain = (await ask('Permanent domain (e.g. social.example.org)')).toLowerCase()
+        try {
+          domainName(domain)
+          break
+        } catch (error) {
+          progress(error.message)
+        }
+      } while (true)
+    }
+    domainName(domain)
+  }
+  let state = flags.state
+  if (state === undefined && interactive && !flags['dry-run'])
+    state = (await ask('Private state directory [' + defaults(profile) + ']')) || undefined
+  state = statePath(state ?? defaults(profile))
+  if (existsSync(state))
+    fail('State already exists. Run heard status --state ' + state + ' or choose a new directory.')
+  let file = flags['supabase-env']
+  if (cloud && interactive && !file && !flags['dry-run'])
+    file = await ask('Private Supabase env file (Enter to complete later)')
+  const opts = { profile, state, domain, database: file ? databaseFile(file) : undefined }
+  const launch = !cloud && !flags['prepare-only']
+  const summary = {
+    profile,
+    state,
+    domain: domain ?? 'localhost',
+    guide: join(root, plan.guide),
+    action: cloud ? 'provider handoff' : launch ? 'prepare and start' : 'prepare only',
+  }
+  if (flags['dry-run'])
+    return {
+      ...summary,
+      stage: 'preview',
+      requires: plan.requires,
+      services: plan.services,
+      steps: cloud ? hostedSteps : undefined,
+    }
+  progress('\n' + summary.domain + '  •  ' + state + '  •  ' + summary.action)
+  if (cloud)
+    progress('The installer writes private settings. Provider setup and billing stay with you.')
+  if (launch && !local)
+    progress(
+      'Caddy will open ports 80 and 443 and request public certificates. Verify both DNS records first.',
+    )
+  if (!(await confirm(flags.yes, 'Continue?'))) return { cancelled: true }
+  reader?.close()
+  if (!cloud) {
+    progress('Checking Docker and installation requirements…')
+    dockerCheck(launch)
+    if (launch) await checkPorts(local)
+  }
+  serverCommand('prepare', opts)
+  if (cloud) return { ...summary, ...hostedReport(opts) }
+  progress(
+    'Private settings saved in ' + state + '. Resume with heard start --state ' + state + '.',
+  )
+  serverCommand('check', opts)
+  if (!launch) return { ...summary, stage: 'prepared', next: 'Run heard start --state ' + state }
+  return { ...summary, ...(await start(opts, summary.domain)) }
+}
+async function start(opts, domain) {
+  progress('Building Heard and starting seven services. The first build may take several minutes.')
+  const firstRun = !existsSync(join(opts.state, 'initialized'))
+  const result = serverCommand('start', opts)
+  const verification = await verify(domain, 30)
+  const ok = result.services.length === 7 && verification.ok
+  return {
+    ...result,
+    ...verification,
+    ok,
+    stage: ok ? 'running' : 'needs-verification',
+    next: ok
+      ? 'Open ' +
+        result.web +
+        (firstRun
+          ? '. Set up the owner in a private terminal with ./heard setup-link --state ' + opts.state
+          : '.')
+      : 'Check DNS, proxy and service health, then run heard verify --state ' + opts.state,
+  }
+}
+function selectState(profile, path) {
+  if (!path && !profile) {
+    const installed = available.filter((p) => existsSync(join(defaults(p), 'instance.env')))
+    if (installed.length !== 1)
+      fail('Choose --cloud, --vps, --local or an existing --state directory.')
+    profile = installed[0]
+  }
+  const state = statePath(path ?? defaults(profile))
+  const { PROFILE, DOMAIN } = instance(state)
+  if (!available.includes(PROFILE) || (profile && profile !== PROFILE))
+    fail('Instance profile mismatch.')
+  return { opts: { profile: PROFILE, state }, domain: DOMAIN }
+}
+async function main() {
+  const boolean = { type: 'boolean' }
+  const string = { type: 'string' }
+  const { values: f, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      help: { ...boolean, short: 'h' },
+      version: boolean,
+      json: boolean,
+      yes: { ...boolean, short: 'y' },
+      cloud: boolean,
+      vps: boolean,
+      local: boolean,
+      state: string,
+      domain: string,
+      'dry-run': boolean,
+      'prepare-only': boolean,
+      'supabase-env': string,
+    },
+  })
+  if (f.help || positionals[0] === 'help' || (!positionals.length && !f.version)) return { help }
+  if (f.version || positionals[0] === 'version')
+    return { profiles: available, node: process.version }
+  const [command] = positionals
+  if (
+    positionals.length !== 1 ||
+    ![
+      'install',
+      'setup-link',
+      'plan',
+      'status',
+      'doctor',
+      'verify',
+      'start',
+      'stop',
+      'restart',
+    ].includes(command)
+  )
+    fail('Unknown command. See heard --help.')
+  const profile = resolveProfile(f)
+  if (command === 'install') return install(profile, f)
+  for (const key of ['domain', 'dry-run', 'prepare-only', 'supabase-env'])
+    if (f[key] !== undefined) fail('--' + key + ' is an install option.')
+  if (command === 'plan')
+    return {
+      plans: (profile ? [profile] : available).map((p) => ({
+        ...serverCommand('plan', { profile: p }),
+        flag: p === 'hosted' ? '--cloud' : '--' + p,
+        commands: [
+          'install',
+          'setup-link',
+          'plan',
+          'doctor',
+          'status',
+          'verify',
+          ...(p === 'hosted' ? [] : ['start', 'stop', 'restart']),
+        ],
+      })),
+    }
+  const { opts, domain } = selectState(profile, f.state)
+  const summary = { ...opts, domain, guide: join(root, serverCommand('plan', opts).guide) }
+  if (command === 'setup-link') {
+    if (json) fail('Use setup-link in a private terminal without --json.')
+    setupLink(opts)
+    return summary
+  }
+  if (command === 'verify') return { ...summary, ...(await verify(domain)) }
+  if (opts.profile === 'hosted') {
+    if (!['doctor', 'status'].includes(command))
+      fail('Manage hosted services through their providers. Run heard status for setup steps.')
+    const report = hostedReport(opts)
+    return { ...summary, ...report, ok: command === 'status' || report.configured }
+  }
+  dockerCheck(true)
+  if (command === 'doctor') {
+    serverCommand('check', opts)
+    return { ...summary, checks: { compose: true, engine: true }, stage: 'configuration checked' }
+  }
+  if (command === 'start' || command === 'restart') {
+    if (
+      opts.profile === 'vps' &&
+      !(await confirm(f.yes, 'Start the public VPS on ports 80 and 443?'))
+    )
+      return { cancelled: true }
+    reader?.close()
+    if (command === 'restart') serverCommand('stop', opts)
+    return { ...summary, ...(await start(opts, domain)) }
+  }
+  const result = serverCommand(command, opts)
+  const count = result.services.length
+  return { ...summary, ...result, stage: count === 7 ? 'running' : count ? 'partial' : 'stopped' }
+}
+function show(output) {
+  if (json) {
+    console.log(JSON.stringify(output))
+    return
+  }
+  if (output.error) {
+    console.error('Heard · ' + output.error)
+    return
+  }
+  if (output.help) {
+    console.log(output.help.join('\n'))
+    return
+  }
+  if (output.cancelled) {
+    console.log('Cancelled. No changes made.')
+    return
+  }
+  if (output.plans) {
+    for (const info of output.plans)
+      console.log(
+        info.label +
+          '  (--' +
+          (info.profile === 'hosted' ? 'cloud' : info.profile) +
+          ')\n  ' +
+          info.requires.join(', ') +
+          '\n  ' +
+          info.guide,
+      )
+    return
+  }
+  if (!output.profile) {
+    console.log('Heard ' + revision + ' · Node ' + output.node + ' · ' + available.join(', '))
+    return
+  }
+  console.log(
+    '\nHeard  ·  ' +
+      output.profile +
+      '  ·  ' +
+      output.domain +
+      '  ·  ' +
+      (output.stage ?? (output.ok ? 'verified' : 'verification failed')),
+  )
+  console.log('State    ' + output.state)
+  if (output.action) console.log('Action   ' + output.action)
+  if (output.services) console.log('Services ' + (output.services.join(', ') || 'none running'))
+  if (output.checks)
+    for (const [k, ok] of Object.entries(output.checks))
+      console.log('  ' + (ok ? 'PASS' : 'FAIL') + '  ' + k)
+  if (output.missing?.length) console.log('Missing  ' + output.missing.join(', '))
+  if (output.invalid?.length) console.log('Invalid  ' + output.invalid.join(', '))
+  if (output.steps) output.steps.forEach((step, i) => console.log(i + 1 + '. ' + step))
+  if (output.guide) console.log('Guide    ' + output.guide)
+  if (output.next) console.log('\n' + output.next)
+}
+try {
+  const result = await main()
+  const output = { ok: true, revision, ...result }
+  show(output)
+  if (!output.ok) process.exitCode = 1
+} catch (error) {
+  const message = error.code?.startsWith('ERR_PARSE_ARGS')
+    ? 'Invalid arguments. See heard --help.'
+    : error.message
+  show({ ok: false, revision, error: message })
+  process.exitCode = 1
+} finally {
+  reader?.close()
+}

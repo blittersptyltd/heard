@@ -161,13 +161,13 @@ export function CommentAction({
   count,
   onClick,
 }: {
-  count: number
+  count: number | null
   onClick: (button: HTMLButtonElement) => void
 }) {
   return (
     <button
       type="button"
-      aria-label={'Open comments, ' + count}
+      aria-label={count === null ? 'Open comments' : 'Open comments, ' + count}
       title="Reply"
       className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1"
       onClick={(e) => onClick(e.currentTarget)}

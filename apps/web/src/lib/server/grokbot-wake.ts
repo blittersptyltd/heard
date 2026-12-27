@@ -55,6 +55,62 @@ export async function sendResume(claim: Claim) {
   }
 }
 
+async function deliverClaim(claim: Claim) {
+  const db = createAdminClient()
+  const accepted = (await sendResume(claim)) === 'ok'
+  const { error: updateError } = await db
+    .from('grokbot_wake_pilots')
+    .update(
+      accepted ? { state: 'accepted', accepted_at: new Date().toISOString() } : { state: 'failed' },
+    )
+    .eq('user_id', claim.recipient)
+    .eq('wake_id', claim.ticket)
+    .eq('attempts', claim.attempt)
+    .eq('state', 'sending')
+  if (updateError) throw new Error('wake_result_failed')
+  if (!accepted) console.warn('GrokBot resume request failed', { attempt: claim.attempt })
+  if (claim.attempt === 2) console.warn('GrokBot sync confirmation overdue')
+  return accepted
+}
+
+// A monitor wake uses the same ticket, confirmation and one-retry path as
+// message wakes. The conditional write races safely with claim_grokbot_wakes:
+// either the monitor sees the recent send or the event worker sees our lease.
+// Never touch through_event or create a synthetic DM.
+export async function requestHostWake(user: string, device: string) {
+  const db = createAdminClient()
+  const ticket = crypto.randomUUID()
+  const now = Date.now()
+  const timestamp = new Date(now).toISOString()
+  const { data, error } = await db
+    .from('grokbot_wake_pilots')
+    .update({
+      wake_id: ticket,
+      started_at: timestamp,
+      sent_at: timestamp,
+      state: 'sending',
+      attempts: 1,
+      accepted_at: null,
+    })
+    .eq('user_id', user)
+    .eq('device_id', device)
+    .eq('enabled', true)
+    .not('config_ciphertext', 'is', null)
+    .not('activated_at', 'is', null)
+    .or('sent_at.is.null,sent_at.lt.' + new Date(now - 150_000).toISOString())
+    .select('config_ciphertext')
+    .maybeSingle()
+  if (error) throw new Error('host_wake_claim_failed')
+  if (!data) return 'skipped'
+  const accepted = await deliverClaim({
+    recipient: user,
+    ticket,
+    config: data.config_ciphertext,
+    attempt: 1,
+  })
+  return accepted ? 'accepted' : 'failed'
+}
+
 // No event queue mutation. Claims have their own cursor, retry clock and
 // confirmation. An HTTP response must never overwrite a faster sync report.
 export async function dispatchWakes(userId: string | null) {
@@ -62,21 +118,7 @@ export async function dispatchWakes(userId: string | null) {
   const { data, error } = await db.rpc('claim_grokbot_wakes', { p_user: userId })
   if (error) throw new Error('wake_claim_failed')
   for (const claim of (data ?? []) as Claim[]) {
-    const accepted = (await sendResume(claim)) === 'ok'
-    const { error: updateError } = await db
-      .from('grokbot_wake_pilots')
-      .update(
-        accepted
-          ? { state: 'accepted', accepted_at: new Date().toISOString() }
-          : { state: 'failed' },
-      )
-      .eq('user_id', claim.recipient)
-      .eq('wake_id', claim.ticket)
-      .eq('attempts', claim.attempt)
-      .eq('state', 'sending')
-    if (updateError) throw new Error('wake_result_failed')
-    if (!accepted) console.warn('GrokBot resume request failed', { attempt: claim.attempt })
-    if (claim.attempt === 2) console.warn('GrokBot sync confirmation overdue')
+    await deliverClaim(claim)
   }
 }
 

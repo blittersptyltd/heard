@@ -1,3 +1,4 @@
+import { encryptAttachment } from 'matrix-encrypt-attachment'
 import { createClient, MatrixEvent, Room, RoomEvent } from 'matrix-js-sdk'
 
 function setClear(event: MatrixEvent, clearEvent: object) {
@@ -56,9 +57,9 @@ export function fixture(social = false) {
     const content = clear.get(event.getId()!)
     if (content) setClear(event, content)
   }
-  const push = (id: string, type: string, content: object) => {
+  const push = (id: string, type: string, content: object, eventId?: string) => {
     const wire = {
-      event_id: `$mirror-${serial++}`,
+      event_id: eventId ?? `$mirror-${serial++}`,
       room_id: id,
       sender: bot,
       origin_server_ts: Date.now(),
@@ -147,6 +148,87 @@ export function fixture(social = false) {
   }
   return {
     heard,
+    conversationHistory(mirror = true) {
+      const now = Date.now()
+      const rows = Array.from({ length: 70 }, (_, i) => ({
+        rowId: String(i),
+        role: 'assistant',
+        timestamp: now - (70 - i) * 1000,
+        text: 'Conversation update ' + (i + 1) + ' from the longer chat history.',
+        sourceEventIds: [],
+      }))
+      if (mirror) {
+        push(
+          roomId,
+          'au.heard.hermes.mirror',
+          {
+            ...snapshot(),
+            rows,
+            total: rows.length,
+            startedAt: now + 1,
+          },
+          '$notification',
+        )
+      } else {
+        for (const row of rows)
+          push(
+            roomId,
+            'm.room.message',
+            {
+              msgtype: 'm.text',
+              body: row.text,
+            },
+            '$ordinary-' + row.rowId,
+          )
+      }
+      push(channelId, 'au.heard.hermes.live', {
+        version: 1,
+        session: 'bot',
+        active: false,
+        phase: 'saving',
+        text: '',
+        expiresAt: now + 15000,
+      })
+    },
+    previewPhoto() {
+      push(channelId, 'au.heard.hermes.live', {
+        version: 1,
+        session: 'bot',
+        active: false,
+        phase: 'saving',
+        text: 'Here is the revised version.\n\nMEDIA:/private/example/photo.png\n\nHow does it look?',
+        expiresAt: Date.now() + 15000,
+      })
+    },
+    async savePhoto(followUp = false, early = false) {
+      const bytes = await (await fetch('/icon-192.png')).arrayBuffer()
+      const { data, info } = await encryptAttachment(bytes)
+      const url = URL.createObjectURL(new Blob([data]))
+      client.mxcUrlToHttp = () => url
+      const recent = snapshot()
+      const photo = {
+        file: { ...info, url: 'mxc://example.test/result' },
+        info: { mimetype: 'image/png', size: bytes.byteLength, w: 192, h: 192 },
+      }
+      const rows = [
+        { ...recent.rows[0], timestamp: Date.now() },
+        {
+          ...recent.rows[1],
+          timestamp: Date.now() + 1,
+          rowId: early ? 'preview-' + 'a'.repeat(64) : 'answer',
+          text: early ? '' : 'Here is the revised version.\n\n\n\nHow does it look?',
+          images: [photo],
+        },
+      ]
+      if (followUp)
+        rows.push({
+          ...recent.rows[0],
+          rowId: 'follow-up',
+          timestamp: Date.now() + 2,
+          text: 'Another one please',
+        })
+      push(roomId, 'au.heard.hermes.mirror', { ...recent, rows, total: rows.length })
+    },
     savedHistory() {
       const latest = snapshot()
       const earlier = snapshot(true)

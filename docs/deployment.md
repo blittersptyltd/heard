@@ -1,5 +1,7 @@
 # Deploying heard
 
+For an independent installation, use the [self-hosting guide](operations/federated-servers.md). The providers and regions below describe the hosted deployment.
+
 heard is three services: a Tuwunel homeserver (Railway), the web app plus its small service (Vercel), and a Postgres for that service (Supabase). This is the runbook for the first hosted alpha. Nothing here is automated yet; every step is deliberate, and nothing deploys from Git until the environment exists.
 
 Blitters accounts only. The Kudosity Vercel and Supabase organisations are not to be used for heard.

@@ -5,6 +5,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
     await page.setViewportSize({ width, height: 860 })
     const requests: { id: string; body: string; object: string }[] = []
     await page.route('**/api/activitypub/discussion/**', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({
+          json: { name: 'Trail Reader', profile: 'https://social.example/@reader' },
+        })
       requests.push(route.request().postDataJSON())
       await route.fulfill({ status: requests.length === 1 ? 503 : 202, body: '' })
     })
@@ -12,6 +16,10 @@ for (const width of [320, 390, 820, 1180, 1440]) {
       '/iframe.html?id=heard-post-comments-fediverse-replies--reply-as-summer&viewMode=story',
     )
     await expect(page.getByText('Thanks for dropping by!')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Trail Reader/ })).toHaveAttribute(
+      'href',
+      'https://social.example/@reader',
+    )
     await page.getByRole('button', { name: 'Reply', exact: true }).press('Enter')
     const draft = page.getByLabel('Reply publicly as Summer Hamilton')
     await draft.fill('Hello back!')

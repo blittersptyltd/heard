@@ -5,6 +5,7 @@ import { objectId, domain, username } from '@/lib/server/activitypub/protocol'
 import { queueReply, replyInput } from '@/lib/server/activitypub/persona-replies'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { actorForPost, registerActor } from '@/lib/server/activitypub/store'
+import { readPost } from '@/lib/server/activitypub/public-read'
 import { publicPhoto } from '@/lib/server/activitypub/source'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 
@@ -13,24 +14,40 @@ export async function GET(req: Request, route: { params: Promise<{ eventId: stri
   if (!/^\$[\w-]{1,255}$/.test(eventId)) return new Response(null, { status: 404 })
   const params = new URL(req.url).searchParams
   const p = await actorForPost(params.get('room'), params.get('author'))
-  const post = p?.enabled && (await publicPhoto(p.room_id, eventId, 0, scopeOf(p)))
-  if (!post || !p) return new Response(null, { status: 404 })
-  const { data, error } = await createAdminClient().rpc('activitypub_discussion', {
-    p_event: eventId,
-  })
-  if (error) return new Response(null, { status: 503 })
-  const { count, error: boostError } = await createAdminClient()
-    .from('activitypub_boosts')
-    .select('id', { count: 'exact', head: true })
-    .eq('event_id', eventId)
-    .eq('withdrawn', false)
-  if (boostError) return new Response(null, { status: 503 })
+  if (!p?.enabled) return new Response(null, { status: 404 })
+  const db = createAdminClient()
+  const profile = params.has('profile')
+  // Read counts while Matrix checks visibility. Never expose a snapshot
+  // (or fetch a reply profile) until the current post is authorised.
+  const [post, { data, error }, boosts] = await Promise.all([
+    readPost(p.room_id, eventId, 0, scopeOf(p)),
+    db.rpc('activitypub_discussion', { p_event: eventId }),
+    profile
+      ? null
+      : db
+          .from('activitypub_boosts')
+          .select('id', { count: 'exact', head: true })
+          .eq('event_id', eventId)
+          .eq('withdrawn', false),
+  ])
+  if (!post) return new Response(null, { status: 404 })
+  if (error || boosts?.error) return new Response(null, { status: 503 })
+  if (profile) {
+    const item = data?.replies?.find(
+      (r: { object_id: string }) => r.object_id === params.get('profile'),
+    )
+    if (!item) return new Response(null, { status: 404 })
+    const { profileDetails } = await import('@/lib/server/activitypub/remote-media')
+    return Response.json(await profileDetails(item.actor).catch(() => ({})), {
+      headers: { 'Cache-Control': 'no-store' },
+    })
+  }
   return Response.json(
     {
       ...data,
       quoteAuthor: post.author,
       allowQuotes: post.allowQuotes === true,
-      reposts: (data?.reposts ?? 0) + (count ?? 0),
+      reposts: (data?.reposts ?? 0) + (boosts?.count ?? 0),
       objectUrl: objectId(eventId, actorUrl(p.username ?? username)),
     },
     { headers: { 'Cache-Control': 'no-store' } },

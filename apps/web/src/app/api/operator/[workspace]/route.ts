@@ -37,6 +37,8 @@ async function handle(req: NextRequest, ctx: Context) {
       req,
       workspace === 'staff' ? 'staff' : workspace === 'moderation' ? 'moderate' : 'admin',
     )
+    if (workspace === 'staff' && !operatorSso())
+      return reply({ error: 'Staff accounts require single sign-on.' }, 403)
     const db = createAdminClient()
     if (req.method === 'POST') {
       if (!req.headers.get('content-type')?.includes('application/json'))

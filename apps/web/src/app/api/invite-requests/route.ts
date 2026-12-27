@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { INVITE_REQUEST_SCHEMA } from '@/lib/invite-request-schema'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { serverEnv } from '@/lib/server/env'
+import { ownerSite } from '@/lib/server/owner-site'
 import { hashIp } from '@/lib/server/signup'
 
 function reply(body: unknown, status: number) {
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
   const parsed = INVITE_REQUEST_SCHEMA.safeParse(input)
   if (!parsed.success) return reply({ error: 'invalid_input' }, 400)
   try {
+    if ((await ownerSite())?.requests === false) return reply({ error: 'requests_closed' }, 403)
     const ip =
       req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||

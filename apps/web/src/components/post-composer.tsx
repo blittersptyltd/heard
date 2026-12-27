@@ -1,5 +1,6 @@
 'use client'
 
+import { recordFederationTime } from '@/lib/client/federation-timing'
 import { PostWarningFields } from './post-disclosure'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
@@ -33,7 +34,7 @@ import { attachLinkPreview, PreviewCard, useLinkPreviewDraft } from '@/component
 import { AttachmentImage } from '@/components/attachment-image'
 import { PhotoPicker } from '@/components/photo-picker'
 import { Avatar } from '@/components/person'
-import { syncPublicPostMentions } from '@/lib/client/post-mentions'
+import { preparePublicPost, syncPublicPostMentions } from '@/lib/client/post-mentions'
 import { useMentionSearch } from '@/lib/client/mention-search'
 import { MentionSearchStatus } from '@/components/mention-text'
 import { EmojiPicker } from '@/components/emoji-picker'
@@ -113,6 +114,11 @@ export function PostComposer({
   })
   const [allowQuotes, setAllowQuotes] = useState(post?.allowQuotes === true)
   const publicTarget = canSetQuotePolicy(targetRoom)
+  const group = targetRoom && heardGroupState(targetRoom)
+  const publicProfile = publicTarget && group?.audience === 'everyone' && group.kind === 'profile'
+  useEffect(() => {
+    if (publicProfile) void preparePublicPost()
+  }, [publicProfile])
   const [question, setQuestion] = useState(post?.question ?? false)
 
   const drop = useFileDrop({ disabled: busy !== null, onFiles: (dropped) => dropFiles(dropped) })
@@ -166,6 +172,7 @@ export function PostComposer({
       return
     }
     setError(null)
+    const click = event.timeStamp
     setBusy('Preparing…')
     try {
       const room = heard.matrix.getRoom(target.roomId)
@@ -206,6 +213,9 @@ export function PostComposer({
       setBusy(post ? 'Saving…' : 'Posting…')
       if (heardGroupState(room)?.kind === 'shared') await requireGroupRules(heard, room.roomId)
       const activeMentions = mentions.filter((userId) => body.includes(`@${localpart(userId)}`))
+      // Long drafts may outlive the original connection.
+      if (publicProfile) void preparePublicPost()
+      if (publicProfile) recordFederationTime('post.beforeMatrix', click)
       const eventId = post
         ? await editPost(
             heard.matrix,
@@ -234,7 +244,13 @@ export function PostComposer({
           )
       if (heardGroupState(room)?.audience === 'everyone') {
         try {
-          await syncPublicPostMentions(heard, target.roomId, post?.eventId ?? eventId)
+          recordFederationTime('post.matrix', click)
+          const response = await syncPublicPostMentions(
+            heard,
+            target.roomId,
+            post?.eventId ?? eventId,
+          )
+          recordFederationTime('post.saved', click, response)
         } catch {
           setError(
             'The post was shared, but its tags could not be delivered. Edit and save to retry.',

@@ -19,6 +19,7 @@ export const Federated: Story = {
   args: {
     server: {
       domain: 'community.example',
+      country: 'AU',
       homeserverUrl: 'https://matrix.community.example',
       publicFederation: true,
       build: 'dpl_example20261201',

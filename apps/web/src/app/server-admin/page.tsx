@@ -5,11 +5,18 @@ import { notFound } from 'next/navigation'
 import { AuthShell, PrimaryButton } from '@/components/auth-form'
 import { AdminHeader } from '@/components/admin-header'
 import { OperatorConsole } from '@/components/operator-console'
-import { operatorSso, readOwnerSession, SESSION } from '@/lib/server/operator-sso'
+import { OwnerLogin } from '@/components/local-owner'
+import {
+  localOwnerSettings,
+  operatorSso,
+  readOwnerSession,
+  SESSION,
+} from '@/lib/server/operator-sso'
 
 export const dynamic = 'force-dynamic'
 export default async function ServerAdminPage() {
-  const settings = operatorSso()
+  const local = localOwnerSettings()
+  const settings = local ?? operatorSso()
   if (!settings) notFound()
   const token = (await cookies()).get(SESSION)?.value
   const owner = token ? await readOwnerSession(settings, token).catch(() => null) : null
@@ -30,10 +37,12 @@ export default async function ServerAdminPage() {
     return (
       <OperatorConsole
         heard={null}
+        localOwner={!!local}
         primaryOwner={owner.role === 'owner'}
         ownerName={owner.display_name}
       />
     )
+  if (local) return <OwnerLogin />
   if (!owner) {
     return (
       <AuthShell brand="heard admin" title="heard admin" hideTitle>

@@ -1,3 +1,5 @@
+import type { PhotoPreview } from './hermes-photo-preview.js'
+import type { HeardAttachment } from './media.js'
 import { HermesWindow } from './hermes-window.js'
 import type { HermesTranscript } from './hermes-transcript.js'
 import { createHash } from 'node:crypto'
@@ -39,6 +41,17 @@ export class HermesDesktopSync {
   private streaming = false
   private publishedReplies = new Set<string>()
   private readingRecent = false
+  private wake = new AbortController()
+  private completedPreview?: string
+  private deliveredPhoto?: { turn: string; row: Record<string, unknown> }
+  private imageReads = new Map<string, Promise<HeardAttachment | undefined>>()
+
+  // Interrupt only the recent reader's idle wait. If a read is already running,
+  // leave the signal set until the next pass consumes it.
+  get recentWake() {
+    return this.wake.signal
+  }
+
   private checkingRoom?: Promise<boolean>
   private lookingUpSession?: Promise<{ id: string; revision?: string }>
   private recentCheck?: { session: string; revision: string; at: number; expires: number }
@@ -56,6 +69,7 @@ export class HermesDesktopSync {
     private room: ControlRoom,
     private now: () => number = Date.now,
     private adaptive = true,
+    private photoPreview?: PhotoPreview,
   ) {
     this.prefix = `hermes_mirror:${store.get<string>('hermes_control_namespace') ?? hash(JSON.stringify(config))}:`
     this.startedAt = store.get<number>(this.prefix + 'started') ?? now()
@@ -93,7 +107,19 @@ export class HermesDesktopSync {
       const session = this.config.sessionId
       if ((await this.botSession()).id !== session) return
       const live = await this.hermes.live(session)
-      if (live.active) this.invalidateRecent()
+      if (live.session !== session || this.config.sessionId !== session) return
+      if (live.active) {
+        this.completedPreview = undefined
+        this.invalidateRecent()
+      } else if (live.phase === 'saving' && live.text && this.hermes.recent && this.room.mirror) {
+        // Hermes repeats its final preview until a new turn starts.
+        const preview = hash(JSON.stringify([session, live.text]))
+        if (preview !== this.completedPreview) {
+          this.completedPreview = preview
+          this.invalidateRecent()
+          this.wake.abort()
+        }
+      }
       if (this.config.sessionId === session && (await this.room.authorised()))
         await this.room.live({ version: 1, ...live, expiresAt: this.now() + 15_000 })
       return live.active
@@ -105,6 +131,7 @@ export class HermesDesktopSync {
   /** Current turns must never wait behind a potentially large historical import. */
   async recentTick() {
     if (this.readingRecent || !this.hermes.recent || !this.room.mirror) return
+    if (this.wake.signal.aborted) this.wake = new AbortController()
     this.readingRecent = true
     try {
       // Consume the hint before any await. Errors, loss of access and interrupted
@@ -145,26 +172,7 @@ export class HermesDesktopSync {
         // Keep the source binding across the boundary for a newer reply.
         if (row.timestamp * 1000 < since) continue
         expires = Math.min(expires, row.timestamp * 1000 + HERMES_HISTORY_MS + 1)
-        let body = displayText(row)
-        const images: import('./media.js').HeardAttachment[] = []
-        for (const reference of row.images ?? []) {
-          if (!this.hermes.displayImage || !this.room.mirrorImage) break
-          if (row.role === 'user' && !body.includes(reference.reference)) continue
-          if (!(await this.room.authorised()) || this.config.sessionId !== session) return
-          const cacheKey = this.prefix + 'image:' + reference.id
-          let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
-          if (!image) {
-            const source = await this.hermes.displayImage(session, reference.id)
-            if (!source) continue
-            image = await this.room.mirrorImage(source.data, source.mimetype, reference.id)
-            this.store.set(cacheKey, image)
-          }
-          images.push(image)
-          body = body
-            .replace(reference.reference, '')
-            .replace(/!?\[([^\]]*)\]\(\)/g, '$1')
-            .trim()
-        }
+        const { body, images } = await this.project(session, row)
         candidates.push({
           rowId: row.id,
           role: row.role,
@@ -191,6 +199,30 @@ export class HermesDesktopSync {
       }
       const bytes = (rows: Record<string, unknown>[]) =>
         Buffer.byteLength(JSON.stringify({ ...envelope, rows }))
+      // A provisional row lives only in this recent suffix. Keep its owner
+      // row as the overlap anchor so the final transcript replaces the photo.
+      const owner = page.rows.at(-1)
+      let photo: typeof this.deliveredPhoto
+      if (
+        this.photoPreview &&
+        owner?.role === 'user' &&
+        owner.submissionId &&
+        sources.length &&
+        owner.timestamp * 1000 >= observedAt - 15 * 60_000 &&
+        this.room.mirrorImage
+      ) {
+        // A later tool call can hide the verified terminal result before the
+        // transcript has a caption. Keep only the already delivered attachment
+        // for this exact request. A newer verified photo takes precedence.
+        const turn = JSON.stringify([session, owner.id, owner.submissionId, sources])
+        const preview = await this.preview(session, owner, sources).catch(() => undefined)
+        const row =
+          preview ?? (this.deliveredPhoto?.turn === turn ? this.deliveredPhoto.row : undefined)
+        if (row && bytes([candidates.at(-1)!, row]) <= 36_000) {
+          candidates.push(row)
+          photo = { turn, row }
+        }
+      }
       // The empty envelope includes both array brackets. Charge one comma per
       // extra row and count UTF-8 bytes after JSON escaping, including any media.
       let used = bytes([])
@@ -283,6 +315,7 @@ export class HermesDesktopSync {
         this.store.set(pendingKey, null)
       }
       if (this.config.sessionId === session) {
+        this.deliveredPhoto = photo
         const published = new Set<string>()
         for (const row of snapshot) {
           if (
@@ -304,22 +337,74 @@ export class HermesDesktopSync {
     }
   }
 
+  private async preview(
+    session: string,
+    owner: HermesTranscript['rows'][number],
+    sources: string[],
+  ) {
+    const photo = await this.photoPreview!(session, owner)
+    if (!photo || this.config.sessionId !== session) return
+    const id = hash(JSON.stringify([session, photo.reference]))
+    const key = this.prefix + 'preview:' + id
+    let image = this.store.get<HeardAttachment>(key)
+    if (!image) {
+      if (!(await this.room.authorised()) || this.config.sessionId !== session) return
+      const bytes = await photo.png()
+      if (this.config.sessionId !== session || !(await this.room.authorised())) return
+      image = await this.room.mirrorImage!(bytes.toString('base64'), 'image/png', id)
+      this.store.set(key, image)
+    }
+    return {
+      rowId: 'preview-' + id,
+      role: 'assistant',
+      timestamp: photo.timestamp,
+      text: '',
+      images: [image],
+      sourceEventIds: sources,
+    }
+  }
+
+  private async readImage(session: string, id: string, cacheKey: string) {
+    if (!this.hermes.displayImage || !this.room.mirrorImage) return
+    if (!(await this.room.authorised()) || this.config.sessionId !== session)
+      throw new Error('Management access changed')
+    const source = await this.hermes.displayImage(session, id)
+    if (!source) return
+    if (this.config.sessionId !== session) throw new Error('Management access changed')
+    // mirrorImage rechecks room access immediately before the encrypted upload.
+    const image = await this.room.mirrorImage(source.data, source.mimetype, id)
+    this.store.set(cacheKey, image)
+    return image
+  }
+
   private window?: HermesWindow
   private async project(session: string, row: HermesTranscript['rows'][number]) {
     let body = displayText(row)
-    const images: import('./media.js').HeardAttachment[] = []
+    const images: HeardAttachment[] = []
     for (const reference of row.images ?? []) {
       if (!this.hermes.displayImage || !this.room.mirrorImage) break
       if (row.role === 'user' && !body.includes(reference.reference)) continue
-      if (!(await this.room.authorised()) || this.config.sessionId !== session)
-        throw new Error('Management access changed')
+      // Cached attachments require no file read or upload. The caller still checks
+      // access before reading the transcript and again before sending any snapshot.
       const cacheKey = this.prefix + 'image:' + reference.id
-      let image = this.store.get<import('./media.js').HeardAttachment>(cacheKey)
+      let image = this.store.get<HeardAttachment>(cacheKey)
+      if (!image && this.photoPreview && row.role === 'assistant') {
+        const id = hash(JSON.stringify([session, reference.reference]))
+        image = this.store.get<HeardAttachment>(this.prefix + 'preview:' + id)
+        if (image) this.store.set(cacheKey, image)
+      }
       if (!image) {
-        const source = await this.hermes.displayImage(session, reference.id)
-        if (!source) continue // Missing/oversized files remain explicit transcript references.
-        image = await this.room.mirrorImage(source.data, source.mimetype, reference.id)
-        this.store.set(cacheKey, image)
+        // History and recent reads can overlap while the same photo is uploading.
+        const key = JSON.stringify([session, reference.id])
+        let pending = this.imageReads.get(key)
+        if (!pending) {
+          pending = this.readImage(session, reference.id, cacheKey).finally(() => {
+            this.imageReads.delete(key)
+          })
+          this.imageReads.set(key, pending)
+        }
+        image = await pending
+        if (!image) continue // Missing/oversized files remain explicit transcript references.
       }
       images.push(image)
       body = body

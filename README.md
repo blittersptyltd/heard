@@ -6,7 +6,7 @@ A private, messaging-based social platform for family and friends. No advertisin
 
 ## Self-host
 
-Run Heard on your own domain with Docker Compose and a dedicated Supabase project. [Deploy your own Heard server](docs/operations/federated-servers.md#deploy-on-a-host-with-docker-compose).
+Run `./heard install` from a checkout or the extracted universal package. Choose managed cloud services, a standalone VPS or this computer. [Read the CLI guide](docs/operations/server-packages.md) for prerequisites, dry runs and agent commands. Existing hybrid installations can use the [Compose and Supabase guide](docs/operations/federated-servers.md#deploy-on-a-host-with-docker-compose).
 
 ## What it is
 

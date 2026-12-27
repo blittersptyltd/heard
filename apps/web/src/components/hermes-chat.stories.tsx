@@ -5,20 +5,47 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { RoomChat } from './room-chat'
 import { UpdateAvailable } from './fresh-build'
 
-function ChatFixture({ saved = false }: { saved?: boolean }) {
+function ChatFixture({
+  saved = false,
+  scenario,
+}: {
+  saved?: boolean
+  scenario?: 'mirror' | 'ordinary' | 'photo'
+}) {
   const [test] = useState(() => {
     const chat = fixture()
     if (saved) chat.savedHistory()
+    if (scenario === 'photo') chat.previewPhoto()
+    if (scenario === 'mirror' || scenario === 'ordinary')
+      chat.conversationHistory(scenario === 'mirror')
     return chat
   })
   return (
     <div className="mx-auto flex h-screen max-w-4xl flex-col bg-background text-foreground">
-      <button className="min-h-11 border-b border-border" onClick={() => test.finish()}>
-        Finish streaming reply
-      </button>
-      <button className="min-h-11 border-b border-border" onClick={() => test.working()}>
-        Show typing
-      </button>
+      {scenario === 'photo' ? (
+        <>
+          <button className="min-h-11" onClick={() => void test.savePhoto(false, true)}>
+            Deliver early photo
+          </button>
+          <button className="min-h-11" onClick={() => void test.savePhoto()}>
+            Save photo reply
+          </button>
+          <button className="min-h-11" onClick={() => void test.savePhoto(true)}>
+            Queue next message
+          </button>
+        </>
+      ) : (
+        !scenario && (
+          <>
+            <button className="min-h-11 border-b border-border" onClick={() => test.finish()}>
+              Finish streaming reply
+            </button>
+            <button className="min-h-11 border-b border-border" onClick={() => test.working()}>
+              Show typing
+            </button>
+          </>
+        )
+      )}
       <RoomChat
         heard={test.heard as unknown as HeardClient}
         roomId={roomId}
@@ -33,6 +60,9 @@ const meta = { title: 'Heard/Hermes chat integration', component: ChatFixture } 
 >
 export default meta
 export const Conversation: StoryObj<typeof meta> = {}
+export const PhotoReply: StoryObj<typeof meta> = { args: { scenario: 'photo' } }
+export const MirrorNotification: StoryObj<typeof meta> = { args: { scenario: 'mirror' } }
+export const OrdinaryNotification: StoryObj<typeof meta> = { args: { scenario: 'ordinary' } }
 export const SavedHistory: StoryObj<typeof meta> = { args: { saved: true } }
 export const UpdateReady: StoryObj<typeof meta> = {
   render: () => <UpdateAvailable onReload={() => {}} />,

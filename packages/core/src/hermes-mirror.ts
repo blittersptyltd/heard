@@ -331,6 +331,12 @@ export function projectHermesMirror(
         roomId: room.roomId,
         eventId: recentCommit.eventId,
         receiptTs: recentCommit.receiptTs,
+        ...(row.role === 'assistant' &&
+        !row.text &&
+        images?.length &&
+        /^preview-[a-f0-9]{64}$/.test(row.rowId)
+          ? { hermesPhotoPreviewSession: newest.session }
+          : {}),
         hermesMirrorId: key,
         hermesMirror: true,
         wasEncrypted: true,

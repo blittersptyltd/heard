@@ -129,6 +129,8 @@ export interface HeardMessage {
   receiptTs?: number
   /** Stable display row identity; eventId remains the real Matrix receipt target. */
   hermesMirrorId?: string
+  /** Session of an early, image-only Hermes row awaiting its final transcript. */
+  hermesPhotoPreviewSession?: string
   hermesActivity?: boolean
   /** Preview units carried inside an encrypted AI reply; not a payment receipt. */
   aiReply?: { sourceEventId: string; units: number; mode: 'preview' }

@@ -10,7 +10,8 @@ import {
 } from '@heard/core/post-identity'
 import { z } from 'zod'
 import { serverEnv } from './env'
-import { matrixServerFetch } from './matrix-fetch'
+import { matrixServerHeaders } from './matrix-fetch'
+import { publicMatrixRequest, publicMatrixRuntime } from './public-matrix-transport'
 
 export interface PublicPost extends PostWarnings {
   originalId?: string
@@ -197,54 +198,105 @@ export function resolvePublicPosts(
     .sort((a, b) => b.ts - a.ts)
 }
 
-// Concurrent public reads share one login to the ordinary service account per instance.
-let session: Promise<string> | undefined
-
 async function loginServiceAccount() {
+  const start = performance.now()
   const env = serverEnv()
-  const res = await matrixServerFetch('/_matrix/client/v3/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const res = await publicMatrixRequest(
+    '/_matrix/client/v3/login',
+    matrixServerHeaders({ 'Content-Type': 'application/json' }),
+    JSON.stringify({
       type: 'm.login.password',
       identifier: { type: 'm.id.user', user: env.HOMESERVER_SERVICE_USER },
       password: env.HOMESERVER_SERVICE_PASSWORD,
       initial_device_display_name: 'heard service',
     }),
-  })
+  )
   if (!res.ok) throw new Error(`service login failed (${res.status})`)
   const data = z.object({ access_token: z.string().min(1) }).parse(await res.json())
+  const loginMs = Math.round(performance.now() - start)
+  if (loginMs >= 250) console.info('Public Matrix session setup', { loginMs })
   return data.access_token
 }
 
 function serviceSession() {
-  session ??= loginServiceAccount().catch((error) => {
-    session = undefined
+  const state = publicMatrixRuntime()
+  state.session ??= loginServiceAccount().catch((error) => {
+    state.session = undefined
     throw error
   })
-  return session
+  return state.session
 }
 
-/** Read with the ordinary account's token and renew once if Matrix rejects it. */
-export async function matrixGet(path: string, range?: string): Promise<Response> {
-  const url = serverEnv().HOMESERVER_URL + path
+// Overlap only connection setup with an actor lookup. A failed
+// speculative login is cleared by serviceSession and the read retries it.
+export function preparePublicSession() {
+  if (!publicMatrixRuntime().session) void serviceSession().catch(() => {})
+}
+
+// Only the trusted gateway can route a read-only check to the private worker.
+// Use the ordinary Matrix session, just like the local visibility path.
+export async function requestPilotCheck(body: string, needsRoom: boolean, userAuth?: string) {
+  const env = serverEnv()
+  if (!env.AUTH_GATEWAY_KEY || new URL(env.HOMESERVER_URL).origin !== 'https://matrix.heardme.app')
+    return
+  const headers = matrixServerHeaders({ 'Content-Type': 'application/json' })
+  if (userAuth && !needsRoom) headers.set('authorization', userAuth)
+  if (needsRoom) headers.set('authorization', 'Bearer ' + (await serviceSession()))
+  return publicMatrixRequest('/_heard/federation/check', headers, body)
+}
+
+/** Reuse the ordinary account's session and renew once on a rejected token. */
+async function withServiceSession(read: (auth: string) => Promise<Response>) {
   for (let attempt = 0; ; attempt++) {
     const current = serviceSession()
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${await current}`, ...(range ? { Range: range } : {}) },
-      redirect: 'error',
-      cache: 'no-store',
-    })
+    const response = await read('Bearer ' + (await current))
     if (response.status !== 401) return response
-    if (session === current) session = undefined
+    const state = publicMatrixRuntime()
+    if (state.session === current) state.session = undefined
     if (attempt === 1) return response
     await response.body?.cancel()
   }
 }
 
+/** Only used for candidate IDs. Public visibility must be checked separately. */
+export async function localDirectory(term: string) {
+  const response = await withServiceSession((auth) =>
+    publicMatrixRequest(
+      '/_matrix/client/v3/user_directory/search',
+      new Headers({
+        'Content-Type': 'application/json',
+        Authorization: auth,
+      }),
+      JSON.stringify({ search_term: term, limit: 12 }),
+    ),
+  )
+  if (!response.ok) throw Error('Directory unavailable')
+  return z
+    .object({
+      results: z.array(z.object({ user_id: z.string(), display_name: z.string().nullish() })),
+    })
+    .parse(await response.json()).results
+}
+
+export async function matrixGet(path: string, range?: string): Promise<Response> {
+  const url = serverEnv().HOMESERVER_URL + path
+  return withServiceSession((auth) => {
+    const headers = { Authorization: auth, ...(range ? { Range: range } : {}) }
+    const visibilityRead =
+      !range &&
+      (/^\/_matrix\/client\/v3\/directory\/room\/[^/?#]+$/.test(path) ||
+        /^\/_matrix\/client\/v(?:1|3)\/rooms\/[^/]+\/(?:state$|context\/|relations\/[^/]+\/m\.replace\/)/.test(
+          path,
+        ))
+    return visibilityRead
+      ? publicMatrixRequest(path, new Headers(headers))
+      : fetch(url, { headers, redirect: 'error', cache: 'no-store' })
+  })
+}
+
 /** Public attribution shared by quoting and reposting an original. */
-export async function publicAuthorIdentity(userId: string) {
-  const identity = await matrixGet('/_matrix/client/v3/profile/' + encodeURIComponent(userId))
+export async function publicAuthorIdentity(userId: string, read = matrixGet) {
+  const identity = await read('/_matrix/client/v3/profile/' + encodeURIComponent(userId))
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null)
   return {
@@ -254,6 +306,20 @@ export async function publicAuthorIdentity(userId: string) {
         ? '/api/public-media?mxc=' + encodeURIComponent(identity.avatar_url)
         : null,
   }
+}
+
+// Some original profile rooms used the full Matrix ID as the room title.
+// Call only after the profile has passed its public visibility checks.
+export async function publicDisplayName(
+  userId: string,
+  title: unknown,
+  lookup = publicAuthorIdentity,
+) {
+  const username = userId.slice(1, userId.indexOf(':'))
+  const room = typeof title === 'string' ? title.trim() : ''
+  if (room && room !== userId && room !== username) return room
+  const { displayName } = await lookup(userId)
+  return displayName && displayName !== userId ? displayName : username
 }
 
 /** A user's Matrix profile avatar (mxc URL), or null when unset or unreadable. */
@@ -304,9 +370,7 @@ export async function loadPublicProfile(
     }
   ).chunk
   const posts = resolvePublicPosts(chunk, userId)
-  const displayName = name.ok
-    ? (((await name.json()) as { name?: string }).name ?? username)
-    : username
+  const displayName = await publicDisplayName(userId, name.ok ? (await name.json()).name : null)
   const avatarUrl = avatar.ok ? (((await avatar.json()) as { url?: string }).url ?? null) : null
   let details: PublicProfileDetails = EMPTY_PROFILE_DETAILS
   const pointer = await matrixGet(

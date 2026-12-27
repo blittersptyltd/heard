@@ -1,0 +1,55 @@
+begin;
+insert into public.activitypub_pilot(username,room_id,kind) values ('fixture.alice','!fixture-a','Person'),('fixture.bob','!fixture-b','Person');
+insert into public.activitypub_follows(local_actor,follow_id,actor,inbox,state,cursor_token)
+values ('fixture.alice','test-follow','https://example.net/a','https://example.net/inbox','accepted','');
+do $$
+declare sub uuid; action uuid; reply uuid; req uuid:=gen_random_uuid(); target text:='https://town.example/p/1';
+begin
+ assert not has_table_privilege('authenticated','public.activitypub_remote_actions','select');
+ assert not has_function_privilege('anon','public.activitypub_claim_remote_actions(uuid)','execute');
+ insert into public.activitypub_subscriptions(reader,actor,inbox,handle,state) values
+ ('fixture.alice','https://town.example/a','https://town.example/inbox','a@town.example','accepted') returning id into sub;
+ perform public.activitypub_remote_event(sub,'boost',target,'https://town.example/a',target,'original',now(),now(),false);
+ assert public.activitypub_remote_action('fixture.bob',sub,'boost','like',true,req,null,'inbox') is null;
+ action:=public.activitypub_remote_action('fixture.alice',sub,'boost','like',true,req,null,'inbox');
+ assert action is not null;
+ assert action=public.activitypub_remote_action('fixture.alice',sub,'boost','like',true,gen_random_uuid(),null,'inbox');
+ assert (select count(*)=1 from public.activitypub_claim_remote_actions(action));
+ assert (select count(*)=0 from public.activitypub_claim_remote_actions(action));
+ perform public.activitypub_remote_action('fixture.alice',sub,'boost','like',false,gen_random_uuid(),null,null);
+ assert (select count(*)=1 from public.activitypub_claim_remote_actions(action));
+ action:=public.activitypub_remote_action('fixture.alice',sub,'boost','repost',true,gen_random_uuid(),null,'inbox');
+ assert (select count(*)=2 from public.activitypub_claim_remote_actions(action));
+ req:=gen_random_uuid();
+ reply:=public.activitypub_remote_action('fixture.alice',sub,'boost','comment',true,req,'Hello','inbox');
+ assert reply=public.activitypub_remote_action('fixture.alice',sub,'boost','comment',true,req,'Hello','inbox');
+ assert (select likes=0 and not liked and reposts=1 and reposted and comments=1 from public.activitypub_remote_counts('fixture.alice',array[target]));
+ assert (select not reposted from public.activitypub_remote_counts('fixture.bob',array[target]));
+ assert not has_table_privilege('authenticated','public.activitypub_reply_photos','select');
+ assert not has_function_privilege('anon','public.activitypub_photo_reply(text,uuid,text,uuid,text,text,text[])','execute');
+ req:=gen_random_uuid();
+ assert public.activitypub_photo_reply('fixture.bob',sub,'boost',req,'','inbox',array['YQ==']) is null;
+ assert public.activitypub_photo_reply('fixture.alice',sub,'boost',req,'','inbox',array[]::text[]) is null;
+ reply:=public.activitypub_photo_reply('fixture.alice',sub,'boost',req,'','inbox',array['YQ==','Yg==']);
+ assert reply is not null;
+ assert reply=public.activitypub_photo_reply('fixture.alice',sub,'boost',req,'','inbox',array['YQ==','Yg==']);
+ assert public.activitypub_photo_reply('fixture.alice',sub,'boost',req,'','inbox',array['Yg==','YQ==']) is null;
+ assert (select count(*)=2 from public.activitypub_reply_photos where action_id=reply);
+ assert (select count(*)=1 from public.activitypub_remote_deliveries where action_id=reply);
+ req:=gen_random_uuid();
+ assert public.activitypub_reply_like('fixture.bob',sub,'boost',target,'reply','author','inbox',true,req) is null;
+ action:=public.activitypub_reply_like('fixture.alice',sub,'boost',target,'reply','author','inbox',true,req);
+ assert action is not null;
+ assert action=public.activitypub_reply_like('fixture.alice',sub,'boost',target,'reply','author','inbox',true,gen_random_uuid());
+ assert (select liked and likes=1 from public.activitypub_remote_counts('fixture.alice',array['reply']));
+ assert (select not liked and comments=2 from public.activitypub_remote_counts('fixture.alice',array[target]));
+ assert action=public.activitypub_reply_like('fixture.alice',sub,'boost',target,'reply',null,null,false,gen_random_uuid());
+ assert not exists(select 1 from public.activitypub_remote_counts('fixture.alice',array['reply']));
+ action:=public.activitypub_reply_like('fixture.alice',sub,'boost',target,'local','author',null,true,gen_random_uuid());
+ assert action is not null and not exists(select 1 from public.activitypub_remote_deliveries where action_id=action);
+ update public.activitypub_remote_posts set withdrawn=true where subscription=sub;
+ assert public.activitypub_remote_action('fixture.alice',sub,'boost','like',true,gen_random_uuid(),null,'inbox') is null;
+ assert public.activitypub_reply_like('fixture.alice',sub,'boost',target,'other','author','inbox',true,gen_random_uuid()) is null;
+ assert public.activitypub_photo_reply('fixture.alice',sub,'boost',gen_random_uuid(),'','inbox',array['YQ==']) is null;
+end$$;
+rollback;

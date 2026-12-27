@@ -1,3 +1,5 @@
+import { saveDiscoverySettings } from '@/lib/server/discovery-settings'
+import { federationEnabled } from '@/lib/server/activitypub/store'
 import { z } from 'zod'
 import { deactivateOperatorAccount } from '@/lib/server/operator-account'
 import { accountDeactivationDeps } from '@/lib/server/operator-deps'
@@ -98,6 +100,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (me.startsWith('owner:') || me.startsWith('administrator:'))
         deps.operators = [deps.operators, me].join(',')
       return reply(await deactivateOperatorAccount(deps, me, input))
+    }
+    if (
+      input &&
+      typeof input === 'object' &&
+      'action' in input &&
+      input.action === 'discovery.save'
+    ) {
+      if (!federationEnabled())
+        return reply({ error: 'Discovery is disabled on this server.' }, 403)
+      if (!('settings' in input) || !(await saveDiscoverySettings(me, input.settings)))
+        return reply(
+          { error: 'Use up to four other server domains without paths or https://.' },
+          400,
+        )
+      return reply({ message: 'Discovery settings saved.' })
     }
     return reply(await operatorAction(operatorDeps(), me, input))
   } catch (error) {

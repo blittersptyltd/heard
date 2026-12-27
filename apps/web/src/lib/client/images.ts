@@ -177,3 +177,14 @@ export async function prepareManagementImage(file: File): Promise<UploadInput> {
     )
   }
 }
+
+// Fit four stills and their multipart envelope in one atomic request.
+export function prepareReplyImage(file: File) {
+  return withDecodedImage(file, async (img) => {
+    for (const size of [1600, 1200, 800]) {
+      const { blob } = await scale(img, size, 'image/jpeg')
+      if (blob.size <= 950000) return blob
+    }
+    throw Error('Photo too large')
+  })
+}
