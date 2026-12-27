@@ -364,3 +364,27 @@ export async function disconnect(owner: string, id: string) {
   }
   return { ok: true }
 }
+
+/** For a closed account. Heard forgets its Liven access even when Liven cannot be reached. */
+export async function forgetLiven(owner: string) {
+  await db().from('liven_account_attempts').delete().eq('owner_id', owner).throwOnError()
+  // Character links go with the connection, so the owner's agents lose access here.
+  const { data: removed } = await db()
+    .from('liven_account_connections')
+    .delete()
+    .eq('owner_id', owner)
+    .select('credentials')
+    .maybeSingle()
+    .throwOnError()
+  if (!removed) return
+  try {
+    const { refresh_token } = tokens.parse(JSON.parse(decryptSecret(removed.credentials)))
+    await provider(
+      '/oauth/revoke',
+      new URLSearchParams({ client_id: client, token: refresh_token }),
+    )
+  } catch {
+    // No copy of the token is left, so the unused grant can only expire on Liven.
+    console.warn('Could not tell Liven that a closed account was disconnected.')
+  }
+}

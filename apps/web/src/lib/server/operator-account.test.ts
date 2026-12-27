@@ -65,6 +65,7 @@ function deactivationFixture() {
     deactivate: vi.fn(async () => {
       deactivated = true
     }),
+    disconnectLiven: vi.fn(async () => undefined),
     unlist: vi.fn(async () => undefined),
     audit: vi.fn(async () => undefined),
   }
@@ -77,6 +78,7 @@ it('deactivates only the exact account, verifies state and audits completion', a
   expect(result.account.deactivated).toBe(true)
   expect(deps.deactivate).toHaveBeenCalledExactlyOnceWith(TARGET)
   expect(deps.lookup).toHaveBeenCalledTimes(2)
+  expect(deps.disconnectLiven).toHaveBeenCalledExactlyOnceWith(TARGET)
   expect(deps.unlist).toHaveBeenCalledExactlyOnceWith(TARGET)
   expect(deps.audit).toHaveBeenLastCalledWith(ACTOR, 'account.deactivate.completed', TARGET)
 })

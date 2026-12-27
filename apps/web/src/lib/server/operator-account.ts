@@ -27,6 +27,7 @@ export interface AccountDeactivationDeps {
   lookup(userId: string): Promise<OperatorAccount>
   deactivate(userId: string): Promise<void>
   unlist(userId: string): Promise<void>
+  disconnectLiven(userId: string): Promise<void>
   audit(actor: string, action: string, target: string): Promise<void>
 }
 
@@ -60,11 +61,12 @@ export async function deactivateOperatorAccount(
     const after = await deps.lookup(userId)
     if (after.userId !== userId || !after.deactivated || after.admin)
       throw new Error('deactivation_not_verified')
+    await deps.disconnectLiven(userId)
     await deps.unlist(userId)
     await deps.audit(actor, 'account.deactivate.completed', userId)
     return {
       message:
-        'Account deactivated and removed from AI discovery. Historical messages and linked agent registrations are retained.',
+        'Account deactivated and removed from AI discovery. Its Liven connection was removed. Historical messages and linked agent registrations are retained.',
       account: after,
     }
   } catch {
