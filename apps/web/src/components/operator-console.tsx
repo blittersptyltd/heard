@@ -13,6 +13,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout'
 import { useLocationHash } from '@/lib/client/use-location-hash'
 import { AdminPersonaApplications } from '@/components/admin-persona-applications'
 import { AdminDiscovery } from './admin-discovery'
+import { AdminUpdates } from './admin-updates'
 import { AdminServerInfo } from '@/components/admin-server-info'
 import { AdminInviteRequests } from '@/components/admin-invite-requests'
 import { InviteContent } from '@/components/invite-dialog'
@@ -39,6 +40,8 @@ const adminSections = [
   { href: '#audit', label: 'Audit history' },
 ]
 const auditLabels: Record<string, string> = {
+  'server.check': 'Checked for server updates',
+  'server.update': 'Approved server update',
   'discovery.save': 'Discovery settings saved',
   'staff.add': 'Staff access added',
   'staff.remove': 'Staff access removed',
@@ -212,6 +215,7 @@ export function OperatorConsole({
       {data && (
         <>
           <div hidden={section.href !== '#overview'} id="overview" className="space-y-4">
+            {primaryOwner && <AdminUpdates />}
             {data.server && <AdminServerInfo server={data.server} />}
             {data.server?.discovery && (
               <AdminDiscovery

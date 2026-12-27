@@ -46,7 +46,7 @@ archive() {
   printf '{"format":1,"profile":%s,"revision":"%s"}\n' "$lock" "$revision" > "$scratch/release.json"
   touch -d "@$(git show -s --format=%ct HEAD)" "$scratch/release.json"
   git archive --prefix=heard-server/ --format=tar.gz --add-file="$scratch/release.json" HEAD -- \
-    "$@" heard heard-server.mjs > "$destination"
+    "$@" heard heard-server.mjs deploy/updates > "$destination"
 }
 
 case "${1:-}" in

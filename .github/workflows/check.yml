@@ -17,6 +17,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @heard/core build
       - run: pnpm --filter @heard/core typecheck
+      - run: node scripts/test-updates.mjs
+      - run: pnpm --filter web exec vitest run src/app/api/operator/updates src/lib/server/operator-access.test.ts
       - run: pnpm --filter @heard/auth-gateway test
   server-packages:
     runs-on: ubuntu-latest

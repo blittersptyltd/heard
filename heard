@@ -23,6 +23,7 @@ import {
 
 const help = [
   'Heard server installer',
+  '  heard update check|plan|status|apply|rollback --dir PATH   Manage signed web releases',
   '  heard install                                Guided setup',
   '  heard install --cloud --domain example.org   Prepare managed hosting',
   '  heard install --vps --domain example.org     Run on this VPS with public HTTPS',
@@ -451,6 +452,14 @@ function show(output) {
   if (output.next) console.log('\n' + output.next)
 }
 try {
+  if (process.argv[2] === 'update') {
+    const child = spawnSync(
+      process.execPath,
+      [join(root, 'deploy/updates/cli.mjs'), ...process.argv.slice(3)],
+      { stdio: 'inherit' },
+    )
+    process.exit(child.status ?? 1)
+  }
   const result = await main()
   const output = { ok: true, revision, ...result }
   show(output)
