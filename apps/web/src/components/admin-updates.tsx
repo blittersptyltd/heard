@@ -132,6 +132,16 @@ export function UpdateCard({
             Check for updates
           </button>
         )}
+        {!show && !waiting && data?.installed && (
+          <a
+            className="inline-flex min-h-11 items-center px-2 underline"
+            target="_blank"
+            rel="noreferrer"
+            href={'https://github.com/blittersptyltd/heard/releases/tag/server-v' + data.installed}
+          >
+            Installed release notes
+          </a>
+        )}
         {error && (
           <button className={button} onClick={() => location.reload()}>
             Refresh
