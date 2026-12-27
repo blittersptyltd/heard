@@ -29,3 +29,9 @@ The pilot accepts consecutive web source updates only. Handle database changes, 
 ## Publish
 
 From a reviewed, clean commit descended from BASE, bump apps/web/src/lib/server-version.ts. Package using scripts/package-server.sh --profiles /absolute/new-folder. With HEARD_SIGNING_KEY pointing to the publisher's private Ed25519 key outside the repository, run node scripts/sign-server.mjs /absolute/new-folder BASE preview "Release summary". Publish the universal archive, manifest.json and manifest.sig together on a GitHub prerelease tagged server-vX.Y.Z at that exact commit. The matching channel is signed. Stable requires an explicitly signed stable manifest and a regular release. Keep private signing material off both deployments.
+
+### Pilot runner maintenance
+
+The web package and the host runner have separate lifetimes. Keep the runner directory outside the extracted web release when servicing the updater itself. The managed pilot requires the standalone runner revision with structured Vercel CLI output support. Copy the reviewed deploy/updates directory including publisher.pub to an operator-only location. Run node /path/to/runner/cli.mjs in place of ./heard update in the commands above, keeping the same --dir and original baseline. Verify the public key matches the independently trusted original. Replacing files inside an enrolled installation triggers its drift check.
+
+The standalone timer runs on the VPS. A managed timer runs only while the chosen operator machine and its Vercel CLI authorization are available. The site continues to serve its existing version if the runner is unavailable. Polling does not grant installation approval.

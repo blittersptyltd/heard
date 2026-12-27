@@ -80,3 +80,12 @@ test('failure to restore cannot be reported as recovered', async () => {
     /manual recovery/,
   )
 })
+
+import { stagedHostname } from '../deploy/updates/adapters.mjs'
+test('Vercel CLI plain and structured results bind the staged host', () => {
+  const url = 'https://pilot.vercel.app'
+  for (const output of [url, JSON.stringify({ status: 'ok', deployment: { url } })])
+    assert.equal(stagedHostname(output), 'pilot.vercel.app')
+  assert.throws(() => stagedHostname('https://pilot.vercel.app.example.org'))
+  assert.throws(() => stagedHostname('{"status":"action_required"}'))
+})

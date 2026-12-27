@@ -159,12 +159,20 @@ export function compose(c) {
     },
   }
 }
+export function stagedHostname(output) {
+  const result = output.startsWith('{')
+    ? JSON.parse(output).deployment
+    : { url: output.split('\n').at(-1) }
+  const address = new URL(result.url)
+  assert(address.protocol === 'https:' && address.hostname.endsWith('.vercel.app'))
+  return address.hostname
+}
 export function cloud(c) {
   assert(
     /^prj_[\w]+$/.test(c.project) && /^team_[\w]+$/.test(c.team) && /^[a-z0-9-]+$/.test(c.scope),
   )
   const env = { ...process.env, VERCEL_PROJECT_ID: c.project, VERCEL_ORG_ID: c.team }
-  const vc = (args, cwd) => run('vercel', [...args, '--scope', c.scope], cwd, 1800000, env)
+  const vc = (args, cwd) => run('vercel', ['--scope', c.scope, ...args], cwd, 1800000, env)
   const api = (path) => JSON.parse(vc(['api', path, '--raw']))
   function deployment(name) {
     const d = api('/v13/deployments/' + name)
@@ -194,10 +202,19 @@ export function cloud(c) {
         join(build, 'apps/web/public/downloads/heard-server-universal-owner.tar.gz'),
       )
       const output = vc(['deploy', '--prod', '--skip-domain', '--yes', '--archive=tgz'], build)
-      const hostname = new URL(output.split('\n').at(-1)).hostname
-      assert(hostname.endsWith('.vercel.app'))
+      const hostname = stagedHostname(output)
       const id = deployment(hostname)
       assert.notEqual(id, current.id)
+      const probe = JSON.parse(
+        vc(
+          ['curl', '/api/version', '--deployment', id, '--', '--silent', '--show-error', '--fail'],
+          build,
+        ),
+      )
+      assert(
+        probe.build === id && probe.serverVersion === inspectPackage(next).version,
+        'Wrong staged release',
+      )
       assert.equal(live(), current.id)
       return id
     },

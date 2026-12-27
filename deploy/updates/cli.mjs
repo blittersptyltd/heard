@@ -10,6 +10,8 @@ if (args[0] !== 'init' && args[0] !== 'status' && args.includes('--dir') && dir)
     'flock',
     [
       '-n',
+      '-E',
+      '75',
       join(dir, 'update.lock'),
       process.execPath,
       fileURLToPath(new URL('locked.mjs', import.meta.url)),
@@ -17,7 +19,8 @@ if (args[0] !== 'init' && args[0] !== 'status' && args.includes('--dir') && dir)
     ],
     { stdio: 'inherit' },
   )
-  process.exitCode = result.status ?? 1
+  if (result.status === 75 && args[0] === 'once') console.log(JSON.stringify({ busy: true }))
+  else process.exitCode = result.status ?? 1
 } else {
   try {
     console.log(JSON.stringify(await main(args)))
