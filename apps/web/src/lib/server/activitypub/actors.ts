@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Pilot } from './store'
-import { origin, domain, context } from './protocol'
+import { origin, domain, context, discoveryId } from './protocol'
 import { createAdminClient } from '../supabase-admin'
-import { publicProfileDetails, matrixGet, type PublicProfile } from '../public-profile'
+import {
+  publicProfileDetails,
+  matrixGet,
+  type PublicPost,
+  type PublicProfile,
+} from '../public-profile'
 import { isPublicHerd } from '../herd-feed'
 
 export interface ActorRoom {
@@ -12,6 +17,23 @@ export interface ActorRoom {
 }
 export const herdHandle = (room: string) => 'herd.' + createHash('md5').update(room).digest('hex')
 export const actorUrl = (name: string) => origin + '/ap/' + encodeURIComponent(name)
+// Only advertise posts the public page actually resolved. A moved post retains
+// its original permalink, while its ActivityPub ID uses the current event.
+export function discoveryMetadata(
+  name: string,
+  requested: string | string[] | undefined,
+  posts: Pick<PublicPost, 'eventId' | 'originalId'>[] = [],
+) {
+  const actor = actorUrl(name)
+  if (requested === undefined)
+    return { alternates: { types: { 'application/activity+json': actor } } }
+  if (typeof requested !== 'string' || !/^\$[\w-]{1,255}$/.test(requested)) return {}
+  const post = posts.find((p) => p.eventId === requested || p.originalId === requested)
+  return post
+    ? { alternates: { types: { 'application/activity+json': discoveryId(post.eventId, actor) } } }
+    : {}
+}
+
 export const actorPage = (a: ActorRoom) =>
   origin +
   (a.kind === 'Group'
@@ -66,8 +88,8 @@ async function read(path: string) {
   pending.set(path, request)
   return request
 }
-async function readMatrix(path: string) {
-  const response = await matrixGet(path)
+async function readMatrix(path: string, load = matrixGet) {
+  const response = await load(path)
   if (response.status === 403 || response.status === 404) return null
   if (!response.ok) throw Error('Matrix public state unavailable')
   return response.json()
@@ -84,17 +106,38 @@ export function everyoneState(state: State, owner: string) {
     !get('m.room.encryption')
   )
 }
-export async function profileVisible(a: ActorRoom) {
-  const state: State | null = await read(
-    '/_matrix/client/v3/rooms/' + encodeURIComponent(a.room_id) + '/state',
-  )
+export async function profileVisible(a: ActorRoom, workerRead?: typeof matrixGet) {
+  const path = '/_matrix/client/v3/rooms/' + encodeURIComponent(a.room_id) + '/state'
+  const state: State | null = await (workerRead ? readMatrix(path, workerRead) : read(path))
   return !!state && everyoneState(state, '@' + a.username + ':' + domain)
+}
+export const isHerdHandle = (name: string) => /^herd\.[0-9a-f]{32}$/.test(name)
+export const isProfileName = (name: string) =>
+  /^[a-z0-9][a-z0-9._-]{0,127}$/.test(name) && !isHerdHandle(name)
+
+// Alias resolution alone does not establish visibility. Post reads must still
+// verify the current room, event-time audience and edits in publicPhoto.
+export async function resolveProfileRoom(
+  username: string,
+  workerRead?: typeof matrixGet,
+): Promise<ActorRoom | null> {
+  if (!isProfileName(username)) return null
+  const path =
+    '/_matrix/client/v3/directory/room/' + encodeURIComponent('#p.' + username + ':' + domain)
+  const resolved = await (workerRead ? readMatrix(path, workerRead) : read(path))
+  if (!resolved?.room_id) return null
+  return {
+    username,
+    room_id: resolved.room_id,
+    kind: username.startsWith('ai.') ? 'Service' : 'Person',
+  }
 }
 export async function discoverActor(
   username: string,
+  workerRead?: typeof matrixGet,
+  identityOnly = false,
 ): Promise<{ actor: ActorRoom; profile: PublicProfile } | null> {
-  if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(username)) return null
-  if (/^herd\.[0-9a-f]{32}$/.test(username)) {
+  if (isHerdHandle(username)) {
     const { data } = await createAdminClient()
       .from('group_directory')
       .select('room_id')
@@ -117,24 +160,18 @@ export async function discoverActor(
       },
     }
   }
-  const resolved = await read(
-    '/_matrix/client/v3/directory/room/' + encodeURIComponent('#p.' + username + ':' + domain),
-  )
-  if (!resolved?.room_id) return null
-  const actor: ActorRoom = {
-    username,
-    room_id: resolved.room_id,
-    kind: username.startsWith('ai.') ? 'Service' : 'Person',
-  }
+  const actor = await resolveProfileRoom(username, workerRead)
+  if (!actor) return null
   const base = '/_matrix/client/v3/rooms/' + encodeURIComponent(actor.room_id)
-  const state: State | null = await read(base + '/state')
+  const lookup = workerRead ? (path: string) => readMatrix(path, workerRead) : read
+  const state: State | null = await lookup(base + '/state')
   const userId = '@' + username + ':' + domain
   if (!state || !everyoneState(state, userId)) return null
   const get = (type: string) => state.find((e) => e.type === type && e.state_key === '')?.content
   const pointer = get('au.heard.profile_details_pointer')?.event_id
   const details =
-    typeof pointer === 'string' && pointer.startsWith('$')
-      ? publicProfileDetails(await read(base + '/event/' + encodeURIComponent(pointer)), userId)
+    !identityOnly && typeof pointer === 'string' && pointer.startsWith('$')
+      ? publicProfileDetails(await lookup(base + '/event/' + encodeURIComponent(pointer)), userId)
       : undefined
   const name = get('m.room.name')?.name,
     avatar = get('m.room.avatar')?.url
@@ -176,7 +213,7 @@ export function actorDocument(a: ActorRoom, profile: PublicProfile, pem: string)
   }
 }
 
-export function scopeOf(p: Pilot): ActorRoom | undefined {
+export function scopeOf(p: Pick<Pilot, 'username' | 'kind' | 'room_id'>): ActorRoom | undefined {
   return p.username && p.kind
     ? { username: p.username, kind: p.kind, room_id: p.room_id }
     : undefined

@@ -1,5 +1,6 @@
 'use client'
 
+import { TABLET_QUERY } from '@/lib/client/messenger'
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 
 /**
@@ -164,7 +165,8 @@ export function useConversationScroll(roomId: string, ready = true) {
   const following = useRef(true)
   const readyRef = useRef(ready)
   useLayoutEffect(() => {
-    following.current = !new URLSearchParams(window.location.search).has('event')
+    // Only a resolved message link in RoomChat should stop following the tail.
+    following.current = true
   }, [roomId])
   useLayoutEffect(() => {
     readyRef.current = ready
@@ -182,6 +184,13 @@ export function useConversationScroll(roomId: string, ready = true) {
         if (following.current) element.scrollTop = element.scrollHeight
       })
     }
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted && !window.matchMedia(TABLET_QUERY).matches) {
+        following.current = true
+        pin()
+      }
+    }
+    window.addEventListener('pageshow', restore)
     const resize = new ResizeObserver(pin)
     const observe = () => {
       resize.disconnect()
@@ -229,6 +238,7 @@ export function useConversationScroll(roomId: string, ready = true) {
       clearTimeout(scrollbarTimer)
       delete element.dataset.scrolling
       cancelAnimationFrame(frame)
+      window.removeEventListener('pageshow', restore)
       resize.disconnect()
       mutations.disconnect()
       element.removeEventListener('wheel', wheel)

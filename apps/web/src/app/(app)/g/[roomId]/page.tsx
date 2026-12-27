@@ -1,17 +1,24 @@
-import { Suspense } from 'react'
+import { cache, Suspense } from 'react'
 import { ProfileAudience } from '../../u/[username]/profile-audience'
 import { VisitorProfile } from '@/components/visitor-profile'
-import { discoverActor, herdHandle, actorUrl } from '@/lib/server/activitypub/actors'
+import { discoverActor, herdHandle, discoveryMetadata } from '@/lib/server/activitypub/actors'
 import { federationEnabled } from '@/lib/server/activitypub/store'
 import { publicPhoto } from '@/lib/server/activitypub/source'
 import { matrixGet } from '@/lib/server/public-profile'
 import { domain } from '@/lib/server/activitypub/protocol'
 import MemberHerd from './member-herd'
 
-type Route = { params: Promise<{ roomId: string }>; searchParams: Promise<{ post?: string }> }
-export async function generateMetadata({ params }: Route) {
-  const handle = herdHandle(decodeURIComponent((await params).roomId))
-  return { alternates: { types: { 'application/activity+json': actorUrl(handle) } } }
+type Route = {
+  params: Promise<{ roomId: string }>
+  searchParams: Promise<{ post?: string | string[] }>
+}
+const loadHerd = cache(publicHerd)
+export async function generateMetadata({ params, searchParams }: Route) {
+  const room = decodeURIComponent((await params).roomId)
+  const { post } = await searchParams
+  const profile =
+    typeof post === 'string' && post ? await loadHerd(room, post).catch(() => null) : null
+  return discoveryMetadata(herdHandle(room), post, profile?.posts)
 }
 
 async function publicHerd(room: string, requested?: string) {
@@ -39,7 +46,10 @@ async function publicHerd(room: string, requested?: string) {
 
 export default async function HerdPage({ params, searchParams }: Route) {
   const room = decodeURIComponent((await params).roomId)
-  const profile = await publicHerd(room, (await searchParams).post).catch(() => null)
+  const { post } = await searchParams
+  const profile = await loadHerd(room, typeof post === 'string' ? post : undefined).catch(
+    () => null,
+  )
   return (
     <Suspense>
       <ProfileAudience member={<MemberHerd />}>

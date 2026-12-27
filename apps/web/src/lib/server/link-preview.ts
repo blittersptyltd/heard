@@ -3,11 +3,13 @@ import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { request as httpRequest } from 'node:http'
 import { load } from 'cheerio'
-import ipaddr from 'ipaddr.js'
+import { publicAddress } from './public-address'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { youtubeVideoId } from '@/lib/youtube'
+
+export { publicAddress }
 
 // Server code must not import @heard/core: it pulls in a second matrix-js-sdk entrypoint.
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -33,14 +35,6 @@ export function previewUrl(input: string): URL {
     throw new Error('unsupported_url')
   url.hash = ''
   return url
-}
-
-export function publicAddress(address: string): boolean {
-  try {
-    return ipaddr.parse(address).range() === 'unicast'
-  } catch {
-    return false
-  }
 }
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']

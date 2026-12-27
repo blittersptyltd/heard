@@ -1,0 +1,6 @@
+http://localhost:3000 {
+	reverse_proxy web:3000
+}
+http://localhost:6167 {
+	reverse_proxy gateway:8008
+}

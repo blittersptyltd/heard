@@ -113,12 +113,22 @@ test('HTTP gateway isolates credentials while streaming ordinary Matrix requests
     MATRIX_UPSTREAM: address(upstream),
     HEARD_AUTH_URL: address(auth),
     AUTH_GATEWAY_KEY: key,
+    FEDERATION_WORKER_KEY: 'private'.repeat(6),
     PORT: 8008,
   })
   gateway.listen(0, '127.0.0.1')
   await once(gateway, 'listening')
   try {
     const base = address(gateway)
+    for (const headers of [{}, { 'x-heard-gateway-key': 'wrong' }] as HeadersInit[]) {
+      const denied = await fetch(base + '/_heard/federation/check', {
+        method: 'POST',
+        headers,
+        body: '{}',
+      })
+      assert.equal(denied.status, 403)
+    }
+    assert.equal(upstreamCalls, 0)
     const sync = await fetch(`${base}/_matrix/client/v3/sync`)
     assert.deepEqual(await sync.json(), { upstream: true })
     const login = await fetch(`${base}/_matrix/client/v3/login`, {
@@ -274,4 +284,121 @@ test('limits provider redirects to the configured Heard callback and leaves toke
   assert.equal(isOpenIdBrowserRoute(brokerCallback + '/extra', 'GET', provider, app), false)
   assert.equal(routeRequest('/_matrix/client/v3/login', 'POST', false), 'login')
   assert.equal(matrixLogin.safeParse({ type: 'm.login.token', token: 'test-only' }).success, false)
+})
+test('isolates the signed pilot inbox and strips client secrets', async (t) => {
+  const { createGatewayServer } = await import('./server.ts')
+  const gateway = createGatewayServer({
+    MATRIX_UPSTREAM: 'http://localhost',
+    HEARD_AUTH_URL: 'http://localhost',
+    AUTH_GATEWAY_KEY: 'g'.repeat(32),
+    FEDERATION_WORKER_KEY: 'w'.repeat(32),
+    PORT: 0,
+  })
+  gateway.listen(0, '127.0.0.1')
+  await once(gateway, 'listening')
+  t.after(() => gateway.close())
+  const address = gateway.address()
+  if (!address || typeof address === 'string') throw Error()
+  const base = 'http://127.0.0.1:' + address.port
+  const send = fetch
+  const relay = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'http://heard-federation-pilot.railway.internal:8080/delivery')
+    const message = JSON.parse(String(init.body))
+    assert.deepEqual(message.headers, {
+      host: 'heardme.app',
+      signature: 'sig',
+      date: 'date',
+      digest: 'digest',
+      'content-type': 'application/json',
+      accept: '*/*',
+      'user-agent': 'tester',
+    })
+    assert.equal(Buffer.from(message.body, 'base64').toString(), '{"raw": true}')
+    assert.equal(new Headers(init.headers).get('x-worker-key'), 'w'.repeat(32))
+    return new Response(null, { status: 202 })
+  })
+  const inbox = base + '/ap/braddown/inbox'
+  const init = {
+    method: 'POST',
+    headers: {
+      signature: 'sig',
+      digest: 'digest',
+      date: 'date',
+      'content-type': 'application/json',
+      'user-agent': 'tester',
+      authorization: 'bad',
+      cookie: 'bad',
+      'x-worker-key': 'bad',
+    },
+    body: '{"raw": true}',
+  }
+  assert.equal((await send(inbox, init)).status, 202)
+  assert.equal((await send(inbox + '?foo', init)).status, 403)
+  assert.equal((await send(inbox.replace('braddown', 'other'), init)).status, 403)
+  assert.equal((await send(inbox, { method: 'POST' })).status, 400)
+  assert.equal((await send(inbox, { ...init, body: 'a'.repeat(65537) })).status, 413)
+  assert.equal(relay.mock.callCount(), 1)
+})
+
+test('routes only public profile Note reads without forwarding viewer credentials', async (t) => {
+  const { createGatewayServer } = await import('./server.ts')
+  const gateway = createGatewayServer({
+    MATRIX_UPSTREAM: 'http://localhost',
+    HEARD_AUTH_URL: 'http://localhost',
+    AUTH_GATEWAY_KEY: 'g'.repeat(32),
+    FEDERATION_WORKER_KEY: 'w'.repeat(32),
+    PORT: 0,
+  })
+  gateway.listen(0, '127.0.0.1')
+  await once(gateway, 'listening')
+  t.after(() => gateway.close())
+  const address = gateway.address()
+  if (!address || typeof address === 'string') throw Error()
+  const base = 'http://127.0.0.1:' + address.port + '/_heard/public-post/'
+  const send = fetch
+  const actor = 'https://heardme.app/ap/demo'
+  let status = 200
+  let mismatch = false
+  const relay = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'http://heard-federation-pilot.railway.internal:8080/post')
+    assert.deepEqual(init.headers, {
+      'content-type': 'application/json',
+      'x-worker-key': 'w'.repeat(32),
+    })
+    const message = JSON.parse(String(init.body))
+    assert.deepEqual(message, { username: 'demo', eventId: '$abc', literal: message.literal })
+    return Response.json(
+      {
+        id: actor + '/posts/' + (message.literal ? '$' : '%24') + 'abc',
+        type: 'Note',
+        attributedTo: mismatch ? 'other' : actor,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+      },
+      { status },
+    )
+  })
+  const url = base + 'demo/literal/abc'
+  assert.equal((await send(url, { method: 'POST' })).status, 405)
+  assert.equal((await send(base + 'herd.' + 'a'.repeat(32) + '/literal/abc')).status, 404)
+  assert.equal((await send(url + '/more')).status, 404)
+  assert.equal(relay.mock.callCount(), 0)
+  for (const form of ['literal', 'encoded']) {
+    const result = await send(base + 'demo/' + form + '/abc?query=ignored', {
+      headers: { authorization: 'Bearer fake', cookie: 'test=1' },
+    })
+    assert.equal(result.status, 200)
+    assert.equal(result.headers.get('content-type'), 'application/activity+json')
+    assert.equal(result.headers.get('cache-control'), 'no-store')
+    assert.equal(
+      (await result.json()).id,
+      actor + '/posts/' + (form === 'literal' ? '$' : '%24') + 'abc',
+    )
+  }
+  assert.equal(await (await send(url, { method: 'HEAD' })).text(), '')
+  mismatch = true
+  assert.equal((await send(url)).status, 503)
+  status = 404
+  assert.equal((await send(url)).status, 404)
+  status = 503
+  assert.equal((await send(url)).headers.get('retry-after'), '1')
 })

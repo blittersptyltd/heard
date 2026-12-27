@@ -1,6 +1,14 @@
 'use client'
 
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import type { HeardClient, HeardPost } from '@heard/core'
 import { CloseIconButton } from './close-icon-button'
 import { dialogFocusIndicators } from './dialog-focus'
@@ -12,12 +20,14 @@ const ReadingContext = createContext<{ open: () => void; focused: boolean } | nu
 export function PostFocusView({
   children,
   onActivate,
+  label = 'Focused post',
   onClose,
   author,
   actions,
 }: {
   children: ReactNode
-  onActivate: () => void
+  onActivate?: () => void
+  label?: string
   onClose?: () => void
   author: ReactNode
   actions: ReactNode
@@ -65,7 +75,7 @@ export function PostFocusView({
         open: () => {
           returnFocus.current = document.activeElement as HTMLElement | null
           setHeight(slot.current?.getBoundingClientRect().height)
-          onActivate()
+          onActivate?.()
           setFocused(true)
         },
       }}
@@ -77,7 +87,7 @@ export function PostFocusView({
           id={onClose ? 'post-focus' : undefined}
           open
           role={focused ? 'dialog' : 'presentation'}
-          aria-label={focused ? 'Focused post' : undefined}
+          aria-label={focused ? label : undefined}
           className={focused ? 'post-reader' : 'post-reader-inline'}
           onKeyDown={(event) => {
             if (!focused) return
@@ -206,5 +216,49 @@ export function PostReadingView({
       </button>
       <PostMarkdown heard={heard} text={post.body} mentions={post.mentions} />
     </div>
+  )
+}
+
+/** The reader owns the responsive split, scrollable thread and composer position. */
+export function PostDiscussion({
+  id,
+  count,
+  error,
+  children,
+  composer,
+  listRef,
+}: {
+  id?: string
+  count: number
+  error?: string
+  children: ReactNode
+  composer: ReactNode
+  listRef?: Ref<HTMLDivElement>
+}) {
+  return (
+    <section
+      id={id}
+      className="post-discussion"
+      data-testid="comments"
+      aria-label="Comments"
+      tabIndex={-1}
+    >
+      <h3 className="post-discussion-heading font-medium">Comments ({count})</h3>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <div
+        className="post-discussion-list space-y-4"
+        ref={listRef}
+        role="region"
+        aria-label="Comment thread"
+        tabIndex={0}
+      >
+        {children}
+      </div>
+      <div className="post-discussion-composer">{composer}</div>
+    </section>
   )
 }

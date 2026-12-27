@@ -45,17 +45,42 @@ function headers(heard: HeardClient): HeadersInit {
   return { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` }
 }
 
+// Connection setup only. The real POST still waits for a Matrix event ID.
+let nextHint = 0
+export async function preparePublicPost() {
+  if (process.env.NEXT_PUBLIC_SERVER_NAME !== 'heardme.app' || Date.now() < nextHint) return
+  nextHint = Date.now() + 30_000
+  try {
+    await fetch('/api/post-mentions', {
+      method: 'HEAD',
+      headers: { 'X-Heard-Prepare': 'post' },
+      redirect: 'error',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000),
+    })
+  } catch {
+    // A speculative connection must never block publishing.
+  }
+}
+
 export async function syncPublicPostMentions(
   heard: HeardClient,
   roomId: string,
   eventId: string,
-): Promise<void> {
+): Promise<Response> {
   const response = await fetch('/api/post-mentions', {
     method: 'POST',
-    headers: { ...headers(heard), 'Content-Type': 'application/json' },
+    headers: {
+      ...headers(heard),
+      'X-Heard-User': heard.userId,
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify({ roomId, eventId }),
   })
   if (!response.ok) throw new Error('Could not publish post tags.')
+  return response
 }
 
 export async function loadPublicPostMentions(

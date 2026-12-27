@@ -9,6 +9,8 @@ import {
   contentWarningsEnabled,
   setContentWarningsEnabled,
   watchPostVisibility,
+  repostsEnabled,
+  setRepostsEnabled,
 } from '../src/post-visibility.js'
 
 function account(initial?: unknown) {
@@ -74,4 +76,19 @@ it('defaults to covered and saves the two preferences independently', async () =
   expect(contentWarningsEnabled(client)).toBe(false)
   expect(sensitiveMediaCovered(client)).toBe(true)
   stop()
+})
+
+it('stores private repost settings independently by reader and source', async () => {
+  const { client } = account()
+  const local = '@river:example.org'
+  const remote = '47cdb174-6937-46b3-a307-10cb72c9f94e'
+  expect(repostsEnabled(client, remote)).toBe(true)
+  await setRepostsEnabled(client, remote, false)
+  expect(repostsEnabled(client, remote)).toBe(false)
+  expect(repostsEnabled(account().client, remote)).toBe(true)
+  expect(repostsEnabled(client, local)).toBe(true)
+  await setRepostsEnabled(client, local, false)
+  await setRepostsEnabled(client, remote, true)
+  expect(repostsEnabled(client, local)).toBe(false)
+  expect(repostsEnabled(client, remote)).toBe(true)
 })

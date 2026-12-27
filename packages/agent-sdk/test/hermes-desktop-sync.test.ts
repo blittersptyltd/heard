@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HermesDesktopSync } from '../src/hermes-desktop-sync.js'
 import { LocalStore } from '../src/local-store.js'
-import type { HermesTranscript } from '../src/hermes-transcript.js'
+import type { HermesLive, HermesTranscript } from '../src/hermes-transcript.js'
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).forEach((fn) => fn()))
 const config = {
@@ -39,7 +39,7 @@ function setup() {
     transcript: vi
       .fn<(session: string, cursor?: string) => Promise<HermesTranscript>>()
       .mockResolvedValue(empty),
-    live: vi.fn(async () => ({
+    live: vi.fn(async (): Promise<HermesLive> => ({
       session: 'bot',
       text: 'Live reply',
       active: true,
@@ -594,4 +594,193 @@ it('retains the source of a recent reply across the seven-day cutoff', async () 
   expect(x.room.mirror.mock.calls[0]?.[0]).toMatchObject({
     batch: [{ rowId: 'new', sourceEventIds: ['$owner'] }],
   })
+})
+
+it('wakes the recent reader on completion, including while reading, but ignores repeated final previews', async () => {
+  const x = adaptiveSetup()
+  const saved: HermesLive = {
+    session: 'bot',
+    active: false,
+    phase: 'saving',
+    text: 'A photo\nMEDIA:/photo.png',
+  }
+  const live = x.hermes.live.mockResolvedValue(saved)
+  // A completion partway through the read must not be lost even with unchanged revision.
+  const waiting = x.sync.recentWake
+  x.recent.mockImplementationOnce(async () => {
+    await x.sync.streamTick()
+    return { session: 'bot', rows: [] }
+  })
+  await x.sync.recentTick()
+  expect(waiting.aborted).toBe(true)
+  expect(x.sync.recentWake.aborted).toBe(true)
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(2)
+  await x.sync.streamTick()
+  expect(x.sync.recentWake.aborted).toBe(false)
+  await x.sync.recentTick()
+  expect(x.recent).toHaveBeenCalledTimes(2)
+  live.mockResolvedValueOnce({ ...saved, active: true, phase: 'working', text: '' })
+  await x.sync.streamTick()
+  await x.sync.streamTick()
+  expect(x.sync.recentWake.aborted).toBe(true)
+})
+
+function photoSetup() {
+  const x = setup()
+  const photos = Array.from({ length: 12 }, (_, i) => ({
+    ...row('photo' + i, 'assistant', i + 1),
+    text: 'Photo\nMEDIA:/' + i + '.png',
+    images: [{ id: 'image-' + i, reference: 'MEDIA:/' + i + '.png' }],
+  }))
+  const displayImage = vi.fn(async () => ({ data: 'YQ==', mimetype: 'image/png' }))
+  const mirrorImage = vi.fn(async () => ({
+    file: { url: 'mxc://test/image' },
+    info: { mimetype: 'image/png', size: 12 },
+  }))
+  const recent = vi.fn(async () => ({ session: 'bot', rows: photos }))
+  Object.assign(x.hermes, { displayImage, recent })
+  Object.assign(x.room, { mirrorImage })
+  return { ...x, sync: x.make(30000), photos, displayImage, mirrorImage, recent }
+}
+
+it('skips per-photo checks on encrypted cache hits and rechecks before publishing the snapshot', async () => {
+  const x = photoSetup()
+  x.recent.mockResolvedValueOnce({ session: 'bot', rows: x.photos.slice(0, 11) })
+  await x.sync.recentTick()
+  x.room.authorised.mockClear()
+  await x.sync.recentTick()
+  expect(x.room.authorised).toHaveBeenCalledTimes(3) // preflight, one new file, publication
+  expect(x.displayImage).toHaveBeenCalledTimes(12)
+  expect(x.mirrorImage).toHaveBeenCalledTimes(12)
+  expect(x.room.mirror.mock.lastCall?.[0].total).toBe(12)
+  x.room.authorised.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  x.recent.mockResolvedValueOnce({ session: 'bot', rows: x.photos.slice(1) })
+  await x.sync.recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(2)
+})
+
+it('shares an in-flight encrypted upload with history and allows retry after failure', async () => {
+  const x = photoSetup()
+  const rows = x.photos.slice(-1)
+  x.recent.mockResolvedValue({ session: 'bot', rows })
+  x.mirrorImage.mockRejectedValueOnce(new Error('offline'))
+  await expect(x.sync.recentTick()).rejects.toThrow('offline')
+  x.page(rows)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  x.displayImage.mockImplementationOnce(async () => {
+    await gate
+    return { data: 'YQ==', mimetype: 'image/png' }
+  })
+  const history = x.sync.tick()
+  await vi.waitFor(() => expect(x.displayImage).toHaveBeenCalledTimes(2))
+  const current = x.sync.recentTick()
+  await vi.waitFor(() => expect(x.recent).toHaveBeenCalledTimes(2))
+  release()
+  await Promise.all([history, current])
+  expect(x.displayImage).toHaveBeenCalledTimes(2)
+  expect(x.mirrorImage).toHaveBeenCalledTimes(2)
+  expect(x.room.mirror.mock.calls.some(([content]) => content.recent)).toBe(true)
+  expect(x.room.mirror.mock.calls.some(([content]) => content.images)).toBe(true)
+})
+
+it('shows one private photo before the caption and reuses its encrypted upload on completion', async () => {
+  const x = setup()
+  const owner = row('41', 'user', 11, 'heard-job')
+  const reference = 'MEDIA:/test/private.png'
+  const rows: HermesTranscript['rows'] = [owner]
+  // A follow-up tool becomes the latest terminal result before the caption arrives.
+  const preview = vi.fn().mockResolvedValueOnce({
+    reference,
+    timestamp: 12000,
+    png: async () => Buffer.from('test'),
+  })
+  const image = { file: { url: 'mxc://host/one' }, info: { mimetype: 'image/png', size: 4 } }
+  const mirrorImage = vi.fn(async () => image)
+  const displayImage = vi.fn()
+  Object.assign(x.hermes, { recent: async () => ({ session: 'bot', rows }), displayImage })
+  Object.assign(x.room, { mirrorImage })
+  const sync = new HermesDesktopSync(x.store, config, x.hermes, x.room, () => 15000, true, preview)
+  await sync.recentTick()
+  expect(preview).not.toHaveBeenCalled()
+  x.store.set('hermes_submission:heard-job', ['$request'])
+  await sync.recentTick()
+  await sync.recentTick()
+  expect(x.room.mirror).toHaveBeenCalledTimes(2)
+  const early = x.room.mirror.mock.calls.at(-1)![0]
+  expect(early.rows).toMatchObject([
+    { rowId: '41' },
+    { role: 'assistant', text: '', images: [image], sourceEventIds: ['$request'] },
+  ])
+  expect(JSON.stringify(early)).not.toContain(reference)
+  expect(sync.hasPublishedReply('bot', '$request', '')).toBe(false)
+  rows.push({
+    ...row('44', 'assistant', 14),
+    text: 'Harbour\n' + reference,
+    images: [{ id: 'final', reference }],
+  })
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls.at(-1)![0].rows).toMatchObject([
+    { rowId: '41' },
+    { rowId: '44', text: 'Harbour', images: [image] },
+  ])
+  expect(x.room.mirror.mock.calls.at(-1)![0].total).toBe(2)
+  expect(mirrorImage).toHaveBeenCalledTimes(1)
+  expect(displayImage).not.toHaveBeenCalled()
+  expect(sync.hasPublishedReply('bot', '$request', 'Harbour\n' + reference)).toBe(true)
+  rows.pop()
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls.at(-1)![0].total).toBe(1)
+})
+
+it('skips a failed photo preview and checks membership again after reading the photo', async () => {
+  const x = setup()
+  x.store.set('hermes_submission:heard-job', ['$request'])
+  Object.assign(x.hermes, {
+    recent: async () => ({ session: 'bot', rows: [row('41', 'user', 11, 'heard-job')] }),
+  })
+  const mirrorImage = vi.fn()
+  Object.assign(x.room, { mirrorImage })
+  const preview = vi.fn(async () => ({
+    reference: 'MEDIA:/test.png',
+    timestamp: 12000,
+    png: async () => {
+      x.room.authorised.mockResolvedValue(false)
+      return Buffer.from('test')
+    },
+  }))
+  const sync = new HermesDesktopSync(x.store, config, x.hermes, x.room, () => 15000, true, preview)
+  preview.mockRejectedValueOnce(new Error('local preview unavailable'))
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls[0]![0].total).toBe(1)
+  await sync.recentTick()
+  expect(preview).toHaveBeenCalledTimes(2)
+  expect(mirrorImage).not.toHaveBeenCalled()
+})
+
+it('never carries an early photo into a different submission or owner event', async () => {
+  const x = setup()
+  const owner = row('41', 'user', 11, 'heard-job')
+  const rows = [owner]
+  x.store.set('hermes_submission:heard-job', ['$request'])
+  Object.assign(x.hermes, { recent: async () => ({ session: 'bot', rows }) })
+  Object.assign(x.room, { mirrorImage: async () => ({ file: { url: 'mxc://host/one' } }) })
+  const preview = vi.fn().mockResolvedValueOnce({
+    reference: 'MEDIA:/test.png',
+    timestamp: 12000,
+    png: async () => Buffer.from('test'),
+  })
+  const sync = new HermesDesktopSync(x.store, config, x.hermes, x.room, () => 15000, true, preview)
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls.at(-1)![0].total).toBe(2)
+  x.store.set('hermes_submission:heard-job', ['$other'])
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls.at(-1)![0].total).toBe(1)
+  rows[0] = row('42', 'user', 12, 'heard-next')
+  x.store.set('hermes_submission:heard-next', ['$request'])
+  await sync.recentTick()
+  expect(x.room.mirror.mock.calls.at(-1)![0].total).toBe(1)
 })

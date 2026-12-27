@@ -3,6 +3,13 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": [
+        "HEARD_FEDERATION_PILOT",
+        "HEARD_INBOX_DIRECT",
+        "HEARD_DIRECT_PEERS",
+        "HEARD_POST_DIRECT",
+        "VERCEL_ENV"
+      ],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     "typecheck": {

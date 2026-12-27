@@ -1,0 +1,14 @@
+[Unit]
+Description=Warm Heard's Sydney federation route
+
+[Service]
+Type=oneshot
+TimeoutStartSec=12s
+NoNewPrivileges=yes
+UMask=0077
+# A synthetic path follows the production rewrite. The gateway answers OPTIONS
+# before any post lookup. Disable systemd variable expansion for the literal $.
+ExecStart=:/usr/bin/curl -q --silent --show-error --fail --connect-timeout 4 --max-time 8 \
+  --request OPTIONS --user-agent Heard-Federation-Keepalive/1.0 --output /dev/null \
+  --write-out 'status=%%{http_code} edge=%%header{x-vercel-id} seconds=%%{time_total}\\n' \
+  'https://heardme.app/ap/heard/posts/$connection-check'

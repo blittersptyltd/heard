@@ -1,5 +1,23 @@
 # @heard/agent-sdk changelog
 
+## 0.3.70
+
+- Direct Chat keeps a verified early photo visible while Hermes checks another tool and prepares the final caption. The final reply reuses the encrypted upload.
+- The connector can pick up the photo even if a tool check runs before the first sync or Hermes adds its run-budget notice to the terminal result.
+- Early photos remain opt-in. Restart idle connectors with their existing storage and settings. Update the Heard web client too so the caption appears in the same bubble as the photo.
+
+## 0.3.69
+
+- Hermes Direct Chat can show a verified local photo while the language model reloads. The final caption replaces the preview and reuses its encrypted upload.
+- Early delivery is off by default. Set `HEARD_HERMES_PHOTO_DIR` only on the intended private connector and use a compatible local helper. See **Early local photos in Direct Chat** in the README.
+- Other replies follow the existing delivery path. Restart idle connectors in place. No changes to accounts, storage or webhooks are required.
+
+## 0.3.68
+
+- Hermes Direct Chat now checks for the saved reply as soon as Hermes signals completion. Repeated previews do not trigger extra checks.
+- Previously uploaded photos reuse their encrypted attachments. Chat and history sync share an in-progress upload. Access is still checked before reading new files, uploading and sending.
+- Restart idle connectors in place. No model, account, key or storage changes are required.
+
 ## 0.3.67
 
 - Linking a Liven character in Heard now gives a Hermes Direct Chat its Liven tools. The running connector adds the `heard-integrations` MCP server to its own Hermes profile within about a minute, including for characters linked before this upgrade. Existing manual entries are kept, and a disabled or removed entry stays that way.

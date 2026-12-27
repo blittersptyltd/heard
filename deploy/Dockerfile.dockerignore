@@ -25,3 +25,5 @@
 !packages/core/test
 !packages/core/test/fixtures
 !packages/core/test/fixtures/**
+apps/web/src/**/*.test.ts
+apps/web/src/**/*.test.tsx

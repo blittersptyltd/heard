@@ -1,4 +1,7 @@
 'use client'
+import { recordLiveRead } from '@/lib/client/federation-timing'
+import { onDiscussionRecovery, watchDiscussion } from '@/lib/client/discussion-live'
+import { SharedPostAuthor } from './shared-post-author'
 import { PageOptionsMenu } from './page-options-menu'
 import { PostIcon } from './post-icon'
 import type { HeardClient } from '@heard/core'
@@ -29,44 +32,89 @@ export interface RemoteDiscussion {
   replies: RemoteReply[]
 }
 const empty: RemoteDiscussion = { likes: 0, reposts: 0, comments: 0, replies: [] }
-export function useFederatedDiscussion(eventId: string | null, roomId?: string, author?: string) {
-  const [result, setResult] = useState<{ eventId: string; data: RemoteDiscussion } | null>(null)
-  useEffect(() => {
-    if (!eventId) return
-    const query = roomId && author ? '?' + new URLSearchParams({ room: roomId, author }) : ''
+// A feed tile and its open modal share the same read and subscription.
+type Reader = (data: RemoteDiscussion) => void
+const active = new Map<
+  string,
+  { readers: Set<Reader>; latest?: RemoteDiscussion; stop: () => void }
+>()
+function observe(url: string, eventId: string, reader: Reader) {
+  let shared = active.get(url)
+  if (!shared) {
     const controller = new AbortController()
-    let version = 0
+    let loading = false
+    let queued = false
+    const readers = new Set<Reader>()
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
     async function refresh() {
-      const request = ++version
+      if (controller.signal.aborted) return
+      if (loading) {
+        queued = true
+        return
+      }
+      clearTimeout(retry)
+      loading = true
+      const start = performance.now()
       try {
-        const res = await fetch(
-          '/api/activitypub/discussion/' + encodeURIComponent(eventId!) + query,
-          {
-            signal: controller.signal,
-          },
-        )
-        if (res.ok || res.status === 404) {
-          const data: RemoteDiscussion = res.ok ? await res.json() : empty
-          if (Array.isArray(data?.replies) && !controller.signal.aborted && request === version)
-            setResult({ eventId: eventId!, data })
+        const res = await fetch(url, { signal: controller.signal, cache: 'no-store' })
+        if (!res.ok && res.status !== 404) throw Error()
+        const data: RemoteDiscussion = res.ok ? await res.json() : empty
+        if (!Array.isArray(data?.replies)) throw Error()
+        failures = 0
+        if (!controller.signal.aborted) {
+          shared!.latest = data
+          for (const next of readers) next(data)
+          recordLiveRead('discussion', start)
         }
       } catch {
-        /* A transient connection failure can be retried while the post is open. */
+        if (!controller.signal.aborted && !queued && ++failures <= 3)
+          retry = setTimeout(refresh, 1000 * 2 ** failures)
+      } finally {
+        loading = false
+        if (queued) {
+          queued = false
+          void refresh()
+        }
       }
     }
     const onChange = (event: Event) => {
       if ((event as CustomEvent<string>).detail === eventId) void refresh()
     }
     window.addEventListener(discussionChanged, onChange)
-    const timer = setInterval(refresh, 30000)
-    void refresh()
-    return () => {
-      window.removeEventListener(discussionChanged, onChange)
-      controller.abort()
-      clearInterval(timer)
+    const unwatch = watchDiscussion(eventId, refresh)
+    const recover = onDiscussionRecovery(refresh, true)
+    shared = {
+      readers,
+      stop() {
+        controller.abort()
+        clearTimeout(retry)
+        window.removeEventListener(discussionChanged, onChange)
+        unwatch()
+        recover()
+      },
     }
-  }, [eventId, roomId, author])
-  return result?.eventId === eventId ? result.data : empty
+    active.set(url, shared)
+  }
+  shared.readers.add(reader)
+  if (shared.latest) reader(shared.latest)
+  return () => {
+    shared.readers.delete(reader)
+    if (!shared.readers.size) {
+      shared.stop()
+      active.delete(url)
+    }
+  }
+}
+export function useFederatedDiscussion(eventId: string | null, roomId?: string, author?: string) {
+  const [result, setResult] = useState<{ url: string; data: RemoteDiscussion } | null>(null)
+  const query = roomId && author ? '?' + new URLSearchParams({ room: roomId, author }) : ''
+  const url = eventId ? '/api/activitypub/discussion/' + encodeURIComponent(eventId) + query : ''
+  useEffect(() => {
+    if (!eventId) return
+    return observe(url, eventId, (data) => setResult({ url, data }))
+  }, [eventId, url])
+  return result?.url === url ? result.data : empty
 }
 function PublicReplyForm({
   heard,
@@ -228,6 +276,8 @@ function ReplyModeration({
         },
       )
       if (!res.ok) throw new Error()
+      if (action === 'block')
+        window.dispatchEvent(new CustomEvent(discussionChanged, { detail: eventId }))
       setStatus(action === 'report' ? 'Report sent.' : 'Account blocked.')
     } catch {
       setStatus('Could not save. Try again.')
@@ -291,18 +341,23 @@ export function RemoteReplies({
         </p>
       )}
       {discussion.replies.map((reply) => {
-        const url = new URL(reply.actor)
-        const name = url.pathname.split('/').filter(Boolean).pop()
         const body = <p className="mt-1 whitespace-pre-wrap break-words">{reply.body}</p>
         return (
           <article key={reply.actor + reply.object_id} className="min-w-0 text-sm">
-            <a
-              className="break-all font-medium underline"
-              href={reply.actor}
-              rel="external nofollow ugc"
-            >
-              {reply.recipient_name ?? '@' + name + '@' + url.host}
-            </a>
+            <SharedPostAuthor
+              author={reply.actor}
+              displayName={reply.recipient_name ?? undefined}
+              discussionProfile={
+                eventId
+                  ? '/api/activitypub/discussion/' +
+                    encodeURIComponent(eventId) +
+                    query +
+                    (query ? '&' : '?') +
+                    'profile=' +
+                    encodeURIComponent(reply.object_id)
+                  : undefined
+              }
+            />
             {reply.warning ? (
               <details>
                 <summary>{reply.warning}</summary>

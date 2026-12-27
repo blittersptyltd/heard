@@ -4,6 +4,7 @@ export const gatewayConfig = z.object({
   MATRIX_UPSTREAM: z.string().url(),
   HEARD_AUTH_URL: z.string().url(),
   AUTH_GATEWAY_KEY: z.string().min(32),
+  FEDERATION_WORKER_KEY: z.string().min(32).optional(),
   HEARD_OPENID_PROVIDER: z
     .string()
     .regex(/^[A-Za-z0-9_-]{1,128}$/)

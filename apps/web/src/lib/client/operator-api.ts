@@ -1,7 +1,10 @@
+import type { DeliveryProvider } from '../delivery-providers'
 import type { HeardClient } from '@heard/core'
 
 export interface OperatorOverview {
   server: {
+    discovery?: { discoverable: boolean; peers: string[] }
+    country?: string
     domain: string | null
     homeserverUrl: string
     publicFederation: boolean
@@ -14,7 +17,7 @@ export interface OperatorOverview {
   }
   me: string
   providers: {
-    provider: 'resend' | 'kudosity'
+    provider: DeliveryProvider
     account_label?: string | null
     sender: string
     enabled: boolean

@@ -1,3 +1,6 @@
+'use client'
+import { useEffect, useState, type ReactNode } from 'react'
+import { readableName, profileFor, profileHandle, type Profile } from '@/lib/client/remote-profile'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { firstLink } from '@heard/core/links'
 import type { HeardPost } from '@heard/core'
@@ -9,15 +12,51 @@ import { PostIcon } from './post-icon'
 
 interface OriginalAuthor {
   author: string
+  remoteRepostId?: string
+  discussionProfile?: string
   displayName?: string
   avatarUrl?: string | null
 }
 
-export function SharedPostAuthor({ author, displayName, avatarUrl }: OriginalAuthor) {
-  const handle = handleOf(author)
+export function SharedPostAuthor({
+  author,
+  displayName,
+  avatarUrl,
+  remoteRepostId,
+  discussionProfile,
+}: OriginalAuthor) {
+  const [loaded, setLoaded] = useState<{ author: string; profile: Profile }>()
+  const profile = loaded?.author === author ? loaded.profile : undefined
+  useEffect(() => {
+    if (!author.startsWith('https://') || (!remoteRepostId && !discussionProfile)) return
+    const url = new URL(
+      discussionProfile ??
+        '/api/activitypub/reposts?profile=' + encodeURIComponent(remoteRepostId!),
+      location.origin,
+    )
+    let active = true
+    void profileFor(null, author, url.searchParams.toString(), url.pathname).then((profile) => {
+      if (active) setLoaded({ author, profile })
+    })
+    return () => {
+      active = false
+    }
+  }, [author, discussionProfile, remoteRepostId])
+  displayName = readableName(profile?.name) || readableName(displayName)
+  const loading =
+    author.startsWith('https://') &&
+    !profile &&
+    !displayName &&
+    (remoteRepostId || discussionProfile)
+  avatarUrl = profile?.avatar || avatarUrl
+  const remote = author.startsWith('https://') ? new URL(author) : null
+  const handle = remote ? profileHandle(remote, profile) : handleOf(author)
   return (
     <a
-      href={'/u/' + encodeURIComponent(localpart(author))}
+      target={remote ? '_blank' : undefined}
+      title={remote ? handle : undefined}
+      href={profile?.profile ?? remote?.href ?? '/u/' + encodeURIComponent(localpart(author))}
+      rel={remote ? 'external nofollow noreferrer' : undefined}
       className="pointer-events-auto inline-flex max-w-full items-center gap-2 align-middle text-sm hover:underline"
     >
       <Avatar
@@ -28,7 +67,14 @@ export function SharedPostAuthor({ author, displayName, avatarUrl }: OriginalAut
         name={displayName || handle}
       />
       <span className="min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2">
-        {displayName || handle}
+        {loading ? (
+          <span
+            aria-label="Loading profile"
+            className="inline-block h-3 w-24 max-w-full rounded bg-gray-500/20"
+          />
+        ) : (
+          displayName || handle
+        )}
       </span>
       {displayName && displayName !== handle && (
         <span className="min-w-0 truncate text-xs opacity-70">{handle}</span>
@@ -44,24 +90,32 @@ export function RepostContent({
 }: {
   original: NonNullable<HeardPost['repost']>
   body: string
-  credit: string
+  credit: ReactNode
 }) {
   const photos = original.photos ?? []
   const caption = (
     <a
       className="mt-2 block text-left after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2"
       href={original.href}
-      aria-label={'Open original post by ' + (original.displayName || handleOf(original.author))}
+      aria-label={
+        original.author.startsWith('https://')
+          ? 'Open original post'
+          : 'Open original post by ' + (original.displayName || handleOf(original.author))
+      }
     >
       <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</p>
     </a>
   )
   return (
     <>
-      <p className="mb-2 flex items-center gap-1.5 text-xs opacity-70">
-        <PostIcon name="repost" />
-        {credit}
-      </p>
+      {typeof credit === 'string' ? (
+        <p className="mb-2 flex items-center gap-1.5 text-xs opacity-70">
+          <PostIcon name="repost" />
+          {credit}
+        </p>
+      ) : (
+        <div className="mb-2">{credit}</div>
+      )}
       <div className="relative z-10 w-fit max-w-full">
         <SharedPostAuthor {...original} />
       </div>

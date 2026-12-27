@@ -28,6 +28,7 @@ export function boostPost(row: SharedPost): HeardPost {
     mentions: [],
     wasEncrypted: false,
     repost: {
+      ...(row.author.startsWith('https://') ? { remoteRepostId: row.id } : {}),
       ...postWarnings(row),
       author: row.author,
       href: row.href,

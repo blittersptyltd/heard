@@ -55,9 +55,13 @@ export function PreviewCard({
   heard,
   preview,
   variant = 'post',
+  thumbnail,
+  provider,
 }: {
   heard: HeardClient | null
   preview: LinkPreview | FetchedPreview
+  thumbnail?: ReactNode
+  provider?: string
   /** `compact` sizes the card for chat bubbles and comments; `composer` is one short row. */
   variant?: 'post' | 'compact' | 'composer'
 }) {
@@ -77,15 +81,17 @@ export function PreviewCard({
       }`}
       data-testid="link-preview"
     >
-      {typeof image === 'string' ? (
-        // eslint-disable-next-line @next/next/no-img-element -- bounded preview data or a same-origin public media URL
-        <img src={image} alt="" className="preview-image" />
-      ) : image && heard ? (
-        <AttachmentImage heard={heard} attachment={image} className="preview-image" />
-      ) : null}
+      {thumbnail ??
+        (typeof image === 'string' ? (
+          // eslint-disable-next-line @next/next/no-img-element -- bounded preview data or a same-origin public media URL
+          <img src={image} alt="" className="preview-image" />
+        ) : image && heard ? (
+          <AttachmentImage heard={heard} attachment={image} className="preview-image" />
+        ) : null)}
       <div className="preview-caption">
         <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
           {new URL(preview.url).hostname}
+          {provider && ' · ' + provider}
         </span>
         <strong
           className={`mt-1 block text-base ${variant === 'composer' ? 'truncate' : 'line-clamp-2'}`}

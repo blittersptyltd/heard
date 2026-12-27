@@ -24,7 +24,10 @@ import {
 export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
   return posts.filter(
     (post) =>
-      post.images.length > 0 || (post.videos?.length ?? 0) > 0 || !!post.repost?.photos?.length,
+      post.images.length > 0 ||
+      (post.videos?.length ?? 0) > 0 ||
+      !!post.repost?.photos?.length ||
+      !!post.remote?.photos.length,
   )
 }
 

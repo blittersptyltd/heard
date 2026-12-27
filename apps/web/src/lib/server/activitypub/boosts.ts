@@ -62,6 +62,7 @@ export async function publicBoosts(publishers: string[]) {
     .limit(50)
     .throwOnError()
   const rows = (data ?? []) as Boost[]
+  const shared = await remoteReposts(publishers)
   const result = []
   for (const row of rows) {
     const source = await boostReference(row)
@@ -72,7 +73,7 @@ export async function publicBoosts(publishers: string[]) {
       (id) => [id, publicAuthorIdentity(id)] as const,
     ),
   )
-  return Promise.all(
+  const local = await Promise.all(
     result.map(async ({ row, source }) => ({
       ...(await identities.get(source.author)!),
       id: row.id,
@@ -92,6 +93,52 @@ export async function publicBoosts(publishers: string[]) {
       })),
     })),
   )
+  return [...local, ...shared]
+    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
+    .slice(0, 50)
+}
+
+async function remoteReposts(publishers: string[]) {
+  const { data } = await createAdminClient()
+    .from('activitypub_remote_actions')
+    .select('id,publisher,created_at,author,activitypub_remote_posts!inner(body,href,withdrawn)')
+    .in('publisher', publishers)
+    .eq('withdrawn', false)
+    .eq('kind', 'repost')
+    .eq('activitypub_remote_posts.withdrawn', false)
+    .order('created_at', { ascending: false })
+    .limit(50)
+    .throwOnError()
+  const rows = data as unknown as {
+    id: string
+    publisher: string
+    created_at: string
+    author: string
+    activitypub_remote_posts: { body: string; href: string }
+  }[]
+  const rooms = new Map<string, string>()
+  await Promise.all(
+    [...new Set(rows.map((r) => r.publisher))].map(async (name) => {
+      const p = await pilot(name)
+      if (p?.enabled && (await visibleRoom(p.room_id, scopeOf(p)))) rooms.set(name, p.room_id)
+    }),
+  )
+  return rows.flatMap((r) => {
+    const room = rooms.get(r.publisher)
+    return room
+      ? [
+          {
+            id: r.id,
+            publisher: r.publisher,
+            created: r.created_at,
+            author: r.author,
+            room,
+            body: r.activitypub_remote_posts.body,
+            href: r.activitypub_remote_posts.href,
+          },
+        ]
+      : []
+  })
 }
 export async function deliverBoosts() {
   const db = createAdminClient()

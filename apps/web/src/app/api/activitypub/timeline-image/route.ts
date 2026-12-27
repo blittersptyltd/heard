@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { localMember } from '@/lib/server/activitypub/group-post'
+import { previewImage } from '@/lib/server/activitypub/reply-counts'
 import { fetchPublic } from '@/lib/server/link-preview'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
     return new Response(null, { status: 400 })
   const { data } = await createAdminClient()
     .from('activitypub_remote_posts')
-    .select('photos,activitypub_subscriptions!inner(reader,state)')
+    .select('photos,object_id,body,activitypub_subscriptions!inner(reader,state)')
     .eq('subscription', sub.data)
     .eq('activity_id', id)
     .eq('withdrawn', false)
@@ -26,10 +27,14 @@ export async function GET(req: NextRequest) {
     .eq('activitypub_subscriptions.state', 'accepted')
     .maybeSingle()
     .throwOnError()
-  const photo = data?.photos?.[index.data]
-  if (!photo) return new Response(null, { status: 404 })
+  if (!data) return new Response(null, { status: 404 })
   try {
-    const image = await fetchPublic(photo.url, true)
+    const preview = params.has('preview')
+    const url = preview
+      ? await previewImage(data.object_id, data.body)
+      : data.photos?.[index.data]?.url
+    if (!url) return new Response(null, { status: 404 })
+    const image = await fetchPublic(url, true)
     if (
       !['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'].includes(
         image.type.split(';')[0]!,
@@ -38,7 +43,12 @@ export async function GET(req: NextRequest) {
       return new Response(null, { status: 415 })
     const bytes = await sharp(image.bytes, { limitInputPixels: 32000000 })
       .rotate()
-      .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
+      .resize({
+        width: preview ? 800 : 1200,
+        height: preview ? 800 : 1200,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
       .webp()
       .toBuffer()
     return new Response(new Uint8Array(bytes), {

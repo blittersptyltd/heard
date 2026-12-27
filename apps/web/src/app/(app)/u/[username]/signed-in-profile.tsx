@@ -418,6 +418,7 @@ export default function SignedInProfile({
           fallbackBio={
             !blocked && !blockedBy && listing?.userId === userId ? listing.summary : undefined
           }
+          showFediverseHandle={!!publicExists && !blocked && !blockedBy}
           nameHref={relation === 'self' ? '/settings/profile' : undefined}
         />
       )}

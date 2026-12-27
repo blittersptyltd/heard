@@ -2,7 +2,7 @@
 
 import { CloseIconLink } from './close-icon-button'
 import Link from 'next/link'
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from 'react'
 
 const VisibleSection = createContext<string | undefined>(undefined)
 
@@ -26,6 +26,7 @@ export const SETTINGS_SECTIONS: WorkspaceSection[] = [
   { href: '/agents', label: 'Agents', testId: 'connect-agent-link' },
   { href: '/security', label: 'Security', testId: 'security-link' },
   { href: '/settings/data', label: 'Your data', testId: 'data-link' },
+  { href: '/settings/host-your-own', label: 'Host your own', testId: 'host-your-own-link' },
 ]
 
 /** Presentational page frame: stories and real pages share the same layout. */
@@ -58,6 +59,14 @@ export function WorkspaceLayout({
   sectionView?: boolean
 }) {
   const nav = Boolean(active) || sections !== SETTINGS_SECTIONS
+  const [isOwner, setIsOwner] = useState(false)
+  useEffect(() => {
+    if (nav && sections === SETTINGS_SECTIONS)
+      void fetch('/api/operator/local')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => setIsOwner(data?.owner === true))
+        .catch(() => {})
+  }, [nav, sections])
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
     const element = navigation.current
@@ -129,6 +138,9 @@ export function WorkspaceLayout({
                     {section.label}
                   </Link>
                 ),
+              )}
+              {sections === SETTINGS_SECTIONS && isOwner && (
+                <a href="/server-admin">Server administration</a>
               )}
             </div>
           </nav>

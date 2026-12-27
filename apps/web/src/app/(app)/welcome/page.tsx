@@ -8,7 +8,8 @@ import { SettingsShell } from '@/components/settings-shell'
 import { ProfileEditor, type ProfileEditorHandle } from '@/components/profile-editor'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { HeardClient } from '@heard/core'
+import { FediverseHandle } from '@/components/fediverse-handle'
+import { isProfilePublic, type HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { hasChosenName, loadOwnProfile } from '@/lib/client/profile'
 import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
@@ -229,6 +230,13 @@ export default function WelcomePage() {
                 />
               </div>
             </div>
+            {editing && heard && (
+              <FediverseHandle
+                key={heard.userId}
+                userId={heard.userId}
+                visibility={isProfilePublic(heard.matrix)}
+              />
+            )}
           </ProfileIdentitySection>
           {heard && showEditWorkspace && (
             <ProfileEditor

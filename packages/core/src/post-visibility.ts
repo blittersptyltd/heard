@@ -40,3 +40,20 @@ export function watchPostVisibility(client: MatrixClient, notify: () => void): (
     client.off(ClientEvent.AccountData, onChange)
   }
 }
+
+// One private account-data event per local Matrix ID or remote subscription ID.
+// Independent writes on different devices cannot overwrite another follow's setting.
+function repostKey(source: string) {
+  const key = Array.from(new TextEncoder().encode(source), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  return `au.heard.reposts.${key}` as const
+}
+
+export function repostsEnabled(client: MatrixClient, source: string) {
+  return client.getAccountData(repostKey(source))?.getContent()?.show !== false
+}
+
+export async function setRepostsEnabled(client: MatrixClient, source: string, show: boolean) {
+  await client.setAccountData(repostKey(source), { show })
+}

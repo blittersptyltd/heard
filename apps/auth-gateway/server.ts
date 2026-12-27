@@ -44,6 +44,135 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
           : undefined,
         config.AUTH_GATEWAY_KEY,
       )
+      // Fixed public GET/HEAD only. Pass no cookies, original request headers,
+      // arbitrary URLs or query parameters to the private worker.
+      const path = req.url?.split('?', 1)[0] ?? ''
+      if (path.startsWith('/_heard/public-post/')) {
+        const match =
+          /^\/_heard\/public-post\/([a-z0-9][a-z0-9._-]{0,127})\/(literal|encoded)\/([\w-]{1,255})$/.exec(
+            path,
+          )
+        if (!match || /^herd\.[a-f0-9]{32}$/.test(match[1]!)) return reply(404, {})
+        if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, {})
+        const unavailable = () => {
+          res.setHeader('Retry-After', '1')
+          reply(503, {})
+        }
+        if (!config.FEDERATION_WORKER_KEY) return unavailable()
+        try {
+          const result = await fetch('http://heard-federation-pilot.railway.internal:8080/post', {
+            method: 'POST',
+            headers: {
+              'x-worker-key': config.FEDERATION_WORKER_KEY,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              username: match[1],
+              literal: match[2] === 'literal',
+              eventId: '$' + match[3],
+            }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+          })
+          if (!result.ok) {
+            await result.body?.cancel()
+            return result.status === 404 ? reply(404, {}) : unavailable()
+          }
+          const note = await result.json()
+          const actor = 'https://heardme.app/ap/' + match[1]
+          const id = actor + '/posts/' + (match[2] === 'literal' ? '$' : '%24') + match[3]
+          if (
+            note?.type !== 'Note' ||
+            note.id !== id ||
+            note.attributedTo !== actor ||
+            !Array.isArray(note.to) ||
+            !note.to.includes('https://www.w3.org/ns/activitystreams#Public')
+          )
+            return unavailable()
+          res.writeHead(200, {
+            'Content-Type': 'application/activity+json',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          })
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify(note))
+          return
+        } catch {
+          return unavailable()
+        }
+      }
+      // One public signed inbox, routed to a fixed private destination.
+      // Never forward client auth, proxy headers, cookies or worker credentials.
+      if (
+        req.url === '/ap/braddown/inbox' &&
+        req.method === 'POST' &&
+        config.FEDERATION_WORKER_KEY
+      ) {
+        const headers: Record<string, string> = { host: 'heardme.app' }
+        for (const name of [
+          'signature',
+          'date',
+          'digest',
+          'content-type',
+          'accept',
+          'user-agent',
+        ]) {
+          const value = req.headers[name]
+          if (typeof value === 'string') headers[name] = value
+        }
+        if (!headers.signature || !headers.date || !headers.digest) return reply(400, {})
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > 65536) return reply(413, {})
+          chunks.push(chunk)
+        }
+        const result = await fetch('http://heard-federation-pilot.railway.internal:8080/delivery', {
+          method: 'POST',
+          headers: {
+            'x-worker-key': config.FEDERATION_WORKER_KEY,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ headers, body: Buffer.concat(chunks).toString('base64') }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(25000),
+        })
+        await result.body?.cancel()
+        return reply([202, 400, 404, 413].includes(result.status) ? result.status : 503, {})
+      }
+      // Server-only read-only pilot. Fixed destination, no forwarding the
+      // gateway credential or arbitrary client headers to the private worker.
+      if (
+        req.url === '/_heard/federation/check' &&
+        req.method === 'POST' &&
+        trusted &&
+        config.FEDERATION_WORKER_KEY
+      ) {
+        const chunks: Buffer[] = []
+        let length = 0
+        for await (const chunk of req) {
+          length += chunk.length
+          if (length > 131072) return reply(413, {})
+          chunks.push(chunk)
+        }
+        const headers = new Headers({
+          'content-type': 'application/json',
+          'x-worker-key': config.FEDERATION_WORKER_KEY,
+        })
+        if (req.headers.authorization) headers.set('authorization', req.headers.authorization)
+        const result = await fetch('http://heard-federation-pilot.railway.internal:8080/check', {
+          method: 'POST',
+          headers,
+          body: Buffer.concat(chunks),
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+        })
+        if (!result.ok) {
+          await result.body?.cancel()
+          return reply(result.status === 400 ? 400 : 503, {})
+        }
+        return reply(200, await result.json())
+      }
       const route = isOpenIdBrowserRoute(
         req.url ?? '',
         req.method ?? '',

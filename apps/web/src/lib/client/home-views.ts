@@ -66,14 +66,31 @@ export function homeViewPosts(
   view: Exclude<HomeView, 'saved'>,
   me: string,
   relationships: HomeRelationships,
-  options: { items?: HerdFeedItem[]; now?: number; seed?: string } = {},
+  options: {
+    showReposts?: (source: string) => boolean
+    items?: HerdFeedItem[]
+    now?: number
+    seed?: string
+  } = {},
 ): HeardPost[] {
   const privateIds = relationships.privateAgents ?? new Set<string>()
-  const visible = posts.filter((post) => !isPrivateAgentAccount(post.author, privateIds))
+  const visible = posts.filter((post) => {
+    if (isPrivateAgentAccount(post.author, privateIds)) return false
+    if (view === 'liked' || post.author === me) return true
+    const source = post.remote?.repostedBy
+      ? post.remote.subscription
+      : post.repost
+        ? post.author
+        : undefined
+    return !source || options.showReposts?.(source) !== false
+  })
   const authors = view === 'connections' ? relationships.connected : relationships.followed
   const selected =
     view === 'following' || view === 'connections' || view === 'followed-mix'
-      ? visible.filter((post) => post.author !== me && authors.has(post.author))
+      ? visible.filter(
+          (post) =>
+            post.author !== me && (post.remote ? view === 'following' : authors.has(post.author)),
+        )
       : visible
   if (view === 'main' || view === 'following' || view === 'connections') {
     return [...selected].sort((a, b) => b.ts - a.ts)
@@ -83,7 +100,9 @@ export function homeViewPosts(
   )
   const items = selected.map((post) => ({
     post,
-    likes: byId.get(`${post.roomId}:${post.eventId}`)?.likes ?? [],
+    likes: post.remote?.engagement?.liked_at
+      ? [{ userId: me, ts: Date.parse(post.remote.engagement.liked_at) }]
+      : (byId.get(`${post.roomId}:${post.eventId}`)?.likes ?? []),
     comments: byId.get(`${post.roomId}:${post.eventId}`)?.comments ?? [],
   }))
   return rankHerdFeed(items, view, {

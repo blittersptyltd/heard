@@ -1,11 +1,14 @@
+import { workerEligible, dispatchOutbound } from './outbound-client'
+import type { VerifiedPost } from './outbound'
+import { readPost } from './public-read'
 import { federatedNote } from './quotes'
 import 'server-only'
 import { createAdminClient } from '../supabase-admin'
 import { changedComment, commentId, publicComment } from './comments'
 import { groupAnnounce, localMember } from './group-post'
 import { discoverActor, actorPage, actorUrl, scopeOf } from './actors'
-import { actor, context, acceptance, digestId, objectId, publication } from './protocol'
-import { changedPost, changes, publicPhoto, visibleRoom } from './source'
+import { domain, actor, context, acceptance, digestId, objectId, publication } from './protocol'
+import { changedPost, changes, visibleRoom } from './source'
 import { pilot, registerActor, signingKey, type Follow, type Pilot } from './store'
 import { exchange } from './transport'
 
@@ -18,16 +21,26 @@ async function stillFollowing(f: Follow) {
   if (error) throw error
   return data.state !== 'revoked'
 }
-async function deliverPhoto(p: Pilot, f: Follow, id: string, key: string, isComment = false) {
+async function deliverPhoto(
+  p: Pilot,
+  f: Follow,
+  id: string,
+  key: string,
+  isComment = false,
+  mark?: (stage: string) => void,
+  snapshot?: VerifiedPost,
+) {
   const db = createAdminClient()
   const receipts = () => db.from('activitypub_receipts')
-  const { data: receipt, error } = await receipts()
-    .select('revision,member,record_type')
-    .eq('follow_id', f.follow_id)
-    .eq('event_id', id)
-    .maybeSingle()
+  const [{ data: receipt, error }, fresh] = await Promise.all([
+    receipts()
+      .select('revision,member,record_type')
+      .eq('follow_id', f.follow_id)
+      .eq('event_id', id)
+      .maybeSingle(),
+    pilot(f.local_actor),
+  ])
   if (error) throw error
-  const fresh = await pilot(f.local_actor)
   const a = scopeOf(p)
   const local = a ? actorUrl(a.username) : actor
   if (!fresh || fresh.room_id !== p.room_id) throw new Error('Pilot configuration changed')
@@ -70,14 +83,14 @@ async function deliverPhoto(p: Pilot, f: Follow, id: string, key: string, isComm
     await action.eq('follow_id', f.follow_id).eq('event_id', id).throwOnError()
     return
   }
-  const post = fresh.enabled
-    ? await publicPhoto(
-        p.room_id,
-        id,
-        Math.max(Date.parse(f.followed_at), Date.parse(fresh.enabled_at)),
-        a,
-      )
-    : null
+  const since = Math.max(Date.parse(f.followed_at), Date.parse(fresh.enabled_at))
+  const reuse =
+    workerEligible(a) &&
+    snapshot?.eventId === id &&
+    snapshot.author === '@' + a.username + ':' + domain &&
+    snapshot.matrixTs !== undefined &&
+    snapshot.matrixTs >= since
+  const post = fresh.enabled ? (reuse ? snapshot : await readPost(p.room_id, id, since, a)) : null
   if (!post && !receipt) return
   if (!post) {
     if (a?.kind === 'Group') {
@@ -151,12 +164,24 @@ async function deliverPhoto(p: Pilot, f: Follow, id: string, key: string, isComm
       )
     }
   } else {
-    await exchange(
-      f.inbox,
-      key,
-      publication(receipt?.revision ? 'Update' : 'Create', id, revision, object, local),
+    mark?.('send')
+    const message = publication(
+      receipt?.revision ? 'Update' : 'Create',
+      id,
+      revision,
+      object,
       local,
     )
+    const sent = workerEligible(a)
+      ? await dispatchOutbound(a, f.inbox, key, message, { snapshot: post, since })
+      : undefined
+    if (sent === 'denied') throw Error('Changed publication')
+    if (!sent) {
+      // Never send a reused snapshot without the final worker check.
+      if (reuse) throw Error('Publication needs fresh verification')
+      await exchange(f.inbox, key, message, local)
+    }
+    mark?.('accepted')
   }
   await receipts()
     .update({ revision })
@@ -212,6 +237,96 @@ async function runFollow(p: Pilot, f: Follow, key: string) {
     .eq('state', f.state)
     .throwOnError()
 }
+// Keep a slow follower from blocking every recipient behind its batch.
+// A false result means a lease collision. Failed writes stay with cron.
+export async function deliverToFollowers(
+  ids: string[],
+  deliver: (id: string) => Promise<boolean>,
+  deadline: number,
+) {
+  const busy: string[] = []
+  let next = 0
+  async function lane() {
+    while (next < ids.length && Date.now() < deadline) {
+      const id = ids[next++]!
+      try {
+        if (!(await deliver(id))) busy.push(id)
+      } catch {
+        console.warn('Federation post deferred to scheduled delivery')
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(ids.length, 4) }, lane))
+  return busy
+}
+
+// Share the cron worker's per-follow lease and receipts. Never advance its
+// Matrix cursor here: it must still see intervening events and retry failures.
+export async function deliverPublishedPost(
+  name: string,
+  room: string,
+  eventId: string,
+  mark?: (stage: string) => void,
+  snapshot?: VerifiedPost,
+) {
+  const db = createAdminClient()
+  const follows = () => db.from('activitypub_follows')
+  // The caller already verified the post. These two reads are independent.
+  // Neither can grant a lease or start delivery until the other succeeds.
+  const [p, { data }] = await Promise.all([
+    pilot(name),
+    follows()
+      .select('follow_id')
+      .eq('local_actor', name)
+      .eq('state', 'accepted')
+      .order('due_at')
+      .limit(100)
+      .throwOnError(),
+  ])
+  if (
+    !p?.enabled ||
+    p.username !== name ||
+    p.room_id !== room ||
+    p.kind === 'Group' ||
+    !data?.length
+  )
+    return
+  mark?.('followers')
+  const key = await signingKey(p)
+  const deadline = Date.now() + 60_000
+  const deliver = async (id: string) => {
+    const now = Date.now()
+    const { data: follow } = await follows()
+      .update({ due_at: new Date(now + 180_000).toISOString() })
+      .eq('local_actor', name)
+      .eq('follow_id', id)
+      .eq('state', 'accepted')
+      .lte('due_at', new Date(now).toISOString())
+      .select()
+      .maybeSingle()
+      .throwOnError()
+    if (!follow) return false
+    try {
+      await deliverPhoto(p, follow, eventId, key, false, mark, snapshot)
+      return true
+    } finally {
+      await follows()
+        .update({ due_at: new Date().toISOString() })
+        .eq('follow_id', id)
+        .eq('state', 'accepted')
+        .eq('due_at', follow.due_at)
+        .throwOnError()
+    }
+  }
+  // Bound concurrent inbox requests. Retry brief collisions with cron or
+  // another publish, leaving any remaining work to the scheduled sweep.
+  let pending = data.map((row) => String(row.follow_id))
+  for (let pass = 0; pass < 3 && pending.length && Date.now() < deadline; pass++) {
+    if (pass) await new Promise((resolve) => setTimeout(resolve, pass * 1500))
+    pending = await deliverToFollowers(pending, deliver, deadline)
+  }
+}
+
 export async function runWorker() {
   const { data, error } = await createAdminClient().rpc('activitypub_claim')
   if (error) throw error

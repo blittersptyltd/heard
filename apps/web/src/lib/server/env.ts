@@ -1,15 +1,16 @@
 import 'server-only'
 import { z } from 'zod'
 
-const schema = z.object({
+const baseSchema = z.object({
   HEARD_OPENID_PROVIDER: z
     .string()
     .regex(/^[A-Za-z0-9_-]{1,128}$/)
     .optional(),
   HOMESERVER_URL: z.string().url(),
   HOMESERVER_REGISTRATION_TOKEN: z.string().min(8),
-  SUPABASE_URL: z.string().url(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
+  HEARD_POSTGREST_TOKEN: z.string().min(32).optional(),
   IP_HASH_SALT: z.string().min(16),
   HOMESERVER_SERVICE_USER: z.string().min(1),
   HOMESERVER_SERVICE_PASSWORD: z.string().min(8),
@@ -21,7 +22,9 @@ const schema = z.object({
   /** Vercel sends this bearer token to the agent-event retry cron route. */
   CRON_SECRET: z.string().min(32).optional(),
   /** Comma-separated Matrix user ids who may access admin settings and reports. */
-  OPERATOR_ACCESS_MODE: z.enum(['server-only', 'matrix-allowlist']).default('matrix-allowlist'),
+  OPERATOR_ACCESS_MODE: z
+    .enum(['server-only', 'local-owner', 'matrix-allowlist'])
+    .default('matrix-allowlist'),
   OPERATOR_CF_TEAM: z
     .string()
     .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/)
@@ -44,6 +47,20 @@ const schema = z.object({
   OPERATOR_RECOVERY_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Signups allowed per IP per 15 minutes. Raise only for local development. */
   SIGNUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+})
+const schema = baseSchema.superRefine((env, ctx) => {
+  if (env.HEARD_POSTGREST_TOKEN) {
+    if (env.SUPABASE_URL || env.SUPABASE_SERVICE_ROLE_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['HEARD_POSTGREST_TOKEN'],
+        message: 'Conflicting database settings',
+      })
+    return
+  }
+  for (const field of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const)
+    if (!env[field])
+      ctx.addIssue({ code: 'custom', path: [field], message: 'Missing hosted database setting' })
 })
 
 let cached: z.infer<typeof schema> | null = null

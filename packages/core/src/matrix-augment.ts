@@ -8,6 +8,7 @@ declare module 'matrix-js-sdk' {
       links: { directUserId: string; socialUserId: string }[]
     }
     [key: `au.heard.contact_name.${string}`]: { name?: string }
+    [key: `au.heard.reposts.${string}`]: { show?: boolean }
     'au.heard.ai_notice': { dismissed_ts?: number }
     'au.heard.sensitive_media': { covered?: boolean }
     'au.heard.post_visibility': { contentWarnings?: boolean }

@@ -58,3 +58,15 @@ describe('public post mentions', () => {
     await expect(listPublicPostMentions(service, '@bob:local')).resolves.toEqual([])
   })
 })
+
+it('reads only the requested post and never falls back to history after a denial', async () => {
+  const service = deps()
+  const input = { roomId: profile.roomId, eventId: post.eventId }
+  service.loadPost = vi.fn(async () => post)
+  expect(await syncPublicPostMentions(service, profile.userId, input)).toBe(1)
+  expect(service.loadPost).toHaveBeenCalledWith(profile.userId, profile.roomId, post.eventId)
+  service.loadPost = async () => null
+  await expect(syncPublicPostMentions(service, profile.userId, input)).rejects.toThrow()
+  expect(service.loadProfile).not.toHaveBeenCalled()
+  expect(service.replace).toHaveBeenCalledOnce()
+})

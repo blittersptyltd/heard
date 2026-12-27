@@ -1,3 +1,5 @@
+import { userEvent, within } from 'storybook/test'
+import { HostYourOwn, hostingIntro } from './host-your-own'
 import { AccountSecuritySettings } from './account-security-settings'
 import { SessionConnectionError } from './session-connection-error'
 import { AppHeader } from './app-header'
@@ -283,5 +285,29 @@ export const NotificationPreferences: Story = {
         />
       </SettingsSection>
     ),
+  },
+}
+
+export const HostYourOwnDesktop: Story = {
+  globals: { viewport: { value: 'desktop' }, theme: 'dark' },
+  args: {
+    title: 'Host your own',
+    intro: hostingIntro,
+    active: '/settings/host-your-own',
+    children: <HostYourOwn />,
+  },
+}
+export const HostYourOwnTablet: Story = {
+  args: HostYourOwnDesktop.args,
+  globals: { viewport: { value: 'tablet' } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('radio', { name: 'VPS' }))
+  },
+}
+export const HostYourOwnPhone: Story = {
+  args: HostYourOwnDesktop.args,
+  globals: { viewport: { value: 'phone' } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('radio', { name: 'Local' }))
   },
 }

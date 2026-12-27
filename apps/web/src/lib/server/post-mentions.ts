@@ -25,6 +25,7 @@ export interface PublicMentionEntry extends PublicMentionRow {
 }
 
 export interface PublicMentionDeps {
+  loadPost?(author: string, roomId: string, eventId: string): Promise<PublicPost | null>
   loadProfile(userId: string): Promise<PublicProfile | null>
   replace(
     rows: PublicMentionRow[],
@@ -42,10 +43,16 @@ export async function syncPublicPostMentions(
 ): Promise<number> {
   const { roomId, eventId } = publicMentionInput.parse(input)
   const author = MATRIX_USER_ID.parse(authorUserId)
-  const profile = await deps.loadProfile(author)
-  const post =
-    profile?.roomId === roomId ? profile.posts.find((item) => item.eventId === eventId) : null
-  if (!profile || !post) throw new Error('The public post could not be verified.')
+  const post = deps.loadPost
+    ? await deps.loadPost(author, roomId, eventId)
+    : await deps
+        .loadProfile(author)
+        .then((profile) =>
+          profile?.roomId === roomId
+            ? profile.posts.find((item) => item.eventId === eventId)
+            : null,
+        )
+  if (!post || post.eventId !== eventId) throw new Error('The public post could not be verified.')
   const targets = Array.from(new Set(post.mentions.filter((userId) => userId !== author)))
   const rows = targets.map((taggedUserId) => ({
     taggedUserId: MATRIX_USER_ID.parse(taggedUserId),

@@ -6,6 +6,7 @@ import { ProfileConnection } from '../profile-connection.js'
 import { ensureHermesChannel, publishHermesChannel } from '../hermes-channel.js'
 import { HermesStartupError, waitForHermes } from '../hermes-startup.js'
 import { HermesCommands } from '../hermes-commands.js'
+import { localPhotoPreview } from '../hermes-photo-preview.js'
 import { HermesDesktopSync } from '../hermes-desktop-sync.js'
 import { MAX_CONTROL_IMAGE_BYTES, ControlMediaError } from '../hermes-client.js'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
@@ -97,6 +98,10 @@ async function main() {
     return
   }
   if (command === 'pair') return pairHermes(process.argv.slice(3))
+  // Host-only opt-in. Saved connections replace HEARD_* below. Keep only
+  // this path locally, without forwarding it to any child process.
+  const photoDirectory = process.env['HEARD_HERMES_PHOTO_DIR']
+  delete process.env['HEARD_HERMES_PHOTO_DIR']
   let connectionPath: string | undefined
   if (process.argv.length > 3) {
     const { values } = parseArgs({
@@ -126,12 +131,13 @@ async function main() {
   let mirrorHermes: HermesTransport | undefined
   let stopping = false
   const shutdown = new AbortController()
-  const pause = async (ms: number) => {
+  const pause = async (ms: number, wake?: AbortSignal) => {
     if (stopping) return
+    const signal = wake ? AbortSignal.any([shutdown.signal, wake]) : shutdown.signal
     try {
-      await delay(ms, undefined, { signal: shutdown.signal })
+      await delay(ms, undefined, { signal })
     } catch (error) {
-      if (!shutdown.signal.aborted) throw error
+      if (!signal.aborted) throw error
     }
   }
   const stop = () => {
@@ -535,6 +541,9 @@ async function main() {
           controlRoom,
           Date.now,
           process.env['HEARD_HERMES_ADAPTIVE_RECENT'] !== '0',
+          photoDirectory
+            ? localPhotoPreview(resolve(process.env['HEARD_HERMES_HOME']!), photoDirectory)
+            : undefined,
         )
       : undefined
     commands.current = new HermesCommands(
@@ -672,7 +681,7 @@ async function main() {
             console.error(`Hermes ${mode} mirror failed: ${diagnostic(error)}. Cursor retained.`)
             await pause(3000)
           }
-          await pause(interval)
+          await pause(interval, mode === 'recent' ? desktopSync.recentWake : undefined)
         }
       }),
     )

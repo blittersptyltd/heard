@@ -26,6 +26,7 @@ export interface Follow {
 }
 export function federationEnabled() {
   return Boolean(
+    process.env.HEARD_LOCAL_ONLY !== '1' &&
     process.env.NEXT_PUBLIC_SERVER_NAME &&
     (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production'),
   )
@@ -44,6 +45,13 @@ export async function registerActor(a: ActorRoom) {
   if (!federationEnabled()) return null
   const existing = await pilot(a.username)
   if (existing) return existing.enabled && existing.room_id === a.room_id ? existing : null
+  return registerDiscoveredActor(a)
+}
+
+// The profile lookup already established absence. Never overwrite a
+// concurrent registration and always check the winning row after insertion.
+export async function registerDiscoveredActor(a: ActorRoom) {
+  if (!federationEnabled()) return null
   await createAdminClient()
     .from('activitypub_pilot')
     .upsert(

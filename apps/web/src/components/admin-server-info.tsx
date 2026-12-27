@@ -13,6 +13,14 @@ export function AdminServerInfo({ server }: { server: OperatorOverview['server']
         <dl className="mt-4 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
           {[
             ['Server domain', server.domain ?? 'Not configured'],
+            ...(server.country
+              ? [
+                  [
+                    'Server country',
+                    new Intl.DisplayNames(['en'], { type: 'region' }).of(server.country),
+                  ],
+                ]
+              : []),
             ['ActivityPub for public posts', server.publicFederation ? 'Enabled' : 'Disabled'],
             ['Matrix client URL', server.homeserverUrl],
             ['Running build', server.build ?? 'Not reported'],

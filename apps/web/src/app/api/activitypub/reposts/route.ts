@@ -1,17 +1,35 @@
+import { profileDetails } from '@/lib/server/activitypub/remote-media'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createAdminClient } from '@/lib/server/supabase-admin'
 import { discoverActor, scopeOf } from '@/lib/server/activitypub/actors'
 import { domain } from '@/lib/server/activitypub/protocol'
-import { publicPhoto } from '@/lib/server/activitypub/source'
-import { pilot, registerActor } from '@/lib/server/activitypub/store'
+import { publicPhoto, visibleRoom } from '@/lib/server/activitypub/source'
+import { federationEnabled, pilot, registerActor } from '@/lib/server/activitypub/store'
 import { publicBoosts } from '@/lib/server/activitypub/boosts'
 
 const name = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/)
 const event = z.string().regex(/^\$[\w-]{1,255}$/)
 const headers = { 'Cache-Control': 'private, no-store' }
 export async function GET(req: NextRequest) {
+  if (req.nextUrl.searchParams.has('profile')) {
+    const id = z.uuid().safeParse(req.nextUrl.searchParams.get('profile'))
+    if (!id.success || !federationEnabled()) return new Response(null, { status: 404 })
+    const { data } = await createAdminClient()
+      .from('activitypub_remote_actions')
+      .select('author,publisher,activitypub_remote_posts!inner(withdrawn)')
+      .eq('id', id.data)
+      .eq('kind', 'repost')
+      .eq('withdrawn', false)
+      .eq('activitypub_remote_posts.withdrawn', false)
+      .maybeSingle()
+      .throwOnError()
+    const p = data && (await pilot(data.publisher))
+    if (!data || !p?.enabled || !(await visibleRoom(p.room_id, scopeOf(p))))
+      return new Response(null, { status: 404 })
+    return Response.json(await profileDetails(data.author).catch(() => ({})), { headers })
+  }
   const by = req.nextUrl.searchParams.getAll('by')
   if (by.length) {
     if (!z.array(name).max(100).safeParse(by).success) return new Response(null, { status: 400 })

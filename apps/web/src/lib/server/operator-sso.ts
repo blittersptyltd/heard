@@ -27,7 +27,8 @@ export function operatorSso() {
     !id ||
     !secret ||
     !env.ACCOUNT_SECURITY_APP_URL ||
-    env.OPERATOR_ACCESS_MODE === 'server-only'
+    env.OPERATOR_ACCESS_MODE === 'server-only' ||
+    env.OPERATOR_ACCESS_MODE === 'local-owner'
   )
     return null
   const origin = new URL(env.ACCOUNT_SECURITY_APP_URL).origin
@@ -55,7 +56,29 @@ export function operatorSso() {
   )
   return { origin, issuer, config, key, callback: origin + '/api/operator/sso/callback' }
 }
-type Settings = NonNullable<ReturnType<typeof operatorSso>>
+type Settings = Pick<NonNullable<ReturnType<typeof operatorSso>>, 'origin' | 'issuer' | 'key'>
+
+export function localOwnerSettings(): Settings | null {
+  const env = serverEnv()
+  if (env.OPERATOR_ACCESS_MODE !== 'local-owner' || !env.ACCOUNT_SECURITY_APP_URL) return null
+  const origin = new URL(env.ACCOUNT_SECURITY_APP_URL).origin
+  if (!origin.startsWith('https://') && origin !== 'http://localhost:3000') return null
+  const issuer = origin + '/server-admin'
+  const key = new Uint8Array(
+    hkdfSync(
+      'sha256',
+      Buffer.from(env.APP_ENCRYPTION_KEY, 'hex'),
+      issuer,
+      'heard-local-owner-v1',
+      32,
+    ),
+  )
+  return { origin, issuer, key }
+}
+
+export function ownerSettings() {
+  return localOwnerSettings() ?? operatorSso()
+}
 
 export function seal(
   settings: Settings,
@@ -100,6 +123,7 @@ export async function lookupOwner(
     active: z.boolean(),
   })
   if (data) return { ...shape.parse(data), role: 'owner' as const }
+  if (serverEnv().OPERATOR_ACCESS_MODE === 'local-owner') return null
   const staff = await createAdminClient()
     .rpc('resolve_admin_staff', {
       p_email: identity.email,

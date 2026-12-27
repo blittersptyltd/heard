@@ -2,7 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "cd ../.. && pnpm turbo run build --filter=web",
   "regions": ["syd1"],
+  "functions": {
+    "src/app/ap/*/*/route.ts": { "regions": ["syd1"] },
+    "src/app/ap/*/posts/*/route.ts": { "regions": ["sin1"] },
+    "src/app/api/activitypub/discussion/**/route.ts": { "regions": ["syd1"] }
+  },
   "crons": [
+    { "path": "/api/agents/monitor", "schedule": "*/2 * * * *" },
     { "path": "/api/auth/openid/cleanup", "schedule": "* * * * *" },
     {
       "path": "/api/agents/events/retry",
