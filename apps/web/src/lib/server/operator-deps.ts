@@ -6,6 +6,7 @@ import { openIdConfiguration } from './openid-config'
 import { serverEnv } from './env'
 import { matrixPrivilegedFetch } from './matrix-fetch'
 import { z } from 'zod'
+import { forgetLiven } from './liven-account'
 import { createAdminClient } from './supabase-admin'
 import { decryptSecret, encryptSecret } from './secrets'
 import { OperatorError, type OperatorDeps, type ProviderConfig } from './operator'
@@ -178,6 +179,7 @@ export function accountDeactivationDeps(): import('./operator-account').AccountD
       if (!response.ok) throw new Error('account_deactivation_failed')
       // Providers may return an empty body. Account read-back is the authoritative result.
     },
+    disconnectLiven: forgetLiven,
     async unlist(userId) {
       const { error } = await db
         .from('ai_directory')

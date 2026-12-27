@@ -3,6 +3,7 @@ import { whoIs } from '@/lib/server/matrix-auth'
 import { realAgentDeps } from '@/lib/server/agent-deps'
 import { agentAction } from '@/lib/server/agents'
 import { createAdminClient } from '@/lib/server/supabase-admin'
+import { forgetLiven } from '@/lib/server/liven-account'
 
 /**
  * Removes everything the heard service holds about the caller: their agents are
@@ -23,6 +24,7 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
           action: 'revoke',
         }).catch(() => undefined)
     }
+    await forgetLiven(me)
     const db = createAdminClient()
     const local = process.env.NEXT_PUBLIC_SERVER_NAME
     if (local && me.endsWith(':' + local)) {
