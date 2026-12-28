@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import ProfileLoading from '@/app/(app)/u/[username]/loading'
 import { ViewTabs } from '@/components/view-tabs'
 import {
   FeedSkeleton,
@@ -65,6 +66,9 @@ function OlderPosts() {
     </main>
   )
 }
+
+export const ProfilePhone: Story = { render: () => <ProfileLoading />, globals: phoneDark }
+export const ProfileDesktop: Story = { render: () => <ProfileLoading />, globals: desktop }
 
 export const HomeSkeletonPhone: Story = { render: () => <HomeLoading />, globals: phone }
 export const HomeSkeletonPhoneDark: Story = { render: () => <HomeLoading />, globals: phoneDark }

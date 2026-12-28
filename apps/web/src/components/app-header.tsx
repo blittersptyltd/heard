@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ProfileLinkAvatar } from './profile-loading'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import {
@@ -188,7 +189,9 @@ export function AppHeader({
             <span data-testid="display-name" className="sr-only">
               {profile?.displayName ?? profile?.userId ?? ''}
             </span>
-            <HeaderAvatar heard={heard} profile={profile} />
+            <ProfileLinkAvatar>
+              <HeaderAvatar heard={heard} profile={profile} />
+            </ProfileLinkAvatar>
           </Link>
           {postAction ?? (
             <Link

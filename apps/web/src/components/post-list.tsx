@@ -93,6 +93,7 @@ export { CommentAuthor, CommentRow, CommentPhotoTray, MAX_COMMENT_PHOTOS } from 
 import { DropHint } from '@/components/drop-hint'
 import { PhotoPicker } from '@/components/photo-picker'
 import { prepareImage } from '@/lib/client/images'
+import { ProfileLinkAvatar } from './profile-loading'
 import { FeedSkeleton, Spinner } from '@/components/feed-loading'
 import { FEED_PAGE, FEED_PREFETCH, feedWindow, scrollRoot } from '@/lib/client/feed-window'
 import {
@@ -455,7 +456,7 @@ export function PostList({
             heard={heard}
             scope={scope}
             onState={setHistory}
-            incomplete={incomplete}
+            incomplete={incomplete || loading}
           />
         )}
       </div>
@@ -1098,13 +1099,15 @@ export function PostItem({
           showAuthor ? (
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <Link href={`/u/${localpart(post.author)}`} aria-label={name}>
-                <Avatar
-                  heard={heard}
-                  mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
-                  userId={post.author}
-                  name={name}
-                  size={36}
-                />
+                <ProfileLinkAvatar>
+                  <Avatar
+                    heard={heard}
+                    mxc={member?.getMxcAvatarUrl() ?? post.authorAvatarUrl ?? null}
+                    userId={post.author}
+                    name={name}
+                    size={36}
+                  />
+                </ProfileLinkAvatar>
               </Link>
               <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-2">
@@ -1448,12 +1451,17 @@ export function PostAuthor({
   avatarMxc: string | null
 }) {
   return (
-    <span data-testid="post-author" className="inline-flex min-w-0 max-w-full items-center gap-2">
-      <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} />
-      <Link href={`/u/${localpart(userId)}`} className="min-w-0 truncate font-medium">
-        {name}
-      </Link>
-    </span>
+    <Link
+      href={`/u/${localpart(userId)}`}
+      data-testid="post-author"
+      aria-label={name}
+      className="inline-flex min-w-0 max-w-full items-center gap-2"
+    >
+      <ProfileLinkAvatar>
+        <Avatar heard={heard} mxc={avatarMxc} userId={userId} name={name} size={24} />
+      </ProfileLinkAvatar>
+      <span className="truncate font-medium">{name}</span>
+    </Link>
   )
 }
 

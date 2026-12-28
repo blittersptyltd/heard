@@ -29,6 +29,7 @@ import { useHeard, useConnectionProgress } from '@/lib/client/use-heard'
 import { useProfileAgentSettingsHref } from '@/lib/client/use-profile-agent-settings'
 import { useRoomPosts, useRoomPostState } from '@/lib/client/use-feed'
 import { ConnectionProgressStatus } from '@/components/connection-progress'
+import { ProfilePlaceholder, ProfileSkeleton } from '@/components/profile-loading'
 import { ProfileFeedStatus } from '@/components/profile-feed-status'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { FormError } from '@/components/auth-form'
@@ -155,7 +156,7 @@ export default function SignedInProfile({
   const connectionProgress = useConnectionProgress(heard)
   const userId = `@${params.username}:${SERVER_NAME}`
   const agentSettingsHref = useProfileAgentSettingsHref(heard, userId)
-  const [profile, setProfile] = useState<
+  const [otherProfile, setProfile] = useState<
     { displayName: string | null; avatarUrl: string | null } | null | undefined
   >(undefined)
   const [listing, setListing] = useState<AiListing | null>(null)
@@ -182,6 +183,7 @@ export default function SignedInProfile({
   const [historyBusy, setHistoryBusy] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [ownProfile, setOwnProfile] = useState<OwnProfile | null>(null)
+  const profile = heard?.userId === userId ? (ownProfile ?? undefined) : otherProfile
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -196,15 +198,19 @@ export default function SignedInProfile({
   useEffect(() => {
     if (!heard) return
     let cancelled = false
-    heard.matrix
-      .getProfileInfo(userId)
-      .then((info) => {
-        if (!cancelled)
-          setProfile({ displayName: info.displayname ?? null, avatarUrl: info.avatar_url ?? null })
-      })
-      .catch(() => {
-        if (!cancelled) setProfile(null)
-      })
+    if (userId !== heard.userId)
+      heard.matrix
+        .getProfileInfo(userId)
+        .then((info) => {
+          if (!cancelled)
+            setProfile({
+              displayName: info.displayname ?? null,
+              avatarUrl: info.avatar_url ?? null,
+            })
+        })
+        .catch(() => {
+          if (!cancelled) setProfile(null)
+        })
     loadPublicPreview(params.username)
       .then((preview) => {
         if (cancelled) return
@@ -555,7 +561,11 @@ export default function SignedInProfile({
   return (
     <main className="home-shell profile-shell">
       <AppHeader heard={heard} profile={ownProfile} />
-      {profile === null ? (
+      {!heard && !startError ? (
+        <div className="home-feed">
+          <ProfileSkeleton />
+        </div>
+      ) : profile === null ? (
         <p>No one is here by that name.</p>
       ) : (
         <>
@@ -573,7 +583,10 @@ export default function SignedInProfile({
                 allowEngagement={
                   !blockedBy && (following || !!privateRoomId || relation === 'self')
                 }
-                leading={profileCard}
+                loading={
+                  !blocked && (profile === undefined || (!following && publicExists === null))
+                }
+                leading={profile === undefined ? <ProfilePlaceholder /> : profileCard}
                 roomIds={[
                   blocked || blockedBy ? null : privateRoomId,
                   following && !blocked && !blockedBy ? (publicRoom?.roomId ?? null) : null,

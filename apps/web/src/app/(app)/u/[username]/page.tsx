@@ -1,5 +1,6 @@
 import { cache, Suspense } from 'react'
 import { headers } from 'next/headers'
+import ProfileLoading from './loading'
 import SignedInProfile from './signed-in-profile'
 import { ProfileAudience } from './profile-audience'
 import { loadVisitorProfile, VisitorProfile } from '@/components/visitor-profile'
@@ -35,18 +36,35 @@ export async function generateMetadata({ params, searchParams }: Route) {
   return discoveryMetadata(username, post, profile?.posts)
 }
 
+async function PublicTimeline({ username }: { username: string }) {
+  const profile = await publicProfile(username).catch(() => null)
+  return <VisitorProfile profile={profile} username={username} cards />
+}
+
 export default async function ProfilePage({ params, searchParams }: Route) {
   const { username } = await params
   const { post } = await searchParams
+  // A member can start from their local rooms while the server checks the
+  // visitor timeline. Permalinks still resolve their exact post for both views.
+  if (!post) {
+    return (
+      <Suspense fallback={<ProfileLoading />}>
+        <ProfileAudience member={<SignedInProfile key={username} />}>
+          <PublicTimeline username={username} />
+        </ProfileAudience>
+      </Suspense>
+    )
+  }
   const profile = await publicProfile(username, post).catch(() => null)
   const linked = profile?.posts.find(
     (item) => item.eventId === post || (typeof post === 'string' && item.originalId === post),
   )
   return (
-    <Suspense>
+    <Suspense fallback={<ProfileLoading />}>
       <ProfileAudience
         member={
           <SignedInProfile
+            key={username}
             linkedProfile={
               linked && profile
                 ? {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { feedSyncState } from '@heard/core'
 
 /**
@@ -12,21 +12,23 @@ import type { feedSyncState } from '@heard/core'
 
 export function FeedSkeleton({
   count = 8,
+  leading,
   label = 'Loading posts…',
   presentation = 'home',
 }: {
   count?: number
+  leading?: ReactNode
   presentation?: 'home' | 'stream'
   label?: string
 }) {
   return (
     <div
-      role="status"
-      aria-busy="true"
+      role={leading ? undefined : 'status'}
+      aria-busy={leading ? undefined : true}
       data-testid="feed-skeleton"
       className={`feed-skeleton feed-skeleton-${presentation}`}
     >
-      <span className="sr-only">{label}</span>
+      {leading ?? <span className="sr-only">{label}</span>}
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="skeleton-card" aria-hidden="true">
           <div className="flex items-center gap-3 px-4 pt-4">

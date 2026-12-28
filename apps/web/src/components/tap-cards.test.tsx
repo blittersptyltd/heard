@@ -20,7 +20,7 @@ const cardLink = (html: string) => {
 }
 
 describe('PostAuthor', () => {
-  it('shows a small fixed-size avatar beside the linked author name', () => {
+  it('links the avatar and name to the same profile with a single tab stop', () => {
     const heard = { matrix: { getProfileInfo: vi.fn(() => new Promise(() => {})) } }
     const html = renderToStaticMarkup(
       createElement(PostAuthor, {
@@ -33,8 +33,11 @@ describe('PostAuthor', () => {
     expect(html).toContain('data-testid="post-author"')
     // Reserved 24px box (same as comment avatars), so loading the photo causes no layout shift.
     expect(html).toMatch(/width:24px;height:24px[^>]*>S<\/span>/)
-    expect(html).toContain('href="/u/ai.salem_silva"')
-    expect(html).toContain('>Salem Silva</a>')
+    const author = links(html)
+    expect(author).toHaveLength(1)
+    expect(author[0]![1]).toContain('href="/u/ai.salem_silva"')
+    expect(author[0]![2]).toContain('width:24px')
+    expect(author[0]![2]).toContain('>Salem Silva</span>')
   })
 })
 
