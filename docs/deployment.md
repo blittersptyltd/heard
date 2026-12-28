@@ -261,7 +261,10 @@ Use the app-specific Cloudflare issuer shown in its OIDC settings. After the
 binding, sign in again, verify the independent console, and then clear
 `OPERATOR_USER_IDS` to retire Matrix operator access. `server-only` disables
 both browser paths. Clear the owner binding at the database to revoke all owner
-sessions immediately. Owner sessions expire after at most ten minutes.
+sessions immediately. Cloudflare sign-in sessions last up to 30 minutes for the primary
+owner and 10 minutes for delegated staff. An earlier identity token expiry takes
+precedence. Local owner sessions last one hour. An approved update continues
+on the runner even if the browser session expires.
 
 ### Delegate staff access
 

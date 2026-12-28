@@ -138,8 +138,13 @@ export async function lookupOwner(
     : null
 }
 export async function readOwnerSession(settings: Settings, value: string) {
-  const claims = await unseal(settings, SESSION, value)
-  const identity = identitySchema.parse(claims)
+  // Only a verified session reaches the directory. Let lookup failures
+  // propagate so a brief outage does not force a fresh sign-in.
+  const claims = await unseal(settings, SESSION, value).catch(() => null)
+  if (!claims) return null
+  const parsed = identitySchema.safeParse(claims)
+  if (!parsed.success) return null
+  const identity = parsed.data
   const owner = await lookupOwner(settings, identity)
   if (!owner) return null
   return {

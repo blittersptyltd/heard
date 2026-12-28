@@ -24,7 +24,9 @@ export async function authorizeOperator(
       (req.method !== 'GET' && req.headers.get('origin') !== settings.origin)
     )
       throw new OperatorError(403, 'Owner sign-in required.')
-    const owner = await readOwnerSession(settings, session).catch(() => null)
+    const owner = await readOwnerSession(settings, session).catch(() => {
+      throw new OperatorError(503, 'Could not verify admin access. Try again shortly.')
+    })
     if (!owner?.active) throw new OperatorError(403, 'Sign in to Heard Admin again.')
     if (
       (permission === 'staff' && owner.role !== 'owner') ||

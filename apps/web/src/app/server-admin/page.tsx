@@ -19,7 +19,21 @@ export default async function ServerAdminPage() {
   const settings = local ?? operatorSso()
   if (!settings) notFound()
   const token = (await cookies()).get(SESSION)?.value
-  const owner = token ? await readOwnerSession(settings, token).catch(() => null) : null
+  const owner = token
+    ? await readOwnerSession(settings, token).catch(() => 'unavailable' as const)
+    : null
+  if (owner === 'unavailable')
+    return (
+      <AuthShell
+        brand="heard admin"
+        title="Couldn’t verify admin access"
+        intro="The account directory is temporarily unavailable. Try again in a moment."
+      >
+        <form method="get" action="/server-admin">
+          <PrimaryButton>Try again</PrimaryButton>
+        </form>
+      </AuthShell>
+    )
   if (owner?.active && owner.role === 'moderator')
     return (
       <WorkspaceLayout

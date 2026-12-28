@@ -65,7 +65,10 @@ export async function GET(req: NextRequest, ctx: Context) {
     if (claims?.email_verified === false) throw new Error('Email unverified')
     const owner = await lookupOwner(cfg, identity, true)
     if (!owner) throw new Error('Identity unavailable')
-    const exp = Math.min(identity.exp, now + 600)
+    // Keep delegated staff sessions at ten minutes. The provider may
+    // require a new sign-in sooner, even for the primary owner.
+    const lifetime = owner.role === 'owner' ? 30 * 60 : 10 * 60
+    const exp = Math.min(identity.exp, now + lifetime)
     if (exp <= now) throw new Error('Expired')
     res = NextResponse.redirect(new URL('/server-admin', cfg.origin), { headers })
     res.cookies.set(

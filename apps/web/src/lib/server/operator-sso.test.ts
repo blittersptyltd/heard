@@ -3,7 +3,11 @@ import { NextRequest } from 'next/server'
 import { authorizeOperator } from './operator-access'
 import { FLOW, SESSION, operatorSso, seal, unseal } from './operator-sso'
 import { GET } from '@/app/api/operator/sso/[step]/route'
-const f = vi.hoisted(() => ({ matrix: vi.fn(), maybeSingle: vi.fn() }))
+const f = vi.hoisted(() => ({ matrix: vi.fn(), maybeSingle: vi.fn(), grant: vi.fn() }))
+vi.mock('openid-client', async (load) => ({
+  ...(await load<typeof import('openid-client')>()),
+  authorizationCodeGrant: f.grant,
+}))
 vi.mock('./env', () => ({
   serverEnv: () => ({
     OPERATOR_CF_TEAM: 'example',
@@ -80,6 +84,65 @@ it('uses the explicit Matrix credential when both sessions are present', async (
   ).rejects.toMatchObject({ status: 403 })
   expect(f.maybeSingle).not.toHaveBeenCalled()
 })
+it.each([
+  ['owner', 3600, 1800],
+  ['owner', 240, 240],
+  ['administrator', 3600, 600],
+  ['moderator', 3600, 600],
+] as const)(
+  'limits %s sessions with %i seconds left at the provider to %i seconds',
+  async (role, remaining, duration) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const now = Math.floor(Date.now() / 1000)
+      if (role !== 'owner')
+        f.maybeSingle
+          .mockResolvedValueOnce({ data: null })
+          .mockResolvedValueOnce({
+            data: { owner_id: id, display_name: 'Staff', role, active: true },
+          })
+      f.grant.mockResolvedValue({
+        claims: () => ({ email: 'owner@example.org', sub: 'owner', exp: now + remaining }),
+      })
+      const flow = await seal(
+        cfg,
+        FLOW,
+        { state: 'test', nonce: 'test', verifier: 'test' },
+        now + 300,
+      )
+      const res = await GET(
+        new NextRequest(cfg.callback + '?code=test', { headers: { cookie: FLOW + '=' + flow } }),
+        { params: Promise.resolve({ step: 'callback' }) },
+      )
+      const session = res.cookies.get(SESSION)!
+      expect(session).toMatchObject({
+        maxAge: duration,
+        secure: true,
+        httpOnly: true,
+        sameSite: 'lax',
+      })
+      expect((await unseal(cfg, SESSION, session.value)).exp).toBe(now + duration)
+      vi.setSystemTime((now + duration) * 1000)
+      await expect(unseal(cfg, SESSION, session.value)).rejects.toThrow()
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('denies access during a directory outage and rechecks the same session on recovery', async () => {
+  const req = await request(true)
+  f.maybeSingle.mockResolvedValueOnce({ error: { message: 'unavailable' } })
+  await expect(authorizeOperator(req, 'staff')).rejects.toMatchObject({ status: 503 })
+  expect(await authorizeOperator(req, 'staff')).toBe('owner:' + id)
+})
+
+it('rejects an invalid cookie without consulting the directory', async () => {
+  const req = await request(true, 'GET', cfg.origin, { cookie: SESSION + '=invalid' })
+  await expect(authorizeOperator(req, 'staff')).rejects.toMatchObject({ status: 403 })
+  expect(f.maybeSingle).not.toHaveBeenCalled()
+})
+
 it('rejects missing flow state before exchanging a callback', async () => {
   const res = await GET(new NextRequest(cfg.callback + '?code=no-flow'), {
     params: Promise.resolve({ step: 'callback' }),
