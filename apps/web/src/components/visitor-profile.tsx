@@ -8,34 +8,14 @@ import { HeardMark } from './heard-mark'
 import { PublicFederatedDiscussion } from '@/components/federated-discussion'
 import Link from 'next/link'
 import { ImageCarousel } from '@/components/image-carousel'
-import {
-  matrixGet,
-  loadProfileAvatar,
-  profileMessages,
-  publicDisplayName,
-  resolvePublicPosts,
-  type PublicEvent,
-  type PublicProfile,
-} from '@/lib/server/public-profile'
-import { username as pilotUsername, domain } from '@/lib/server/activitypub/protocol'
-import {
-  readProfileActor,
-  resolveProfileRoom,
-  type ActorRoom,
-} from '@/lib/server/activitypub/actors'
-import { historicallyPublic, publicPhoto } from '@/lib/server/activitypub/source'
+import { matrixGet, type PublicProfile } from '@/lib/server/public-profile'
+import { readTimeline } from '@/lib/server/activitypub/public-read'
+import { loadTimeline } from '@/lib/server/activitypub/visitor-timeline'
+import { publicPhoto } from '@/lib/server/activitypub/source'
 import { actorForPost } from '@/lib/server/activitypub/store'
 import { POST_AUDIENCE_POINTER } from '@heard/core/post-identity'
 import { FediverseHandle } from './fediverse-handle'
 import { Avatar } from '@/components/person'
-
-async function checkedPosts(posts: PublicProfile['posts'], scope: ActorRoom) {
-  const base = '/_matrix/client/v3/rooms/' + encodeURIComponent(scope.room_id)
-  const allowed = await Promise.all(
-    posts.map((post) => historicallyPublic(base, post.eventId, scope)),
-  )
-  return posts.filter((_, index) => allowed[index])
-}
 
 function when(ts: number): string {
   return new Date(ts).toLocaleDateString('en-AU', {
@@ -46,30 +26,13 @@ function when(ts: number): string {
 }
 
 export async function loadVisitorProfile(username: string, requested?: string | string[]) {
-  const scope = await resolveProfileRoom(username)
-  if (!scope) return null
-  const userId = '@' + username + ':' + domain
-  const [found, events, avatarUrl] = await Promise.all([
-    readProfileActor(scope),
-    profileMessages(scope.room_id, userId).then(async (response) =>
-      response.ok ? ((await response.json()) as { chunk: PublicEvent[] }).chunk : null,
-    ),
-    username === pilotUsername ? loadProfileAvatar(userId).catch(() => null) : null,
-  ])
-  if (!found || !events) return null
-  const { profile } = found
+  if (!requested) return readTimeline(username)
+  // A permalink may refer to any original, including one outside the first page.
+  const result = await loadTimeline(username, 'all')
+  if (!result) return null
+  const { scope, profile } = result
   const base = '/_matrix/client/v3/rooms/' + encodeURIComponent(profile.roomId)
-  const candidates = resolvePublicPosts(events, userId)
-  // Permalinks need an exact match. For normal visits, check the first
-  // screen first. Never hand unchecked events to a client component.
-  const limit = requested ? candidates.length : 4
-  const [first, displayName] = await Promise.all([
-    checkedPosts(candidates.slice(0, limit), scope),
-    publicDisplayName(userId, profile.displayName),
-  ])
-  let posts = first
-  const rest = candidates.slice(limit)
-  if (!posts.length && rest.length) posts = await checkedPosts(rest, scope)
+  let posts = profile.posts
   if (
     typeof requested === 'string' &&
     requested.startsWith('$') &&
@@ -98,13 +61,7 @@ export async function loadVisitorProfile(username: string, requested?: string | 
     posts.find((p) => p.eventId === requested || p.originalId === requested)
   if (selected) posts = [selected, ...posts.filter((p) => p.eventId !== selected.eventId)]
 
-  return {
-    ...profile,
-    displayName,
-    avatarUrl: avatarUrl ?? profile.avatarUrl,
-    posts,
-    more: first.length && rest.length ? () => checkedPosts(rest, scope) : undefined,
-  }
+  return { ...profile, posts, more: undefined }
 }
 
 async function VisitorReposts({

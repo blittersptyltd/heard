@@ -48,8 +48,8 @@ export async function visibleRoom(room: string, a?: ActorRoom) {
   return isEveryoneRoom(await res.json())
 }
 
-export async function historicallyPublic(base: string, id: string, a: ActorRoom) {
-  return (await publicContext(base, id, a)) !== null
+export async function historicallyPublic(base: string, id: string, a: ActorRoom, read = matrixGet) {
+  return (await publicContext(base, id, a, read)) !== null
 }
 
 async function publicContext(base: string, id: string, a: ActorRoom, read = matrixGet) {

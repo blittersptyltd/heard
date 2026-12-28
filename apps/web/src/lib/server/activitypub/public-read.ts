@@ -7,6 +7,7 @@ import {
   requestPilotCheck,
 } from '../public-profile'
 import { discoverActor, isProfileName, profileVisible, type ActorRoom } from './actors'
+import { loadTimeline, type Timeline } from './visitor-timeline'
 import { domain } from './protocol'
 import { publicPhoto, visibleRoom } from './source'
 
@@ -18,6 +19,14 @@ const room = z
 const request = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.enum(['identity', 'actor']) }),
   z.strictObject({ ...base, kind: z.literal('visibility'), room }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('timeline'),
+    after: z
+      .string()
+      .regex(/^\$[\w-]{1,255}$/)
+      .optional(),
+  }),
   z.strictObject({
     ...base,
     kind: z.literal('post'),
@@ -43,6 +52,10 @@ async function actorProfile(username: string, identityOnly: boolean, read?: Read
 // This is the entire worker interface. No arbitrary Matrix path or client credentials.
 export async function runPublicRead(raw: unknown, read: Reader) {
   const q = request.parse(raw)
+  if (q.kind === 'timeline') {
+    const result = await timelinePage(q.username, q.after, read)
+    return { id: q.id, kind: q.kind, result }
+  }
   const a: ActorRoom = {
     username: q.username,
     kind: q.username.startsWith('ai.') ? 'Service' : 'Person',
@@ -91,6 +104,34 @@ function shared<T>(query: Query, local: () => Promise<T>): Promise<T> {
   inFlight.set(key, task)
   return task
 }
+async function timelinePage(username: string, after?: string, read?: Reader) {
+  const result = await loadTimeline(username, after ? { after } : 'first', read)
+  if (!result) return null
+  const { more, ...profile } = result.profile
+  // Only approved posts cross the worker boundary. The standalone path
+  // retains its lazy loader to avoid a second trip to the same timeline.
+  return { profile, hasMore: Boolean(more), ...(!read && more ? { more } : {}) }
+}
+
+export async function readTimeline(username: string): Promise<Timeline | null> {
+  const page = (after?: string) =>
+    shared({ kind: 'timeline', username, after }, () => timelinePage(username, after))
+  const first = await page()
+  if (!first) return null
+  const { profile, hasMore, more } = first
+  if (!hasMore || more) return { ...profile, more }
+  const after = profile.posts.at(-1)?.eventId
+  if (!after) return profile
+  return {
+    ...profile,
+    more: async () => {
+      const next = await page(after)
+      if (!next || next.profile.roomId !== profile.roomId) throw Error('Profile changed')
+      return next.profile.posts
+    },
+  }
+}
+
 export function readActor(username: string, identityOnly = false) {
   if (!isProfileName(username)) return discoverActor(username)
   return shared({ kind: identityOnly ? 'identity' : 'actor', username }, () =>

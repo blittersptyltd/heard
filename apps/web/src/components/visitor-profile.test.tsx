@@ -5,6 +5,7 @@ import { historicallyPublic } from '@/lib/server/activitypub/source'
 import { readProfileActor } from '@/lib/server/activitypub/actors'
 
 vi.mock('@/lib/server/activitypub/actors', () => ({
+  isProfileName: () => true,
   resolveProfileRoom: async () => ({ room_id: '!room', username: 'alice', kind: 'Person' }),
   readProfileActor: vi.fn(async () => ({ profile: { roomId: '!room', displayName: 'Alice' } })),
 }))

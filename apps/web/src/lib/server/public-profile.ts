@@ -336,17 +336,19 @@ export async function publicDisplayName(
 }
 
 /** A user's Matrix profile avatar (mxc URL), or null when unset or unreadable. */
-export async function loadProfileAvatar(userId: string): Promise<string | null> {
-  const response = await matrixGet(
-    `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/avatar_url`,
-  )
+export async function loadProfileAvatar(
+  userId: string,
+  read?: typeof matrixGet,
+): Promise<string | null> {
+  const path = `/_matrix/client/v3/profile/${encodeURIComponent(userId)}`
+  const response = read ? await read(path) : await matrixGet(path + '/avatar_url')
   if (!response.ok) return null
   const url = ((await response.json().catch(() => ({}))) as { avatar_url?: unknown }).avatar_url
   return typeof url === 'string' && url.startsWith('mxc://') ? url : null
 }
 
-export function profileMessages(roomId: string, userId: string) {
-  return matrixGet(
+export function profileMessages(roomId: string, userId: string, read = matrixGet) {
+  return read(
     `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50&filter=${encodeURIComponent(JSON.stringify({ types: ['au.heard.post'], senders: [userId] }))}`,
   )
 }
