@@ -47,29 +47,52 @@ export function createMediaCache(
 }
 
 const AVATAR_CACHE = 'heard-profile-images-v1'
+const PREVIEW_CACHE = 'heard-public-profile-previews-v1'
+export const MAX_PREVIEW_BYTES = 512 * 1024
 
 /** Only profile images, never decrypted message attachments. MXC URLs are immutable. */
-export async function cachedAvatar(
+export function cachedAvatar(
   account: string,
   http: string,
   load: () => Promise<Blob | null>,
-  storage: CacheStorage | undefined = typeof caches === 'undefined' ? undefined : caches,
-): Promise<Blob | null> {
-  const key = `https://heard.invalid/avatar/${encodeURIComponent(account)}/${encodeURIComponent(http)}`
+  storage?: CacheStorage,
+) {
+  return cachedProfileImage(account, http, load, AVATAR_CACHE, storage)
+}
+
+export function cachedPublicPreview(account: string, mxc: string, load: () => Promise<Blob>) {
+  return cachedProfileImage(account, mxc, load, PREVIEW_CACHE)
+}
+
+async function cachedProfileImage<T extends Blob | null>(
+  account: string,
+  http: string,
+  load: () => Promise<T>,
+  name: typeof AVATAR_CACHE | typeof PREVIEW_CACHE,
+  storage?: CacheStorage,
+): Promise<T | Blob> {
+  const preview = name === PREVIEW_CACHE
+  const key = `https://heard.invalid/${preview ? 'preview' : 'avatar'}/${encodeURIComponent(account)}/${encodeURIComponent(http)}`
   let cache: Cache | undefined
   try {
-    cache = await storage?.open(AVATAR_CACHE)
+    cache = await (storage ?? caches).open(name)
     const saved = await cache?.match(key)
     if (saved) return await saved.blob()
   } catch {
     // Storage restrictions must not prevent loading a profile photo.
   }
   const blob = await load()
-  if (blob && blob.type.startsWith('image/') && blob.size <= 2_000_000) {
+  if (
+    blob &&
+    blob.type.startsWith('image/') &&
+    blob.size > 0 &&
+    blob.size <= (preview ? MAX_PREVIEW_BYTES : 2_000_000)
+  ) {
     try {
       await cache?.put(key, new Response(blob))
       const keys = (await cache?.keys()) ?? []
-      for (const old of keys.slice(0, Math.max(0, keys.length - 128))) await cache?.delete(old)
+      for (const old of keys.slice(0, Math.max(0, keys.length - (preview ? 8 : 128))))
+        await cache?.delete(old)
     } catch {
       // A full or disabled cache falls back to normal authenticated media.
     }
@@ -77,9 +100,10 @@ export async function cachedAvatar(
   return blob
 }
 
-export async function clearAvatarCache() {
+export async function clearProfileImageCaches() {
   try {
-    if (typeof caches !== 'undefined') await caches.delete(AVATAR_CACHE)
+    if (typeof caches !== 'undefined')
+      await Promise.all([caches.delete(AVATAR_CACHE), caches.delete(PREVIEW_CACHE)])
   } catch {
     // Logout must continue when browser storage is unavailable.
   }

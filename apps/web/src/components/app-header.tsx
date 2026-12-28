@@ -220,7 +220,8 @@ function HeaderAvatar({
   heard: HeardClient | null
   profile: OwnProfile | null
 }) {
-  const { url, loading } = useMediaResource(heard, profile?.avatarUrl ?? null, 96, true)
+  // Share the 72px profile avatar's 2x resource across navigation.
+  const { url, loading } = useMediaResource(heard, profile?.avatarUrl ?? null, 144, true)
   const [settled, setSettled] = useState<{ url: string; failed: boolean } | null>(null)
   const imageReady = !!url && settled?.url === url
   const pending = !profile || loading || (!!url && !imageReady)

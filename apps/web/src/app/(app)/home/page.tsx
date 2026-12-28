@@ -14,7 +14,7 @@ import { usePublicReposts } from '@/lib/client/public-reposts'
 import { followedPeople, localpart, repostsEnabled } from '@heard/core'
 import { SavedFeed } from '@/components/saved-feed'
 import { PostList } from '@/components/post-list'
-import { warmProfilePreviews } from '@/lib/client/profile-previews'
+import { profilePreviewPlan, warmProfilePreviews } from '@/lib/client/profile-previews'
 import { useFeed, useFeedSync } from '@/lib/client/use-feed'
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
@@ -44,7 +44,7 @@ export default function HomePage() {
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const { posts } = useFeed(heard)
-  const previews = useMemo(() => (heard ? new Set<string>() : null), [heard])
+  const previews = useMemo(() => (heard ? profilePreviewPlan() : null), [heard])
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
     if (heard && previews && !connection?.saveData) warmProfilePreviews(heard, posts, previews)

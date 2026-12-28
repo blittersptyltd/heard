@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadAttachment, type HeardClient, type HeardPost } from '@heard/core'
+import { isProfilePublic, downloadAttachment, type HeardClient, type HeardPost } from '@heard/core'
 import {
+  profilePreviewPlan,
   imageCache,
   loadImage,
   loadProfileHistoryFirst,
@@ -10,6 +11,7 @@ import {
 vi.mock('@heard/core', () => ({
   downloadAttachment: vi.fn(),
   getPublicProfileRoom: () => ({ roomId: 'public' }),
+  isProfilePublic: vi.fn(() => true),
 }))
 const client = () =>
   ({
@@ -80,7 +82,7 @@ describe('own profile startup', () => {
       first,
       ...['2', '3', '4', '5'].map(post),
     ]
-    const tried = new Set<string>()
+    const tried = profilePreviewPlan()
     warmProfilePreviews(heard, posts, tried)
     warmProfilePreviews(heard, [post('extra')], tried)
     const url = await loadImage(heard, preview)
@@ -94,6 +96,50 @@ describe('own profile startup', () => {
     expect(await loadImage(client(), preview)).not.toBe(url)
     expect(download).toHaveBeenCalledTimes(5)
   })
+  it('warms a missing third card after sync, even with all four restored requests in flight', async () => {
+    const heard = client()
+    const plan = profilePreviewPlan()
+    const posts = [1, 2, 3, 4, 5].map((n) => ({ ...post(String(n)), ts: 10 - n }))
+    posts[2]!.images[0]!.info.size = 437060
+    warmProfilePreviews(
+      heard,
+      posts.filter((p) => p.eventId !== '3'),
+      plan,
+    )
+    warmProfilePreviews(heard, posts, plan)
+    warmProfilePreviews(heard, posts, plan)
+    await loadImage(heard, posts[2]!.images[0]!)
+    expect(download.mock.calls.map(([, asset]) => asset.url)).toEqual(
+      ['1', '2', '4', '5', '3'].map((id) => photo(id).url),
+    )
+  })
+  it('bounds replacement traffic by both request count and total bytes', () => {
+    const heard = client()
+    for (const [size, count] of [
+      [512 * 1024, 4],
+      [400000, 5],
+      [100, 8],
+    ] as const) {
+      const plan = profilePreviewPlan()
+      download.mockClear()
+      for (let i = 0; i < 20; i++) {
+        const id = String(size) + '-' + i
+        warmProfilePreviews(heard, [{ ...post(id), ts: i, images: [photo(id, size)] }], plan)
+      }
+      expect(download).toHaveBeenCalledTimes(count)
+      expect(plan.remaining).toBe(2 * 1024 * 1024 - count * size)
+    }
+  })
+  it('does not spend the budget twice for previews already loading on Home', async () => {
+    const heard = client()
+    const plan = profilePreviewPlan()
+    const first = post('shown')
+    const work = loadImage(heard, first.images[0]!)
+    warmProfilePreviews(heard, [first], plan)
+    await work
+    expect(plan.tried.size).toBe(0)
+    expect(download).toHaveBeenCalledTimes(1)
+  })
   it('skips hidden posts, rooms the member left, large files and animations', () => {
     const heard = client()
     warmProfilePreviews(
@@ -104,7 +150,7 @@ describe('own profile startup', () => {
         { ...post('3'), roomId: 'left' },
         { ...post('4'), images: [photo('large', 1_000_000)] },
       ],
-      new Set(),
+      profilePreviewPlan(),
     )
     warmProfilePreviews(
       heard,
@@ -114,14 +160,45 @@ describe('own profile startup', () => {
           images: [{ ...photo('gif'), info: { size: 30, mimetype: 'image/gif' } }],
         },
       ],
-      new Set(),
+      profilePreviewPlan(),
     )
     expect(download).not.toHaveBeenCalled()
+  })
+  it('uses persistent storage only for the owner’s plain photos in a currently public room', async () => {
+    const open = vi.fn(async () => {
+      throw Error('storage disabled')
+    })
+    vi.stubGlobal('caches', { open })
+    const publicPost = { ...post('public'), roomId: 'public' }
+    const warm = async (item: HeardPost) => {
+      const heard = client()
+      warmProfilePreviews(heard, [item], profilePreviewPlan())
+      await Promise.all(imageCache(heard).pending.values())
+    }
+    await warm(post('connections'))
+    await warm({ ...publicPost, wasEncrypted: true })
+    await warm({
+      ...publicPost,
+      images: [
+        {
+          ...photo('x'),
+          file: { url: 'mxc://example/encrypted' } as NonNullable<
+            HeardPost['images'][number]['file']
+          >,
+        },
+      ],
+    })
+    vi.mocked(isProfilePublic).mockReturnValueOnce(false)
+    await warm(publicPost)
+    expect(open).not.toHaveBeenCalled()
+    await warm(publicPost)
+    expect(open).toHaveBeenCalledOnce()
+    expect(download).toHaveBeenCalledTimes(5)
   })
   it('lets the real card retry a failed preview', async () => {
     const heard = client()
     download.mockRejectedValueOnce(Error('offline'))
-    warmProfilePreviews(heard, [post('a')], new Set())
+    warmProfilePreviews(heard, [post('a')], profilePreviewPlan())
     await Promise.allSettled(imageCache(heard).pending.values())
     expect(imageCache(heard).decoded.size).toBe(0)
     await loadImage(heard, photo('a'))

@@ -1,10 +1,12 @@
 import {
   downloadAttachment,
   getPublicProfileRoom,
+  isProfilePublic,
   type Attachment,
   type HeardClient,
   type HeardPost,
 } from '@heard/core'
+import { cachedPublicPreview, MAX_PREVIEW_BYTES } from './media-cache'
 
 // Only share authenticated downloads within this signed-in client, including
 // when navigation unmounts Home halfway through a download.
@@ -26,6 +28,14 @@ export function imageCache(heard: HeardClient) {
 }
 
 export function loadImage(heard: HeardClient, source: Attachment): Promise<string> {
+  return requestImage(heard, source, false)
+}
+
+function requestImage(
+  heard: HeardClient,
+  source: Attachment,
+  publicPreview: boolean,
+): Promise<string> {
   const key = source.file?.url ?? source.url
   if (!key) return Promise.reject(new Error('Missing image URL'))
   const { decoded, pending } = imageCache(heard)
@@ -33,7 +43,10 @@ export function loadImage(heard: HeardClient, source: Attachment): Promise<strin
   if (url) return Promise.resolve(url)
   const existing = pending.get(key)
   if (existing) return existing
-  const work = downloadAttachment(heard.matrix, source)
+  const download = () => downloadAttachment(heard.matrix, source)
+  const bytes =
+    publicPreview && !source.file ? cachedPublicPreview(heard.userId, key, download) : download()
+  const work = bytes
     .then(async (blob) => {
       const url = URL.createObjectURL(blob)
       try {
@@ -52,14 +65,31 @@ export function loadImage(heard: HeardClient, source: Attachment): Promise<strin
   return work
 }
 
-// Read from the already-authorized Home timeline, newest first. Only warm
-// the first still photo on each card, never a whole carousel or a large original.
-export function warmProfilePreviews(heard: HeardClient, posts: HeardPost[], tried: Set<string>) {
+const FIRST_CARDS = 4
+
+export function profilePreviewPlan() {
+  return {
+    tried: new Set<string>(),
+    remaining: FIRST_CARDS * MAX_PREVIEW_BYTES,
+    newest: [] as number[],
+  }
+}
+
+// Home can restore older posts before both owner timelines arrive. Keep the
+// first four positions current, allowing at most one set of replacements
+// under the same total byte budget. Pagination must not trigger more work.
+export function warmProfilePreviews(
+  heard: HeardClient,
+  posts: HeardPost[],
+  plan: ReturnType<typeof profilePreviewPlan>,
+) {
+  const { tried, newest } = plan
   let cards = 0
   for (const post of posts) {
-    if (tried.size >= 4 || cards === 4) break
+    if (tried.size >= 2 * FIRST_CARDS || cards === FIRST_CARDS || !plan.remaining) break
     if (post.author !== heard.userId) continue
     cards++
+    if (newest.length === FIRST_CARDS && post.ts <= newest[FIRST_CARDS - 1]!) continue
 
     const photo = post.images[0]
     if (
@@ -72,13 +102,31 @@ export function warmProfilePreviews(heard: HeardClient, posts: HeardPost[], trie
       continue
     const preview = photo.thumbnail ?? photo
     const key = preview.file?.url ?? preview.url
-    if (!key || tried.has(key) || !(preview.info.size > 0 && preview.info.size <= 512 * 1024))
+    const bytes = preview.info.size
+    if (
+      !key ||
+      tried.has(key) ||
+      !(bytes > 0 && bytes <= Math.min(MAX_PREVIEW_BYTES, plan.remaining))
+    )
       continue
     if (heard.matrix.getRoom(post.roomId)?.getMyMembership() !== 'join') continue
-    if (imageCache(heard).decoded.has(key)) continue
+    const { decoded, pending } = imageCache(heard)
+    if (decoded.has(key) || pending.has(key)) continue
     tried.add(key)
+    plan.remaining -= bytes
+    newest.push(post.ts)
+    newest.sort((a, b) => b - a)
+    if (newest.length > FIRST_CARDS) newest.pop()
+    // Only persist plain previews from the owner's currently public room.
+    // Private photos, even on a public account, stay in the live client only.
+    const publicPreview =
+      !post.wasEncrypted &&
+      !photo.file &&
+      !preview.file &&
+      getPublicProfileRoom(heard.matrix)?.roomId === post.roomId &&
+      isProfilePublic(heard.matrix)
     // A failed speculative request must not prevent a normal load on the profile.
-    void loadImage(heard, preview).catch(() => {})
+    void requestImage(heard, preview, publicPreview).catch(() => {})
   }
 }
 

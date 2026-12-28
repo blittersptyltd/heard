@@ -1,5 +1,5 @@
 import { clearChatDrafts } from './chat-drafts'
-import { clearAvatarCache } from './media-cache'
+import { clearProfileImageCaches } from './media-cache'
 
 /**
  * Browser session record. T5 keeps it minimal; T6 owns persistence and restore.
@@ -55,7 +55,7 @@ export function saveSession(session: StoredSession): void {
  */
 export function clearSession(): void {
   clearChatDrafts()
-  void clearAvatarCache()
+  void clearProfileImageCaches()
   try {
     window.localStorage.removeItem(KEY)
     notify()
