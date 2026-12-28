@@ -41,6 +41,8 @@ export function Field({
   label,
   id,
   value,
+  defaultValue,
+  inputMode,
   onChange,
   type = 'text',
   autoComplete,
@@ -49,13 +51,15 @@ export function Field({
 }: {
   label: string
   id: string
-  value: string
-  onChange: (value: string) => void
+  inputMode?: 'text' | 'numeric'
   type?: string
   autoComplete?: string
   disabled?: boolean
   hint?: string
-}) {
+} & (
+  | { value: string; onChange: (value: string) => void; defaultValue?: never }
+  | { value?: never; onChange?: never; defaultValue?: string }
+)) {
   return (
     <div>
       <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-gray-200">
@@ -68,7 +72,9 @@ export function Field({
         aria-describedby={hint ? id + '-hint' : undefined}
         type={type}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        defaultValue={defaultValue}
+        inputMode={inputMode}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
         autoComplete={autoComplete}
         autoCapitalize="none"
         autoCorrect="off"

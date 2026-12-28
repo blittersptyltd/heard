@@ -6,6 +6,8 @@ import { serverCountry, setupMobile } from '@/lib/setup-country'
 import { ServerLogoField } from './server-logo-field'
 import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from './auth-form'
 
+class LoginRestart extends Error {}
+
 async function post(data: Record<string, unknown>) {
   const response = await fetch('/api/operator/local', {
     method: 'POST',
@@ -13,61 +15,197 @@ async function post(data: Record<string, unknown>) {
     body: JSON.stringify(data),
   })
   const result = await response.json()
+  if (!response.ok && result.restart) throw new LoginRestart(result.error)
   if (!response.ok) throw Error(result.error || 'This request could not be completed.')
   return result
 }
 
+type LoginStep = 'password' | 'authenticator' | 'recovery'
+
+export function OwnerLoginForm({
+  step,
+  busy,
+  error,
+  login,
+  onSubmit,
+  onSwitch,
+  onBack,
+}: {
+  step: LoginStep
+  busy: boolean
+  error: string
+  login: string
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  onSwitch: () => void
+  onBack: () => void
+}) {
+  const password = step === 'password'
+  const recovery = step === 'recovery'
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!password) form.current?.querySelector('input')?.focus()
+  }, [step, password])
+  return (
+    <AuthShell
+      brand="heard admin"
+      title={
+        password
+          ? 'Server administration'
+          : recovery
+            ? 'Use a recovery code'
+            : 'Verify your sign-in'
+      }
+      intro={
+        password
+          ? 'Step 1 of 2 · Use the owner account you created during server setup. Your member account is separate.'
+          : 'Step 2 of 2 · Password verified. You have five minutes to finish signing in.'
+      }
+    >
+      <form
+        key={step}
+        ref={form}
+        method="post"
+        className="mt-6 space-y-4"
+        onSubmit={onSubmit}
+        aria-busy={busy}
+      >
+        {password ? (
+          <>
+            <Field
+              id="login"
+              label="Owner email or username"
+              defaultValue={login}
+              autoComplete="username"
+            />
+            <Field id="password" label="Password" type="password" autoComplete="current-password" />
+          </>
+        ) : (
+          <Field
+            id="code"
+            label={recovery ? 'Recovery code' : 'Authenticator code'}
+            autoComplete={recovery ? 'off' : 'one-time-code'}
+            inputMode={recovery ? 'text' : 'numeric'}
+            hint={
+              recovery
+                ? 'Enter an unused 24-character code saved during setup. Each code works once.'
+                : 'Enter the current six digits from Heard Admin in your authenticator app.'
+            }
+          />
+        )}
+        <FormError message={error} />
+        <PrimaryButton disabled={busy}>
+          {busy ? 'Checking…' : password ? 'Continue' : 'Verify and sign in'}
+        </PrimaryButton>
+        {!password && (
+          <>
+            <SecondaryButton disabled={busy} onClick={onSwitch}>
+              {recovery ? 'Use authenticator app' : 'Use a recovery code'}
+            </SecondaryButton>
+            <button
+              className="min-h-11 w-full text-sm underline"
+              type="button"
+              disabled={busy}
+              onClick={onBack}
+            >
+              Back to sign-in
+            </button>
+          </>
+        )}
+      </form>
+    </AuthShell>
+  )
+}
+
 export function OwnerLogin() {
-  const [login, setLogin] = useState(''),
-    [password, setPassword] = useState(''),
-    [code, setCode] = useState('')
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('')
-  async function submit(e: FormEvent) {
-    e.preventDefault()
+  const [login, setLogin] = useState('')
+  const [challenge, setChallenge] = useState('')
+  const [recovery, setRecovery] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  function restart() {
+    setChallenge('')
+    setRecovery(false)
+    setError('')
+  }
+  async function back() {
     if (busy) return
     setBusy(true)
     try {
-      await post({ action: 'login', login, password, code })
+      await post({ action: 'cancel-login' })
+      restart()
+    } catch {
+      setError('Could not go back. Check your connection and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (busy) return
+    // Read the native values at submit time, including password manager autofill.
+    const form = e.currentTarget
+    const data = new FormData(form)
+    function invalid(field: string, message: string) {
+      setError(message)
+      const input = form.elements.namedItem(field)
+      if (input instanceof HTMLInputElement) {
+        input.focus()
+        input.select()
+      }
+    }
+    setError('')
+    setBusy(true)
+    try {
+      if (!challenge) {
+        const name = String(data.get('login') ?? '').trim()
+        const password = String(data.get('password') ?? '')
+        if (!name || name.length > 254)
+          return invalid('login', 'Enter your server owner email or username.')
+        if (!password) return invalid('password', 'Enter your server owner password.')
+        if (password.length < 14 || password.length > 256)
+          return invalid('password', 'Your server owner password must be 14 to 256 characters.')
+        const result = await post({ action: 'password', login: name, password })
+        if (!result.challenge) throw Error('Could not start verification. Please try again.')
+        setLogin(name)
+        setChallenge(result.challenge)
+        return
+      }
+      const code = String(data.get('code') ?? '')
+        .replace(/\s/g, '')
+        .toLowerCase()
+      if (recovery && !/^[0-9a-f]{24}$/.test(code))
+        return invalid('code', 'Enter a 24-character recovery code.')
+      if (!recovery && !/^\d{6}$/.test(code))
+        return invalid('code', 'Enter the six digits from your authenticator app.')
+      await post({ action: 'confirm', challenge, code })
       window.location.replace('/server-admin')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Try again.')
+      const message =
+        e instanceof Error && !(e instanceof TypeError || e instanceof SyntaxError)
+          ? e.message
+          : 'Could not reach the server. Check your connection and try again.'
+      if (challenge && e instanceof LoginRestart) {
+        restart()
+        setError(message)
+      } else if (challenge) invalid('code', message)
+      else setError(message)
+    } finally {
       setBusy(false)
     }
   }
   return (
-    <AuthShell
-      brand="heard admin"
-      title="Server administration"
-      intro="Sign in with your server owner account."
-    >
-      <form method="post" className="mt-6 space-y-4" onSubmit={submit}>
-        <Field
-          id="login"
-          label="Username or email"
-          value={login}
-          onChange={setLogin}
-          autoComplete="username"
-        />
-        <Field
-          id="password"
-          label="Password"
-          type="password"
-          value={password}
-          onChange={setPassword}
-          autoComplete="current-password"
-        />
-        <Field
-          id="code"
-          label="Authenticator or recovery code"
-          value={code}
-          onChange={setCode}
-          autoComplete="one-time-code"
-        />
-        <FormError message={error} />
-        <PrimaryButton disabled={busy || !login || !password || !code}>Sign in</PrimaryButton>
-      </form>
-    </AuthShell>
+    <OwnerLoginForm
+      step={!challenge ? 'password' : recovery ? 'recovery' : 'authenticator'}
+      login={login}
+      busy={busy}
+      error={error}
+      onSubmit={submit}
+      onBack={back}
+      onSwitch={() => {
+        setRecovery(!recovery)
+        setError('')
+      }}
+    />
   )
 }
 

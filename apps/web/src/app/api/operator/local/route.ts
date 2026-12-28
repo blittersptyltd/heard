@@ -26,13 +26,15 @@ const refused = () =>
     },
     403,
   )
-const invalid = () =>
-  reply(
-    {
-      error: 'Check your sign-in and use a fresh code. After repeated attempts, wait five minutes.',
-    },
-    403,
-  )
+const pendingCookie = '__Host-heard-owner-pending'
+const pendingSeconds = 300
+function clearPending(res: NextResponse) {
+  res.cookies.set(pendingCookie, '', { ...cookieOptions, maxAge: 0 })
+  return res
+}
+function retryPassword(error: string, status = 403) {
+  return clearPending(reply({ error, restart: true }, status))
+}
 const digest = (input: string) => createHash('sha256').update(input).digest('hex')
 const pass = z.string().min(14).max(256)
 const otp = z
@@ -67,18 +69,25 @@ const form = z.discriminatedUnion('action', [
       requests: z.boolean(),
     }),
   }),
-  z.object({
-    action: z.literal('login'),
-    login: z.string().trim().toLowerCase().min(1).max(254),
-    password: pass,
-    code: z.union([
-      otp,
-      z
+  z
+    .object({
+      action: z.literal('password'),
+      login: z.string().trim().toLowerCase().min(1).max(254),
+      password: pass,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('confirm'),
+      challenge: z.string().regex(/^[a-f0-9]{32}$/),
+      code: z
         .string()
         .trim()
-        .regex(/^[a-f0-9]{24}$/),
-    ]),
-  }),
+        .toLowerCase()
+        .regex(/^(?:[0-9]{6}|[a-f0-9]{24})$/),
+    })
+    .strict(),
+  z.object({ action: z.literal('cancel-login') }).strict(),
 ])
 function derive(password: string, salt: string) {
   return new Promise<string>((resolve, reject) =>
@@ -116,13 +125,27 @@ export async function POST(req: NextRequest) {
   try {
     const raw = await req.text()
     if (raw.length > 56000) return reply({}, 413)
-    const parsed = form.safeParse(JSON.parse(raw))
+    const body = JSON.parse(raw)
+    const parsed = form.safeParse(body)
     if (!parsed.success) {
+      if (body?.action === 'login')
+        return retryPassword('Refresh the page to use the new two-step sign-in.', 400)
+      if (body?.action === 'password')
+        return retryPassword(
+          'Enter your owner email or username and a password of 14 to 256 characters.',
+          400,
+        )
+      if (body?.action === 'confirm')
+        return reply(
+          { error: 'Enter six digits from your authenticator or a 24-character recovery code.' },
+          400,
+        )
       if (parsed.error.issues.some((issue) => issue.path.join('.') === 'site.country'))
         return reply({ error: 'Open the latest setup wizard and choose a server country.' }, 400)
       return reply({ error: 'Check the form fields and code and try again.' }, 400)
     }
     const input = parsed.data
+    if (input.action === 'cancel-login') return clearPending(reply({ ok: true }))
     const now = Math.floor(Date.now() / 1000)
     const db = createAdminClient()
     const rpc = async (name: string, args: Record<string, unknown>) => {
@@ -138,22 +161,76 @@ export async function POST(req: NextRequest) {
         { ...cookieOptions, maxAge: 3600 },
       )
       res.cookies.set(setupCookie, '', { ...cookieOptions, maxAge: 0 })
+      return clearPending(res)
+    }
+    if (input.action === 'password') {
+      const record = await rpc('begin_owner_login', { p_login: input.login })
+      // A missing record can also mean the database rate limit was reached.
+      // Do not run scrypt again for a throttled login.
+      const [salt, hash] = record?.password_hash.split(':') ?? []
+      if (!record || !equalSecret(await derive(input.password, salt), hash)) {
+        return retryPassword(
+          'Check your server owner email or username and password. After repeated attempts, wait five minutes.',
+        )
+      }
+      // The browser holds no password or factor between steps. A fresh attempt in
+      // another tab invalidates this tab's challenge. Only finish_owner_login can sign in.
+      const challenge = randomBytes(16).toString('hex')
+      const res = reply({ challenge })
+      const pending = {
+        challenge,
+        login: input.login,
+        subject: record.subject,
+        binding: digest(record.password_hash + ':' + record.factor),
+      }
+      res.cookies.set(
+        pendingCookie,
+        await seal(cfg, pendingCookie, pending, now + pendingSeconds),
+        { ...cookieOptions, maxAge: pendingSeconds },
+      )
       return res
     }
-    if (input.action === 'login') {
-      const record = await rpc('begin_owner_login', { p_login: input.login })
-      if (!record) return invalid()
-      const [salt, hash] = record.password_hash.split(':')
-      if (!equalSecret(await derive(input.password, salt), hash)) return invalid()
+    if (input.action === 'confirm') {
+      const pending = await unseal(
+        cfg,
+        pendingCookie,
+        req.cookies.get(pendingCookie)?.value ?? '',
+      ).catch(() => null)
+      if (!pending || typeof pending.login !== 'string')
+        return retryPassword('This sign-in expired or changed. Enter your password again.')
+      if (pending.challenge !== input.challenge)
+        return reply(
+          { error: 'Sign-in restarted in another tab. Enter your password again.', restart: true },
+          403,
+        )
+      // Reserve an attempt for every code submission using the shared database
+      // limit, and check that the owner and credentials are still current.
+      const record = await rpc('begin_owner_login', { p_login: pending.login })
+      if (!record)
+        return retryPassword('Sign-in is unavailable. Wait five minutes before trying again.', 429)
+      if (
+        pending.subject !== record.subject ||
+        pending.binding !== digest(record.password_hash + ':' + record.factor)
+      )
+        return retryPassword('Your sign-in details changed. Enter your password again.')
       const recovery = input.code.length === 24
       const step = recovery ? null : verifyTotp(decryptSecret(record.factor), input.code)
-      if (!recovery && step === null) return invalid()
+      const codeError = () =>
+        reply(
+          {
+            error: recovery
+              ? 'That recovery code is incorrect or already used. Try another saved code.'
+              : 'That code is incorrect, expired or already used. Enter a fresh code from Heard Admin.',
+          },
+          403,
+        )
+      if (!recovery && step === null) return codeError()
       const identity = await rpc('finish_owner_login', {
         p_subject: record.subject,
         p_step: step,
         p_code: recovery ? digest(input.code) : null,
       })
-      return identity ? await signIn(identity) : invalid()
+      return identity ? await signIn(identity) : codeError()
     }
     if (input.action === 'start') {
       const hash = digest(input.token)
