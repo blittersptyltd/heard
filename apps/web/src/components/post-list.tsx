@@ -58,6 +58,7 @@ import {
   type HeardComment,
   type HeardPost,
 } from '@heard/core'
+import { loadProfileHistoryFirst } from '@/lib/client/profile-previews'
 import { checkGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
 import { AiPersonaIcon } from '@/components/ai-persona-icon'
@@ -274,7 +275,7 @@ export function PostList({
       !(warningsEnabled && post.contentWarning) &&
       !(coverSensitiveMedia && post.sensitive) &&
       photo &&
-      !isAttachmentPreviewCached(photo) &&
+      !isAttachmentPreviewCached(heard, photo) &&
       !readyCards.has(key)
     )
   })
@@ -886,14 +887,15 @@ function PostHistory({
     try {
       const ids: string[] = JSON.parse(scope)
       let more = false
-      for (const id of ids) {
+      const load = async (id: string) => {
         const room = heard.matrix.getRoom(id)
-        if (!room) continue
-        if (initialized.current.has(id) && room.oldState.paginationToken === null) continue
+        if (!room) return
+        if (initialized.current.has(id) && room.oldState.paginationToken === null) return
         await loadOlder(heard.matrix, room, 30)
         initialized.current.add(id)
         if (room.oldState.paginationToken !== null) more = true
       }
+      await loadProfileHistoryFirst(heard, ids, load)
       setState(more ? 'idle' : 'done')
     } catch {
       setState('error')

@@ -1,25 +1,26 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { downloadAttachment, type Attachment, type HeardClient } from '@heard/core'
+import type { Attachment, HeardClient } from '@heard/core'
 import { FEED_PREFETCH, scrollRoot } from '@/lib/client/feed-window'
 import { needsOriginalImage } from '@/lib/client/image-resolution'
 import { AttachmentGif } from './attachment-gif'
+import { imageCache, loadImage } from '@/lib/client/profile-previews'
 
-const cache = new Map<string, string>()
 /** Feed cards coordinate their first photo; other consumers simply display decoded images. */
 export const AttachmentReadyContext = createContext<((key: string) => void) | null>(null)
 export function attachmentPreviewKey(attachment: Attachment): string {
   const source = attachment.thumbnail ?? attachment
   return source.file?.url ?? source.url ?? ''
 }
-export function isAttachmentPreviewCached(attachment: Attachment): boolean {
+export function isAttachmentPreviewCached(heard: HeardClient, attachment: Attachment): boolean {
+  const cache = imageCache(heard).decoded
   return (
     cache.has(attachmentPreviewKey(attachment)) ||
     cache.has(attachment.file?.url ?? attachment.url ?? '')
   )
 }
-/** Photos download (and decrypt) once they come this close to the screen, not before. */
+/** Distance at which a card requests any photos that have not been prepared yet. */
 export const PHOTO_PREFETCH = FEED_PREFETCH
 
 /**
@@ -49,7 +50,8 @@ export function AttachmentImage({
 }) {
   const onReady = useContext(AttachmentReadyContext)
   const [failed, setFailed] = useState<Record<string, boolean>>({})
-  const [loaded, setLoaded] = useState<Record<string, string>>({})
+  const cache = imageCache(heard).decoded
+  const [, setLoaded] = useState(0)
   const [fullKey, setFullKey] = useState<string | null>(null)
   const [box, setBox] = useState({ width: 0, height: 0, dpr: 1 })
   const originalKey = attachment.file?.url ?? attachment.url ?? ''
@@ -65,11 +67,8 @@ export function AttachmentImage({
       : attachment.thumbnail
   const key = source.file?.url ?? source.url ?? ''
   // Keep an already decoded preview visible while its sharper replacement downloads.
-  const src =
-    cache.get(key) ??
-    loaded[key] ??
-    (key === originalKey ? (cache.get(previewKey) ?? loaded[previewKey]) : null) ??
-    null
+  const decoded = cache.get(key)
+  const src = decoded ?? (key === originalKey ? cache.get(previewKey) : null) ?? null
   const display = useRef<HTMLDivElement | HTMLImageElement>(null)
   const setDisplay = useCallback((element: HTMLDivElement | HTMLImageElement | null) => {
     display.current = element
@@ -102,33 +101,20 @@ export function AttachmentImage({
   }, [src, failed, key, previewKey, onReady])
 
   useEffect(() => {
-    if (cache.has(key) || failed[key] || !near) return
+    if (decoded || failed[key] || !near) return
     let cancelled = false
-    async function load() {
-      let url: string | null = null
-      try {
-        const blob = await downloadAttachment(heard.matrix, source)
-        if (cancelled) return
-        url = URL.createObjectURL(blob)
-        const image = new Image()
-        image.src = url
-        await image.decode()
-        if (cancelled) {
-          URL.revokeObjectURL(url)
-          return
-        }
-        cache.set(key, url)
-        setLoaded((prev) => ({ ...prev, [key]: url! }))
-      } catch {
-        if (url) URL.revokeObjectURL(url)
+    void loadImage(heard, source).then(
+      () => {
+        if (!cancelled) setLoaded((value) => value + 1)
+      },
+      () => {
         if (!cancelled) setFailed((previous) => ({ ...previous, [key]: true }))
-      }
-    }
-    void load()
+      },
+    )
     return () => {
       cancelled = true
     }
-  }, [heard, source, key, near, failed])
+  }, [heard, source, key, near, failed, decoded])
 
   useEffect(() => {
     const element = display.current
