@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { UpdateCard, type UpdateState } from './admin-updates'
+import { AdminUpdates, OwnerSignIn, UpdateCard, type UpdateState } from './admin-updates'
 const now = new Date().toISOString()
 const report = {
   channel: 'preview',
@@ -38,3 +38,9 @@ export const Restored: Story = {
   args: { data: { ...data, report: { ...report, offer: null, phase: 'recovered' } } },
 }
 export const Phone: Story = { ...Available, globals: { viewport: { value: 'mobile1' } } }
+
+// Only used with intercepted same-origin requests in the browser test.
+export const OwnerFlow: Story = { render: () => <AdminUpdates localOwner={false} /> }
+
+export const SignInRequired: Story = { render: () => <OwnerSignIn localOwner={false} /> }
+export const LocalOwnerFlow: Story = { render: () => <AdminUpdates localOwner /> }

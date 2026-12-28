@@ -152,19 +152,48 @@ export function UpdateCard({
   )
 }
 
-export function AdminUpdates() {
+export function OwnerSignIn({ localOwner }: { localOwner: boolean }) {
+  return (
+    <section
+      aria-labelledby="update-heading"
+      className="min-w-0 space-y-3 rounded-2xl border border-gray-200 bg-white p-5 text-sm dark:border-gray-700 dark:bg-gray-950"
+    >
+      <h2 id="update-heading" className="text-lg font-semibold">
+        Software updates
+      </h2>
+      <p role="alert">
+        Sign in again as the primary owner to check the latest update status. If you already
+        requested an update, check its progress before trying again.
+      </p>
+      <form method="get" action={localOwner ? '/server-admin' : '/api/operator/sso/start'}>
+        <button type="submit" className={button}>
+          {localOwner ? 'Sign in to Heard Admin' : 'Sign in with Cloudflare'}
+        </button>
+      </form>
+    </section>
+  )
+}
+
+export function AdminUpdates({ localOwner }: { localOwner: boolean }) {
+  const [needsSignIn, setNeedsSignIn] = useState(false)
   const [data, setData] = useState<UpdateState>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [nonce, refresh] = useState(0)
   const url = '/api/operator/updates'
   useEffect(() => {
+    if (busy || needsSignIn) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       let delay = 5000
       try {
         const res = await fetch(url, { cache: 'no-store' })
+        if (stopped) return
+        if (res.status === 401 || res.status === 403) {
+          setNeedsSignIn(true)
+          return
+        }
         if (!res.ok) throw Error()
         const next: UpdateState = await res.json()
         if (!stopped) {
@@ -177,13 +206,14 @@ export function AdminUpdates() {
       }
       if (!stopped) timer = setTimeout(poll, delay)
     }
-    if (!busy) void poll()
+    void poll()
     return () => {
       stopped = true
       clearTimeout(timer)
     }
-  }, [nonce, busy])
+  }, [nonce, busy, needsSignIn])
   async function request(offer?: Offer) {
+    if (busy || needsSignIn) return
     setBusy(true)
     try {
       const res = await fetch(url, {
@@ -195,6 +225,12 @@ export function AdminUpdates() {
             : { action: 'check' },
         ),
       })
+      // The session can expire between the last poll and a click. Never replay
+      // an approval after signing in, even if the offer is still available.
+      if (res.status === 401 || res.status === 403) {
+        setNeedsSignIn(true)
+        return
+      }
       const next = await res.json()
       if (!res.ok) {
         setError(next.error || 'Could not queue the request.')
@@ -209,5 +245,6 @@ export function AdminUpdates() {
       setBusy(false)
     }
   }
+  if (needsSignIn) return <OwnerSignIn localOwner={localOwner} />
   return <UpdateCard data={data} error={error} busy={busy} onRequest={request} />
 }

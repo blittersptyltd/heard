@@ -215,7 +215,7 @@ export function OperatorConsole({
       {data && (
         <>
           <div hidden={section.href !== '#overview'} id="overview" className="space-y-4">
-            {primaryOwner && <AdminUpdates />}
+            {primaryOwner && <AdminUpdates localOwner={localOwner} />}
             {data.server && <AdminServerInfo server={data.server} />}
             {data.server?.discovery && (
               <AdminDiscovery
