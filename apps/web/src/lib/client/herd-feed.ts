@@ -31,9 +31,22 @@ export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
   )
 }
 
-/** Filter by the publishing account, not whether its attachments were AI-generated. */
-export function humanOnlyPosts(posts: HeardPost[]): HeardPost[] {
-  return posts.filter((post) => !isAgentUserId(post.author))
+/** Check both the original author and the sharer, independently of the media. */
+export function humanOnlyPosts(posts: HeardPost[], nonPeople?: ReadonlySet<string>): HeardPost[] {
+  function excluded(author?: string) {
+    if (!author) return false
+    if (!author.startsWith('https://')) return isAgentUserId(author)
+    // Heard reserves these localparts under /ap/. Other networks have their own
+    // naming conventions. Keep unknown profiles visible while metadata loads.
+    const name = /^https:\/\/[^/]+\/ap\/([^/?#]+)\/?$/.exec(author)?.[1]
+    return nonPeople?.has(author) || (name && isAgentUserId(name))
+  }
+  return posts.filter(
+    (post) =>
+      !excluded(post.author) &&
+      !excluded(post.repost?.author) &&
+      !excluded(post.remote?.repostedBy?.actor),
+  )
 }
 
 const mxc = z.string().startsWith('mxc://')

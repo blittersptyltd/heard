@@ -1,6 +1,7 @@
 'use client'
 import { recordLiveRead } from '@/lib/client/federation-timing'
-import type { HeardClient, HeardPost } from '@heard/core'
+import type { HeardClient } from '@heard/core'
+import type { RemotePost } from '@/lib/client/home-views'
 import { watchDiscussion, onDiscussionRecovery } from '@/lib/client/discussion-live'
 import { RepostPreference } from './repost-preference'
 import { Avatar } from './person'
@@ -17,12 +18,7 @@ export interface RemoteAccount extends Profile {
   handle: string
   subscription: Contact | null
 }
-type RemotePost = NonNullable<HeardPost['remote']> & {
-  object_id: string
-  activity_id: string
-  body: string
-  published: string
-}
+
 type Engagement = NonNullable<RemotePost['engagement']>
 const noEngagement: Engagement = {
   likes: 0,

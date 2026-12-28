@@ -52,6 +52,27 @@ export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeVi
   return HOME_VIEWS[index - 1] ?? null
 }
 
+export type RemotePost = NonNullable<HeardPost['remote']> & {
+  object_id: string
+  activity_id: string
+  body: string
+  published: string
+}
+
+function asFeedPost(remote: RemotePost): HeardPost {
+  return {
+    eventId: remote.activity_id,
+    roomId: '',
+    author: remote.author,
+    ts: Date.parse(remote.published),
+    body: remote.body,
+    images: [],
+    mentions: [],
+    wasEncrypted: false,
+    remote,
+  }
+}
+
 export interface HomeRelationships {
   followed: ReadonlySet<string>
   connected: ReadonlySet<string>
@@ -67,6 +88,7 @@ export function homeViewPosts(
   me: string,
   relationships: HomeRelationships,
   options: {
+    remotePosts?: readonly RemotePost[]
     showReposts?: (source: string) => boolean
     items?: HerdFeedItem[]
     now?: number
@@ -74,7 +96,12 @@ export function homeViewPosts(
   } = {},
 ): HeardPost[] {
   const privateIds = relationships.privateAgents ?? new Set<string>()
-  const visible = posts.filter((post) => {
+  // Select sources by view. Author and media filters apply to the merged feed.
+  const remote =
+    view === 'main' || view === 'following' || view === 'liked'
+      ? (options.remotePosts ?? []).map(asFeedPost)
+      : []
+  const visible = [...posts, ...remote].filter((post) => {
     if (isPrivateAgentAccount(post.author, privateIds)) return false
     if (view === 'liked' || post.author === me) return true
     const source = post.remote?.repostedBy

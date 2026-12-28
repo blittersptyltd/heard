@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { humanOnlyPosts, mediaOnlyPosts } from './herd-feed'
 import type { HeardClient, HeardPost } from '@heard/core'
 import {
   HOME_VIEWS,
@@ -9,6 +10,7 @@ import {
   isHomeView,
   nextInCycle,
   type HomeRelationships,
+  type RemotePost,
 } from './home-views'
 
 const me = '@brad:heardme.app'
@@ -268,4 +270,85 @@ it('filters only the selected sharer, including live reposts, without suppressin
   expect(
     homeViewPosts(feed, 'following', me, relationships, options).map((p) => p.eventId),
   ).toEqual(['original', 'other', 'direct'])
+})
+
+describe('Human only on Home', () => {
+  const remote = (id: string, author: string): RemotePost => ({
+    activity_id: id,
+    object_id: id,
+    subscription: id,
+    author,
+    href: author + '/posts/' + id,
+    published: '2026-12-27T00:00:00Z',
+    body: id,
+    photos: [],
+  })
+  const chuck = 'https://blitters.example/ap/chuck'
+  const river = 'https://town.example/users/river'
+  const service = 'https://town.example/users/weather'
+  const nonPeople = new Set([service])
+  const local = post('local', '!local', '@gav:heardme.app')
+  const photo = {
+    ...remote('photo', river),
+    photos: [{ src: 'https://town.example/photo', alt: 'Sea' }],
+    engagement: {
+      liked: true,
+      liked_at: '2026-12-28T00:00:00Z',
+      likes: 1,
+      comments: 0,
+      reposts: 0,
+      reposted: false,
+    },
+  }
+  const boost = (id: string, actor: string) => ({
+    ...remote(id, river),
+    object_id: 'other',
+    repostedBy: { actor, handle: 'user@example.org' },
+  })
+  const options = {
+    remotePosts: [
+      remote('chuck', chuck),
+      photo,
+      remote('bot', service),
+      remote('persona', 'https://blitters.example/ap/ai.summer'),
+      remote('agent', 'https://blitters.example/ap/agent.reader.writer'),
+      remote('other-network', 'https://ai.example/users/ai.fan'),
+      boost('human-boost', chuck),
+      boost('bot-boost', service),
+      boost('muted', chuck),
+    ],
+    showReposts: (source: string) => source !== 'muted',
+    now: Date.parse('2026-12-29T00:00:00Z'),
+  }
+  it.each(['main', 'following'] as const)(
+    'includes federated people and respects repost preferences in %s',
+    (view) => {
+      const feed = homeViewPosts([local], view, me, relationships, options)
+      const people = humanOnlyPosts(feed, nonPeople)
+      expect(people.map((p) => p.eventId)).toEqual([
+        'chuck',
+        'photo',
+        'other-network',
+        'human-boost',
+        'local',
+      ])
+      expect(mediaOnlyPosts(people).map((p) => p.eventId)).toEqual(['photo'])
+      expect(feed.map((p) => p.eventId)).toContain('bot')
+      expect(humanOnlyPosts(feed).map((p) => p.eventId)).toContain('bot')
+    },
+  )
+  it('keeps liked remote posts in Liked without adding subscriptions to Connected or Trending', () => {
+    const liked = homeViewPosts([], 'liked', me, relationships, options)
+    expect(humanOnlyPosts(liked, nonPeople).map((p) => p.eventId)).toEqual(['photo'])
+    for (const view of ['connections', 'trending'] as const) {
+      expect(homeViewPosts([], view, me, relationships, options)).toEqual([])
+    }
+  })
+  it('checks the original author of a local repost', () => {
+    const reposts = [chuck, service, '@ai.salem:local'].map((author) => ({
+      ...local,
+      repost: { author, href: author },
+    }))
+    expect(humanOnlyPosts(reposts, nonPeople)).toEqual([reposts[0]])
+  })
 })

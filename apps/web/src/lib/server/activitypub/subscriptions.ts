@@ -111,6 +111,8 @@ export async function publicAuthor(actor: string) {
             .optional(),
           url: z.string().max(2048).optional().catch(undefined),
           display_name: z.string(),
+          bot: z.boolean().optional().catch(undefined),
+          group: z.boolean().optional().catch(undefined),
           avatar_static: z.string().max(2048).optional(),
         })
         .parse(JSON.parse(raw.toString()))
@@ -118,6 +120,7 @@ export async function publicAuthor(actor: string) {
         name: profile.display_name.trim().slice(0, 100) || profile.username || target.username,
         username: profile.username,
         icon: profile.avatar_static,
+        nonPerson: profile.group || profile.bot,
         profile: profileLink(actor, profile.url),
       }
     } catch {
@@ -129,6 +132,7 @@ export async function publicAuthor(actor: string) {
     name: doc.name?.trim().slice(0, 100) || doc.preferredUsername,
     username: doc.preferredUsername ?? undefined,
     icon: doc.icon?.url,
+    nonPerson: doc.type !== 'Person',
     profile: profileLink(actor, doc.url),
   }
 }

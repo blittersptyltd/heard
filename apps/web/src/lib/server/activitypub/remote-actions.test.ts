@@ -292,7 +292,23 @@ it('loads Mastodon display names and portraits only for the exact actor', async 
     .mockResolvedValueOnce(
       Buffer.from(JSON.stringify({ id: author, type: 'Person', inbox, name: 'Correct' })),
     )
-  expect(await publicAuthor(author)).toEqual({ name: 'Correct', icon: undefined })
+  expect(await publicAuthor(author)).toEqual({ name: 'Correct', icon: undefined, nonPerson: false })
+})
+it('passes through Mastodon bot and group flags and ActivityPub actor types', async () => {
+  for (const flags of [{ bot: true }, { bot: false, group: true }, { bot: false }]) {
+    exchange.mockResolvedValueOnce(
+      Buffer.from(JSON.stringify({ uri: author, display_name: 'River', ...flags })),
+    )
+    expect((await publicAuthor(author)).nonPerson).toBe(Boolean(flags.bot || flags.group))
+  }
+  for (const type of ['Service', 'Application', 'Group', 'Organization']) {
+    exchange
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValueOnce(
+        Buffer.from(JSON.stringify({ type, id: author, inbox, name: 'River' })),
+      )
+    expect((await publicAuthor(author)).nonPerson).toBe(true)
+  }
 })
 it('only looks up the stored post author for a profile', async () => {
   exchange.mockResolvedValue(
@@ -303,7 +319,7 @@ it('only looks up the stored post author for a profile', async () => {
       new URLSearchParams({ ...ref, profile: 'https://example.com' }),
   )
   const response = await GET({ nextUrl } as NextRequest)
-  expect(await response.json()).toEqual({ name: 'River', avatar: null })
+  expect(await response.json()).toEqual({ name: 'River', avatar: null, nonPerson: false })
   expect(exchange).toHaveBeenCalledWith(author, null, undefined, undefined)
 })
 it('retries failed deliveries with a stable ID and skips delivery after profile closure', async () => {

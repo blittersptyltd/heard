@@ -21,6 +21,7 @@ export async function profileDetails(actor: string) {
   const profile = await publicAuthor(actor)
   return {
     name: profile.name,
+    nonPerson: profile.nonPerson,
     username: profile.username,
     profile: profile.profile,
     avatar: profile.icon ? await portrait(profile.icon).catch(() => null) : null,
