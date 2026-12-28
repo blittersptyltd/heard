@@ -195,6 +195,59 @@ describe('own profile startup', () => {
     expect(open).toHaveBeenCalledOnce()
     expect(download).toHaveBeenCalledTimes(5)
   })
+  it('counts public profile preview cache hits for different arrival orders', async () => {
+    const download = vi.mocked(downloadAttachment)
+    const cache = new Map<string, Response>()
+    const media = {
+      match: async (k: string) => cache.get(k)?.clone(),
+      put: async (k: string, v: Response) => cache.set(k, v),
+      keys: async () => [...cache.keys()],
+    }
+    vi.stubGlobal('caches', { open: async () => media })
+    vi.stubGlobal(
+      'Image',
+      class {
+        async decode() {}
+      },
+    )
+    download.mockImplementation(async () => new Blob(['fixture'], { type: 'image/jpeg' }))
+    const posts = ['one', 'two', 'three', 'four'].map((k) => ({ ...post(k), roomId: 'public' }))
+    for (const [scenario, expected] of [
+      ['cold home first', 4],
+      ['warm home first', 0],
+      ['warm profile first', 0],
+    ] as const) {
+      const heard = client()
+      download.mockClear()
+      const cards = () => Promise.all(posts.map((p) => loadImage(heard, p.images[0]!, p)))
+      const early = scenario === 'warm profile first' ? cards() : null
+      warmProfilePreviews(heard, posts, profilePreviewPlan())
+      await Promise.all(imageCache(heard).pending.values())
+      await (early ?? cards())
+
+      expect(download).toHaveBeenCalledTimes(expected)
+      expect(cache.size).toBe(4)
+    }
+  })
+
+  it('does not look in persistent storage for ineligible card loads', async () => {
+    const open = vi.fn()
+    vi.stubGlobal('caches', { open })
+    const p = { ...post('own'), roomId: 'public' }
+    for (const item of [
+      post('private'),
+      { ...p, author: '@other:test' },
+      { ...p, sensitive: true },
+      { ...p, contentWarning: 'warning' },
+      { ...p, wasEncrypted: true },
+      { ...p, images: [photo('large', 600000)] },
+    ]) {
+      await loadImage(client(), item.images[0]!, item)
+    }
+    const big = { ...photo('full'), thumbnail: photo('preview') }
+    await loadImage(client(), big, { ...p, images: [big] })
+    expect(open).not.toHaveBeenCalled()
+  })
   it('lets the real card retry a failed preview', async () => {
     const heard = client()
     download.mockRejectedValueOnce(Error('offline'))

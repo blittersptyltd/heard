@@ -162,6 +162,17 @@ export async function discoverActor(
   }
   const actor = await resolveProfileRoom(username, workerRead)
   if (!actor) return null
+  return readProfileActor(actor, workerRead, identityOnly)
+}
+
+// A visitor timeline can read the same resolved room in parallel with the
+// identity. No content is returned until this live state check succeeds.
+export async function readProfileActor(
+  actor: ActorRoom,
+  workerRead?: typeof matrixGet,
+  identityOnly = false,
+): Promise<{ actor: ActorRoom; profile: PublicProfile } | null> {
+  const { username } = actor
   const base = '/_matrix/client/v3/rooms/' + encodeURIComponent(actor.room_id)
   const lookup = workerRead ? (path: string) => readMatrix(path, workerRead) : read
   const state: State | null = await lookup(base + '/state')

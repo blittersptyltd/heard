@@ -6,7 +6,7 @@ import { PhotoZoom } from './photo-zoom'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { Attachment, HeardClient } from '@heard/core'
+import type { Attachment, HeardClient, HeardPost } from '@heard/core'
 import { AttachmentImage } from '@/components/attachment-image'
 import { ImageCarousel, swipeStep } from '@/components/image-carousel'
 
@@ -20,10 +20,12 @@ export function stepPhoto(index: number, delta: number, count: number): number {
 export function PostImages({
   heard,
   images,
+  post,
   zoomable = false,
 }: {
   heard: HeardClient
   images: Attachment[]
+  post?: HeardPost
   zoomable?: boolean
 }) {
   const [zoomed, setZoomed] = useState<number | null>(null)
@@ -45,6 +47,7 @@ export function PostImages({
             <AttachmentImage
               heard={heard}
               attachment={image}
+              post={post}
               backdrop
               gifControls
               alt={several ? `Photo ${i + 1} of ${images.length}` : ''}

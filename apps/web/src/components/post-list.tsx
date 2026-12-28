@@ -614,7 +614,7 @@ function PostTile({
               />
               {photo ? (
                 <div className="tile-photo" data-testid="post-images">
-                  <AttachmentImage heard={heard} attachment={photo} gifControls />
+                  <AttachmentImage heard={heard} attachment={photo} post={post} gifControls />
                 </div>
               ) : null}
               <span className="tile-meta">
@@ -823,7 +823,7 @@ function FeedPost({
         <FeedPostDisclosure heard={heard} post={post} caption={caption}>
           {post.images.length > 0 && (
             <div className="mobile-post-media">
-              <PostImages heard={heard} images={post.images} />
+              <PostImages heard={heard} images={post.images} post={post} />
             </div>
           )}
           {!!post.videos?.length && (
@@ -1258,7 +1258,7 @@ export function PostItem({
                 caption={<PostReadingView heard={heard} post={post} />}
               >
                 <div className="focus-images">
-                  <PostImages heard={heard} images={post.images} zoomable />
+                  <PostImages heard={heard} images={post.images} post={post} zoomable />
                   {post.videos?.map((video) => (
                     <AttachmentVideo
                       key={video.file?.url ?? video.url}

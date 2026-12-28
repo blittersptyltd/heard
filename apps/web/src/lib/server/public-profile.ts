@@ -23,7 +23,14 @@ export interface PublicPost extends PostWarnings {
   linkPreview?: { url: string; title: string; description: string; imageMxc?: string }
   editedAt?: number
   videos?: { url: string; duration: number; mimetype?: string; thumbnailUrl?: string }[]
-  images: { url: string; w?: number; h?: number; mimetype: string; description?: string }[]
+  images: {
+    url: string
+    thumbnailUrl?: string
+    w?: number
+    h?: number
+    mimetype: string
+    description?: string
+  }[]
   mentions: string[]
 }
 
@@ -95,6 +102,10 @@ const CONTENT = z.object({
       z.object({
         url: z.string().startsWith('mxc://'),
         file: z.never().optional(),
+        thumbnail: z
+          .object({ url: z.string().startsWith('mxc://'), file: z.never().optional() })
+          .optional()
+          .catch(undefined),
         description: z.string().max(2000).optional().catch(undefined),
         info: z
           .object({
@@ -186,6 +197,8 @@ export function resolvePublicPosts(
             : {}),
           images: (parsed.data.images ?? []).map((image) => ({
             url: image.url,
+            ...(image.thumbnail &&
+              image.info?.mimetype !== 'image/gif' && { thumbnailUrl: image.thumbnail.url }),
             ...(image.description && { description: image.description }),
             w: image.info?.w,
             h: image.info?.h,
@@ -285,7 +298,7 @@ export async function matrixGet(path: string, range?: string): Promise<Response>
     const visibilityRead =
       !range &&
       (/^\/_matrix\/client\/v3\/directory\/room\/[^/?#]+$/.test(path) ||
-        /^\/_matrix\/client\/v(?:1|3)\/rooms\/[^/]+\/(?:state$|context\/|relations\/[^/]+\/m\.replace\/)/.test(
+        /^\/_matrix\/client\/v(?:1|3)\/rooms\/[^/]+\/(?:state$|messages\?dir=b&limit=50&filter=|event\/|context\/|relations\/[^/]+\/m\.replace\/)/.test(
           path,
         ))
     return visibilityRead
@@ -332,6 +345,12 @@ export async function loadProfileAvatar(userId: string): Promise<string | null> 
   return typeof url === 'string' && url.startsWith('mxc://') ? url : null
 }
 
+export function profileMessages(roomId: string, userId: string) {
+  return matrixGet(
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50&filter=${encodeURIComponent(JSON.stringify({ types: ['au.heard.post'], senders: [userId] }))}`,
+  )
+}
+
 /**
  * Reads a public profile the way any authenticated non-member may: alias, state and
  * the owner's posts. Returns null when the profile is not public (or does not exist).
@@ -350,9 +369,7 @@ export async function loadPublicProfile(
     matrixGet(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.join_rules/`),
     matrixGet(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.name/`),
     matrixGet(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.avatar/`),
-    matrixGet(
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50&filter=${encodeURIComponent(JSON.stringify({ types: ['au.heard.post'], senders: [userId] }))}`,
-    ),
+    profileMessages(roomId, userId),
   ])
   if (!rules.ok || !messages.ok) return null
   const joinRule = ((await rules.json()) as { join_rule?: string }).join_rule
@@ -389,13 +406,24 @@ export async function loadPublicProfile(
 }
 
 /** Streams a public (unencrypted) media item through the service account. */
-export async function fetchPublicMedia(mxc: string, range?: string): Promise<Response> {
+export async function fetchPublicMedia(
+  mxc: string,
+  range?: string,
+  mobile = false,
+): Promise<Response> {
   const match = /^mxc:\/\/([^/]+)\/(.+)$/.exec(mxc)
   if (!match) return new Response('bad mxc', { status: 400 })
-  return matrixGet(
-    `/_matrix/client/v1/media/download/${encodeURIComponent(match[1]!)}/${encodeURIComponent(match[2]!)}`,
-    range,
-  )
+  const id = encodeURIComponent(match[1]!) + '/' + encodeURIComponent(match[2]!)
+  if (mobile && !range) {
+    // Legacy photos may have no uploaded preview. Use a fixed scale (never crop)
+    // and fall back to the original on servers without thumbnail support.
+    const preview = await matrixGet(
+      `/_matrix/client/v1/media/thumbnail/${id}?width=800&height=800&method=scale`,
+    ).catch(() => null)
+    if (preview?.ok && preview.headers.get('content-type')?.startsWith('image/')) return preview
+    await preview?.body?.cancel()
+  }
+  return matrixGet(`/_matrix/client/v1/media/download/${id}`, range)
 }
 
 /** Never expose encrypted descriptors through the logged-out profile proxy. */

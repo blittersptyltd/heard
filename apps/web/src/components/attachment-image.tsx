@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { Attachment, HeardClient } from '@heard/core'
+import type { Attachment, HeardClient, HeardPost } from '@heard/core'
 import { FEED_PREFETCH, scrollRoot } from '@/lib/client/feed-window'
 import { needsOriginalImage } from '@/lib/client/image-resolution'
 import { AttachmentGif } from './attachment-gif'
@@ -30,6 +30,7 @@ export const PHOTO_PREFETCH = FEED_PREFETCH
 export function AttachmentImage({
   heard,
   attachment,
+  post,
   alt = '',
   className = '',
   fit = 'cover',
@@ -39,6 +40,7 @@ export function AttachmentImage({
 }: {
   heard: HeardClient
   attachment: Attachment
+  post?: HeardPost
   alt?: string
   className?: string
   /** `contain` fills a carousel frame without cropping. `cover` is a single photo. */
@@ -60,7 +62,10 @@ export function AttachmentImage({
     fullResolution ||
     fullKey === originalKey ||
     failed[previewKey] ||
-    needsOriginalImage(attachment, box, fit)
+    // Let the preview paint first on high-density phones. Zoom and animated
+    // GIFs still request the original immediately.
+    ((!post || cache.has(previewKey) || attachment.info.mimetype === 'image/gif') &&
+      needsOriginalImage(attachment, box, fit))
   const source =
     !attachment.thumbnail || (wantsOriginal && !failed[originalKey])
       ? attachment
@@ -103,7 +108,7 @@ export function AttachmentImage({
   useEffect(() => {
     if (decoded || failed[key] || !near) return
     let cancelled = false
-    void loadImage(heard, source).then(
+    void loadImage(heard, source, post).then(
       () => {
         if (!cancelled) setLoaded((value) => value + 1)
       },
@@ -114,7 +119,7 @@ export function AttachmentImage({
     return () => {
       cancelled = true
     }
-  }, [heard, source, key, near, failed, decoded])
+  }, [heard, source, key, near, failed, decoded, post])
 
   useEffect(() => {
     const element = display.current

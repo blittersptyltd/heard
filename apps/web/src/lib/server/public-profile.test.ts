@@ -174,3 +174,24 @@ it('carries the current author warning and media flag through the public post pr
   expect(updated?.contentWarning).toBeUndefined()
   expect(updated?.sensitive).toBeUndefined()
 })
+
+it('selects only unencrypted still previews while retaining the full media URL', () => {
+  const parse = (thumbnail: object, mimetype = 'image/jpeg') =>
+    resolvePublicPosts(
+      [
+        {
+          ...original,
+          content: {
+            body: 'post',
+            images: [{ url: 'mxc://local/full', thumbnail, info: { mimetype } }],
+          },
+        },
+      ],
+      original.sender,
+    )[0]?.images[0]
+  const thumb = { url: 'mxc://local/thumb' }
+  expect(parse(thumb)).toMatchObject({ thumbnailUrl: thumb.url, url: 'mxc://local/full' })
+  expect(parse({ ...thumb, file: {} })?.thumbnailUrl).toBeUndefined()
+  expect(parse(thumb, 'image/gif')?.thumbnailUrl).toBeUndefined()
+  expect(parse({ url: 'https://example.test/a' })?.thumbnailUrl).toBeUndefined()
+})

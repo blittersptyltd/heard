@@ -38,7 +38,7 @@ export async function boostReference(b: Boost) {
   )
     return null
   const a = scopeOf(target)!
-  const original = await publicPhoto(target.room_id, b.event_id, 0, a)
+  const original = await publicPhoto(target.room_id, b.event_id, 0, a, 'discussion')
   return original
     ? {
         targetUrl:
@@ -51,6 +51,20 @@ export async function boostReference(b: Boost) {
       }
     : null
 }
+// Bound work per request even for a full page. Each reference still needs
+// its own current and historical audience checks and latest edit.
+async function validateBoosts(rows: Boost[]) {
+  const result = []
+  for (let i = 0; i < rows.length; i += 4) {
+    const batch = rows.slice(i, i + 4)
+    const sources = await Promise.all(batch.map(boostReference))
+    for (const [index, source] of sources.entries()) {
+      if (source) result.push({ row: batch[index]!, source })
+    }
+  }
+  return result
+}
+
 export async function publicBoosts(publishers: string[]) {
   if (!federationEnabled() || !publishers.length) return []
   const { data } = await createAdminClient()
@@ -62,12 +76,7 @@ export async function publicBoosts(publishers: string[]) {
     .limit(50)
     .throwOnError()
   const rows = (data ?? []) as Boost[]
-  const shared = await remoteReposts(publishers)
-  const result = []
-  for (const row of rows) {
-    const source = await boostReference(row)
-    if (source) result.push({ row, source })
-  }
+  const [shared, result] = await Promise.all([remoteReposts(publishers), validateBoosts(rows)])
   const identities = new Map(
     [...new Set(result.map(({ source }) => source.author))].map(
       (id) => [id, publicAuthorIdentity(id)] as const,

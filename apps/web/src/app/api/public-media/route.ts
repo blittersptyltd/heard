@@ -17,7 +17,11 @@ export async function GET(req: NextRequest): Promise<Response> {
         .safeParse(range).success
     )
       return new Response(null, { status: 416 })
-    const upstream = await fetchPublicMedia(mxc, range ?? undefined)
+    const upstream = await fetchPublicMedia(
+      mxc,
+      range ?? undefined,
+      req.nextUrl.searchParams.get('preview') === 'mobile',
+    )
     if (!upstream.ok) return new Response(null, { status: upstream.status === 404 ? 404 : 502 })
     return new Response(upstream.body, {
       status: upstream.status,

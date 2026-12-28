@@ -27,8 +27,35 @@ export function imageCache(heard: HeardClient) {
   return session
 }
 
-export function loadImage(heard: HeardClient, source: Attachment): Promise<string> {
-  return requestImage(heard, source, false)
+// A profile card may mount before Home has seen the current timeline. Decide
+// eligibility from the actual post, never from an attachment URL alone.
+function canPersist(heard: HeardClient, post: HeardPost, source: Attachment) {
+  const photo = post.images[0]
+  return Boolean(
+    photo &&
+    (photo.thumbnail ?? photo) === source &&
+    post.author === heard.userId &&
+    !post.wasEncrypted &&
+    !post.sensitive &&
+    !post.contentWarning &&
+    !post.repost &&
+    !photo.file &&
+    !source.file &&
+    photo.info.mimetype !== 'image/gif' &&
+    source.info.size > 0 &&
+    source.info.size <= MAX_PREVIEW_BYTES &&
+    heard.matrix.getRoom(post.roomId)?.getMyMembership() === 'join' &&
+    getPublicProfileRoom(heard.matrix)?.roomId === post.roomId &&
+    isProfilePublic(heard.matrix),
+  )
+}
+
+export function loadImage(
+  heard: HeardClient,
+  source: Attachment,
+  post?: HeardPost,
+): Promise<string> {
+  return requestImage(heard, source, !!post && canPersist(heard, post, source))
 }
 
 function requestImage(
@@ -117,16 +144,8 @@ export function warmProfilePreviews(
     newest.push(post.ts)
     newest.sort((a, b) => b - a)
     if (newest.length > FIRST_CARDS) newest.pop()
-    // Only persist plain previews from the owner's currently public room.
-    // Private photos, even on a public account, stay in the live client only.
-    const publicPreview =
-      !post.wasEncrypted &&
-      !photo.file &&
-      !preview.file &&
-      getPublicProfileRoom(heard.matrix)?.roomId === post.roomId &&
-      isProfilePublic(heard.matrix)
     // A failed speculative request must not prevent a normal load on the profile.
-    void requestImage(heard, preview, publicPreview).catch(() => {})
+    void loadImage(heard, preview, post).catch(() => {})
   }
 }
 
