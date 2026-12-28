@@ -28,10 +28,39 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Available: Story = {}
+const update = {
+  action: 'update',
+  at: new Date(Date.now() - 23000).toISOString(),
+  version: '0.1.1',
+} as const
+export const Checking: Story = {
+  args: { data: { ...data, request: { action: 'check', at: now } } },
+}
+export const Queued: Story = {
+  args: { data: { ...data, request: update } },
+}
 export const Installing: Story = {
   args: {
-    data: { ...data, request: { action: 'update' }, report: { ...report, phase: 'building' } },
+    data: { ...data, request: update, report: { ...report, offer: null, phase: 'building' } },
   },
+}
+export const WaitingForReport: Story = {
+  args: {
+    data: {
+      ...data,
+      request: update,
+      now: data.now + 180000,
+      report: { ...report, offer: null, phase: 'building' },
+    },
+  },
+}
+export const Switching: Story = {
+  args: {
+    data: { ...data, request: update, report: { ...report, offer: null, phase: 'switching' } },
+  },
+}
+export const Installed: Story = {
+  args: { data: { ...data, report: { ...report, offer: null, phase: 'verified' } } },
 }
 export const Offline: Story = { args: { data: { ...data, heartbeat: null } } }
 export const Restored: Story = {

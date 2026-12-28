@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 import { serverVersion } from '@/lib/server-version'
 const phases = {
   idle: 'You’re up to date.',
-  building: 'Preparing the web update…',
-  switching: 'Restarting the web app…',
+  building: 'Preparing the web update',
+  switching: 'Activating and verifying',
   verified: 'Update installed and verified.',
   failed: 'Update failed. Check the runner log before retrying.',
   unavailable: 'Couldn’t verify the release feed. Try again later.',
@@ -16,7 +16,7 @@ export type UpdateState = {
   now: number
   installed: string
   heartbeat: string | null
-  request: { action: 'check' | 'update' } | null
+  request: { action: 'check' | 'update'; at?: string; version?: string } | null
   report: {
     channel: 'stable' | 'preview'
     phase: keyof typeof phases
@@ -25,6 +25,119 @@ export type UpdateState = {
     offer: Offer | null
   } | null
 }
+type Sending = false | 'check' | 'update'
+type Activity = 'loading' | 'submitting' | 'checking' | 'queued' | 'building' | 'switching'
+const stages = ['Queue', 'Prepare', 'Verify'] as const
+const activityDetails = {
+  loading: 'Reading the installed version and the latest report from your server.',
+  submitting: 'Sending your approval to the server. You only need to do this once.',
+  checking:
+    'Looking for signed releases. This can take a minute. Results will appear here automatically.',
+  queued:
+    'Your request is saved. The server usually starts within a minute. This page updates automatically.',
+  building:
+    'Your current version stays online while the new build is prepared. This can take several minutes.',
+  switching:
+    'Your server is switching versions and checking that the web app responds. A brief interruption is normal.',
+}
+
+// Use server time for the initial offset, then tick locally between status reads.
+// Keep the clock out of the live region so it isn't announced every second.
+function Elapsed({ now, at }: { now: number; at: string }) {
+  // Keyed by request timestamp so each poll keeps the same one-second cadence.
+  const [initial] = useState(() => Math.max(0, now - Date.parse(at)))
+  const [elapsed, setElapsed] = useState(initial)
+  useEffect(() => {
+    const start = Date.now() - initial
+    const timer = setInterval(() => setElapsed(Math.max(0, Date.now() - start)), 1000)
+    return () => clearInterval(timer)
+  }, [initial])
+  const seconds = Math.floor(elapsed / 1000)
+  return (
+    <span
+      role="timer"
+      aria-label="Time elapsed"
+      className="shrink-0 text-xs tabular-nums text-gray-600 dark:text-gray-300"
+    >
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} elapsed
+    </span>
+  )
+}
+
+function UpdateActivity({
+  activity,
+  data,
+  delayed,
+}: {
+  activity: Activity
+  data?: UpdateState
+  delayed: boolean
+}) {
+  const at = data?.request?.at
+  const step = (['queued', 'building', 'switching'] as const).findIndex(
+    (phase) => phase === activity,
+  )
+  const title = {
+    loading: 'Checking update status',
+    submitting: 'Requesting update',
+    checking: 'Checking for updates',
+    queued: 'Update queued',
+    building: phases.building,
+    switching: phases.switching,
+  }[activity]
+  return (
+    <div className="space-y-3 rounded-xl bg-gray-50 p-4 dark:bg-gray-900">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-medium" role="status">
+          <span className="spinner shrink-0" aria-hidden="true" />
+          <span>
+            {delayed ? 'Waiting for a progress report' : title}
+            {step >= 0 && data?.request?.version && ' · ' + data.request.version}
+          </span>
+        </div>
+        {data && at && Number.isFinite(Date.parse(at)) && (
+          <Elapsed key={at} now={data.now} at={at} />
+        )}
+      </div>
+      {step >= 0 && (
+        <ol aria-label="Installation progress" className="grid grid-cols-3 gap-2 text-xs">
+          {stages.map((label, i) => (
+            <li
+              key={label}
+              aria-current={step === i ? 'step' : undefined}
+              className={i === step ? 'font-semibold' : 'text-gray-600 dark:text-gray-400'}
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  'mb-1.5 block h-1 rounded-full ' +
+                  (i === step
+                    ? 'bg-[var(--selected-ring)]'
+                    : i < step
+                      ? 'bg-gray-600 dark:bg-gray-300'
+                      : 'bg-gray-200 dark:bg-gray-700')
+                }
+              />
+              {i < step && <span aria-label="Completed">✓ </span>}
+              {label}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="text-gray-600 dark:text-gray-300">
+        {delayed && data?.heartbeat ? (
+          <>
+            Last server report at {new Date(data.heartbeat).toLocaleString()}. This page will keep
+            checking automatically.
+          </>
+        ) : (
+          activityDetails[activity]
+        )}
+      </p>
+    </div>
+  )
+}
+
 const button =
   'min-h-11 rounded-full border border-gray-300 px-4 text-sm disabled:opacity-50 dark:border-gray-600'
 export function UpdateCard({
@@ -34,7 +147,7 @@ export function UpdateCard({
   onRequest,
 }: {
   data?: UpdateState
-  busy: boolean
+  busy: Sending
   error: string
   onRequest: (offer?: Offer) => void
 }) {
@@ -43,10 +156,22 @@ export function UpdateCard({
   const compatible = online && report?.installed === data?.installed
   const offer = report?.offer
   const [later, setLater] = useState('')
-  const waiting = !!data?.request
+  const running =
+    report?.phase === 'building' || report?.phase === 'switching' ? report.phase : null
+  const waiting = !!data?.request || !!busy || !!running
   const hidden = later === offer?.digest
   const show =
     !!offer && !waiting && !hidden && compatible && Date.parse(offer.expires) > (data?.now ?? 0)
+  function activity(): Activity | null {
+    if (error) return null
+    if (!data) return 'loading'
+    if (busy) return busy === 'check' ? 'checking' : 'submitting'
+    // During a build the runner only reports at stage boundaries.
+    if (running) return running
+    if (!compatible || !data.request) return null
+    return data.request.action === 'check' ? 'checking' : 'queued'
+  }
+  const active = activity()
   return (
     <section
       aria-labelledby="update-heading"
@@ -59,95 +184,92 @@ export function UpdateCard({
         Installed {data?.installed ?? serverVersion}
         {report && ' · ' + (report.channel === 'stable' ? 'Stable' : 'Preview')}
       </p>
-      {error && <p role="alert">{error}</p>}
-      <div role="status">
-        {!data ? (
-          error ? (
-            ''
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : active ? (
+        <UpdateActivity activity={active} data={data} delayed={!!running && !online} />
+      ) : (
+        <div role="status">
+          {!report ? (
+            'Connect an update runner to check for releases.'
+          ) : !online ? (
+            'The update runner is offline.'
+          ) : !compatible ? (
+            'Waiting for the runner to confirm the installed version.'
+          ) : hidden ? (
+            'Update postponed until your next visit.'
+          ) : show ? (
+            <>
+              <p className="break-words">{offer.summary}</p>
+              <p className="mt-2">Web only · A brief restart may interrupt your session.</p>
+            </>
           ) : (
-            'Checking update status…'
-          )
-        ) : !report ? (
-          'Connect an update runner to check for releases.'
-        ) : waiting && ['building', 'switching'].includes(report.phase) ? (
-          phases[report.phase]
-        ) : !online ? (
-          'The update runner is offline.'
-        ) : !compatible ? (
-          'Waiting for the runner to confirm the installed version.'
-        ) : waiting ? (
-          data.request?.action === 'update' ? (
-            'Update queued…'
-          ) : (
-            'Checking for updates…'
-          )
-        ) : hidden ? (
-          'Update postponed until your next visit.'
-        ) : show ? (
-          <>
-            <p className="break-words">{offer.summary}</p>
-            <p className="mt-2">Web only · A brief restart may interrupt your session.</p>
-          </>
-        ) : (
-          phases[report.phase]
-        )}
-      </div>
-      {report?.checked && (
+            phases[report.phase]
+          )}
+        </div>
+      )}
+      {!active && report?.checked && (
         <p className="text-muted-foreground">
           Last checked {new Date(report.checked).toLocaleString()}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {show && (
-          <>
+      {(!waiting || error) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {show && (
+            <>
+              <button
+                className="min-h-11 rounded-full bg-gray-900 px-5 text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
+                disabled={!!busy || !!error}
+                onClick={() => onRequest(offer)}
+              >
+                Update now
+              </button>
+              <a
+                className="inline-flex min-h-11 items-center px-2 underline"
+                href={
+                  'https://github.com/blittersptyltd/heard/releases/tag/server-v' + offer.version
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                Release notes
+              </a>
+              <button className={button} disabled={!!busy} onClick={() => setLater(offer.digest)}>
+                Remind me later
+              </button>
+            </>
+          )}
+          {!show && !waiting && compatible && (
             <button
-              className="min-h-11 rounded-full bg-gray-900 px-5 text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
-              disabled={busy || !!error}
-              onClick={() => onRequest(offer)}
+              className={button}
+              disabled={!!busy}
+              onClick={() => {
+                setLater('')
+                onRequest()
+              }}
             >
-              Update now
+              Check for updates
             </button>
+          )}
+          {!show && !waiting && data?.installed && (
             <a
               className="inline-flex min-h-11 items-center px-2 underline"
-              href={'https://github.com/blittersptyltd/heard/releases/tag/server-v' + offer.version}
               target="_blank"
               rel="noreferrer"
+              href={
+                'https://github.com/blittersptyltd/heard/releases/tag/server-v' + data.installed
+              }
             >
-              Release notes
+              Installed release notes
             </a>
-            <button className={button} disabled={busy} onClick={() => setLater(offer.digest)}>
-              Remind me later
+          )}
+          {error && (
+            <button className={button} onClick={() => location.reload()}>
+              Refresh
             </button>
-          </>
-        )}
-        {!show && !waiting && compatible && (
-          <button
-            className={button}
-            disabled={busy}
-            onClick={() => {
-              setLater('')
-              onRequest()
-            }}
-          >
-            Check for updates
-          </button>
-        )}
-        {!show && !waiting && data?.installed && (
-          <a
-            className="inline-flex min-h-11 items-center px-2 underline"
-            target="_blank"
-            rel="noreferrer"
-            href={'https://github.com/blittersptyltd/heard/releases/tag/server-v' + data.installed}
-          >
-            Installed release notes
-          </a>
-        )}
-        {error && (
-          <button className={button} onClick={() => location.reload()}>
-            Refresh
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -178,7 +300,7 @@ export function AdminUpdates({ localOwner }: { localOwner: boolean }) {
   const [needsSignIn, setNeedsSignIn] = useState(false)
   const [data, setData] = useState<UpdateState>()
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<Sending>(false)
   const [nonce, refresh] = useState(0)
   const url = '/api/operator/updates'
   useEffect(() => {
@@ -200,7 +322,10 @@ export function AdminUpdates({ localOwner }: { localOwner: boolean }) {
           setData(next)
           setError('')
         }
-        delay = next.request ? 3000 : 45000
+        delay =
+          next.request || next.report?.phase === 'building' || next.report?.phase === 'switching'
+            ? 3000
+            : 45000
       } catch {
         if (!stopped) setError('Cannot reach the update service. Retrying…')
       }
@@ -214,7 +339,8 @@ export function AdminUpdates({ localOwner }: { localOwner: boolean }) {
   }, [nonce, busy, needsSignIn])
   async function request(offer?: Offer) {
     if (busy || needsSignIn) return
-    setBusy(true)
+    setError('')
+    setBusy(offer ? 'update' : 'check')
     try {
       const res = await fetch(url, {
         method: 'POST',
