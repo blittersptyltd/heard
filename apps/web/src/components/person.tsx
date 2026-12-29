@@ -18,6 +18,7 @@ export function Avatar({
   size = 40,
   enlarge = false,
   src: suppliedSrc,
+  previewSrc,
   userId,
   robotFallback = false,
   aiIndicator = false,
@@ -39,6 +40,7 @@ export function Avatar({
   enlarge?: boolean
   /** A public media URL that does not need an authenticated Matrix request. */
   src?: string
+  previewSrc?: string
 }) {
   const [profileMxc, setProfileMxc] = useState<{ id: string; mxc?: string } | null>(null)
   useEffect(() => {
@@ -57,7 +59,7 @@ export function Avatar({
   const effectiveMxc =
     photoUserId !== userId ? (fetchedPhoto ?? mxc) : (mxc ?? fetchedPhoto ?? null)
   const mediaUrl = useMediaUrl(heard, effectiveMxc, size * 2, true)
-  const url = suppliedSrc ?? mediaUrl
+  const url = previewSrc ?? suppliedSrc ?? mediaUrl
   const [zoomed, setZoomed] = useState(false)
   const initial = name.replace(/^@/, '').charAt(0).toUpperCase() || '?'
   const picture = (

@@ -38,6 +38,34 @@ const message = z.discriminatedUnion('op', [
   }),
 ])
 
+// The profile bundle is separate from this callback. Exercise its anonymous
+// path once per new Sydney instance and periodically while this pilot is active.
+// The reserved name fails validation before any Matrix or profile lookup.
+let nextProfileProbe = 0
+async function warmProfileRoute() {
+  if (
+    !process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.HEARD_PROFILE_WARMUP === '0' ||
+    Date.now() < nextProfileProbe ||
+    isProfileName('_warm')
+  )
+    return
+  nextProfileProbe = Date.now() + 5 * 60_000
+  try {
+    const response = await fetch('https://heardme.app/u/_warm', {
+      method: 'GET',
+      headers: { 'user-agent': 'Heard-Sydney-Keepalive/1.0' },
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2500),
+    })
+    await response.arrayBuffer()
+    if (!response.ok) throw Error('Profile warm-up failed')
+  } catch {
+    console.warn('Profile warm-up unavailable')
+  }
+}
+
 // Only server-to-server. Keep Matrix credentials on the existing outbound
 // gateway channel and all signing and database keys in the web service.
 export async function POST(req: Request) {
@@ -73,6 +101,7 @@ export async function POST(req: Request) {
           cache: 'no-store',
           signal: AbortSignal.timeout(6500),
         }).then((response) => ({ response, ms: Math.round(performance.now() - start) })),
+        warmProfileRoute(),
       ])
       if (response.status !== 204) {
         void response.body?.cancel().catch(() => {})

@@ -25,6 +25,7 @@ export interface PublicPost extends PostWarnings {
   videos?: { url: string; duration: number; mimetype?: string; thumbnailUrl?: string }[]
   images: {
     url: string
+    preview?: string
     thumbnailUrl?: string
     w?: number
     h?: number
@@ -38,6 +39,7 @@ export interface PublicProfile {
   userId: string
   displayName: string
   avatarUrl: string | null
+  avatarPreview?: string
   roomId: string
   posts: PublicPost[]
   details?: PublicProfileDetails
