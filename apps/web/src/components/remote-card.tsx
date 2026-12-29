@@ -7,6 +7,9 @@ import { LinkedText, PreviewCard } from './link-preview'
 import { Avatar } from './person'
 import { ImageCarousel } from './image-carousel'
 import { RemotePostPhoto } from './remote-post-photos'
+import { remoteComments } from '@/lib/client/remote-counts'
+import { useFrequencyOption } from './profile-frequency'
+import { PageOptionsMenu } from './page-options-menu'
 import { RepostCredit } from './repost-preference'
 import { PostIcon } from './post-icon'
 import { CommentAction } from './post-engagement'
@@ -198,19 +201,18 @@ export function RemoteCard({
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const [attachments, setAttachments] = useState<File[]>([])
+  const blocked = pending
+    ? 'Wait for the current action to finish.'
+    : draft || attachments.length
+      ? 'Send or clear your comment first.'
+      : undefined
   const credit = source && (
     <RepostCredit
       heard={heard}
       source={subscription}
       handle={'@' + source.handle}
       name={sharer?.actor === source.actor ? sharer.name : undefined}
-      blocked={
-        pending
-          ? 'Wait for the current action to finish.'
-          : draft || attachments.length
-            ? 'Send or clear your comment first.'
-            : undefined
-      }
+      blocked={blocked}
     />
   )
   const previews = useMemo(
@@ -236,17 +238,12 @@ export function RemoteCard({
   const [copied, setCopied] = useState(false)
   const [change, setChange] = useState<{ source: Remote; counts: typeof empty }>()
   const stats = change?.source === remote ? change.counts : (remote.engagement ?? empty)
-  // The public discussion omits local echoes. The raw origin total may
-  // include them, so only add Heard replies to a verified remote count.
   const remoteCount =
     verified?.query === query && verified.reported === remote.replyCount
       ? verified.count
       : remote.totals?.visible
   const commentCount =
-    thread?.comments.length ??
-    (remoteCount === undefined
-      ? Math.max(remote.replyCount ?? 0, stats.comments)
-      : remoteCount + stats.comments)
+    thread?.comments.length ?? remoteComments(remote, stats.comments, remoteCount)
   const list = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const commentTransaction = useRef<{ key: string; request: string; files: File[] } | null>(null)
@@ -255,6 +252,7 @@ export function RemoteCard({
   const focusComment = useRef(false)
   const handle = profileHandle(new URL(author), profile)
   const name = readableName(profile?.name) || handle
+  const feed = useFrequencyOption({ heard, source: subscription, label: handle }, blocked)
   const bylineName = profile ? (
     name
   ) : (
@@ -512,6 +510,11 @@ export function RemoteCard({
         <PostIcon name="share" />
       </button>
       {original}
+      {!source && (
+        <div className="post-personal-actions inline-flex">
+          <PageOptionsMenu label="More post actions" options={[feed.option]} />
+        </div>
+      )}
     </div>
   )
   const status = error ? (
@@ -557,6 +560,7 @@ export function RemoteCard({
         {actions()}
         {!open && status}
       </article>
+      {feed.dialog}
       {open && (
         <MessagePresentation text={body}>
           <PostFocusView

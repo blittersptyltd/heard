@@ -16,6 +16,7 @@ import {
 import { useRoomsVersion } from '@/lib/client/use-heard'
 import { RemotePerson, useFediverseFollowing, type Contact } from './fediverse-following'
 import { profileFor, type Profile } from '@/lib/client/remote-profile'
+import { ProfileFrequency } from './profile-frequency'
 import { RepostPreference } from './repost-preference'
 import { Avatar } from './person'
 
@@ -162,6 +163,11 @@ export function RelationshipList({
                       ? 'Following'
                       : 'Follow'}
               </button>
+            )}
+            {onDisconnect && heard && person.userId !== heard.userId && (
+              <div className="w-full pl-12">
+                <ProfileFrequency heard={heard} source={person.userId} label={person.name} />
+              </div>
             )}
             {ownFollowing &&
               heard &&

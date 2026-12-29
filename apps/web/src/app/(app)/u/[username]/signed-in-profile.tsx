@@ -43,6 +43,7 @@ import { AppHeader } from '@/components/app-header'
 import { CreatePostDialog } from '@/components/create-post-dialog'
 import { PostComposer } from '@/components/post-composer'
 import { ownAudiences } from '@/lib/client/audiences'
+import { ProfileFrequency } from '@/components/profile-frequency'
 import { ProfileRelationships } from '@/components/profile-relationships'
 import { ProfilePersonDetails } from '@/components/ai-discovery-card'
 import type { AiListing } from '@/lib/server/ai-directory'
@@ -431,6 +432,13 @@ export default function SignedInProfile({
       {heard && !blocked && !blockedBy && (
         <ProfileRelationships key={userId} heard={heard} userId={userId} />
       )}
+      {heard &&
+        relation !== 'self' &&
+        !blocked &&
+        !blockedBy &&
+        (following || relation === 'connected') && (
+          <ProfileFrequency heard={heard} source={userId} label={name} />
+        )}
       {!showStatusUnderMessage && relationStatus}
       {blockedBy && (
         <p data-testid="blocked-by" role="status" className="mt-2 text-sm text-gray-500">

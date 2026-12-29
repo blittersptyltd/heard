@@ -1,5 +1,6 @@
 'use client'
 import {
+  localpart,
   authorPostAudience,
   isProfilePublic,
   heardGroupState,
@@ -11,6 +12,7 @@ import { CreatePostDialog } from './create-post-dialog'
 import Link from 'next/link'
 import { updatePostAudience } from '@/lib/client/post-audience'
 import { PostIcon } from './post-icon'
+import { useFrequencyOption } from './profile-frequency'
 import { PageOptionsMenu } from './page-options-menu'
 import { reportWithPrompt } from '@/lib/client/reports-api'
 import { useState } from 'react'
@@ -20,10 +22,12 @@ export function PostPersonalActions({
   heard,
   post,
   editing = false,
+  frequencyBlocked,
 }: {
   heard: HeardClient
   post: HeardPost
   editing?: boolean
+  frequencyBlocked?: string
 }) {
   const bookmarks = useBookmarks(heard)
   const [pending, setPending] = useState(false)
@@ -45,6 +49,10 @@ export function PostPersonalActions({
     author: post.author,
     herd: !!post.herdName || (!!room && heardGroupState(room)?.kind === 'shared'),
   }
+  const feed = useFrequencyOption(
+    { heard, source: post.author, label: '@' + localpart(post.author) },
+    frequencyBlocked,
+  )
   const saved = !!bookmarks?.rows?.some(
     (row) => row.event_id === reference.event_id && row.author === post.author,
   )
@@ -129,6 +137,7 @@ export function PostPersonalActions({
             { id: 'copy', label: 'Copy link to post', onSelect: copyLink },
             ...(post.author !== heard.userId
               ? [
+                  ...(reference.herd ? [] : [feed.option]),
                   {
                     id: 'report',
                     label: 'Report post',
@@ -144,6 +153,7 @@ export function PostPersonalActions({
           ]}
         />
       </div>
+      {feed.dialog}
       {chooseAudience && audience && (
         <CreatePostDialog
           className="post-audience-dialog pointer-events-auto"

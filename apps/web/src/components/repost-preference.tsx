@@ -3,6 +3,7 @@
 import { repostsEnabled, setRepostsEnabled, type HeardClient } from '@heard/core'
 import { useState } from 'react'
 import { PageOptionsMenu } from './page-options-menu'
+import { ProfileFrequency, useFrequencyOption } from './profile-frequency'
 import { PostIcon } from './post-icon'
 
 function useRepostPreference(heard: HeardClient, source: string) {
@@ -36,6 +37,7 @@ export function RepostCredit({
   name?: string
   blocked?: string
 }) {
+  const feed = useFrequencyOption({ heard, source, label: handle }, blocked)
   const { saving, failed, save, enabled } = useRepostPreference(heard, source)
   return (
     <div className="relative z-10 w-full min-w-0 text-xs font-normal">
@@ -57,8 +59,10 @@ export function RepostCredit({
               disabled: !!blocked,
               onSelect: () => void save(!enabled),
             },
+            feed.option,
           ]}
         />
+        {feed.dialog}
       </div>
       {saving !== null && <span role="status">Saving…</span>}
       {failed && <p role="alert">Could not save this preference. Try again.</p>}
@@ -77,7 +81,8 @@ export function RepostPreference({
 }) {
   const { saving, failed, save, enabled } = useRepostPreference(heard, source)
   return (
-    <div className="w-full pl-12 text-sm">
+    <div className="flex w-full flex-wrap items-center gap-x-5 pl-12 text-sm">
+      <ProfileFrequency heard={heard} source={source} label={label} />
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-1">
         <input
           type="checkbox"

@@ -1,4 +1,6 @@
 import { repostsEnabled } from '@heard/core'
+import { latestPosts } from '@/lib/client/profile-frequency'
+import { ProfileFrequency } from './profile-frequency'
 import { homeViewPosts } from '@/lib/client/home-views'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
@@ -565,7 +567,7 @@ export const SensitivePhotos: Story = {
   ),
 }
 
-function RepostFeed() {
+function usePreferenceFixture() {
   const [, refresh] = useState(0)
   const [viewer] = useState(() => {
     const data = new Map<string, unknown>()
@@ -581,6 +583,11 @@ function RepostFeed() {
       },
     } as unknown as HeardClient
   })
+  return viewer
+}
+
+function RepostFeed() {
+  const viewer = usePreferenceFixture()
   const author = 'https://town.example/users/river'
   const remote = { subscription: 'river-follow', author, photos: [], href: author + '/1' }
   const items = homeViewPosts(
@@ -606,7 +613,12 @@ function RepostFeed() {
   return (
     <main className="home-shell">
       <div className="home-feed">
-        <PostList heard={viewer} posts={items} presentation="home" roomIds={[]} />
+        <PostList
+          heard={viewer}
+          posts={latestPosts(items, viewer)}
+          presentation="home"
+          roomIds={[]}
+        />
       </div>
     </main>
   )
@@ -648,3 +660,60 @@ export const FediverseLinks: Story = {
     </main>
   ),
 }
+
+function ProfileFrequencyFeed() {
+  const viewer = usePreferenceFixture()
+  const [view, setView] = useState<'main' | 'following'>('main')
+  const author = 'https://town.example/users/river'
+  const subscription = 'river-follow'
+  const local = '@avery:heardme.app'
+  const remotePosts = [1, 2, 3, 4].map((i) => ({
+    author,
+    subscription,
+    photos: [],
+    href: author + '/' + i,
+    activity_id: author + '/' + i,
+    object_id: author + '/' + i,
+    published: new Date(2026, 9, i <= 2 ? 31 : 30, 16 - i).toISOString(),
+    totals: { likes: i },
+    body: 'River update ' + i,
+  }))
+  const localPosts = [1, 2].map((i) => ({
+    ...posts[1]!,
+    herdName: undefined,
+    author: local,
+    authorName: 'Avery',
+    eventId: '$local' + i,
+    ts: NOW - i * HOUR,
+    body: 'Avery update ' + i,
+  }))
+  const items = homeViewPosts(
+    localPosts,
+    view,
+    viewer.userId,
+    { followed: new Set([local]), connected: new Set() },
+    { remotePosts },
+  )
+  return (
+    <main className="home-shell">
+      <div className="flex flex-wrap gap-4">
+        <button onClick={() => setView('main')}>Latest</button>
+        <button onClick={() => setView('following')}>Followed</button>
+        <ProfileFrequency heard={viewer} source={subscription} label="@river@town.example" />
+      </div>
+      <div className="home-feed">
+        <PostList
+          heard={viewer}
+          posts={
+            view === 'main'
+              ? latestPosts(items, viewer, new Date(2026, 9, 31, 16).getTime())
+              : items
+          }
+          presentation="home"
+          roomIds={[]}
+        />
+      </div>
+    </main>
+  )
+}
+export const ProfileFrequencyOptions: Story = { render: () => <ProfileFrequencyFeed /> }

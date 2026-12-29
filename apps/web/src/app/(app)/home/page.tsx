@@ -21,6 +21,7 @@ import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
+import { latestPosts } from '@/lib/client/profile-frequency'
 import { humanOnlyPosts, mediaOnlyPosts } from '@/lib/client/herd-feed'
 import { FeedRefresh, FeedSkeleton } from '@/components/feed-loading'
 import {
@@ -116,7 +117,8 @@ export default function HomePage() {
 
   const nonPeople = useRemoteNonPeople(humanOnly)
   const authors = humanOnly ? humanOnlyPosts(shown, nonPeople) : shown
-  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
+  const eligible = mediaOnly ? mediaOnlyPosts(authors) : authors
+  const visiblePosts = heard && view === 'main' ? latestPosts(eligible, heard) : eligible
 
   useEffect(() => {
     if (session === null) {

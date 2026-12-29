@@ -1305,7 +1305,18 @@ export function PostItem({
                 remoteLikes={remote.likes}
                 focused
               />
-              <PostPersonalActions heard={heard} post={post} editing={editing} />
+              <PostPersonalActions
+                heard={heard}
+                post={post}
+                editing={editing}
+                frequencyBlocked={
+                  busy
+                    ? 'Wait for the current action to finish.'
+                    : text || photos.length
+                      ? 'Send or clear your comment first.'
+                      : undefined
+                }
+              />
             </div>
             {!room && post.publicCounts && (
               <Link
