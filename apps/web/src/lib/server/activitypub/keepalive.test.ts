@@ -22,6 +22,7 @@ beforeEach(() => {
   vi.stubEnv('HEARD_FEDERATION_PILOT', 'braddown')
   vi.stubEnv('VERCEL_ENV', 'production')
   vi.stubEnv('VERCEL_REGION', 'syd1')
+  vi.stubEnv('VERCEL_DEPLOYMENT_ID', undefined)
   vi.stubEnv('HEARD_FEDERATION_KEEPALIVE_EVENT', 'demo_1-A')
   warm.mockResolvedValue(98)
   vi.stubGlobal('fetch', probe)
@@ -122,4 +123,34 @@ it('accepts a successful Sydney probe without an optional edge ID', async () => 
     expect.any(Number),
   )
   clearInterval(timer)
+})
+
+it('warms the anonymous profile route without forwarding credentials or delaying retries for federation', async () => {
+  vi.useFakeTimers()
+  vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_test')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  probe.mockImplementation(async (url: string) => {
+    if (url.endsWith('/u/_warm')) throw Error('timeout')
+    return new Response(null, { status: 204 })
+  })
+  expect((await call({}, 'bad')).status).toBe(403)
+  expect(probe).not.toHaveBeenCalled()
+  expect((await call()).status).toBe(200)
+  expect(probe).toHaveBeenCalledWith('https://heardme.app/u/_warm', {
+    method: 'GET',
+    headers: { 'user-agent': 'Heard-Sydney-Keepalive/1.0' },
+    redirect: 'error',
+    cache: 'no-store',
+    signal: expect.any(AbortSignal),
+  })
+  expect(warn).toHaveBeenCalledTimes(1)
+  await call()
+  expect(probe).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(300000)
+  await call()
+  expect(probe).toHaveBeenCalledTimes(5)
+  vi.stubEnv('HEARD_PROFILE_WARMUP', '0')
+  await vi.advanceTimersByTimeAsync(300000)
+  await call()
+  expect(probe).toHaveBeenCalledTimes(6)
 })

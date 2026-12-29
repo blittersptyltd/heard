@@ -1,3 +1,4 @@
+import { createProfilePreviews } from './profile-previews'
 import { runOutbound } from '../../src/lib/server/activitypub/outbound'
 import { runPublicRead } from '../../src/lib/server/activitypub/public-read'
 import { publicLookup } from './posts'
@@ -17,6 +18,7 @@ import { InvalidActivity } from '../../src/lib/server/activitypub/transport'
 const key = Buffer.from(process.env.FEDERATION_WORKER_KEY ?? '')
 if (key.length < 32) throw Error('Missing worker authentication')
 const gateway = 'http://heard-auth-gateway.railway.internal:8008'
+const addPreviews = createProfilePreviews()
 const server = createServer(async (req, res) => {
   const finish = (status: number, body: object = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -98,7 +100,23 @@ const server = createServer(async (req, res) => {
     }
     if (input.op === 'read') {
       const start = performance.now()
-      const result = await runPublicRead(input, (await workerSession(read)).read)
+      const session = await workerSession(read)
+      const result = await runPublicRead(input, session.read, async (profile) => {
+        const media = await workerSession(async (path, auth) => {
+          if (
+            !/^\/_matrix\/client\/v1\/media\/download\/heardme\.app\/[a-zA-Z0-9_-]{1,255}$/.test(
+              path,
+            )
+          )
+            throw Error('Invalid preview')
+          return fetch(gateway + path, {
+            headers: { authorization: auth },
+            redirect: 'error',
+            signal: AbortSignal.timeout(1800),
+          })
+        })
+        await addPreviews(profile, media.read)
+      })
       console.info('Public Matrix read', input.kind, Math.round(performance.now() - start))
       return finish(200, result)
     }

@@ -140,6 +140,7 @@ export function VisitorProfile({
               aiIndicator={!herd}
               size={64}
               enlarge
+              previewSrc={profile.avatarPreview}
               src={
                 profile.avatarUrl
                   ? `/api/public-media?mxc=${encodeURIComponent(profile.avatarUrl)}`
@@ -297,7 +298,8 @@ function VisitorItems({
           <ImageCarousel>
             {post.images.map((image, i) => (
               <picture key={image.url} className="contents">
-                {image.mimetype !== 'image/gif' &&
+                {!image.preview &&
+                  image.mimetype !== 'image/gif' &&
                   (image.thumbnailUrl || Math.max(image.w ?? 0, image.h ?? 0) > 1200) && (
                     <source
                       media="(max-width: 767px)"
@@ -313,7 +315,7 @@ function VisitorItems({
                   fetchPriority={!older && index < 4 && i === 0 ? 'high' : 'auto'}
                   width={image.w}
                   height={image.h}
-                  src={`/api/public-media?mxc=${encodeURIComponent(image.url)}`}
+                  src={image.preview ?? `/api/public-media?mxc=${encodeURIComponent(image.url)}`}
                   alt={
                     image.description ??
                     (post.images.length > 1 ? `Photo ${i + 1} of ${post.images.length}` : '')

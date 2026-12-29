@@ -10,7 +10,7 @@ The gateway and worker share a separate random FEDERATION_WORKER_KEY of at least
 out=$(mktemp -d)
 cp apps/web/scripts/federation/Dockerfile "$out/"
 node_modules/.pnpm/esbuild@*/node_modules/esbuild/bin/esbuild apps/web/scripts/federation/worker.ts \
-  --bundle --platform=node --target=node22 --format=cjs \
+  --bundle --external:sharp --platform=node --target=node22 --format=cjs \
   --alias:server-only=./apps/web/src/lib/server/server-only-stub.ts \
   --define:process.env.NEXT_PUBLIC_SERVER_NAME='"heardme.app"' --outfile="$out/worker.cjs"
 node --check "$out/worker.cjs"

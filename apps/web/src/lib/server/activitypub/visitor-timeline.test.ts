@@ -103,3 +103,46 @@ it('rejects extra paths and untrusted cursor shapes before any worker read', asy
   await expect(runPublicRead({ ...q, after: 'invalid' }, read)).rejects.toThrow()
   expect(read).not.toHaveBeenCalled()
 })
+
+it('only prepares previews for a fresh, checked first page, never for hidden posts or older pages', async () => {
+  const { read, data } = setup()
+  const q = {
+    op: 'read',
+    kind: 'timeline',
+    username: 'demo',
+    id: crypto.randomUUID(),
+    previews: true,
+  }
+  const preview = vi.fn(async (profile: { posts: { eventId: string }[] }) => {
+    expect(profile.posts.map((p) => p.eventId)).toEqual(['$0', '$1', '$3'])
+  })
+  await runPublicRead(q, read, preview)
+  await runPublicRead({ ...q, after: '$3' }, read, preview)
+  await runPublicRead({ ...q, previews: undefined }, read, preview)
+  data.state = []
+  await runPublicRead(q, read, preview)
+  expect(preview).toHaveBeenCalledTimes(1)
+})
+
+it('never queries Matrix or the worker for the reserved warm-up name', async () => {
+  const gateway = vi.mocked(requestPilotCheck)
+  vi.stubEnv('HEARD_FEDERATION_PILOT', 'braddown')
+  await expect(readTimeline('_warm')).resolves.toBeNull()
+  expect(gateway).not.toHaveBeenCalled()
+  expect(matrixGet).not.toHaveBeenCalled()
+})
+
+it('returns checked posts even if the preview subsystem fails', async () => {
+  const { read } = setup()
+  const q = {
+    op: 'read',
+    kind: 'timeline',
+    username: 'demo',
+    id: crypto.randomUUID(),
+    previews: true,
+  }
+  const page = await runPublicRead(q, read, async () => {
+    throw Error('unavailable')
+  })
+  expect(page.result).toMatchObject({ profile: { displayName: 'Demo User' } })
+})

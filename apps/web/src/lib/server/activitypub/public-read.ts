@@ -2,6 +2,7 @@ import 'server-only'
 import { z } from 'zod'
 import {
   type matrixGet,
+  type PublicProfile,
   publicAuthorIdentity,
   publicDisplayName,
   requestPilotCheck,
@@ -22,6 +23,7 @@ const request = z.discriminatedUnion('kind', [
   z.strictObject({
     ...base,
     kind: z.literal('timeline'),
+    previews: z.literal(true).optional(),
     after: z
       .string()
       .regex(/^\$[\w-]{1,255}$/)
@@ -50,10 +52,17 @@ async function actorProfile(username: string, identityOnly: boolean, read?: Read
 }
 
 // This is the entire worker interface. No arbitrary Matrix path or client credentials.
-export async function runPublicRead(raw: unknown, read: Reader) {
+export async function runPublicRead(
+  raw: unknown,
+  read: Reader,
+  previews?: (profile: PublicProfile) => Promise<void>,
+) {
   const q = request.parse(raw)
   if (q.kind === 'timeline') {
     const result = await timelinePage(q.username, q.after, read)
+    if (result && !q.after && q.previews && previews) {
+      await previews(result.profile).catch(() => console.warn('Profile previews unavailable'))
+    }
     return { id: q.id, kind: q.kind, result }
   }
   const a: ActorRoom = {
@@ -115,7 +124,17 @@ async function timelinePage(username: string, after?: string, read?: Reader) {
 
 export async function readTimeline(username: string): Promise<Timeline | null> {
   const page = (after?: string) =>
-    shared({ kind: 'timeline', username, after }, () => timelinePage(username, after))
+    shared(
+      {
+        kind: 'timeline',
+        username,
+        after,
+        ...(!after && process.env.HEARD_PROFILE_PREVIEWS !== '0'
+          ? { previews: true as const }
+          : {}),
+      },
+      () => timelinePage(username, after),
+    )
   const first = await page()
   if (!first) return null
   const { profile, hasMore, more } = first
