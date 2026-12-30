@@ -1,11 +1,15 @@
 import { useLocationHash } from '@/lib/client/use-location-hash'
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
-import { DEFAULT_HERD_PROFILE, type HerdProfile } from '@heard/core'
+import { DEFAULT_HERD_PROFILE, type HeardClient, type HerdProfile } from '@heard/core'
 import { SettingsSection, WorkspaceLayout } from './workspace-layout'
 import { activeHerdSection, herdSettingsNav, herdSettingsParts } from './herd-settings'
-import { GroupDetailsFields, type GroupDetails } from './group-directory-settings'
-import { HerdProfileFields } from './herd-profile'
+import {
+  GroupDetailsFields,
+  GroupDirectorySettings,
+  type GroupDetails,
+} from './group-directory-settings'
+import { HerdProfileFields, HerdProfileSettings } from './herd-profile'
 import { GroupRulesEditor } from './group-rules'
 import { DeleteHerd } from './delete-herd'
 
@@ -217,4 +221,96 @@ export const RulesEditor: StoryObj<typeof GroupRulesEditor> = {
   ),
   args: { rules: 'Mountain biking stuff only!', onSave: () => undefined },
   globals: phone,
+}
+
+// Exercise both production forms with an in-memory directory and media store.
+const fixtureRoom = '!mountain:example.org'
+const fixtureMedia = new Map<string, Blob>()
+const viewer = {
+  userId: '@owner:example.org',
+  matrix: {
+    getRoom: () => null,
+    getAccessToken: () => null,
+    sendStateEvent: async () => ({}),
+    setRoomName: async () => ({}),
+    uploadContent: async (blob: Blob) => {
+      const uri = 'mxc://example.org/' + fixtureMedia.size
+      fixtureMedia.set(uri, blob)
+      return { content_uri: uri }
+    },
+    mxcUrlToHttp: (uri: string) => '/fixture-media/' + uri,
+  },
+} as unknown as HeardClient
+
+function ImageSettings() {
+  const [visit, reopen] = useState(0)
+  const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true }).slice(0, 2)
+  return (
+    <WorkspaceLayout
+      title="Mountain Bikers"
+      header={header}
+      navLabel="Herd settings"
+      sectionView
+      sections={herdSettingsNav(parts)}
+      active={activeHerdSection(parts, useLocationHash() || '#herd-profile')}
+      leading={
+        <button className="min-h-11" onClick={() => reopen(visit + 1)}>
+          Reopen settings
+        </button>
+      }
+    >
+      <GroupDirectorySettings
+        key={visit}
+        heard={viewer}
+        roomId={fixtureRoom}
+        name="Mountain Bikers"
+        id="herd-details"
+      >
+        <HerdProfileSettings heard={viewer} roomId={fixtureRoom} embedded />
+      </GroupDirectorySettings>
+    </WorkspaceLayout>
+  )
+}
+
+function fixtureDirectory(fail: boolean) {
+  const original = window.fetch
+  let entry = {
+    roomId: fixtureRoom,
+    name: 'Mountain Bikers',
+    description: 'Trail rides',
+    imageMxc: 'mxc://example.org/old',
+    tags: ['riding'],
+    listed: true,
+    joinMode: 'approval',
+  }
+  window.fetch = async (url, init) => {
+    if (typeof url !== 'string') return original(url, init)
+    if (url.startsWith('/fixture-media/')) {
+      const blob = fixtureMedia.get(url.slice('/fixture-media/'.length))
+      return blob ? new Response(blob) : original('/icon-192.png')
+    }
+    if (!url.startsWith('/api/group-directory')) return original(url, init)
+    if (init?.method === 'PATCH') {
+      if (fail) return new Response(null, { status: 503 })
+      const { roomId, imageMxc, ...other } = JSON.parse(String(init.body))
+      if (roomId !== fixtureRoom || Object.keys(other).length)
+        return new Response(null, { status: 400 })
+      entry.imageMxc = imageMxc
+      return Response.json({ imageMxc })
+    }
+    if (init?.method === 'POST') entry = JSON.parse(String(init.body))
+    return Response.json({ entry })
+  }
+  return () => {
+    window.fetch = original
+    fixtureMedia.clear()
+  }
+}
+export const ChangeImage: Story = {
+  beforeEach: () => fixtureDirectory(false),
+  render: () => <ImageSettings />,
+}
+export const ImageSaveFailure: Story = {
+  ...ChangeImage,
+  beforeEach: () => fixtureDirectory(true),
 }

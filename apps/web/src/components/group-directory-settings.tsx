@@ -8,7 +8,11 @@ import {
   setHerdPublicHistory,
   type HeardClient,
 } from '@heard/core'
-import { directoryRequest, type DirectoryEntry } from '@/lib/client/group-directory'
+import {
+  directoryRequest,
+  saveDirectoryImage,
+  type DirectoryEntry,
+} from '@/lib/client/group-directory'
 import { prepareAvatar } from '@/lib/client/images'
 import { useMediaUrl } from '@/lib/client/media'
 import { SettingsSection } from '@/components/workspace-layout'
@@ -35,6 +39,7 @@ export function GroupDetailsFields({
   value,
   onChange,
   onImage,
+  onRemoveImage,
   busy = false,
   encrypted = false,
   section = 'all',
@@ -44,6 +49,7 @@ export function GroupDetailsFields({
   value: GroupDetails
   onChange(value: GroupDetails): void
   onImage(file: File): Promise<void>
+  onRemoveImage?: () => Promise<void>
   busy?: boolean
   section?: 'all' | 'profile' | 'privacy'
   imageUrl?: string | null
@@ -60,7 +66,8 @@ export function GroupDetailsFields({
             hasImage={Boolean(value.imageMxc)}
             disabled={busy}
             onImage={onImage}
-            onRemove={() => onChange({ ...value, imageMxc: null })}
+            saveImmediately={!!onRemoveImage}
+            onRemove={onRemoveImage ?? (() => onChange({ ...value, imageMxc: null }))}
           >
             {nameField}
           </HerdImageField>
@@ -150,6 +157,7 @@ export function GroupDirectorySettings({
 }) {
   const forms = useRef<Partial<Record<'profile' | 'privacy', HTMLFormElement | null>>>({})
   const persisted = useRef<GroupDetails | null>(null)
+  const inDirectory = useRef(false)
   const saving = useRef(false)
   const [value, setValue] = useState<GroupDetails | null>(null)
   const [busy, setBusy] = useState(false)
@@ -165,6 +173,7 @@ export function GroupDirectorySettings({
       .then(({ entry }) => {
         if (active) {
           const loaded = { ...(entry ?? DEFAULT_GROUP_DETAILS), name, joinMode: mode }
+          inDirectory.current = !!entry
           persisted.current = loaded
           setValue(loaded)
         }
@@ -176,8 +185,34 @@ export function GroupDirectorySettings({
       active = false
     }
   }, [heard, roomId, name, mode])
+  async function saveImage(file: File | null) {
+    const saved = persisted.current
+    if (!saved || saving.current) throw new Error('Herd is busy')
+    saving.current = true
+    setBusy(true)
+    setMessage('')
+    try {
+      const imageMxc = file ? await uploadGroupImage(heard, file) : null
+      if (file && !imageMxc) throw new Error('Missing image')
+      if (inDirectory.current) {
+        await saveDirectoryImage(heard, roomId, imageMxc)
+      } else {
+        // Older herds may have no directory entry. Start with the loaded
+        // private defaults, never the edits in the other form fields.
+        const { entry } = await directoryRequest(heard, '', { ...saved, roomId, imageMxc })
+        if (!entry || entry.imageMxc !== imageMxc) throw new Error('Image not saved')
+        inDirectory.current = true
+      }
+      persisted.current = { ...saved, imageMxc }
+      setValue((old) => old && { ...old, imageMxc })
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
   async function save(section: 'profile' | 'privacy') {
-    if (!value || !persisted.current || !forms.current[section]?.reportValidity()) return
+    if (saving.current || !value || !persisted.current || !forms.current[section]?.reportValidity())
+      return
     const draft =
       section === 'profile'
         ? {
@@ -185,7 +220,6 @@ export function GroupDirectorySettings({
             name: value.name,
             description: value.description,
             tags: value.tags,
-            imageMxc: value.imageMxc,
           }
         : { ...persisted.current, listed: value.listed, joinMode: value.joinMode }
     setFeedbackSection(section)
@@ -199,8 +233,11 @@ export function GroupDirectorySettings({
         await setGroupJoinMode(heard.matrix, roomId, draft.joinMode)
         if (room && !room.hasEncryptionStateEvent())
           await setHerdPublicHistory(heard.matrix, roomId, draft.listed)
-      } else await renameGroup(heard.matrix, roomId, draft.name.trim())
+      } else if (draft.name.trim() !== persisted.current.name) {
+        await renameGroup(heard.matrix, roomId, draft.name.trim())
+      }
       await directoryRequest(heard, '', { ...draft, roomId })
+      inDirectory.current = true
       persisted.current = draft
       setMessage(section === 'profile' ? 'Herd profile saved.' : 'Discovery and privacy saved.')
     } catch {
@@ -254,15 +291,8 @@ export function GroupDirectorySettings({
                     />
                   </label>
                 }
-                onImage={async (file) => {
-                  setBusy(true)
-                  try {
-                    const imageMxc = await uploadGroupImage(heard, file)
-                    setValue((old) => (old ? { ...old, imageMxc } : old))
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
+                onImage={saveImage}
+                onRemoveImage={() => saveImage(null)}
               />
               <button
                 type="submit"

@@ -27,6 +27,23 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
   }
 }
 
+export async function saveDirectoryImage(
+  heard: HeardClient,
+  roomId: string,
+  imageMxc: string | null,
+) {
+  const response = await fetch('/api/group-directory', {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ roomId, imageMxc }),
+  })
+  if (!response.ok || (await response.json())?.imageMxc !== imageMxc)
+    throw new Error('Could not save the herd image.')
+}
+
 /** The directory's page size; a full page means there may be more after it. */
 export const DIRECTORY_PAGE_SIZE = 24
 

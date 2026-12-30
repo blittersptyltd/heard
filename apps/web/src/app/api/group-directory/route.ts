@@ -95,3 +95,31 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+// A crop is saved separately so it cannot publish draft text or change visibility.
+const imageInput = directoryInput.pick({ roomId: true, imageMxc: true }).strict()
+export async function PATCH(req: NextRequest) {
+  const me = await whoIs(req)
+  if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
+  const input = imageInput.safeParse(await req.json().catch(() => null))
+  if (!input.success) return NextResponse.json({ error: 'Invalid herd image.' }, { status: 400 })
+  const { roomId, imageMxc } = input.data
+  try {
+    const owner = await sharedGroupCreator(req.headers.get('authorization') ?? '', roomId)
+    if (owner !== me)
+      return NextResponse.json(
+        { error: 'Only the herd creator can change its image.' },
+        { status: 403 },
+      )
+    const { data, error } = await createAdminClient()
+      .from('group_directory')
+      .update({ image_mxc: imageMxc })
+      .eq('room_id', roomId)
+      .select('image_mxc')
+      .single()
+    if (error || !data || data.image_mxc !== imageMxc) throw new Error('Image not saved')
+    return NextResponse.json({ imageMxc: data.image_mxc })
+  } catch {
+    return NextResponse.json({ error: 'Could not save the herd image.' }, { status: 503 })
+  }
+}

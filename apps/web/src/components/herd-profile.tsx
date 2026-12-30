@@ -157,7 +157,14 @@ export function HerdProfileSettings({
   const encrypted = Boolean(room?.hasEncryptionStateEvent())
   const content = (
     <div className="workspace-form space-y-4">
-      <HerdProfileFields value={value} onChange={setValue} disabled={busy} />
+      <HerdProfileFields
+        value={value}
+        onChange={(next) => {
+          setMessage('')
+          setValue(next)
+        }}
+        disabled={busy}
+      />
       <p className="text-xs text-gray-500 dark:text-gray-400">
         {encrypted
           ? 'This herd is end-to-end encrypted. Encryption cannot be turned off.'
@@ -171,9 +178,9 @@ export function HerdProfileSettings({
           setMessage('')
           try {
             await setHerdProfile(heard.matrix, roomId, value)
-            setMessage('Herd profile saved.')
+            setMessage('Posting preferences saved.')
           } catch {
-            setMessage('Could not save the herd profile. Try again.')
+            setMessage('Could not save posting preferences. Try again.')
           } finally {
             setBusy(false)
           }

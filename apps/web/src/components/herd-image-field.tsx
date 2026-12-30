@@ -10,6 +10,7 @@ export function HerdImageField({
   image,
   hasImage,
   disabled,
+  saveImmediately = false,
   onImage,
   onRemove,
   children,
@@ -17,8 +18,9 @@ export function HerdImageField({
   image?: string | null
   hasImage: boolean
   disabled?: boolean
+  saveImmediately?: boolean
   onImage(file: File): Promise<void>
-  onRemove(): void
+  onRemove(): void | Promise<void>
   children?: ReactNode
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -26,6 +28,8 @@ export function HerdImageField({
   const [source, setSource] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const [uploading, setUploading] = useState(false)
   useEffect(
     () => () => {
@@ -41,6 +45,8 @@ export function HerdImageField({
   )
   const close = () => {
     setSource(null)
+    setConfirmRemove(false)
+    setError('')
     requestAnimationFrame(() => trigger.current?.focus())
   }
   return (
@@ -64,6 +70,7 @@ export function HerdImageField({
           <div className="flex flex-wrap gap-2">
             <button
               ref={trigger}
+              aria-haspopup="dialog"
               type="button"
               disabled={disabled}
               className={action}
@@ -77,14 +84,24 @@ export function HerdImageField({
                 className={action}
                 disabled={disabled}
                 onClick={() => {
-                  setPreview(null)
-                  onRemove()
+                  setError('')
+                  setNotice('')
+                  if (saveImmediately) setConfirmRemove(true)
+                  else {
+                    setPreview(null)
+                    onRemove()
+                  }
                 }}
               >
                 Remove
               </button>
             )}
           </div>
+          {notice && (
+            <p className="text-sm" role="status">
+              {notice}
+            </p>
+          )}
           <p className="text-xs text-gray-500">
             Choose an image up to 10 MB. Crop it to a square before uploading.
           </p>
@@ -101,6 +118,7 @@ export function HerdImageField({
           const file = event.target.files?.[0]
           event.target.value = ''
           if (!file) return
+          setNotice('')
           setError('')
           if (!file.type.startsWith('image/')) {
             setError('Choose an image file.')
@@ -113,17 +131,68 @@ export function HerdImageField({
           setSource(URL.createObjectURL(file))
         }}
       />
-      {error && (
+      {error && !confirmRemove && (
         <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
+      )}
+      {confirmRemove && (
+        <CreatePostDialog
+          hideTrigger
+          openRequested
+          onRequestClose={close}
+          title="Remove herd image?"
+          context="This removes the current image from the herd profile."
+          className="post-audience-dialog"
+          closeDisabled={uploading}
+        >
+          {() => (
+            <div className="space-y-3">
+              {error && (
+                <p role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={uploading} className={action} onClick={close}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  className={action}
+                  onClick={async () => {
+                    setUploading(true)
+                    setError('')
+                    try {
+                      await onRemove()
+                      setPreview(null)
+                      setNotice('Herd image removed.')
+                      close()
+                    } catch {
+                      setError('Could not remove the herd image. Try again.')
+                    } finally {
+                      setUploading(false)
+                    }
+                  }}
+                >
+                  {uploading ? 'Removing…' : 'Remove image'}
+                </button>
+              </div>
+            </div>
+          )}
+        </CreatePostDialog>
       )}
       <CreatePostDialog
         hideTrigger
         openRequested={Boolean(source)}
         onRequestClose={close}
         title="Crop herd image"
-        context="Adjust the square preview, then use this image."
+        context={
+          saveImmediately
+            ? 'Save this crop as the herd image. Other changes stay in the form.'
+            : 'Adjust the square preview, then use this image.'
+        }
         initialFocus="input"
         className="herd-image-dialog"
         closeDisabled={uploading}
@@ -132,12 +201,14 @@ export function HerdImageField({
           source && (
             <HerdImageCrop
               source={source}
+              saveImmediately={saveImmediately}
               onCancel={close}
               onSave={async (file) => {
                 setUploading(true)
                 try {
                   await onImage(file)
                   setPreview(URL.createObjectURL(file))
+                  if (saveImmediately) setNotice('Herd image saved.')
                   close()
                 } finally {
                   setUploading(false)
@@ -153,10 +224,12 @@ export function HerdImageField({
 
 function HerdImageCrop({
   source,
+  saveImmediately,
   onSave,
   onCancel,
 }: {
   source: string
+  saveImmediately: boolean
   onSave(file: File): Promise<void>
   onCancel(): void
 }) {
@@ -251,13 +324,17 @@ function HerdImageCrop({
               if (!blob) throw new Error('Could not prepare image.')
               await onSave(new File([blob], 'herd.png', { type: 'image/png' }))
             } catch {
-              setError('Could not upload this image. Try again.')
+              setError(
+                saveImmediately
+                  ? 'Could not save the herd image. Try again.'
+                  : 'Could not upload this image. Try again.',
+              )
             } finally {
               setBusy(false)
             }
           }}
         >
-          {busy ? 'Uploading…' : 'Use image'}
+          {saveImmediately ? (busy ? 'Saving…' : 'Save image') : busy ? 'Uploading…' : 'Use image'}
         </button>
       </div>
     </div>
