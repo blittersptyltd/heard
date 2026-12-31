@@ -126,6 +126,43 @@ const CONTENT = z.object({
 })
 const RELATION = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() })
 
+// Shared with delegated edits so updating a carousel preserves the displayed revision,
+// including metadata omitted from the public view.
+export function latestPostRevision(original: PublicEvent, owned: PublicEvent[]) {
+  let content = original.content
+  let parsed = CONTENT.safeParse(original.content)
+  if (!parsed.success) return null
+  let editedAt: number | undefined
+  let latestId = ''
+  for (const edit of owned) {
+    const relation = RELATION.safeParse(edit.content['m.relates_to'])
+    if (
+      !relation.success ||
+      relation.data.event_id !== original.event_id ||
+      edit.origin_server_ts < original.origin_server_ts
+    )
+      continue
+    const next = CONTENT.safeParse(edit.content['m.new_content'])
+    if (
+      !next.success ||
+      (!next.data.body.trim() && !next.data.images?.length && !next.data.videos?.length)
+    )
+      continue
+    if (
+      editedAt === undefined ||
+      edit.origin_server_ts > editedAt ||
+      (edit.origin_server_ts === editedAt && edit.event_id > latestId)
+    ) {
+      content = edit.content['m.new_content'] as Record<string, unknown>
+      parsed = next
+      editedAt = edit.origin_server_ts
+      latestId = edit.event_id
+    }
+  }
+  if (!parsed.success) return null
+  return { parsed, editedAt, content, id: latestId || original.event_id }
+}
+
 /** Resolve only same-author edits, keeping the original timestamp and id. */
 export function resolvePublicPosts(
   events: PublicEvent[],
@@ -139,35 +176,9 @@ export function resolvePublicPosts(
       return relation?.rel_type !== 'm.replace'
     })
     .flatMap((original) => {
-      let parsed = CONTENT.safeParse(original.content)
-      if (!parsed.success) return []
-      let editedAt: number | undefined
-      let latestId = ''
-      for (const edit of owned) {
-        const relation = RELATION.safeParse(edit.content['m.relates_to'])
-        if (
-          !relation.success ||
-          relation.data.event_id !== original.event_id ||
-          edit.origin_server_ts < original.origin_server_ts
-        )
-          continue
-        const next = CONTENT.safeParse(edit.content['m.new_content'])
-        if (
-          !next.success ||
-          (!next.data.body.trim() && !next.data.images?.length && !next.data.videos?.length)
-        )
-          continue
-        if (
-          editedAt === undefined ||
-          edit.origin_server_ts > editedAt ||
-          (edit.origin_server_ts === editedAt && edit.event_id > latestId)
-        ) {
-          parsed = next
-          editedAt = edit.origin_server_ts
-          latestId = edit.event_id
-        }
-      }
-      if (!parsed.success) return []
+      const revision = latestPostRevision(original, owned)
+      if (!revision) return []
+      const { parsed, editedAt } = revision
       const origin = profilePost ? postOrigin(original.content['au.heard.origin']) : undefined
       return [
         {

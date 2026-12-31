@@ -44,7 +44,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const parsed = BODY.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
-    const out = await publishAsOwner(ownerAccessDeps(), { agentToken: token, ...parsed.data })
+    const out = await publishAsOwner(ownerAccessDeps(), {
+      agentToken: token,
+      ...parsed.data,
+      verify: req.headers.get('x-heard-verify-post') === '1',
+    })
     if (out.status === 200) return NextResponse.json(out.result)
     return NextResponse.json({ error: out.error }, { status: out.status })
   } catch (error) {

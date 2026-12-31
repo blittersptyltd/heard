@@ -58,8 +58,10 @@ function setup(permissions: HerdGrants, encrypted = false, aiPosts = true) {
           },
           ...(encrypted ? [{ type: 'm.room.encryption' }] : []),
         ])
+      if (path.includes('/relations/')) return Response.json({ chunk: [] })
       if (path.includes('/event/'))
         return Response.json({
+          origin_server_ts: 1,
           event_id: path.split('/').at(-1),
           room_id: herdId,
           type: 'au.heard.post',
@@ -316,4 +318,136 @@ it('requires a current herd publishing grant for managed agents too', async () =
   expect((await manageHerd(deps, 'direct', receipt)).status).toBe(200)
   managed.owner_herd_ids = []
   expect(await manageHerd(deps, 'direct', receipt)).toEqual({ status: 403, error: 'grant_off' })
+})
+
+const carousel = [3, 1, 2].map((n) => ({
+  base64: Buffer.from([255, 216, 255, n]).toString('base64'),
+}))
+const editImages = { ...receipt, action: 'edit', images: carousel } as const
+function editFixture(mode = 'ok') {
+  const { deps } = setup({ edit: [herdId] })
+  const base = deps.fetch
+  const current = {
+    ...article.content,
+    body: '# New revision  \nNext line',
+    sensitive: true,
+    contentWarning: 'Warning',
+    images: [{ url: 'mxc://test/old' }],
+  }
+  const relation = { rel_type: 'm.replace', event_id: receipt.eventId }
+  const previous = {
+    ...article,
+    event_id: '$previous',
+    origin_server_ts: 110,
+    content: { 'm.relates_to': relation, 'm.new_content': current },
+  }
+  const uploads: number[] = []
+  const sends: Record<string, unknown>[] = []
+  deps.fetch = async (url, init) => {
+    const path = decodeURIComponent(new URL(String(url)).pathname)
+    if (path.endsWith('/state') && mode !== 'rules') {
+      const state = await (await base(url, init)).json()
+      state
+        .find((x: { type: string }) => x.type === 'au.heard.group.profile')
+        .content.contentTypes.push('photos')
+      return Response.json(state)
+    }
+    if (path.endsWith('/event/$article')) return Response.json(article)
+    if (path.includes('/relations/')) {
+      if (sends.length && mode === 'offline') return new Response(null, { status: 503 })
+      const chunk: unknown[] = [previous]
+      if (mode === 'changed' && uploads.length)
+        chunk.push({ ...previous, event_id: '$newer', origin_server_ts: 112 })
+      if (sends.length)
+        chunk.push({
+          ...article,
+          event_id: '$edited',
+          origin_server_ts: 120,
+          content:
+            mode === 'mismatch'
+              ? { ...previous.content, 'm.new_content': { ...current, images: [] } }
+              : sends[0],
+        })
+      return Response.json({ chunk })
+    }
+    if (path.endsWith('/upload')) {
+      if (mode === 'failed' && uploads.length) return new Response(null, { status: 500 })
+      const index = Number((init?.body as Uint8Array)[3])
+      uploads.push(index)
+      return Response.json({ content_uri: 'mxc://test/' + index })
+    }
+    if (path.includes('/send/')) {
+      sends.push(JSON.parse(String(init?.body)))
+      return Response.json({ event_id: '$edited' })
+    }
+    return base(url, init)
+  }
+  return { deps, uploads, sends, current, relation }
+}
+it.each(['ok', 'mismatch', 'offline'])(
+  'replaces ordered images without rewriting the current article (%s)',
+  async (mode) => {
+    const { deps, uploads, sends, current, relation } = editFixture(mode)
+    const result = await manageHerd(deps, 'direct', herdCommand.parse(editImages))
+    expect(result).toMatchObject({
+      status: 200,
+      result: {
+        applied: true,
+        originalEventId: receipt.eventId,
+        eventId: '$edited',
+        editCheck: mode === 'ok' ? 'verified' : mode === 'offline' ? 'unverified' : 'mismatch',
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain('New revision')
+    expect(uploads).toEqual([3, 1, 2])
+    expect(sends).toHaveLength(1)
+    expect(sends[0]).toMatchObject({
+      'm.relates_to': relation,
+      'm.new_content': { ...current, images: uploads.map((i) => ({ url: 'mxc://test/' + i })) },
+    })
+  },
+)
+it('keeps the latest images on a text-only edit and checks the original ID', async () => {
+  const { deps, uploads, sends, current } = editFixture()
+  expect(
+    await manageHerd(
+      deps,
+      'direct',
+      herdCommand.parse({ ...editImages, images: undefined, text: 'Updated' }),
+    ),
+  ).toMatchObject({ result: { editCheck: 'verified' } })
+  expect(uploads).toEqual([])
+  expect(sends[0]).toMatchObject({ 'm.new_content': { ...current, body: 'Updated' } })
+})
+it.each(['rules', 'failed', 'changed'])(
+  'never sends after a blocked or interrupted replacement (%s)',
+  async (mode) => {
+    const { deps, uploads, sends } = editFixture(mode)
+    expect(await manageHerd(deps, 'direct', herdCommand.parse(editImages))).toMatchObject({
+      error:
+        mode === 'rules' ? 'herd_rules' : mode === 'changed' ? 'post_changed' : 'upload_failed',
+    })
+    expect(sends).toEqual([])
+    if (mode === 'rules') expect(uploads).toEqual([])
+  },
+)
+it('rejects empty edits and malformed attachments before uploading', async () => {
+  const { deps, sends, uploads } = editFixture()
+  for (const images of [
+    undefined,
+    [],
+    [...carousel, ...carousel, ...carousel],
+    [{ path: '/local/file' }],
+  ]) {
+    expect(herdCommand.safeParse({ ...editImages, images }).success).toBe(false)
+  }
+  expect(
+    await manageHerd(
+      deps,
+      'direct',
+      herdCommand.parse({ ...editImages, images: [...carousel, { base64: '!!!' }] }),
+    ),
+  ).toMatchObject({ status: 400 })
+  expect(sends).toEqual([])
+  expect(uploads).toEqual([])
 })

@@ -1,10 +1,11 @@
 import 'server-only'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { directoryInput } from './group-directory'
 import { assistantIdentity, ownerCredential, type ImageAccessDeps } from './owner-access'
 import { joinedHerd, checkOwnerHerd } from './owner-herds'
-import { readHerdPost } from './read-herd-post'
-import { matrix } from './post-as-owner'
+import { ownerRevision, readHerdPost } from './read-herd-post'
+import { matrix, prepareImages, uploadPostImages } from './post-as-owner'
 
 const herdId = directoryInput.shape.roomId
 const eventId = z
@@ -19,12 +20,26 @@ export const herdCommand = z.discriminatedUnion('action', [
     text: z.string().trim().min(1).max(25000),
   }),
   z.strictObject({ herdId, action: z.literal('read'), eventId }),
-  z.strictObject({
-    herdId,
-    action: z.literal('edit'),
-    eventId,
-    text: z.string().trim().min(1).max(25000),
-  }),
+  z
+    .strictObject({
+      herdId,
+      action: z.literal('edit'),
+      eventId,
+      text: z.string().trim().min(1).max(25000).optional(),
+      images: z
+        .array(
+          z.strictObject({
+            base64: z.string().min(1).max(2_000_000),
+            mimetype: z.string().max(100).optional(),
+            width: z.number().int().positive().max(20000).optional(),
+            height: z.number().int().positive().max(20000).optional(),
+          }),
+        )
+        .min(1)
+        .max(6)
+        .optional(),
+    })
+    .refine((value) => value.text !== undefined || value.images !== undefined),
   z.strictObject({
     herdId,
     action: z.literal('details'),
@@ -139,20 +154,21 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
       ? done()
       : unknown
   }
-  const res = await matrix(deps, token, room + '/event/' + encodeURIComponent(input.eventId))
-  const event = res?.ok ? await res.json().catch(() => null) : null
-  if (
-    !event ||
-    event.room_id !== herdId ||
-    event.event_id !== input.eventId ||
-    event.state_key !== undefined ||
-    event.unsigned?.redacted_because ||
-    typeof event.content?.body !== 'string' ||
-    event.content['m.relates_to']?.rel_type === 'm.replace'
-  )
-    return invalid
-  const post = event.type === 'au.heard.post'
   if (action === 'moderate') {
+    const res = await matrix(deps, token, room + '/event/' + encodeURIComponent(input.eventId))
+    const event = res?.ok ? await res.json().catch(() => null) : null
+    if (
+      !event ||
+      event.room_id !== herdId ||
+      event.event_id !== input.eventId ||
+      event.state_key !== undefined ||
+      event.unsigned?.redacted_because ||
+      typeof event.content?.body !== 'string' ||
+      event.content['m.relates_to']?.rel_type === 'm.replace'
+    )
+      return invalid
+    const post = event.type === 'au.heard.post'
+
     const comment =
       event.type === 'm.room.message' && event.content['m.relates_to']?.rel_type === 'm.thread'
     if ((!post && !comment) || event.sender === owner) return invalid
@@ -163,20 +179,64 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
     )
     return result?.event_id ? done(result.event_id) : unknown
   }
-  if (!post || event.sender !== owner) return { status: 403, error: 'not_owner_post' }
-  // Preserve the latest revision's attachments and warnings, never copy arbitrary caller fields.
-  const latest = event.unsigned?.['m.relations']?.['m.replace']
-  const previous = latest ? latest.content?.['m.new_content'] : event.content
-  if (!previous || (latest && latest.sender !== owner)) return invalid
-  const rest = { ...previous }
-  delete rest.preview
-  const content = { ...rest, body: input.text, via: { agentUserId: row.matrix_user_id } }
-  const checked = await checkOwnerHerd(deps, token, owner, herdId, content, 'creator')
+
+  const revision = () => ownerRevision(deps, token, owner, herdId, input.eventId)
+  const previous = await revision()
+  if (!previous) return { status: 404, error: 'post_unavailable' }
+  const body = input.text ?? previous.parsed.data.body
+  const content: Record<string, unknown> & { body: string } = {
+    ...previous.content,
+    version: 1,
+    body,
+    via: { agentUserId: row.matrix_user_id },
+  }
+  if (body !== previous.parsed.data.body) delete content.preview
+  if (input.images && previous.parsed.data.videos?.length) return invalid
+  const checked = await checkOwnerHerd(
+    deps,
+    token,
+    owner,
+    herdId,
+    {
+      ...content,
+      ...(input.images ? { images: input.images } : {}),
+    },
+    'creator',
+  )
   if (checked.reason) return { status: 403, error: checked.reason }
+  if (input.images) {
+    const prepared = prepareImages(input.images, owner)
+    if (!prepared.ok) return { status: 400, error: 'invalid_image' }
+    if (!(await current())) return denied
+    const images = await uploadPostImages(deps, token, prepared.images)
+    if (!images) return { status: 502, error: 'upload_failed' }
+    content.images = images
+    // Uploads can take time. Don't overwrite a newer edit while adding media.
+    if ((await revision())?.id !== previous.id) return { status: 409, error: 'post_changed' }
+  }
   const result = await write('PUT', '/send/au.heard.post/' + crypto.randomUUID(), {
     ...content,
     'm.new_content': content,
     'm.relates_to': { rel_type: 'm.replace', event_id: input.eventId },
   })
-  return result?.event_id ? done(result.event_id) : unknown
+  if (!result?.event_id) return unknown
+  // Only return the outcome of the comparison, even for edit-only grants.
+  const saved = await ownerRevision(
+    deps,
+    token,
+    owner,
+    herdId,
+    input.eventId,
+    AbortSignal.timeout(5000),
+  ).catch(() => null)
+  const editCheck =
+    !saved || saved.id !== result.event_id
+      ? 'unverified'
+      : isDeepStrictEqual(saved.content, content)
+        ? 'verified'
+        : 'mismatch'
+  return {
+    status: 200,
+    result: { ...done(result.event_id).result, originalEventId: input.eventId, editCheck },
+  }
 }

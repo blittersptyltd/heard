@@ -1,5 +1,6 @@
 import 'server-only'
 import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
+import { isDeepStrictEqual } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import type { AgentRow } from './agents'
 import { checkOwnerHerd } from './owner-herds'
@@ -34,6 +35,7 @@ export interface PublishImageInput {
 }
 
 export interface PublishInput extends PostWarnings {
+  verify?: boolean
   agentToken: string
   herdId?: string
   text: string
@@ -53,6 +55,8 @@ export type PublishOutcome =
       status: 200
       result: {
         eventId: string
+        profileCheck?: 'verified' | 'mismatch' | 'unverified'
+        imageUrls?: string[]
         roomId: string
         author: string
         via?: { agentUserId: string; displayName?: string }
@@ -143,24 +147,8 @@ export async function publishAsOwner(
 
   const prepared = prepareImages(images, ownerUserId)
   if (!prepared.ok) return { status: 400, error: 'invalid_input' }
-  const uploaded: Attachment[] = []
-  for (const image of prepared.images) {
-    if (image.kind === 'mxc') {
-      uploaded.push(image.attachment)
-      continue
-    }
-    const url = await uploadMedia(deps, ownerToken, image.bytes, image.mimetype)
-    if (!url) return { status: 502, error: 'homeserver_error' }
-    uploaded.push({
-      url,
-      info: {
-        mimetype: image.mimetype,
-        size: image.bytes.length,
-        ...(image.width ? { w: image.width } : {}),
-        ...(image.height ? { h: image.height } : {}),
-      },
-    })
-  }
+  const uploaded = await uploadPostImages(deps, ownerToken, prepared.images)
+  if (!uploaded) return { status: 502, error: 'homeserver_error' }
 
   const via =
     !input.herdId && input.viaAgent === false
@@ -195,10 +183,66 @@ export async function publishAsOwner(
     status: 200,
     result: {
       eventId: sent,
+      ...(input.verify && input.herdId && uploaded.length
+        ? { imageUrls: uploaded.map((image) => image.url) }
+        : {}),
+      ...(input.verify && !input.herdId
+        ? {
+            profileCheck: await verifyProfileWrite(
+              deps,
+              ownerToken,
+              ownerUserId,
+              roomId,
+              sent,
+              content,
+            ),
+          }
+        : {}),
       roomId,
       author: ownerUserId,
       ...(via ? { via } : {}),
     },
+  }
+}
+
+// Check only the event just sent. No owner token, profile contents or general
+// profile-read capability is returned to the assistant.
+async function verifyProfileWrite(
+  deps: PublishDeps,
+  token: string,
+  owner: string,
+  roomId: string,
+  eventId: string,
+  content: Record<string, unknown>,
+): Promise<'verified' | 'mismatch' | 'unverified'> {
+  try {
+    const path =
+      '/_matrix/client/v3/rooms/' +
+      encodeURIComponent(roomId) +
+      '/event/' +
+      encodeURIComponent(eventId)
+    const res = await matrix(deps, token, path, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res?.ok) return 'unverified'
+    const event = await res.json()
+    if (
+      event?.event_id !== eventId ||
+      event.room_id !== roomId ||
+      event.sender !== owner ||
+      event.type !== POST_TYPE ||
+      event.state_key !== undefined ||
+      event.unsigned?.redacted_because ||
+      event.unsigned?.['m.relations']?.['m.replace'] ||
+      typeof event.content?.body !== 'string' ||
+      event.content['m.relates_to']
+    )
+      return 'unverified'
+    return isDeepStrictEqual(event.content, content) ? 'verified' : 'mismatch'
+  } catch {
+    // A successful send must retain its receipt even if the read fails.
+    return 'unverified'
   }
 }
 
@@ -321,6 +365,29 @@ async function roomMatches(
 type Prepared =
   | { kind: 'mxc'; attachment: Attachment }
   | { kind: 'bytes'; bytes: Buffer; mimetype: string; width?: number; height?: number }
+
+export async function uploadPostImages(deps: PublishDeps, ownerToken: string, images: Prepared[]) {
+  const uploaded: Attachment[] = []
+  for (const image of images) {
+    if (image.kind === 'mxc') {
+      uploaded.push(image.attachment)
+      continue
+    }
+    const url = await uploadMedia(deps, ownerToken, image.bytes, image.mimetype)
+    if (!url) return null
+    uploaded.push({
+      url,
+      info: {
+        mimetype: image.mimetype,
+        size: image.bytes.length,
+        ...(image.width ? { w: image.width } : {}),
+        ...(image.height ? { h: image.height } : {}),
+      },
+    })
+  }
+
+  return uploaded
+}
 
 export function prepareImages(
   images: PublishImageInput[],
@@ -500,6 +567,10 @@ export function matrix(
   headers.set('authorization', `Bearer ${token}`)
   const base = deps.homeserverUrl.replace(/\/+$/, '')
   return deps
-    .fetch(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(15_000) })
+    .fetch(`${base}${path}`, {
+      ...init,
+      headers,
+      signal: init.signal ?? AbortSignal.timeout(15_000),
+    })
     .catch(() => null)
 }

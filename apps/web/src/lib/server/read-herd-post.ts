@@ -5,7 +5,7 @@ import type { AgentRow } from './agents'
 import type { hermesArtwork } from './hermes-image-grants'
 import { checkOwnerHerd } from './owner-herds'
 import { matrix } from './post-as-owner'
-import { resolvePublicPosts, type PublicEvent } from './public-profile'
+import { latestPostRevision, resolvePublicPosts, type PublicEvent } from './public-profile'
 
 type Assistant = AgentRow | NonNullable<Awaited<ReturnType<typeof hermesArtwork>>>
 
@@ -50,10 +50,56 @@ export async function readHerdPost(
   )
   if (check.reason) return { status: 403, error: check.reason }
 
+  const history = await ownerPostHistory(deps, token, owner, herdId, eventId, agent)
+  if (!('events' in history)) return history
+  const { events } = history
+  const uncertain = { status: 502, error: 'post_unverified' }
+  const post = resolvePublicPosts(events, owner, false)[0]
+  if (!post || post.eventId !== eventId) return uncertain
+
+  const fresh = hermes ? await deps.hermesArtwork?.(agent) : await deps.get(agent)
+  if (
+    !fresh ||
+    fresh.matrix_user_id !== agent ||
+    fresh.owner_user_id !== owner ||
+    (hermes && (!('personaRevision' in fresh) || fresh.personaRevision !== row.personaRevision)) ||
+    fresh.owner_publish_token_ciphertext !== row.owner_publish_token_ciphertext ||
+    !canRead(fresh, herdId)
+  )
+    return denied
+  return {
+    status: 200,
+    result: {
+      action: 'read',
+      herdId,
+      eventId,
+      author: owner,
+      publishedAt: post.ts,
+      editedAt: post.editedAt,
+      format: 'markdown',
+      text: post.body,
+      images: post.images,
+      contentWarning: post.contentWarning,
+      sensitive: post.sensitive === true,
+    },
+  }
+}
+
+// Callers must check the appropriate read or edit grant first. Editing as owner
+// does not give the assistant read access to posts by other agents.
+async function ownerPostHistory(
+  deps: ImageAccessDeps,
+  token: string,
+  owner: string,
+  herdId: string,
+  eventId: string,
+  agent?: string,
+  signal?: AbortSignal,
+) {
   const room = '/rooms/' + encodeURIComponent(herdId)
   const id = encodeURIComponent(eventId)
   const get = (path: string) =>
-    matrix(deps, token, '/_matrix/client/' + path, { cache: 'no-store' })
+    matrix(deps, token, '/_matrix/client/' + path, { cache: 'no-store', signal })
   const unavailable = { status: 404, error: 'post_unavailable' }
   const uncertain = { status: 502, error: 'post_unverified' }
   const res = await get('v3' + room + '/event/' + id)
@@ -66,7 +112,8 @@ export async function readHerdPost(
     original.sender !== owner ||
     original.unsigned?.redacted_because ||
     original.content['m.relates_to'] !== undefined ||
-    !z.object({ agentUserId: z.literal(agent) }).safeParse(original.content.via).success
+    (agent !== undefined &&
+      !z.object({ agentUserId: z.literal(agent) }).safeParse(original.content.via).success)
   )
     return unavailable
 
@@ -98,33 +145,18 @@ export async function readHerdPost(
     next = data.next_batch
   }
   if (next) return uncertain
-  const post = resolvePublicPosts(events, owner, false)[0]
-  if (!post || post.eventId !== eventId) return uncertain
+  return { original, events }
+}
 
-  const fresh = hermes ? await deps.hermesArtwork?.(agent) : await deps.get(agent)
-  if (
-    !fresh ||
-    fresh.matrix_user_id !== agent ||
-    fresh.owner_user_id !== owner ||
-    (hermes && (!('personaRevision' in fresh) || fresh.personaRevision !== row.personaRevision)) ||
-    fresh.owner_publish_token_ciphertext !== row.owner_publish_token_ciphertext ||
-    !canRead(fresh, herdId)
-  )
-    return denied
-  return {
-    status: 200,
-    result: {
-      action: 'read',
-      herdId,
-      eventId,
-      author: owner,
-      publishedAt: post.ts,
-      editedAt: post.editedAt,
-      format: 'markdown',
-      text: post.body,
-      images: post.images,
-      contentWarning: post.contentWarning,
-      sensitive: post.sensitive === true,
-    },
-  }
+export async function ownerRevision(
+  deps: ImageAccessDeps,
+  token: string,
+  owner: string,
+  herdId: string,
+  eventId: string,
+  signal?: AbortSignal,
+) {
+  const history = await ownerPostHistory(deps, token, owner, herdId, eventId, undefined, signal)
+  if (!('events' in history)) return null
+  return latestPostRevision(history.original, history.events)
 }

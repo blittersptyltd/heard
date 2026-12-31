@@ -264,3 +264,54 @@ describe('publishAsOwner', () => {
     })
   })
 })
+
+it.each(['verified', 'mismatch', 'wrong event', 'unavailable', 'redacted', 'edited'])(
+  'checks only the just-published owner profile event (%s)',
+  async (scenario) => {
+    let content: Record<string, unknown> = {}
+    const hs = homeserver((path, init) => {
+      if (path.includes('/send/')) content = JSON.parse(String(init?.body))
+      if (!path.includes('/event/')) return null
+      if (scenario === 'unavailable') throw Error('private upstream failure')
+      return json({
+        room_id: ROOM,
+        event_id: scenario === 'wrong event' ? '$wrong' : '$evt',
+        sender: OWNER,
+        type: 'au.heard.post',
+        unsigned:
+          scenario === 'redacted'
+            ? { redacted_because: {} }
+            : scenario === 'edited'
+              ? { 'm.relations': { 'm.replace': {} } }
+              : {},
+        content: scenario === 'mismatch' ? { ...content, body: 'Heading\n\ntext' } : content,
+      })
+    })
+    const out = await publish(
+      row(),
+      {
+        agentToken: 'agent-token',
+        text: '# Heading\n\ntext',
+        verify: true,
+        viaAgent: false,
+        images: [{ mxc: 'mxc://localhost/image' }],
+      },
+      hs.fetchImpl,
+    )
+    expect(hs.calls.filter((c) => c.path.includes('/send/'))).toHaveLength(1)
+    expect(
+      hs.calls
+        .filter((c) => c.path.includes('/event/'))
+        .map((c) => [decodeURIComponent(c.path), c.auth]),
+    ).toEqual([['/_matrix/client/v3/rooms/' + ROOM + '/event/$evt', 'Bearer owner-token']])
+    expect(out).toEqual({
+      status: 200,
+      result: {
+        eventId: '$evt',
+        roomId: ROOM,
+        author: OWNER,
+        profileCheck: scenario === 'verified' || scenario === 'mismatch' ? scenario : 'unverified',
+      },
+    })
+  },
+)
