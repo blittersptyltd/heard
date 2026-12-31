@@ -8,7 +8,7 @@ export const WIRE_IMAGE_MAX_EDGE = 1600
 
 /**
  * Largest image body sent in one post_as_me JSON image.
- * Six images stay near 12 MB of base64, within a typical app request.
+ * Carousel edits share a smaller per-request budget to allow for base64 expansion.
  * Larger JPEG and PNG files are resized. GIF, WebP, and AVIF are not recompressed.
  */
 export const WIRE_IMAGE_MAX_BYTES = 1_500_000

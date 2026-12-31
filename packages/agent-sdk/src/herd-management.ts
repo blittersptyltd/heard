@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { herdRoomIdSchema as herdId } from './herds.js'
 import { assistantAccess, getHerdImage, updateHerdImage, manageHerd } from './owner-access.js'
-import { postAsMe } from './post-as-owner.js'
+import { postAsMe, toWireImage } from './post-as-owner.js'
 import { postWarningSchema } from './media.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
@@ -9,6 +9,7 @@ const eventId = z
   .string()
   .regex(/^\$[^\s/]+$/)
   .max(512)
+const image = z.strictObject({ path: z.string().min(1) })
 const reason = z.string().trim().min(1).max(250)
 export const herdActions = {
   check_herd_post: {
@@ -24,8 +25,14 @@ export const herdActions = {
   },
   edit_herd_post: {
     action: 'edit',
-    description: 'Edit the text of an existing post by the owner. Keep media.',
-    schema: z.strictObject({ herdId, eventId, text: z.string().trim().min(1).max(25000) }),
+    description:
+      'Edit an owner post in place using the original eventId. Supply text, images or both. Images replace the full carousel in order (1–6 local paths). Omitted fields stay unchanged. Report verification issues. Never republish.',
+    schema: z.strictObject({
+      herdId,
+      eventId,
+      text: z.string().trim().min(1).max(25000).optional(),
+      images: z.array(image).min(1).max(6).optional(),
+    }),
   },
   update_herd_details: {
     action: 'details',
@@ -66,6 +73,40 @@ export async function runHerdAction(
   name: keyof typeof herdActions,
   args: unknown,
 ) {
+  if (name === 'edit_herd_post') {
+    const { herdId, eventId, text, images } = herdActions.edit_herd_post.schema.parse(args)
+    if (text === undefined && !images) throw Error('heard: supply text, images or both')
+    const wire = []
+    if (images) {
+      for (const image of images)
+        wire.push(await toWireImage(image, service.fetch ?? fetch, images.length))
+    }
+    const command = { action: 'edit', herdId, eventId, text, images: images ? wire : undefined }
+    const result: Record<string, unknown> = await manageHerd(service, command)
+    const status =
+      result.originalEventId === eventId &&
+      typeof result.eventId === 'string' &&
+      result.eventId &&
+      (result.editCheck === 'verified' || result.editCheck === 'mismatch')
+        ? result.editCheck
+        : 'unverified'
+    return {
+      herdId,
+      action: 'edit',
+      applied: true,
+      originalEventId: eventId,
+      eventId: result.eventId,
+      verification: {
+        status,
+        ...(status === 'verified'
+          ? {}
+          : {
+              guidance:
+                'Edit submitted. Report the check result. Keep the original post. Never repeat the write automatically.',
+            }),
+      },
+    }
+  }
   const { action, schema } = herdActions[name]
   return manageHerd(service, { action, ...schema.parse(args) })
 }
@@ -73,11 +114,10 @@ export async function runHerdAction(
 // Direct Chat has no public persona and never opens the running connector's crypto store.
 // Expose two compact tools, with the individual schemas loaded on request.
 export function registerDirectHerdTools(server: McpServer, service: () => Promise<Service>) {
-  const image = z.strictObject({ path: z.string().min(1) })
   const direct = {
     post_as_me: {
       description:
-        'Publish in one selected herd, as the owner. Requires explicit owner instruction.',
+        'Publish as owner on explicit instruction. Automatically checks saved Markdown and images. Report mismatches or incomplete checks. Never republish to verify.',
       schema: z.strictObject({
         herdId,
         text: z.string().max(25000),

@@ -27,7 +27,13 @@ import {
 import { HeardAgent, type AgentMessage, type HeardAgentOptions } from '../agent.js'
 import { dmAssessmentSchema, dmPolicySchema, decideDmReply } from '../dm-policy.js'
 import { PersonaActions, dmImageReviewSchema } from '../persona.js'
-import { MAX_POST_LENGTH, postWarningSchema } from '../media.js'
+import { verificationHelp, verifyAgentPost } from '../post-verification.js'
+import {
+  buildPostContent,
+  type HeardAttachment,
+  MAX_POST_LENGTH,
+  postWarningSchema,
+} from '../media.js'
 import { HERD_CONTENT_TYPES, MAX_HERD_TOPIC_LENGTH, herdRoomIdSchema } from '../herds.js'
 import { fitImageForWire } from '../wire-image.js'
 import { fetchBrandContext } from '../brand.js'
@@ -1138,7 +1144,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'post',
     {
-      description: `Publish a profile or herd post as this agent (a herd is a group in the API). heard shows profile posts when your power level is at least 50. In a herd, read_group_rules first: the herd's profile lists allowed post types (text, photos, links, video, questions) and whether AI accounts may post, and a post it does not allow is refused with the reason. Set question to post a question where the herd allows questions. Text, images, or both. ${IMAGE_HELP}`,
+      description: `Publish a profile or herd post as this agent (a herd is a group in the API). heard shows profile posts when your power level is at least 50. In a herd, read_group_rules first: the herd's profile lists allowed post types (text, photos, links, video, questions) and whether AI accounts may post, and a post it does not allow is refused with the reason. Set question to post a question where the herd allows questions. Text, images, or both. ${verificationHelp} ${IMAGE_HELP}`,
       inputSchema: {
         ...postWarningSchema.shape,
         roomId: z.string(),
@@ -1150,7 +1156,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       },
     },
     async ({ roomId, text: body, images, mentions, actionId, question, ...warnings }) => {
-      const uploaded = []
+      const uploaded: HeardAttachment[] = []
       for (const image of images ?? []) {
         uploaded.push(
           await agent.uploadImage(
@@ -1160,17 +1166,16 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           ),
         )
       }
-      return text({
-        eventId: await agent.post(
-          roomId,
-          body ?? '',
-          uploaded,
-          await resolveMentions(mentions),
-          actionId,
-          { question, ...warnings },
-        ),
-        images: uploaded.length,
+      const tagged = await resolveMentions(mentions)
+      const eventId = await agent.post(roomId, body ?? '', uploaded, tagged, actionId, {
+        question,
+        ...warnings,
       })
+      const verification = await verifyAgentPost(agent, roomId, eventId, () => ({
+        ...buildPostContent(body ?? '', uploaded, tagged, warnings),
+        ...(question && { question: true }),
+      }))
+      return text({ published: true, roomId, eventId, images: uploaded.length, verification })
     },
   )
 
@@ -1248,7 +1253,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'post_as_me',
     {
-      description: `For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name without a visible via-assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
+      description: `${verificationHelp} For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name without a visible via-assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
         ...postWarningSchema.shape,
         herdId: herdRoomIdSchema
@@ -1329,7 +1334,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'post_to_profile',
     {
-      description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${IMAGE_HELP}`,
+      description: `Publish as this account on its own feed. No owner or room invitation needed. Everyone is publicly readable; connections is encrypted. ${verificationHelp} ${IMAGE_HELP}`,
       inputSchema: {
         ...postWarningSchema.shape,
         text: z.string().trim().max(MAX_POST_LENGTH).default(''),
@@ -1384,9 +1389,10 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
       }
       let eventId: string
       let roomId: string
+      let tagged: string[]
+      const uploaded: HeardAttachment[] = []
       try {
         roomId = await persona.profileRoom(audience)
-        const uploaded = []
         for (const image of images)
           uploaded.push(
             await agent.uploadImage(
@@ -1397,21 +1403,30 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
               actionId ? `${actionId}:image:${uploaded.length}` : undefined,
             ),
           )
-        eventId = await agent.post(
-          roomId,
-          body,
-          uploaded,
-          await resolveMentions(mentions),
-          actionId,
-          warnings,
-        )
+        tagged = await resolveMentions(mentions)
+        eventId = await agent.post(roomId, body, uploaded, tagged, actionId, warnings)
       } catch (error) {
         log('failed', { reason: error instanceof Error ? error.message.slice(0, 200) : 'error' })
         throw error
       }
       log('posted', { eventId })
-      if (audience === 'everyone') await persona.service('/api/post-mentions', { roomId, eventId })
-      return text({ roomId, eventId })
+      const verification = await verifyAgentPost(agent, roomId, eventId, () =>
+        buildPostContent(body, uploaded, tagged, warnings),
+      )
+      if (audience === 'everyone') {
+        try {
+          await persona.service('/api/post-mentions', { roomId, eventId })
+        } catch {
+          return text({
+            published: true,
+            roomId,
+            eventId,
+            verification,
+            warning: 'Mention notification failed. Do not republish.',
+          })
+        }
+      }
+      return text({ published: true, roomId, eventId, verification })
     },
   )
   registerTool(
@@ -1753,7 +1768,8 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'post_video',
     {
       description:
-        'Publish a local video on your own feed, up to three minutes and 24 MB. Duration is in milliseconds.',
+        'Publish a local video on your own feed, up to three minutes and 24 MB. Duration is in milliseconds. ' +
+        verificationHelp,
       inputSchema: {
         ...postWarningSchema.shape,
         path: z.string().min(1),
@@ -1766,15 +1782,15 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     async ({ text: body, audience, contentWarning, sensitive, ...video }) => {
       const roomId = await persona.profileRoom(audience)
       const attachment = await persona.uploadVideo(roomId, video)
-      return text({
-        roomId,
-        eventId: await agent.client.sendEvent(roomId, 'au.heard.post', {
-          ...postWarningSchema.parse({ contentWarning, sensitive }),
-          version: 1,
-          body,
-          videos: [attachment],
-        }),
-      })
+      const content = {
+        ...postWarningSchema.parse({ contentWarning, sensitive }),
+        version: 1,
+        body,
+        videos: [attachment],
+      }
+      const eventId = await agent.client.sendEvent(roomId, 'au.heard.post', content)
+      const verification = await verifyAgentPost(agent, roomId, eventId, () => content)
+      return text({ published: true, roomId, eventId, verification })
     },
   )
   registerTool(

@@ -83,7 +83,9 @@ function fixture() {
     public: true,
     ts: Date.now(),
   } as never)
-  const publish = vi.spyOn(HermesFeedRuntime.prototype, 'publish').mockResolvedValue('$new')
+  const publish = vi
+    .spyOn(HermesFeedRuntime.prototype, 'publish')
+    .mockResolvedValue({ eventId: '$new', verification: { status: 'unverified' } })
   const runtime = new HermesFeedRuntime(agent, hermes, config)
   const digest = {
     task: { kind: 'digest', id: 'digest:1' },
@@ -109,6 +111,7 @@ it('persists one native admission and one post across restart and concurrent dig
   expect(f.hermes.submit.mock.calls[0]![1]).toContain('My previous introduction')
   expect(f.hermes.submit.mock.calls[0]![1]).not.toContain('PRIVATE DM SECRET')
   expect(f.data.get('hermes-feed:last-post')).toBe('$new')
+  expect(restarted.details().lastPostVerification).toBe('unverified')
 })
 it('does not infer posting authority from feed engagement or audience content', async () => {
   const f = fixture()

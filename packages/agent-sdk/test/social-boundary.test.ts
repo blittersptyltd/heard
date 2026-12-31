@@ -684,9 +684,13 @@ it('private chat capabilities allow only scoped actions while ordinary social wr
       now: () => 2000,
     })
   })
-  const post = vi
-    .spyOn(agent, 'postAsOwner')
-    .mockResolvedValue({ roomId: '!feed:test', eventId: '$post', author: owner })
+  const post = vi.spyOn(agent, 'postAsOwner').mockResolvedValue({
+    published: true,
+    verification: { status: 'verified' },
+    roomId: '!feed:test',
+    eventId: '$post',
+    author: owner,
+  })
   await chat!.observe(room, {
     type: 'm.room.message',
     event_id: '$instruction',
@@ -994,4 +998,172 @@ it('discovers and reads the saved Markdown via private Hermes without sending a 
   expect((await run({ ...receipt, eventId: 'invalid' })).isError).toBe(true)
   expect(JSON.parse(output(await run(receipt)))).toEqual(savedArticle)
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it.each(['verified', 'mismatch', 'unavailable', 'wrong receipt', 'timeout'])(
+  'automatically verifies a private herd post once (%s)',
+  async (scenario) => {
+    const server = new McpServer({ name: 'private', version: '1' })
+    const { herdId, eventId } = receipt
+    const { author, text } = savedArticle
+    const read = {
+      ...savedArticle,
+      images: [],
+      contentWarning: undefined,
+      sensitive: false,
+      editedAt: undefined,
+    }
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ herds: [{ roomId: herdId, canPost: true }] }))
+      .mockResolvedValueOnce(Response.json({ eventId, roomId: herdId, author }))
+    if (scenario === 'timeout')
+      request.mockImplementationOnce(() => new Promise<Response>(() => {}))
+    else if (scenario === 'unavailable')
+      request.mockResolvedValueOnce(Response.json({ error: 'grant_off' }, { status: 403 }))
+    else
+      request.mockResolvedValueOnce(
+        Response.json({
+          ...read,
+          text: scenario === 'mismatch' ? text.replace('  \n', '\n') : text,
+          eventId: scenario === 'wrong receipt' ? '$other' : eventId,
+        }),
+      )
+    registerDirectHerdTools(server, async () => ({
+      appUrl: 'https://example.test',
+      agentToken: 'fake',
+      fetch: request,
+    }))
+    const client = new Client({ name: 'test', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    cleanup.push(async () => {
+      await client.close()
+      await server.close()
+    })
+    await Promise.all([client.connect(a), server.connect(b)])
+    if (scenario === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const response = client.callTool({
+        name: 'herd_action',
+        arguments: { name: 'post_as_me', arguments: { herdId, text } },
+      })
+      if (scenario === 'timeout') await vi.advanceTimersByTimeAsync(8100)
+      const result = await response
+      expect(result.isError).not.toBe(true)
+      const out = JSON.parse(output(result))
+      expect(out).toMatchObject({
+        eventId,
+        roomId: herdId,
+        published: true,
+        verification: {
+          status: ['verified', 'mismatch'].includes(scenario) ? scenario : 'unverified',
+        },
+      })
+      if (scenario === 'mismatch') expect(out.verification.fields).toEqual(['text'])
+      if (scenario === 'timeout') expect(out.verification.reason).toBe('read_timeout')
+      expect(output(result)).not.toContain('Heading')
+      expect(request.mock.calls.map(([url]) => String(url).split('/').at(-1))).toEqual([
+        'access',
+        'post-as-owner',
+        'manage-herd',
+      ])
+      expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({
+        action: 'read',
+        herdId,
+        eventId,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('checks ordered image references and warnings through management MCP', async () => {
+  const { client } = await setup('management')
+  const { herdId, eventId } = receipt
+  const { author, text } = savedArticle
+  const images = ['mxc://test/one', 'mxc://test/two']
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ eventId, roomId: herdId, author }))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...savedArticle,
+        images: images
+          .slice()
+          .reverse()
+          .map((url) => ({ url, mimetype: 'image/jpeg' })),
+      }),
+    )
+  const result = await client.callTool({
+    name: 'post_as_me',
+    arguments: { herdId, text, images: images.map((mxc) => ({ mxc })) },
+  })
+  expect(JSON.parse(output(result))).toMatchObject({
+    published: true,
+    verification: { status: 'mismatch', fields: ['contentWarning', 'sensitive', 'images'] },
+  })
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('edits an existing carousel in place using ordered local files, with no text rewrite', async () => {
+  const { client, soulPath } = await setup('management')
+  const images = [3, 1, 2].map((i) => {
+    const path = soulPath + i + '.jpg'
+    writeFileSync(path, Buffer.from([255, 216, 255, i]))
+    return { path }
+  })
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({
+        action: 'edit',
+        herdId: receipt.herdId,
+        applied: true,
+        originalEventId: receipt.eventId,
+        eventId: '$edit',
+        editCheck: 'verified',
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        action: 'edit',
+        herdId: receipt.herdId,
+        applied: true,
+        eventId: '$legacy',
+      }),
+    )
+  const run = (args: Record<string, unknown>) =>
+    client.callTool({ name: 'edit_herd_post', arguments: { ...receipt, ...args } })
+  for (const args of [
+    {},
+    { images: [] },
+    { images: [...images, ...images, ...images] },
+    { images: [{ path: images[0]?.path, foo: 'bar' }] },
+  ]) {
+    expect((await run(args)).isError).toBe(true)
+  }
+  expect(request).not.toHaveBeenCalled()
+  const res = await run({ images })
+  expect(JSON.parse(output(res))).toMatchObject({
+    applied: true,
+    originalEventId: receipt.eventId,
+    eventId: '$edit',
+    verification: { status: 'verified' },
+  })
+  expect(request).toHaveBeenCalledTimes(1)
+  const sent = JSON.parse(String(request.mock.calls[0]?.[1]?.body))
+  expect(sent).toEqual({
+    ...receipt,
+    action: 'edit',
+    images: images.map(({ path }) => ({
+      base64: readFileSync(path).toString('base64'),
+      mimetype: 'image/jpeg',
+    })),
+  })
+  expect(JSON.parse(output(await run({ text: 'New text' })))).toMatchObject({
+    applied: true,
+    verification: { status: 'unverified' },
+  })
+  expect(request).toHaveBeenCalledTimes(2)
 })

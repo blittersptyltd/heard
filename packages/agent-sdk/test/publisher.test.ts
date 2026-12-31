@@ -329,3 +329,81 @@ it('publisher proxies read their own connection file, never the social or manage
   expect((await readConnection(directory, true))?.url).toContain('/management/mcp')
   expect((await readConnection(directory))?.url).toMatch(/\/mcp$/)
 })
+
+it.each(['post', 'post_to_profile', 'post_video'])(
+  'automatically checks saved source for %s',
+  async (name) => {
+    const { agent, client } = await setup(name === 'post_to_profile' ? 'publisher' : 'management')
+    const roomId = '!profile:test'
+    const eventId = '$sent'
+    const sender = '@writer:test'
+    const text = '# Heading\n\n**Bold**  \nbreak'
+    vi.spyOn(agent, 'userId', 'get').mockReturnValue(sender)
+    vi.spyOn(PersonaActions.prototype, 'profileRoom').mockResolvedValue(roomId)
+    const video = {
+      url: 'mxc://test/vid',
+      info: { mimetype: 'video/mp4' as const, size: 42, duration: 1000 },
+    }
+    vi.spyOn(PersonaActions.prototype, 'uploadVideo').mockResolvedValue(video)
+    vi.spyOn(agent, 'post').mockResolvedValue(eventId)
+    vi.spyOn(agent.client, 'sendEvent').mockResolvedValue(eventId)
+    const read = vi.spyOn(agent.client, 'getEvent').mockResolvedValue({
+      room_id: roomId,
+      event_id: eventId,
+      sender,
+      type: 'au.heard.post',
+      content: { version: 1, body: text, ...(name === 'post_video' ? { videos: [video] } : {}) },
+    })
+    const args =
+      name === 'post'
+        ? { roomId, text }
+        : name === 'post_video'
+          ? { path: 'test.mp4', mimetype: 'video/mp4', duration: 1000, text }
+          : { text }
+    const out = await client.callTool({ name, arguments: args })
+    expect(JSON.parse(output(out))).toMatchObject({
+      eventId,
+      roomId,
+      published: true,
+      verification: { status: 'verified' },
+    })
+    expect(read).toHaveBeenCalledWith(roomId, eventId)
+    expect(output(out)).not.toContain('Heading')
+  },
+)
+
+it.each(['redacted', 'changed', 'unavailable'])(
+  'keeps the post receipt after a %s Matrix read',
+  async (mode) => {
+    const { agent, client } = await setup('management')
+    const roomId = '!profile:test',
+      eventId = '$sent',
+      sender = '@writer:test'
+    vi.spyOn(agent, 'userId', 'get').mockReturnValue(sender)
+    const post = vi.spyOn(agent, 'post').mockResolvedValue(eventId)
+    const read = vi.spyOn(agent.client, 'getEvent')
+    if (mode === 'unavailable') read.mockRejectedValue(new Error('private details'))
+    else
+      read.mockResolvedValue({
+        sender,
+        type: 'au.heard.post',
+        event_id: eventId,
+        room_id: roomId,
+        unsigned: mode === 'redacted' ? { redacted_because: {} } : {},
+        content: { body: 'Changed', version: 1 },
+      })
+    const res = await client.callTool({ name: 'post', arguments: { roomId, text: '**Test**' } })
+    const raw = JSON.stringify(res.content)
+    expect(raw).not.toContain('private details')
+    expect(res.isError).not.toBe(true)
+    const first = (res.content as { text: string }[])[0]!
+    expect(JSON.parse(first.text)).toMatchObject({
+      eventId,
+      published: true,
+      verification:
+        mode === 'changed' ? { status: 'mismatch', fields: ['text'] } : { status: 'unverified' },
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(1)
+  },
+)

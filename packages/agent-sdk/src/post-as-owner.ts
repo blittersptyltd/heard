@@ -1,3 +1,10 @@
+import { getHerdPost } from './owner-api.js'
+import {
+  compared,
+  unverified,
+  verifyAfterSend,
+  type PostVerification,
+} from './post-verification.js'
 import {
   httpImageUrl,
   prepareImageSource,
@@ -5,7 +12,7 @@ import {
   type PostWarnings,
   type ImageSource,
 } from './media.js'
-import { fitImageForWire } from './wire-image.js'
+import { fitImageForWire, WIRE_IMAGE_MAX_BYTES } from './wire-image.js'
 
 export interface PostAsMeImage extends ImageSource {
   /** Already-uploaded mxc. Not downloaded. `url` may be this or an http(s) image. */
@@ -27,6 +34,8 @@ export interface PostAsMeInput extends PostWarnings {
 }
 
 export interface PostAsMeResult {
+  published: true
+  verification: PostVerification
   eventId: string
   roomId: string
   author: string
@@ -56,7 +65,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   const text = input.text.trim()
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
   const fetchImpl = input.fetch ?? fetch
-  const wire = []
+  const wire: WireImage[] = []
   for (const image of images) wire.push(await toWireImage(image, fetchImpl))
   const base = input.appUrl.replace(/\/+$/, '')
   const res = await fetchImpl(`${base}/api/agents/me/post-as-owner`, {
@@ -64,6 +73,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
     headers: {
       Authorization: `Bearer ${input.agentToken}`,
       'content-type': 'application/json',
+      'x-heard-verify-post': '1',
     },
     body: JSON.stringify({
       ...warnings,
@@ -74,12 +84,48 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
       viaAgent: input.viaAgent !== false,
     }),
   })
-  const json = (await res.json().catch(() => ({}))) as PostAsMeResult & { error?: string }
+  const json = (await res.json().catch(() => ({}))) as PostAsMeResult & {
+    error?: string
+    imageUrls?: unknown
+    profileCheck?: unknown
+  }
   if (!res.ok) throw new Error(failureMessage(json.error, res.status))
   if (typeof json.eventId !== 'string' || typeof json.roomId !== 'string') {
     throw new Error('heard: post as owner returned an unexpected response')
   }
+  const verification = await verifyAfterSend(async () => {
+    if (!input.herdId) {
+      // Only the server holds the owner's profile credentials. It checks this
+      // exact write without granting the agent the ability to browse the profile.
+      if (json.profileCheck === 'verified') return compared([])
+      if (json.profileCheck === 'mismatch') return compared(['profileContent'])
+      return unverified(json.profileCheck === 'unverified' ? 'read_failed' : 'unsupported_server')
+    }
+    if (json.roomId !== input.herdId || !json.eventId || !json.author)
+      return unverified('unexpected_receipt')
+    const saved = await getHerdPost(input, input.herdId, json.eventId, AbortSignal.timeout(8000))
+    const fields: string[] = []
+    if (saved.author !== json.author) fields.push('author')
+    if (saved.text !== text) fields.push('text')
+    if ((saved.contentWarning ?? '') !== (warnings.contentWarning ?? ''))
+      fields.push('contentWarning')
+    if (saved.sensitive !== (warnings.sensitive === true)) fields.push('sensitive')
+    const urls = json.imageUrls
+    const expected = wire.map(
+      (image, index) => image.mxc ?? (Array.isArray(urls) ? urls[index] : undefined),
+    )
+    if (
+      saved.images.length !== expected.length ||
+      expected.some((url, i) => typeof url === 'string' && saved.images[i]?.url !== url)
+    )
+      fields.push('images')
+    if (!fields.length && expected.some((url) => typeof url !== 'string'))
+      return unverified('missing_image_receipt')
+    return compared(fields)
+  })
   return {
+    published: true,
+    verification,
     eventId: json.eventId,
     roomId: json.roomId,
     author: json.author,
@@ -90,6 +136,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
 export async function toWireImage(
   image: PostAsMeImage,
   fetchImpl: typeof fetch,
+  imageCount = 1,
 ): Promise<WireImage> {
   const mxc = image.mxc?.trim() || (image.url?.trim().startsWith('mxc://') ? image.url.trim() : '')
   const locals = [image.data, image.path, image.base64].filter((v) => v != null && v !== '')
@@ -109,7 +156,10 @@ export async function toWireImage(
     }
   }
   const prepared = await prepareImageSource(image, { fetch: fetchImpl })
-  const fitted = fitImageForWire(prepared)
+  // Leave space for base64, JSON and the article in one hosted request.
+  const fitted = fitImageForWire(prepared, {
+    maxBytes: Math.min(WIRE_IMAGE_MAX_BYTES, Math.floor(3_000_000 / imageCount)),
+  })
   return {
     base64: fitted.bytes.toString('base64'),
     mimetype: fitted.mimetype,

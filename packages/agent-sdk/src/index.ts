@@ -73,6 +73,7 @@ export {
   type PostAsMeInput,
   type PostAsMeResult,
 } from './post-as-owner.js'
+export type { PostVerification } from './post-verification.js'
 export { WIRE_IMAGE_MAX_BYTES, WIRE_IMAGE_MAX_EDGE } from './wire-image.js'
 export {
   fetchBrandContext,

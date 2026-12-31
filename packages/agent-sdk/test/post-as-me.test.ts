@@ -199,3 +199,31 @@ describe('post_as_me tool', () => {
     expect(result.via?.displayName).toBe('Elon')
   })
 })
+
+it.each(['verified', 'mismatch', 'unverified', undefined])(
+  'keeps the owner profile receipt when the server returns %s',
+  async (profileCheck) => {
+    let calls = 0
+    const out = await postAsMe({
+      agentToken: 'agent',
+      appUrl: 'https://example.test',
+      text: 'Post',
+      fetch: async (_, init) => {
+        calls++
+        expect(new Headers(init?.headers).get('x-heard-verify-post')).toBe('1')
+        return Response.json({
+          eventId: '$post',
+          roomId: '!p:test',
+          author: '@owner:test',
+          profileCheck,
+        })
+      },
+    })
+    expect(calls).toBe(1)
+    expect(out).toMatchObject({
+      eventId: '$post',
+      published: true,
+      verification: { status: profileCheck ?? 'unverified' },
+    })
+  },
+)

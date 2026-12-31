@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## Unreleased
+
+- Automatically check saved Markdown, ordered media and warnings after MCP publication. Keep the successful receipt on a mismatch or read failure, including for scheduled Hermes publishing.
+- Use `edit_herd_post` to add or replace an ordered carousel without resending the article text or changing its permalink. The matching server update verifies the saved revision.
+
 ## 0.3.73
 
 - Read back the saved Markdown and ordered images of your own delegated herd posts with `get_herd_post` in private Hermes and owner management MCP.

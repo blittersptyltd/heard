@@ -82,6 +82,8 @@ export class HermesFeedRuntime {
       media: 'text_only',
       heldTasks: this.held.size,
       nextPostAt: this.agent.activity.store.get<number>('hermes-feed:next-post') ?? null,
+      lastPostVerification:
+        this.agent.activity.store.get<string>('hermes-feed:last-verification') ?? null,
       lastPostEventId: this.agent.activity.store.get<string>('hermes-feed:last-post') ?? null,
     }
   }
@@ -144,7 +146,7 @@ export class HermesFeedRuntime {
   }
 
   /** Reuse the publisher capability, including kill switch, cap, quiet hours and post audit. */
-  async publish(text: string, actionId: string, warnings: PostWarnings = {}): Promise<string> {
+  async publish(text: string, actionId: string, warnings: PostWarnings = {}) {
     const server = buildMcpServer(this.agent, { ...this.config, access: 'publisher' })
     const client = new Client({ name: 'heard-hermes-feed', version: '1' })
     const [local, remote] = InMemoryTransport.createLinkedPair()
@@ -159,8 +161,13 @@ export class HermesFeedRuntime {
         throw new Error('Publisher refused or failed; retain the same draft and action ID.')
       const content = result.content as { type: string; text?: string }[]
       return z
-        .object({ eventId: z.string().min(1) })
-        .parse(JSON.parse(content.find((c) => c.type === 'text')?.text ?? '')).eventId
+        .object({
+          eventId: z.string().min(1),
+          verification: z
+            .object({ status: z.enum(['verified', 'mismatch', 'unverified']) })
+            .catch({ status: 'unverified' }),
+        })
+        .parse(JSON.parse(content.find((c) => c.type === 'text')?.text ?? ''))
     } finally {
       await client.close()
       await server.close()
@@ -317,12 +324,13 @@ ${JSON.stringify(profile.posts.slice(0, 12).map((p) => String(p.body ?? '').slic
     if (!state.decision) return defer(2000)
     if (!state.done && state.decision.status === 'post') {
       if (publishRefusal(storageDir)) return defer()
-      const eventId = await this.publish(
+      const { eventId, verification } = await this.publish(
         state.decision.text,
         createHash('sha256').update(key).digest('hex'),
         { contentWarning: state.decision.contentWarning },
       )
       store.set('hermes-feed:last-post', eventId)
+      store.set('hermes-feed:last-verification', verification.status)
       state.sent = true
     }
     state.done = true
