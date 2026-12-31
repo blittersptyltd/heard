@@ -1110,7 +1110,9 @@ it('edits an existing carousel in place using ordered local files, with no text 
   const { client, soulPath } = await setup('management')
   const images = [3, 1, 2].map((i) => {
     const path = soulPath + i + '.jpg'
-    writeFileSync(path, Buffer.from([255, 216, 255, i]))
+    // The cover exceeds a third of the budget, but all three fit unchanged.
+    const header = Buffer.from([255, 216, 255, i])
+    writeFileSync(path, i === 3 ? Buffer.concat([header, Buffer.alloc(1_360_000)]) : header)
     return { path }
   })
   const request = vi

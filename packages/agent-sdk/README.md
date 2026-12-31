@@ -931,7 +931,7 @@ Scheduled Hermes posts expose the last result in `lastPostVerification`. These c
 compare saved source and attachment references. They do not inspect rendered pixels
 or compare the input against an external draft file.
 
-Herd readback needs Heard Server 0.1.20 or later. Use the matching server update for
+Herd readback needs Heard Server 0.1.20 or later. Use Heard Server 0.1.21 or later for
 newly uploaded herd images, owner profile checks and image edits. The server checks
 only the newly written owner profile event without granting access to profile history.
 

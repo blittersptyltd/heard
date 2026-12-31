@@ -78,8 +78,13 @@ export async function runHerdAction(
     if (text === undefined && !images) throw Error('heard: supply text, images or both')
     const wire = []
     if (images) {
-      for (const image of images)
-        wire.push(await toWireImage(image, service.fetch ?? fetch, images.length))
+      for (const image of images) wire.push(await toWireImage(image, service.fetch ?? fetch))
+      // Preserve the original files whenever the carousel fits as a whole.
+      if (wire.reduce((size, image) => size + (image.base64?.length ?? 0), 0) > 4_000_000) {
+        for (const [index, image] of wire.entries()) {
+          wire[index] = await toWireImage(image, service.fetch ?? fetch, images.length)
+        }
+      }
     }
     const command = { action: 'edit', herdId, eventId, text, images: images ? wire : undefined }
     const result: Record<string, unknown> = await manageHerd(service, command)
