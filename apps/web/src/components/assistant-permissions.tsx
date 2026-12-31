@@ -3,12 +3,14 @@ import { useState } from 'react'
 export interface AssistantPermissionsValue {
   canPostAsOwner: boolean
   canPostInAnyHerd: boolean
+  herdImageIds?: string[]
   ownerHerdIds: string[]
   canUpdateOwnerProfile: boolean
 }
 export interface AssistantHerdChoice {
   id: string
   name: string
+  canEditImage?: boolean
   unavailable?: string
 }
 export function AssistantPermissions({
@@ -26,6 +28,11 @@ export function AssistantPermissions({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const imageIds = draft.herdImageIds ?? []
+  const imageChoices = herds.filter((h) => h.canEditImage)
+  const previousImages = (value.herdImageIds ?? []).filter(
+    (id) => !imageChoices.some((h) => h.id === id),
+  )
   const choices = [
     ...herds,
     ...value.ownerHerdIds
@@ -131,6 +138,46 @@ export function AssistantPermissions({
           <p className="mt-2 text-xs text-muted-foreground">
             Encrypted herds aren’t supported for assistant posting as you yet.
           </p>
+        </fieldset>
+        <fieldset className="rounded-xl border border-gray-500/25 p-3">
+          <legend className="px-1 text-sm font-medium">Change herd images</legend>
+          <p className="text-sm text-muted-foreground">
+            Allow this assistant to replace the profile image for selected herds you created. Only
+            unencrypted herds are eligible.
+          </p>
+          {!imageChoices.length && !previousImages.length && (
+            <p className="mt-2 text-sm">No eligible herds.</p>
+          )}
+          {[
+            ...imageChoices,
+            ...previousImages.map((id) => ({
+              id,
+              name: herds.find((h) => h.id === id)?.name ?? id,
+              canEditImage: false,
+            })),
+          ].map((herd) => (
+            <label key={herd.id} className="flex min-h-11 items-center gap-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                checked={imageIds.includes(herd.id)}
+                disabled={!herd.canEditImage && !imageIds.includes(herd.id)}
+                onChange={(e) => {
+                  setDraft({
+                    ...draft,
+                    herdImageIds: e.target.checked
+                      ? [...imageIds, herd.id]
+                      : imageIds.filter((id) => id !== herd.id),
+                  })
+                  setStatus('')
+                }}
+              />
+              <span className="min-w-0 break-words">
+                <span className="sr-only">Change image for </span>
+                {herd.name}
+                {!herd.canEditImage && ' (unavailable, uncheck to revoke)'}
+              </span>
+            </label>
+          ))}
         </fieldset>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input

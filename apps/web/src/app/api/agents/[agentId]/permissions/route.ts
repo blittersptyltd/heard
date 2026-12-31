@@ -4,12 +4,13 @@ import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { realAgentDeps } from '@/lib/server/agent-deps'
 import { setPostAsOwner } from '@/lib/server/agents'
-import { checkOwnerHerd } from '@/lib/server/owner-herds'
+import { checkOwnerHerd, checkHerdImageOwner } from '@/lib/server/owner-herds'
 import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
 const BODY = z
   .object({
     canPostAsOwner: z.boolean(),
     canPostInAnyHerd: z.boolean().optional(),
+    herdImageIds: z.array(herdRoomIdSchema).max(50).optional(),
     ownerHerdIds: z.array(herdRoomIdSchema).max(50),
     canUpdateOwnerProfile: z.boolean(),
     accessToken: z.string().trim().min(1).max(4096).optional(),
@@ -35,6 +36,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ agentId: s
       if ((row.owner_herd_ids ?? []).includes(id)) continue
       const herd = await checkOwnerHerd(publishDeps, ownerToken, me, id)
       if (herd.reason) return NextResponse.json({ error: herd.reason, roomId: id }, { status: 403 })
+    }
+    if (parsed.data.herdImageIds?.length && !row.herd_image_ids)
+      return NextResponse.json({ error: 'artwork_upgrade_required' }, { status: 409 })
+    for (const id of new Set(parsed.data.herdImageIds ?? [])) {
+      if (row.herd_image_ids?.includes(id)) continue
+      const reason = await checkHerdImageOwner(publishDeps, ownerToken, me, id)
+      if (reason) return NextResponse.json({ error: reason, roomId: id }, { status: 403 })
     }
     const out = await setPostAsOwner(deps, {
       ...parsed.data,

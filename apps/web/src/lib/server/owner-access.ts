@@ -82,6 +82,11 @@ export async function assistantAccess(deps: PublishDeps, token: string) {
       agentUserId: row.matrix_user_id,
       ownerUserId: row.owner_user_id,
       credentialReady: Boolean(ownerToken),
+      herdImages: {
+        roomIds: row.herd_image_ids ?? [],
+        requiresCreator: true,
+        supportsEncryptedHerds: false,
+      },
       herdPosts: {
         scope: anyHerd ? 'any' : 'selected',
         includesFutureHerds: anyHerd,

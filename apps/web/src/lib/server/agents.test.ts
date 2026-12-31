@@ -371,3 +371,40 @@ it('keeps an any-herd-only grant, preserves it for older clients and revokes it 
   await agentAction(deps, { ...input, action: 'revoke' })
   expect(deps.rows[0]?.can_post_in_any_herd).toBe(false)
 })
+
+it('keeps image-only credentials until the last grant is removed', async () => {
+  const deps = fakeDeps()
+  const created = await createAgent(deps, {
+    ownerUserId: '@brad:localhost',
+    slug: 'helper',
+    displayName: 'Helper',
+    runtimeLabel: '',
+  })
+  if (created.status !== 201) throw new Error('fixture')
+  expect(created.agent.herdImageIds).toEqual([])
+  const input = {
+    actorUserId: '@brad:localhost',
+    agentUserId: created.agent.userId,
+    enabled: false,
+  }
+  expect(
+    await setPostAsOwner(deps, {
+      ...input,
+      herdImageIds: ['!art:localhost'],
+      accessToken: 'owner-token',
+      dedicated: true,
+    }),
+  ).toMatchObject({
+    status: 200,
+    agent: {
+      herdImageIds: ['!art:localhost'],
+      canPostAsOwner: false,
+      canUpdateOwnerProfile: false,
+    },
+  })
+  await setPostAsOwner(deps, input)
+  expect(deps.deviceLogouts).toEqual([])
+  await setPostAsOwner(deps, { ...input, herdImageIds: [] })
+  expect(deps.deviceLogouts).toEqual(['owner-token'])
+  expect(deps.rows[0]?.herd_image_ids).toEqual([])
+})

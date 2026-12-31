@@ -81,6 +81,14 @@ export function AgentAccessCard({
                 </dd>
               </div>
               <div>
+                <dt className="text-muted-foreground">Change herd images</dt>
+                <dd>
+                  {assistant.herdImageIds?.length
+                    ? `${assistant.herdImageIds.length} selected ${assistant.herdImageIds.length === 1 ? 'herd' : 'herds'}`
+                    : 'Not allowed'}
+                </dd>
+              </div>
+              <div>
                 <dt className="text-muted-foreground">Update your public name, photo and bio</dt>
                 <dd>{permission(assistant.canUpdateOwnerProfile)}</dd>
               </div>

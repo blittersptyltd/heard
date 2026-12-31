@@ -87,6 +87,7 @@ export function AssistantDetail({
                 value={{
                   canPostAsOwner: agent.canPostAsOwner,
                   canPostInAnyHerd: agent.canPostInAnyHerd ?? false,
+                  herdImageIds: agent.herdImageIds ?? [],
                   ownerHerdIds: agent.ownerHerdIds ?? [],
                   canUpdateOwnerProfile: agent.canUpdateOwnerProfile ?? false,
                 }}

@@ -20,7 +20,7 @@ const meta = {
       canUpdateOwnerProfile: false,
     },
     herds: [
-      { id: '!gardening:test', name: 'Gardening' },
+      { id: '!gardening:test', name: 'Gardening', canEditImage: true },
       { id: '!community:test', name: 'Local community and neighbourhood events' },
       { id: '!private:test', name: 'Private family herd', unavailable: 'Encrypted herd' },
     ],
@@ -37,6 +37,7 @@ export const Granted: Story = {
       canPostAsOwner: true,
       canPostInAnyHerd: false,
       ownerHerdIds: ['!gardening:test'],
+      herdImageIds: ['!gardening:test', '!former:test'],
       canUpdateOwnerProfile: true,
     },
     usesSession: true,

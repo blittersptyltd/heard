@@ -8,6 +8,7 @@ export interface AgentInfo {
   createdAt: string
   revokedAt: string | null
   canPostInAnyHerd?: boolean
+  herdImageIds?: string[]
   ownerHerdIds?: string[]
   canUpdateOwnerProfile?: boolean
   canPostAsOwner: boolean
@@ -61,6 +62,7 @@ export const agentsApi = {
     body: {
       canPostAsOwner: boolean
       canPostInAnyHerd: boolean
+      herdImageIds?: string[]
       ownerHerdIds: string[]
       canUpdateOwnerProfile: boolean
       accessToken?: string

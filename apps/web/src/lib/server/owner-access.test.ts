@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+import { assistantHerdImage, herdImageChange, type ArtworkDeps } from './assistant-herd-image'
 import { describe, expect, it } from 'vitest'
 import { assistantAccess, updateOwnerProfile } from './owner-access'
 import { publishAsOwner, type PublishDeps } from './post-as-owner'
@@ -64,7 +66,12 @@ function fixture(patch: Partial<AgentRow> = {}, statePatch: Record<string, unkno
         return Response.json({ joined_rooms: [herd, profile, '!dm:test'] })
       if (path === `/_matrix/client/v3/rooms/${herd}/state`)
         return Response.json([
-          ...Object.entries(state).map(([type, content]) => ({ type, state_key: '', content })),
+          ...Object.entries(state).map(([type, content]) => ({
+            type,
+            state_key: '',
+            content,
+            sender: statePatch.creator ?? owner,
+          })),
           {
             type: 'm.room.member',
             state_key: owner,
@@ -341,4 +348,117 @@ it('never sends profile details into an encrypted room or uses expired owner cre
     error: 'publish_unavailable',
   })
   expect(writes(f)).toEqual([])
+})
+
+describe('assistant herd images', () => {
+  function artwork(patch: Partial<AgentRow> = {}, state: Record<string, unknown> = {}) {
+    const f = fixture({ owner_herd_ids: [], herd_image_ids: [herd], ...patch }, state)
+    let imageMxc: string | null = null
+    let uploaded: Uint8Array | undefined
+    const deps: ArtworkDeps = {
+      ...f.deps,
+      async fetch(url, init) {
+        if (String(url).endsWith('/upload')) {
+          expect(new Headers(init?.headers).get('authorization')).toBe('Bearer owner-secret')
+          uploaded = init?.body as Uint8Array
+          return Response.json({ content_uri: 'mxc://test/new' })
+        }
+        return f.deps.fetch(url, init)
+      },
+      async readImage(id, who) {
+        expect([id, who]).toEqual([herd, owner])
+        return { name: 'Garden', imageMxc }
+      },
+      async replaceImage(by, who, id, before, after) {
+        expect([by, who, id, before]).toEqual([agent, owner, herd, imageMxc])
+        imageMxc = after
+        return true
+      },
+    }
+    return { deps, uploaded: () => uploaded }
+  }
+  const read = { herdId: herd }
+  const imageInput = async () => ({
+    ...read,
+    expectedImageMxc: null,
+    image: {
+      base64: (
+        await sharp({ create: { width: 820, height: 640, channels: 3, background: 'green' } })
+          .png()
+          .toBuffer()
+      ).toString('base64'),
+    },
+  })
+  it('saves only the selected image, reads back the persisted reference and refuses stale edits', async () => {
+    const f = artwork()
+    const change = await imageInput()
+    expect(herdImageChange.safeParse({ ...change, listed: true }).success).toBe(false)
+    expect(await assistantAccess(f.deps, 'assistant-token')).toMatchObject({
+      result: { herdImages: { roomIds: [herd] }, herds: [] },
+    })
+    expect(await assistantHerdImage(f.deps, 'assistant-token', change)).toMatchObject({
+      status: 200,
+      result: { verified: true, imageMxc: 'mxc://test/new' },
+    })
+    expect(await sharp(f.uploaded()).metadata()).toMatchObject({
+      format: 'webp',
+      width: 512,
+      height: 512,
+    })
+    expect(await assistantHerdImage(f.deps, 'assistant-token', read)).toMatchObject({
+      result: { name: 'Garden', imageMxc: 'mxc://test/new' },
+    })
+    expect(await assistantHerdImage(f.deps, 'assistant-token', change)).toMatchObject({
+      status: 409,
+    })
+  })
+  it('does not promote broad posting or profile permissions to artwork access', async () => {
+    const f = artwork({
+      herd_image_ids: [],
+      can_post_as_owner: true,
+      owner_herd_ids: [herd],
+      can_post_in_any_herd: true,
+      can_update_owner_profile: true,
+    })
+    expect(await assistantHerdImage(f.deps, 'assistant-token', await imageInput())).toMatchObject({
+      status: 403,
+      error: 'grant_off',
+    })
+    expect(f.uploaded()).toBeUndefined()
+  })
+  it.each([
+    [{ revoked_at: 'now' }, {}, 'revoked'],
+    [{ herd_image_ids: ['!other:test'] }, {}, 'grant_off'],
+    [{ owner_publish_token_ciphertext: null }, {}, 'publish_unavailable'],
+    [{}, { creator: '@other:test' }, 'not_herd_creator'],
+    [{}, { membership: 'leave' }, 'herd_unavailable'],
+    [{}, { 'au.heard.group': { kind: 'shared', archived: true } }, 'herd_unavailable'],
+    [{}, { 'm.room.encryption': {} }, 'encrypted_herd'],
+  ] as [Partial<AgentRow>, Record<string, unknown>, string][])(
+    'rejects unsupported permissions or rooms before upload (%j %j)',
+    async (patch, state, error) => {
+      const f = artwork(patch, state)
+      expect(await assistantHerdImage(f.deps, 'assistant-token', await imageInput())).toMatchObject(
+        { status: 403, error },
+      )
+      expect(f.uploaded()).toBeUndefined()
+    },
+  )
+  it('rejects bad images and does not claim success on conflicts or mismatched readback', async () => {
+    const f = artwork()
+    const change = await imageInput()
+    expect(
+      await assistantHerdImage(f.deps, 'assistant-token', { ...change, image: { base64: 'abc' } }),
+    ).toMatchObject({ status: 400 })
+    expect(f.uploaded()).toBeUndefined()
+    f.deps.replaceImage = async () => false
+    expect(await assistantHerdImage(f.deps, 'assistant-token', change)).toMatchObject({
+      status: 409,
+    })
+    f.deps.replaceImage = async () => true
+    expect(await assistantHerdImage(f.deps, 'assistant-token', change)).toMatchObject({
+      status: 502,
+      error: 'herd_image_unverified',
+    })
+  })
 })

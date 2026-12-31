@@ -14,6 +14,7 @@ export interface AgentRow {
   revoked_at: string | null
   /** Owner has allowed this agent to publish on the owner's profile as the owner. */
   can_post_in_any_herd?: boolean
+  herd_image_ids?: string[]
   owner_herd_ids?: string[]
   can_update_owner_profile?: boolean
   can_post_as_owner: boolean
@@ -48,6 +49,7 @@ export interface AgentDeps {
         | 'revoked_at'
         | 'password_ciphertext'
         | 'can_post_as_owner'
+        | 'herd_image_ids'
         | 'owner_herd_ids'
         | 'can_post_in_any_herd'
         | 'can_update_owner_profile'
@@ -90,6 +92,7 @@ export interface PublicAgent {
   createdAt: string
   revokedAt: string | null
   canPostInAnyHerd: boolean
+  herdImageIds: string[]
   ownerHerdIds: string[]
   canUpdateOwnerProfile: boolean
   canPostAsOwner: boolean
@@ -105,6 +108,7 @@ export function toPublic(row: AgentRow): PublicAgent {
     runtimeLabel: row.runtime_label,
     createdAt: row.created_at,
     revokedAt: row.revoked_at,
+    herdImageIds: row.herd_image_ids ?? [],
     ownerHerdIds: row.owner_herd_ids ?? [],
     canPostInAnyHerd: row.can_post_in_any_herd ?? false,
     canUpdateOwnerProfile: row.can_update_owner_profile ?? false,
@@ -210,7 +214,7 @@ export async function agentAction(
     await deps.logoutAll(session.accessToken)
     await logoutPublishToken(deps, row)
     const revokedAt = deps.now().toISOString()
-    const cleared = clearedPublish()
+    const cleared = clearedPublish(row)
     await deps.update(row.matrix_user_id, { revoked_at: revokedAt, ...cleared })
     return { status: 200, agent: toPublic({ ...row, revoked_at: revokedAt, ...cleared }) }
   }
@@ -223,9 +227,12 @@ export async function agentAction(
   return { status: 200, agent: toPublic(row), accessToken: fresh.accessToken }
 }
 
-function clearedPublish(): Pick<
+function clearedPublish(
+  row: AgentRow,
+): Pick<
   AgentRow,
   | 'can_post_as_owner'
+  | 'herd_image_ids'
   | 'owner_herd_ids'
   | 'can_post_in_any_herd'
   | 'can_update_owner_profile'
@@ -234,6 +241,7 @@ function clearedPublish(): Pick<
   | 'owner_publish_dedicated'
 > {
   return {
+    ...(row.herd_image_ids ? { herd_image_ids: [] } : {}),
     owner_herd_ids: [],
     can_post_in_any_herd: false,
     can_update_owner_profile: false,
@@ -271,6 +279,7 @@ export async function setPostAsOwner(
     actorUserId: string
     agentUserId: string
     enabled: boolean
+    herdImageIds?: string[]
     ownerHerdIds?: string[]
     canPostInAnyHerd?: boolean
     canUpdateOwnerProfile?: boolean
@@ -284,20 +293,26 @@ export async function setPostAsOwner(
   if (row.owner_user_id !== input.actorUserId) return { status: 403, error: 'not_owner' }
   if (row.revoked_at) return { status: 409, error: 'revoked' }
 
+  const imageIds = input.herdImageIds ?? row.herd_image_ids ?? []
   const herdIds = input.ownerHerdIds ?? row.owner_herd_ids ?? []
   const anyHerd = input.canPostInAnyHerd ?? row.can_post_in_any_herd ?? false
   const updateProfile = input.canUpdateOwnerProfile ?? row.can_update_owner_profile ?? false
-  if (herdIds.length > 50 || herdIds.some((id) => !herdRoomIdSchema.safeParse(id).success))
+  if (
+    [imageIds, herdIds].some(
+      (ids) => ids.length > 50 || ids.some((id) => !herdRoomIdSchema.safeParse(id).success),
+    )
+  )
     return { status: 400, error: 'invalid_input' }
   const permissions = {
     can_post_as_owner: input.enabled,
+    ...(row.herd_image_ids || imageIds.length ? { herd_image_ids: [...new Set(imageIds)] } : {}),
     owner_herd_ids: [...new Set(herdIds)],
     can_post_in_any_herd: anyHerd,
     can_update_owner_profile: updateProfile,
   }
-  if (!input.enabled && !herdIds.length && !updateProfile && !anyHerd) {
+  if (!input.enabled && !herdIds.length && !imageIds.length && !updateProfile && !anyHerd) {
     const previousRow = { ...row }
-    const cleared = clearedPublish()
+    const cleared = clearedPublish(row)
     await deps.update(row.matrix_user_id, cleared)
     await logoutPublishToken(deps, previousRow)
     return { status: 200, agent: toPublic({ ...row, ...cleared }) }

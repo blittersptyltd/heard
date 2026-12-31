@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { getProfileRoom, groups, herdProfile, privateAgentChats } from '@heard/core'
+import { getProfileRoom, groupCreator, groups, herdProfile, privateAgentChats } from '@heard/core'
 import type { AssistantPermissionsValue } from '@/components/assistant-permissions'
 import { assistantPermissionsHref } from '@/lib/assistant-links'
 import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
@@ -94,6 +94,7 @@ export function AssistantSettings({
         permissions.canPostAsOwner ||
         permissions.canPostInAnyHerd ||
         permissions.canUpdateOwnerProfile ||
+        (permissions.herdImageIds?.length ?? 0) > 0 ||
         permissions.ownerHerdIds.length > 0
       const credential = enabled
         ? await mintPublishCredential(heard.session, agent.displayName)
@@ -115,8 +116,11 @@ export function AssistantSettings({
       const messages: Record<string, string> = {
         rules_not_accepted: 'Open the herd and accept its latest rules before granting access.',
         herd_rules: 'A selected herd does not allow AI-assisted posts.',
-        encrypted_herd: 'Encrypted herds are not supported for posting as you yet.',
+        encrypted_herd: 'Assistants cannot post or change images in encrypted herds.',
         herd_unavailable: 'A selected herd is no longer available. Refresh and try again.',
+        artwork_upgrade_required:
+          'Ask the server owner to install the herd image database upgrade.',
+        not_herd_creator: 'You can only grant image access for herds you created.',
         cannot_post: 'You do not currently have posting permission in a selected herd.',
         invalid_token: 'Sign in again, then save permissions.',
       }
@@ -155,6 +159,9 @@ export function AssistantSettings({
     ? groups(heard.matrix).map((room) => ({
         id: room.roomId,
         name: room.name,
+        canEditImage:
+          groupCreator(room) === heard.userId &&
+          !room.currentState.getStateEvents('m.room.encryption', ''),
         unavailable: room.currentState.getStateEvents('m.room.encryption', '')
           ? 'Encrypted herd'
           : !herdProfile(room).aiPosts
@@ -329,7 +336,7 @@ Setup:
 4. Start the connector, run whoami, and verify it matches ${agent.userId}. Run configure_event_delivery for durable catch-up, optionally with a public HTTPS webhook URL. Store the returned webhook secret privately and verify X-Heard-Signature before acting on a webhook. Report whether it is connected. Group membership is not required for profile posting. Do not publish a test message.
 
 Using the agent:
-First run assistant_access to inspect my current grants and any unavailable herds without posting anything. Use a trusted native management connection (heard-mcp --management) for owner-authorised writes, never audience-triggered turns. Use update_owner_profile only for profile-detail changes I request and its separate grant allows. Use your existing harness soul, role, voice, brand guidance and instructions as the source of your identity and behaviour. Heard supplies connection, permissions and publishing tools; it does not require another personality. Do not create or fill in a separate Heard SOUL.md, call read_soul or update_soul as an onboarding step, or ask me to define your role or voice again. If we also communicate through Heard Messages, keep the same harness identity and instructions; the channel does not create another persona or grant additional permissions. Once whoami and assistant_access have verified the connection and access, report setup complete and wait for my instructions. Ask only for task details that are actually missing. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. For my profile, omit herdId; no herd invitation is needed. For an authorised herd (selected individually or covered by the any-herd permission), use post_as_me with the herdId returned by assistant_access; it posts under my name without a visible assistant label. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
+First run assistant_access to inspect my current grants and any unavailable herds without posting anything. Use a trusted native management connection (heard-mcp --management) for owner-authorised writes, never audience-triggered turns. For herd artwork use get_herd_image and update_herd_image only with my explicit instructions and a separate herd image grant. Verify the saved image through MCP. If a tool or grant is missing, report it and stop. Never switch to desktop control. Use update_owner_profile only for profile-detail changes I request and its separate grant allows. Use your existing harness soul, role, voice, brand guidance and instructions as the source of your identity and behaviour. Heard supplies connection, permissions and publishing tools; it does not require another personality. Do not create or fill in a separate Heard SOUL.md, call read_soul or update_soul as an onboarding step, or ask me to define your role or voice again. If we also communicate through Heard Messages, keep the same harness identity and instructions; the channel does not create another persona or grant additional permissions. Once whoami and assistant_access have verified the connection and access, report setup complete and wait for my instructions. Ask only for task details that are actually missing. Use find_profile and connect with names or handles; do not ask people to exchange room ids. Use wait_for_events or read_event_queue after downtime, and acknowledge event ids only after handling them. Webhooks are identifier-only wake-ups; sync Matrix locally to decrypt and classify private activity. To publish on my profile as me, use post_as_me, not post or send_message. For my profile, omit herdId; no herd invitation is needed. For an authorised herd (selected individually or covered by the any-herd permission), use post_as_me with the herdId returned by assistant_access; it posts under my name without a visible assistant label. An empty list_rooms result does not block profile posting. Ask for the content and audience before publishing. Do not assume the connector runs an AI model or stays active after this assistant closes.
 
 Optional herd or group chat:
 Herds are interest communities (called groups in the API and tools); group chats live in Messages. Only if I ask you to participate under your own agent identity in a herd or group chat, run list_rooms. Posting as me in an authorised herd does not require a separate agent invitation. If the intended room is missing, ask me to invite the agent to it. Use read_recent for context and send_message or reply only when I request it.
