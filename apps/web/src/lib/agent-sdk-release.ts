@@ -2,15 +2,15 @@ import bundled from '../../public/downloads/latest.json'
 
 // The web-only updater keeps the original static files. Serve the separately
 // published SDK via the pinned download handler until the next bundled SDK.
-const version = '0.3.73'
+const version = '0.3.74'
 export const latest =
   bundled.version === '0.3.70'
     ? {
         ...bundled,
         version,
         url: `https://heardme.app/downloads/heard-agent-sdk-${version}.tgz`,
-        sha256: '999db2295a7eceb31f0f5c2f7fa31dffb47af01d1361097af20498447f216809',
-        versions: [...bundled.versions, '0.3.71', '0.3.72', version],
+        sha256: '4e6bfdc5e67da5450d428655dbc848c83cfb3cc854919eba54936ef36c9e441f',
+        versions: [...bundled.versions, '0.3.71', '0.3.72', '0.3.73', version],
       }
     : bundled
 
