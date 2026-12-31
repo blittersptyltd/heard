@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { toWireImage, type PostAsMeImage } from './post-as-owner.js'
 interface OwnerService {
   appUrl: string
@@ -18,6 +19,8 @@ async function call(input: OwnerService, path: string, body?: unknown) {
     // Codes only, never arbitrary upstream error strings or credentials.
     const codes = [
       'change_unverified',
+      'post_unavailable',
+      'post_unverified',
       'protected_member',
       'not_owner_post',
       'cannot_post',
@@ -106,8 +109,41 @@ export async function updateHerdImage(
   return { ...saved, verified: true }
 }
 
-export async function manageHerd(service: OwnerService, input: { herdId: string; action: string }) {
+export async function manageHerd(
+  service: OwnerService,
+  input: { herdId: string; action: string; eventId?: string },
+) {
   const result = await call(service, 'manage-herd', input)
+  if (input.action === 'read') {
+    if (!input.eventId) throw Error('heard: post_unverified')
+    const saved = z
+      .object({
+        action: z.literal('read'),
+        herdId: z.literal(input.herdId),
+        eventId: z.literal(input.eventId),
+        author: z.string().min(1),
+        publishedAt: z.number().int(),
+        editedAt: z.number().int().optional(),
+        format: z.literal('markdown'),
+        text: z.string().max(25000),
+        images: z
+          .array(
+            z.object({
+              url: z.string().startsWith('mxc://'),
+              mimetype: z.string(),
+              w: z.number().optional(),
+              h: z.number().optional(),
+              description: z.string().optional(),
+            }),
+          )
+          .max(6),
+        contentWarning: z.string().optional(),
+        sensitive: z.boolean(),
+      })
+      .safeParse(result)
+    if (!saved.success) throw Error('heard: post_unverified')
+    return saved.data
+  }
   if (
     result.herdId !== input.herdId ||
     result.action !== input.action ||

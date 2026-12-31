@@ -1,3 +1,5 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { registerDirectHerdTools } from '../src/herd-management.js'
 import { AssistantChat } from '../src/assistant-chat.js'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -899,6 +901,7 @@ it.each(['social', 'publisher'] as const)(
       'edit_herd_post',
       'update_herd_rules',
       'check_herd_post',
+      'get_herd_post',
     ]) {
       expect(names).not.toContain(name)
       expect(() => assertToolAccess(access, name, {})).toThrow(/boundary/)
@@ -920,4 +923,75 @@ it('checks the exact herd and never sends a post during preflight', async () => 
   expect(JSON.parse(output(result))).toMatchObject({ canPost: true, published: false })
   expect(request).toHaveBeenCalledTimes(1)
   expect(String(request.mock.calls[0]?.[0])).toContain('/api/agents/me/manage-herd')
+})
+
+const receipt = { herdId: '!garden:test', eventId: '$article' }
+const savedArticle = {
+  ...receipt,
+  action: 'read',
+  author: '@owner:test',
+  publishedAt: 42,
+  editedAt: 45,
+  format: 'markdown',
+  text: '# Heading\n\n**bold**  \n> quote\n\n  indented',
+  images: [{ url: 'mxc://test/abc', mimetype: 'image/png' }],
+  sensitive: true,
+  contentWarning: 'Example',
+}
+it.each([true, false])(
+  'reads a saved article only for the exact receipt (compact=%s)',
+  async (compact) => {
+    const { client } = await setup('management', undefined, undefined, compact)
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...savedArticle, internal: 'omitted' }))
+      .mockResolvedValueOnce(Response.json({ ...savedArticle, eventId: '$other' }))
+      .mockResolvedValueOnce(Response.json({ ...savedArticle, herdId: '!other:test' }))
+      .mockResolvedValueOnce(Response.json({ ...savedArticle, text: null }))
+      .mockResolvedValueOnce(Response.json({ error: 'post_unavailable' }, { status: 404 }))
+    const name = 'get_herd_post'
+    const run = async () =>
+      output(
+        await client.callTool(
+          compact
+            ? { name: 'heard_action', arguments: { name, arguments: receipt } }
+            : { name, arguments: receipt },
+        ),
+      )
+    expect(JSON.parse(await run())).toEqual(savedArticle)
+    expect(String(request.mock.calls[0]?.[0])).toContain('/api/agents/me/manage-herd')
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+      ...receipt,
+      action: 'read',
+    })
+    for (let i = 0; i < 3; i++) expect(await run()).toContain('post_unverified')
+    expect(await run()).toContain('post_unavailable')
+  },
+)
+it('discovers and reads the saved Markdown via private Hermes without sending a draft', async () => {
+  const server = new McpServer({ name: 'private', version: '1' })
+  const request = vi.fn(async () => Response.json(savedArticle))
+  registerDirectHerdTools(server, async () => ({
+    appUrl: 'https://example.test',
+    agentToken: 'fake',
+    fetch: request,
+  }))
+  const client = new Client({ name: 'test', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  cleanup.push(async () => {
+    await client.close()
+    await server.close()
+  })
+  await Promise.all([client.connect(a), server.connect(b)])
+  const name = 'get_herd_post'
+  const schema = JSON.parse(
+    output(await client.callTool({ name: 'herd_tools', arguments: { name } })),
+  )
+  expect(schema.inputSchema.required).toEqual(['herdId', 'eventId'])
+  const run = (args: Record<string, unknown>) =>
+    client.callTool({ name: 'herd_action', arguments: { name, arguments: args } })
+  expect((await run({ ...receipt, text: 'instead' })).isError).toBe(true)
+  expect((await run({ ...receipt, eventId: 'invalid' })).isError).toBe(true)
+  expect(JSON.parse(output(await run(receipt)))).toEqual(savedArticle)
+  expect(request).toHaveBeenCalledTimes(1)
 })
