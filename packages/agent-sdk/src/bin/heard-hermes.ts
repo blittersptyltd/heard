@@ -46,7 +46,7 @@ function diagnostic(error: unknown) {
 async function main() {
   process.umask(0o077)
   const command = process.argv[2]
-  if (command === 'integrations') {
+  if (command === 'integrations' || command === 'herds') {
     const { values } = parseArgs({
       args: process.argv.slice(3),
       options: {
@@ -60,6 +60,7 @@ async function main() {
       values.storage && values.home
         ? { storage: values.storage, home: values.home }
         : z.string().min(1).parse(values.connection),
+      command === 'herds',
     )
   }
   if (command === 'ensure') {

@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.72
+
+- Adds a compact, private Hermes herd MCP connection. No public persona is required.
+- Check a text draft, publish, edit, change artwork or details, replace rules, invite or remove members and moderate content under separate creator grants on Heard Server 0.1.19.
+- Social and scheduled publisher connections retain their existing boundaries.
+
 ## 0.3.71
 
 - Adds management-only `get_herd_image` and `update_herd_image` with saved image verification and stale edit protection.

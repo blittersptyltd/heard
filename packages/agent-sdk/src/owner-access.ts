@@ -17,6 +17,12 @@ async function call(input: OwnerService, path: string, body?: unknown) {
   if (!res.ok) {
     // Codes only, never arbitrary upstream error strings or credentials.
     const codes = [
+      'change_unverified',
+      'protected_member',
+      'not_owner_post',
+      'cannot_post',
+      'herd_rules',
+      'rules_not_accepted',
       'unauthorised',
       'not_agent',
       'revoked',
@@ -98,4 +104,15 @@ export async function updateHerdImage(
   if (result.verified !== true || !saved.imageMxc || saved.imageMxc === input.expectedImageMxc)
     throw new Error('heard: herd_image_unverified')
   return { ...saved, verified: true }
+}
+
+export async function manageHerd(service: OwnerService, input: { herdId: string; action: string }) {
+  const result = await call(service, 'manage-herd', input)
+  if (
+    result.herdId !== input.herdId ||
+    result.action !== input.action ||
+    (input.action === 'publish' ? result.canPost !== true : result.applied !== true)
+  )
+    throw Error('heard: change_unverified')
+  return result
 }

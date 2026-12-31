@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { hermesModelProfile } from './hermes-model-profile.js'
+import { registerDirectHerdTools } from './herd-management.js'
 import { readHermesConnection } from './hermes-pairing.js'
 
 /** Connectors configured through the environment have storage but no connection file. */
@@ -15,7 +16,10 @@ async function savedUsername(storage: string) {
 }
 
 /** Tool transport for a paired private connector. Account credentials stay at the integration. */
-export async function serveIntegrationTools(from: string | { storage: string; home: string }) {
+export async function serveIntegrationTools(
+  from: string | { storage: string; home: string },
+  herdsOnly = false,
+) {
   const connection =
     typeof from === 'string'
       ? await readHermesConnection(from)
@@ -27,16 +31,27 @@ export async function serveIntegrationTools(from: string | { storage: string; ho
         }
   if (
     !/^hm_[a-f0-9]{20}$/.test(connection.username) ||
-    new URL(connection.appUrl).origin !== 'https://heardme.app'
+    (!herdsOnly && new URL(connection.appUrl).origin !== 'https://heardme.app') ||
+    new URL(connection.appUrl).protocol !== 'https:'
   )
     throw new Error('This integration requires a paired Heard Direct Chat.')
   const compact =
     (await hermesModelProfile(connection.home, connection.modelMode)) === 'local-small'
   const account = z.object({
-    userId: z.literal('@ai.' + connection.username + ':heardme.app'),
+    userId: z.literal('@ai.' + connection.username + ':' + new URL(connection.appUrl).host),
     accessToken: z.string().min(1),
   })
   const server = new McpServer({ name: 'heard-integrations', version: '1.0.0' })
+  if (herdsOnly) {
+    registerDirectHerdTools(server, async () => {
+      const { accessToken } = account.parse(
+        JSON.parse(await readFile(join(connection.storage, 'persona.json'), 'utf8')),
+      )
+      return { appUrl: new URL(connection.appUrl).origin, agentToken: accessToken }
+    })
+    await server.connect(new StdioServerTransport())
+    return
+  }
   const inputs = { integration: z.literal('liven') }
   const name = z.string().regex(/^liven_[a-z0-9_]{1,80}$/)
   async function dispatch(action: string, input: Record<string, unknown>) {

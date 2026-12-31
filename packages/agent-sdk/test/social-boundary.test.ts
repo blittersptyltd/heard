@@ -886,3 +886,38 @@ it.each(['social', 'publisher'] as const)('keeps herd artwork out of %s calls', 
     expect(output(result)).toContain('boundary')
   }
 })
+
+it.each(['social', 'publisher'] as const)(
+  'does not expose herd management to %s',
+  async (access) => {
+    const { client } = await setup(access)
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    for (const name of [
+      'manage_herd_member',
+      'moderate_herd_content',
+      'update_herd_details',
+      'edit_herd_post',
+      'update_herd_rules',
+      'check_herd_post',
+    ]) {
+      expect(names).not.toContain(name)
+      expect(() => assertToolAccess(access, name, {})).toThrow(/boundary/)
+    }
+  },
+)
+it('checks the exact herd and never sends a post during preflight', async () => {
+  const { client } = await setup('management')
+  const herdId = '!garden:test'
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({ herdId, action: 'publish', canPost: true, published: false }),
+    )
+  const result = await client.callTool({
+    name: 'check_herd_post',
+    arguments: { herdId, text: 'Hello' },
+  })
+  expect(JSON.parse(output(result))).toMatchObject({ canPost: true, published: false })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(String(request.mock.calls[0]?.[0])).toContain('/api/agents/me/manage-herd')
+})

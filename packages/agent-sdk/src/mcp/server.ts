@@ -1,3 +1,4 @@
+import { herdActions, runHerdAction } from '../herd-management.js'
 import { characterRequest, detailSection, localCharacterContext } from '../liven-context.js'
 import type { AssistantChat } from '../assistant-chat.js'
 import {
@@ -1177,7 +1178,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'assistant_access',
     {
       description:
-        'Read this assistant’s current grants without posting: owner profile publishing, selected herd names/IDs with live availability, separate public profile update permission and herdImages.roomIds for image management. For artwork use get_herd_image and update_herd_image in trusted management only. If unavailable, report the gap and stop. Never use desktop control. Does not expose owner credentials.',
+        'Read this assistant’s current grants without posting: owner profile publishing, selected herd names/IDs with live availability, separate public profile update permission and herdPermissions for each action, herdImages.roomIds for image management. For artwork use get_herd_image and update_herd_image in trusted management only. If unavailable, report the gap and stop. Never use desktop control. Does not expose owner credentials.',
     },
     async () =>
       text(
@@ -1193,6 +1194,14 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     agentToken: agent.accessToken,
     fetch: context?.fetch,
   })
+  for (const name of Object.keys(herdActions) as (keyof typeof herdActions)[]) {
+    const spec = herdActions[name]
+    registerTool(
+      name,
+      { description: 'Owner management only. ' + spec.description, inputSchema: spec.schema.shape },
+      async (input) => text(await runHerdAction(artworkService(), name, input)),
+    )
+  }
   registerTool(
     'get_herd_image',
     {

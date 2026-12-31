@@ -1,0 +1,146 @@
+import { z } from 'zod'
+import { herdRoomIdSchema as herdId } from './herds.js'
+import { assistantAccess, getHerdImage, updateHerdImage, manageHerd } from './owner-access.js'
+import { postAsMe } from './post-as-owner.js'
+import { postWarningSchema } from './media.js'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+
+const eventId = z
+  .string()
+  .regex(/^\$[^\s/]+$/)
+  .max(512)
+const reason = z.string().trim().min(1).max(250)
+export const herdActions = {
+  check_herd_post: {
+    action: 'publish',
+    description: 'Check a text draft without publishing. Requires publish permission.',
+    schema: z.strictObject({ herdId, text: z.string().trim().min(1).max(25000) }),
+  },
+  edit_herd_post: {
+    action: 'edit',
+    description: 'Edit the text of an existing post by the owner. Keep media.',
+    schema: z.strictObject({ herdId, eventId, text: z.string().trim().min(1).max(25000) }),
+  },
+  update_herd_details: {
+    action: 'details',
+    description: 'Change the supplied herd name, description or tags.',
+    schema: z.strictObject({
+      herdId,
+      name: z.string().trim().min(1).max(64).optional(),
+      description: z.string().trim().max(1000).optional(),
+      tags: z.array(z.string().max(40)).max(12).optional(),
+    }),
+  },
+  update_herd_rules: {
+    action: 'rules',
+    description: 'Replace the rules. Members may need to accept again.',
+    schema: z.strictObject({ herdId, rules: z.string().trim().max(5000) }),
+  },
+  manage_herd_member: {
+    action: 'members',
+    description: 'Invite or remove an ordinary member. Confirm target and reason with the owner.',
+    schema: z.strictObject({
+      herdId,
+      userId: z.string().max(255),
+      operation: z.enum(['invite', 'remove']),
+      reason,
+    }),
+  },
+  moderate_herd_content: {
+    action: 'moderate',
+    description:
+      'Permanently remove another member’s post or comment. Confirm the exact event with the owner first.',
+    schema: z.strictObject({ herdId, eventId, reason }),
+  },
+} as const
+
+type Service = Parameters<typeof assistantAccess>[0]
+export async function runHerdAction(
+  service: Service,
+  name: keyof typeof herdActions,
+  args: unknown,
+) {
+  const { action, schema } = herdActions[name]
+  return manageHerd(service, { action, ...schema.parse(args) })
+}
+
+// Direct Chat has no public persona and never opens the running connector's crypto store.
+// Expose two compact tools, with the individual schemas loaded on request.
+export function registerDirectHerdTools(server: McpServer, service: () => Promise<Service>) {
+  const image = z.strictObject({ path: z.string().min(1) })
+  const direct = {
+    post_as_me: {
+      description:
+        'Publish in one selected herd, as the owner. Requires explicit owner instruction.',
+      schema: z.strictObject({
+        herdId,
+        text: z.string().max(25000),
+        images: z.array(image).max(6).optional(),
+        ...postWarningSchema.shape,
+      }),
+    },
+    get_herd_image: {
+      description: 'Read the current image reference.',
+      schema: z.strictObject({ herdId }),
+    },
+    update_herd_image: {
+      description: 'Replace the image using the current reference and a local image.',
+      schema: z.strictObject({ herdId, expectedImageMxc: z.string().nullable(), image }),
+    },
+    ...herdActions,
+  }
+  const names = z.enum(Object.keys(direct) as (keyof typeof direct)[])
+  const text = (data: unknown) => ({
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+  })
+  server.registerTool(
+    'herd_tools',
+    {
+      description:
+        'Read my herd grants and available actions. Supply a name for its argument schema. No changes.',
+      inputSchema: { name: names.optional() },
+    },
+    async ({ name }) => {
+      if (name)
+        return text({
+          description: direct[name].description,
+          inputSchema: z.toJSONSchema(direct[name].schema),
+        })
+      const access = await assistantAccess(await service())
+      return text({
+        herds: access.herds,
+        permissions: access.herdPermissions,
+        ready: access.credentialReady,
+        actions: names.options,
+      })
+    },
+  )
+  server.registerTool(
+    'herd_action',
+    {
+      description:
+        'Run a herd_tools action on explicit owner instruction only. Never retry an uncertain write.',
+      inputSchema: { name: names, arguments: z.record(z.string(), z.unknown()) },
+    },
+    async ({ name, arguments: args }) => {
+      const target = await service()
+      if (name === 'post_as_me') {
+        const draft = direct.post_as_me.schema.parse(args)
+        const access = await assistantAccess(target)
+        const allowed = z
+          .array(z.object({ roomId: z.string(), canPost: z.boolean() }))
+          .parse(access.herds)
+        if (!allowed.some((h) => h.roomId === draft.herdId && h.canPost))
+          throw Error('heard: grant_off')
+        return text(await postAsMe({ ...target, ...draft }))
+      }
+      if (name === 'get_herd_image')
+        return text(await getHerdImage({ ...target, ...direct.get_herd_image.schema.parse(args) }))
+      if (name === 'update_herd_image')
+        return text(
+          await updateHerdImage({ ...target, ...direct.update_herd_image.schema.parse(args) }),
+        )
+      return text(await runHerdAction(target, name, args))
+    },
+  )
+}
