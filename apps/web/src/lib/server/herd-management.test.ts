@@ -54,7 +54,7 @@ function setup(permissions: HerdGrants, encrypted = false, aiPosts = true) {
           {
             type: 'au.heard.group.profile',
             state_key: '',
-            content: { topic: '', contentTypes: ['text'], aiPosts },
+            content: { topic: '', contentTypes: ['text', 'links'], aiPosts },
           },
           ...(encrypted ? [{ type: 'm.room.encryption' }] : []),
         ])
@@ -123,4 +123,197 @@ it('protects other authors, creator membership, encryption and AI restrictions',
     ).toBe(403)
     expect(f.writes).toHaveLength(0)
   }
+})
+
+const receipt = { action: 'read', herdId, eventId: '$article' } as const
+const article = {
+  room_id: herdId,
+  event_id: receipt.eventId,
+  type: 'au.heard.post',
+  sender: owner,
+  origin_server_ts: 100,
+  content: { body: 'Original', via: { agentUserId: persona }, version: 1 },
+}
+function readSetup(event: unknown = article, pages: unknown[] = [{ chunk: [] }]) {
+  const fixture = setup({ publish: [herdId] })
+  const { deps } = fixture
+  const original = deps.fetch
+  const reads: string[] = []
+  deps.fetch = async (url, init) => {
+    const path = decodeURIComponent(new URL(String(url)).pathname)
+    if (!path.includes('/event/') && !path.includes('/relations/')) return original(url, init)
+    expect(init?.method ?? 'GET').toBe('GET')
+    expect(init?.cache).toBe('no-store')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer owner-token')
+    reads.push(path)
+    if (path.endsWith('/event/$article')) return Response.json(event)
+    expect(path).toBe(
+      '/_matrix/client/v1/rooms/!herd:test/relations/$article/m.replace/au.heard.post',
+    )
+    const page = pages.shift()
+    return page ? Response.json(page) : new Response(null, { status: 503 })
+  }
+  return { ...fixture, reads }
+}
+it('reads the actual publish receipt, including Markdown and hard breaks, without writing again', async () => {
+  const saved = { ...article }
+  const { deps, reads, writes } = readSetup(saved)
+  const text = '# Title — café\n\n**Bold**  \n[Read](https://example.org)\n\n```js\n  x()\n```'
+  const base = deps.fetch
+  deps.fetch = async (url, init) => {
+    if (!String(url).includes('/send/')) return base(url, init)
+    saved.content = JSON.parse(String(init?.body))
+    return Response.json({ event_id: receipt.eventId })
+  }
+  const published = await publishAsOwner(deps, {
+    herdId,
+    agentToken: 'direct',
+    text,
+    sensitive: true,
+    contentWarning: 'Warning',
+  })
+  if (published.status !== 200) throw Error('publish failed')
+  const input = herdCommand.parse({
+    action: 'read',
+    herdId: published.result.roomId,
+    eventId: published.result.eventId,
+  })
+  const result = await manageHerd(deps, 'direct', input)
+  expect(result).toEqual({
+    status: 200,
+    result: {
+      ...receipt,
+      author: owner,
+      publishedAt: 100,
+      format: 'markdown',
+      text,
+      images: [],
+      sensitive: true,
+      contentWarning: 'Warning',
+    },
+  })
+  expect(reads).toHaveLength(2)
+  expect(writes).toHaveLength(0)
+  expect(herdCommand.safeParse({ ...receipt, text: 'draft' }).success).toBe(false)
+})
+it('resolves paginated edits like the herd feed and exposes only saved media metadata', async () => {
+  const edit = {
+    ...article,
+    event_id: '$edit',
+    origin_server_ts: 120,
+    content: {
+      'm.relates_to': { rel_type: 'm.replace', event_id: receipt.eventId },
+      'm.new_content': {
+        body: '## New\n\n- first\n- second',
+        private: 'hidden',
+        images: [
+          {
+            url: 'mxc://test/b',
+            info: { w: 200, h: 300, mimetype: 'image/png' },
+            secret: 'hidden',
+          },
+          { url: 'mxc://test/a', info: { mimetype: 'image/jpeg' } },
+        ],
+      },
+    },
+  }
+  const { deps, reads } = readSetup(article, [
+    {
+      chunk: [
+        {
+          ...edit,
+          sender: userId,
+          origin_server_ts: 150,
+          content: { ...edit.content, 'm.new_content': { body: 'foreign' } },
+        },
+      ],
+      next_batch: 'next',
+    },
+    { chunk: [edit] },
+  ])
+  const out = await manageHerd(deps, 'direct', receipt)
+  expect(out).toEqual({
+    status: 200,
+    result: {
+      ...receipt,
+      author: owner,
+      publishedAt: 100,
+      editedAt: 120,
+      format: 'markdown',
+      text: '## New\n\n- first\n- second',
+      sensitive: false,
+      images: [
+        { url: 'mxc://test/b', w: 200, h: 300, mimetype: 'image/png' },
+        { url: 'mxc://test/a', mimetype: 'image/jpeg' },
+      ],
+    },
+  })
+  expect(reads).toHaveLength(3)
+})
+it('does not reveal unrelated, redacted or mismatched events', async () => {
+  for (const patch of [
+    { sender: userId },
+    { event_id: '$other' },
+    { room_id: '!other:test' },
+    { state_key: '' },
+    { type: 'm.room.message' },
+    { unsigned: { redacted_because: {} } },
+    { content: { body: 'Owner only' } },
+    { content: { ...article.content, via: { agentUserId: '@different:test' } } },
+    {
+      content: {
+        ...article.content,
+        'm.relates_to': { rel_type: 'm.replace', event_id: '$other' },
+      },
+    },
+  ]) {
+    const { deps, reads } = readSetup({ ...article, ...patch })
+    expect(await manageHerd(deps, 'direct', receipt)).toEqual({
+      status: 404,
+      error: 'post_unavailable',
+    })
+    expect(reads).toHaveLength(1)
+  }
+})
+it('rejects unavailable edits, revoked grants, unrelated permissions and encrypted herds', async () => {
+  for (const pages of [[], [{ chunk: [], next_batch: 'more' }], [{ chunk: [article] }]]) {
+    expect(await manageHerd(readSetup(article, pages).deps, 'direct', receipt)).toEqual({
+      status: 502,
+      error: 'post_unverified',
+    })
+  }
+  const { deps, grant } = readSetup()
+  const row = await grant()
+  grant.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, personaRevision: 'changed' })
+  for (const blocked of [
+    deps,
+    setup({ edit: [herdId] }).deps,
+    setup({ publish: ['!other:test'] }).deps,
+    setup({ publish: [herdId] }, true).deps,
+    setup({ publish: [herdId] }, false, false).deps,
+  ]) {
+    expect((await manageHerd(blocked, 'direct', receipt)).status).toBe(403)
+  }
+})
+
+it('requires a current herd publishing grant for managed agents too', async () => {
+  const { deps } = readSetup()
+  const managed = {
+    matrix_user_id: persona,
+    owner_user_id: owner,
+    display_name: 'Agent',
+    runtime_label: 'test',
+    password_ciphertext: '',
+    created_at: '',
+    revoked_at: null,
+    can_post_as_owner: true,
+    owner_publish_token_ciphertext: 'cipher',
+    owner_publish_device_id: null,
+    owner_publish_dedicated: false,
+    owner_herd_ids: [herdId],
+  }
+  deps.get = async () => managed
+  expect((await manageHerd(deps, 'direct', receipt)).status).toBe(200)
+  managed.owner_herd_ids = []
+  expect(await manageHerd(deps, 'direct', receipt)).toEqual({ status: 403, error: 'grant_off' })
 })

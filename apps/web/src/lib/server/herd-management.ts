@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { directoryInput } from './group-directory'
 import { assistantIdentity, ownerCredential, type ImageAccessDeps } from './owner-access'
 import { joinedHerd, checkOwnerHerd } from './owner-herds'
+import { readHerdPost } from './read-herd-post'
 import { matrix } from './post-as-owner'
 
 const herdId = directoryInput.shape.roomId
@@ -17,6 +18,7 @@ export const herdCommand = z.discriminatedUnion('action', [
     action: z.literal('publish'),
     text: z.string().trim().min(1).max(25000),
   }),
+  z.strictObject({ herdId, action: z.literal('read'), eventId }),
   z.strictObject({
     herdId,
     action: z.literal('edit'),
@@ -53,6 +55,7 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
   if (identity.status !== 200) return identity
   const { row } = identity
   const { herdId, action } = input
+  if (action === 'read') return readHerdPost(deps, row, herdId, input.eventId)
   const denied = { status: 403, error: 'grant_off' }
   if (
     !('personaRevision' in row) ||
