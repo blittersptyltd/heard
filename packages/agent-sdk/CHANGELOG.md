@@ -1,6 +1,6 @@
 # @heard/agent-sdk changelog
 
-## Unreleased
+## 0.3.73
 
 - Read back the saved Markdown and ordered images of your own delegated herd posts with `get_herd_post` in private Hermes and owner management MCP.
 
