@@ -412,6 +412,74 @@ describe('assistant herd images', () => {
       status: 409,
     })
   })
+  it('keeps explicitly granted Hermes artwork separate from all other permissions', async () => {
+    const f = artwork()
+    const persona = '@ai.summer:test'
+    const revision = 'aabbccdd'
+    const base = f.deps.fetch
+    f.deps.fetch = async (url, init) =>
+      String(url).endsWith('/whoami') &&
+      new Headers(init?.headers).get('authorization') === 'Bearer persona'
+        ? Response.json({ user_id: persona })
+        : base(url, init)
+    let allowed = false
+    f.deps.hermesArtwork = async (id) => {
+      expect(id).toBe(persona)
+      return {
+        matrix_user_id: persona,
+        owner_user_id: owner,
+        personaRevision: allowed ? revision : null,
+        herd_image_ids: allowed ? [herd] : [],
+        owner_publish_token_ciphertext: allowed ? 'private' : null,
+        can_post_in_any_herd: false,
+        can_post_as_owner: false,
+        can_update_owner_profile: false,
+        owner_herd_ids: [],
+      }
+    }
+    expect(await assistantHerdImage(f.deps, 'persona', read)).toMatchObject({
+      status: 403,
+      error: 'grant_off',
+    })
+    allowed = true
+    const access = await assistantAccess(f.deps, 'persona')
+    expect(access).toMatchObject({
+      result: {
+        herdImages: { roomIds: [herd] },
+        profileUpdates: { granted: false },
+        profilePosts: { granted: false },
+        herds: [],
+      },
+    })
+    expect(JSON.stringify(access)).not.toContain('private')
+    expect((await updateOwnerProfile(f.deps, 'persona', { name: 'test' })).status).toBe(403)
+    expect((await publishAsOwner(f.deps, { agentToken: 'persona', text: 'test' })).status).toBe(403)
+    expect((await assistantHerdImage(f.deps, 'persona', { herdId: '!other:test' })).status).toBe(
+      403,
+    )
+    const original = await sharp({
+      create: { width: 512, height: 512, channels: 3, background: 'orange' },
+    })
+      .png()
+      .toBuffer()
+    const replace = f.deps.replaceImage
+    f.deps.replaceImage = async (by, who, id, before, after, rev) => {
+      expect([by, rev]).toEqual([persona, revision])
+      return replace(agent, who, id, before, after)
+    }
+    expect(
+      await assistantHerdImage(f.deps, 'persona', {
+        ...read,
+        expectedImageMxc: null,
+        image: { base64: original.toString('base64') },
+      }),
+    ).toMatchObject({ status: 200, result: { verified: true } })
+    expect(
+      (await sharp(f.uploaded()).raw().toBuffer()).equals(await sharp(original).raw().toBuffer()),
+    ).toBe(true)
+    allowed = false
+    expect((await assistantHerdImage(f.deps, 'persona', read)).status).toBe(403)
+  })
   it('does not promote broad posting or profile permissions to artwork access', async () => {
     const f = artwork({
       herd_image_ids: [],

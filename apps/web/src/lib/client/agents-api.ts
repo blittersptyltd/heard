@@ -30,7 +30,21 @@ async function call<T>(heard: HeardClient, path: string, init: RequestInit = {})
   return json
 }
 
+export type ImageSelection = {
+  available: boolean
+  changed?: boolean
+  roomIds: string[]
+  revision: string | null
+}
+const imagesUrl = (user: string) => '/api/agents/' + encodeURIComponent(user) + '/herd-images'
 export const agentsApi = {
+  imageSelection: (heard: HeardClient, user: string) =>
+    call<ImageSelection>(heard, imagesUrl(user)),
+  saveImages: (heard: HeardClient, user: string, roomIds: string[], revision: string | null) =>
+    call<{ saved: true }>(heard, imagesUrl(user), {
+      method: 'POST',
+      body: JSON.stringify({ roomIds, revision }),
+    }),
   harnessDirectory: (heard: HeardClient) =>
     call<import('../harness-identity').HarnessDirectory>(heard, '/api/agents/harness-identity'),
   social: (heard: HeardClient) => call<{ userIds: string[] }>(heard, '/api/agents/social'),

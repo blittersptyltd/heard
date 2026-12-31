@@ -13,11 +13,22 @@ import {
 } from './post-as-owner'
 import { checkOwnerHerd } from './owner-herds'
 
-export async function assistantIdentity(deps: PublishDeps, token: string) {
+export interface ImageAccessDeps extends PublishDeps {
+  hermesArtwork?: typeof import('./hermes-image-grants').hermesArtwork
+}
+export async function assistantIdentity(
+  deps: ImageAccessDeps,
+  token: string,
+  allowArtwork = false,
+) {
   const id = await whoami(deps, token)
   if (!id) return { status: 401, error: 'unauthorised' } as const
   const row = await deps.get(id)
-  if (!row) return { status: 403, error: 'not_agent' } as const
+  if (!row) {
+    const persona = allowArtwork && id.startsWith('@ai.') && (await deps.hermesArtwork?.(id))
+    if (persona) return { status: 200, row: persona } as const
+    return { status: 403, error: 'not_agent' } as const
+  }
   if (row.revoked_at) return { status: 403, error: 'revoked' } as const
   return { status: 200, row } as const
 }
@@ -36,8 +47,8 @@ export async function ownerCredential(
 }
 
 /** Only the authenticated assistant can inspect its private grants. No owner credentials returned. */
-export async function assistantAccess(deps: PublishDeps, token: string) {
-  const identity = await assistantIdentity(deps, token)
+export async function assistantAccess(deps: ImageAccessDeps, token: string) {
+  const identity = await assistantIdentity(deps, token, true)
   if (identity.status !== 200) return identity
   const row = identity.row
   const ownerToken = await ownerCredential(deps, row)

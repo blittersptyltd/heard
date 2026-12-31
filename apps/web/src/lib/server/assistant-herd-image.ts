@@ -1,9 +1,9 @@
 import 'server-only'
 import sharp from 'sharp'
 import { z } from 'zod'
-import { assistantIdentity, ownerCredential } from './owner-access'
+import { assistantIdentity, ownerCredential, type ImageAccessDeps } from './owner-access'
 import { checkHerdImageOwner } from './owner-herds'
-import { prepareImages, uploadMedia, type PublishDeps } from './post-as-owner'
+import { prepareImages, uploadMedia } from './post-as-owner'
 import { directoryInput } from './group-directory'
 
 export const herdImageQuery = z.object({ herdId: directoryInput.shape.roomId }).strict()
@@ -11,7 +11,7 @@ export const herdImageChange = herdImageQuery.extend({
   expectedImageMxc: directoryInput.shape.imageMxc,
   image: z.object({ base64: z.string().min(1).max(2200000) }).strict(),
 })
-export interface ArtworkDeps extends PublishDeps {
+export interface ArtworkDeps extends ImageAccessDeps {
   readImage(
     roomId: string,
     owner: string,
@@ -22,6 +22,7 @@ export interface ArtworkDeps extends PublishDeps {
     roomId: string,
     previous: string | null,
     image: string,
+    revision?: string,
   ): Promise<boolean>
 }
 
@@ -36,7 +37,10 @@ async function squareImage(base64: string, owner: string) {
     return await image
       .rotate()
       .resize(512, 512, { fit: 'cover', position: 'centre' })
-      .webp({ quality: 90 })
+      // Preserve pixels for already-sized artwork when replacing an image.
+      .webp(
+        metadata.width === 512 && metadata.height === 512 ? { lossless: true } : { quality: 90 },
+      )
       .toBuffer()
   } catch {
     return null
@@ -48,11 +52,13 @@ export async function assistantHerdImage(
   agentToken: string,
   input: z.infer<typeof herdImageQuery> | z.infer<typeof herdImageChange>,
 ) {
-  const identity = await assistantIdentity(deps, agentToken)
+  const identity = await assistantIdentity(deps, agentToken, true)
   if (identity.status !== 200) return identity
   const { row } = identity
   const { herdId } = input
   if (!row.herd_image_ids?.includes(herdId)) return { status: 403, error: 'grant_off' }
+  const revision = 'personaRevision' in row ? row.personaRevision : undefined
+  if (revision === null) return { status: 403, error: 'grant_off' }
   const token = await ownerCredential(deps, row)
   if (!token) return { status: 403, error: 'publish_unavailable' }
   const owner = row.owner_user_id
@@ -70,7 +76,16 @@ export async function assistantHerdImage(
     return { status: 502, error: 'upload_failed' }
   // The database checks the grant and prior image again at write time.
   try {
-    if (!(await deps.replaceImage(row.matrix_user_id, owner, herdId, current.imageMxc, imageMxc)))
+    if (
+      !(await deps.replaceImage(
+        row.matrix_user_id,
+        owner,
+        herdId,
+        current.imageMxc,
+        imageMxc,
+        revision,
+      ))
+    )
       return { status: 409, error: 'herd_image_conflict' }
     const saved = await deps.readImage(herdId, owner)
     if (saved?.imageMxc === imageMxc)

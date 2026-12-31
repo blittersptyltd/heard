@@ -7,6 +7,7 @@ import { personaSettingsDirectory, type PersonaSettingsGroup } from '@/lib/clien
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { useHarnessDirectory } from '@/lib/client/use-harness-directory'
 import { useSocialPersonas } from '@/lib/client/use-social-personas'
+import { PersonaArtwork } from './persona-artwork'
 import { AssistantSettings } from './assistant-settings'
 import { PrivateAgentSharing } from './private-agent-sharing'
 import { AgentIdentitySettings } from './agent-identity-settings'
@@ -89,6 +90,7 @@ export function PersonaSettingsOverview({
   socialPresence,
   renderProfile,
   sharing,
+  artwork,
   owner,
 }: {
   group: PersonaSettingsGroup
@@ -96,6 +98,7 @@ export function PersonaSettingsOverview({
   renderProfile: RenderProfile
   connection: (roomId: string) => ReactNode
   sharing?: ReactNode
+  artwork?: ReactNode
   owner: string
 }) {
   const { rooms, social } = group
@@ -162,6 +165,7 @@ export function PersonaSettingsOverview({
           <AgentIdentitySettings owner={owner} directUserId={group.id} name={group.name} />
         )}
       </SettingsSection>
+      {artwork}
       <LivenAgentSettings
         key={group.id}
         social={social?.userId}
@@ -214,6 +218,7 @@ function PersonaAgentSettings({ agentId }: { agentId: string }) {
               <PrivateAgentSharing heard={heard} userId={group.id} />
             )
           }
+          artwork={<PersonaArtwork heard={heard} group={group} />}
           owner={heard.userId}
         />
       ) : (

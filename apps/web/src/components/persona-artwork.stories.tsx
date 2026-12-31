@@ -1,0 +1,36 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { ArtworkSelection } from './persona-artwork'
+const meta = {
+  title: 'Heard/Persona artwork',
+  component: ArtworkSelection,
+  decorators: [
+    (Story) => (
+      <div className="max-w-xl p-4">
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    account: { userId: '@ai.summerhamilton:example.invalid', label: 'Social Chat' },
+    herds: [
+      { id: '!art:test', name: 'Local AI' },
+      { id: '!two:test', name: 'Photography and digital illustration' },
+    ],
+    value: { roomIds: [], available: true, revision: null },
+    save: async () => {},
+  },
+} satisfies Meta<typeof ArtworkSelection>
+export default meta
+type Story = StoryObj<typeof meta>
+export const Ready: Story = {}
+export const Disconnected: Story = {
+  args: { value: { roomIds: ['!art:test'], available: false, revision: 'test' } },
+}
+export const Saving: Story = { args: { save: () => new Promise<void>(() => {}) } }
+export const Failure: Story = {
+  args: {
+    save: async () => {
+      throw Error('changed')
+    },
+  },
+}

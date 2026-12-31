@@ -31,14 +31,18 @@ async function handle(req: NextRequest) {
           if (error) throw new Error('read_failed')
           return data ? { name: data.name, imageMxc: data.image_mxc } : null
         },
-        async replaceImage(agent, owner, roomId, previous, image) {
-          const { data, error } = await db.rpc('set_assistant_herd_image', {
-            p_agent: agent,
-            p_owner: owner,
-            p_room: roomId,
-            p_previous: previous,
-            p_image: image,
-          })
+        async replaceImage(agent, owner, roomId, previous, image, revision) {
+          const { data, error } = await db.rpc(
+            revision ? 'set_hermes_herd_image' : 'set_assistant_herd_image',
+            {
+              ...(revision ? { p_revision: revision } : {}),
+              p_agent: agent,
+              p_owner: owner,
+              p_room: roomId,
+              p_previous: previous,
+              p_image: image,
+            },
+          )
           if (error) throw new Error('save_failed')
           return data === true
         },

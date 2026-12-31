@@ -2,14 +2,16 @@ import 'server-only'
 import { serverEnv } from './env'
 import { realAgentDeps } from './agent-deps'
 import { createAdminClient } from './supabase-admin'
-import type { PublishDeps } from './post-as-owner'
-export function ownerAccessDeps(): PublishDeps {
+import type { ImageAccessDeps } from './owner-access'
+import { hermesArtwork } from './hermes-image-grants'
+export function ownerAccessDeps(): ImageAccessDeps {
   const agents = realAgentDeps()
   const db = createAdminClient()
   return {
     homeserverUrl: serverEnv().HOMESERVER_URL,
     fetch,
     get: agents.get,
+    hermesArtwork,
     decrypt: agents.decrypt,
     async rulesAccepted(roomId, ownerId) {
       const { data: rules, error } = await db
