@@ -7,6 +7,7 @@ import { publicPhoto } from '@/lib/server/activitypub/source'
 import { matrixGet } from '@/lib/server/public-profile'
 import { domain } from '@/lib/server/activitypub/protocol'
 import MemberHerd from './member-herd'
+import HerdLoading from './loading'
 
 type Route = {
   params: Promise<{ roomId: string }>
@@ -35,34 +36,45 @@ async function publicHerd(room: string, requested?: string) {
   )
   if (!messages.ok) return null
   const page = (await messages.json()) as { chunk: { event_id: string }[] }
-  const ids = new Set([...(requested ? [requested] : []), ...page.chunk.map((e) => e.event_id)])
+  const ids = [
+    ...new Set([...(requested ? [requested] : []), ...page.chunk.map((e) => e.event_id)]),
+  ]
+  // Keep the permalink first and bound concurrent Matrix reads. Each post
+  // still goes through the full room, history and author visibility checks.
   const posts = []
-  for (const id of ids) {
-    const post = await publicPhoto(room, id, 0, found.actor)
-    if (post) posts.push(post)
+  const batchSize = 3
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = await Promise.all(
+      ids.slice(i, i + batchSize).map((id) => publicPhoto(room, id, 0, found.actor)),
+    )
+    for (const post of batch) if (post) posts.push(post)
   }
   return { ...found.profile, userId: '@' + found.actor.username + ':' + domain, posts }
+}
+
+async function VisitorHerd({ room, post }: { room: string; post?: string }) {
+  const profile = await loadHerd(room, post).catch(() => null)
+  return profile ? (
+    <VisitorProfile profile={profile} username={herdHandle(room)} cards herd />
+  ) : (
+    <main className="mx-auto max-w-md p-8">
+      <h1>Herd</h1>
+      <a href="/login" className="underline">
+        Log in to Heard
+      </a>
+    </main>
+  )
 }
 
 export default async function HerdPage({ params, searchParams }: Route) {
   const room = decodeURIComponent((await params).roomId)
   const { post } = await searchParams
-  const profile = await loadHerd(room, typeof post === 'string' ? post : undefined).catch(
-    () => null,
-  )
+  // On client navigation a member can open the synced room immediately.
+  // Only the visitor view depends on the public timeline.
   return (
-    <Suspense>
-      <ProfileAudience member={<MemberHerd />}>
-        {profile ? (
-          <VisitorProfile profile={profile} username={herdHandle(room)} cards herd />
-        ) : (
-          <main className="mx-auto max-w-md p-8">
-            <h1>Herd</h1>
-            <a href="/login" className="underline">
-              Log in to Heard
-            </a>
-          </main>
-        )}
+    <Suspense fallback={<HerdLoading />}>
+      <ProfileAudience member={<MemberHerd key={room} />}>
+        <VisitorHerd room={room} post={typeof post === 'string' ? post : undefined} />
       </ProfileAudience>
     </Suspense>
   )

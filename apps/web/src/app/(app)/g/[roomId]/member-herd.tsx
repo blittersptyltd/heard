@@ -20,6 +20,7 @@ import {
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
 import { loadOwnProfile, type OwnProfile } from '@/lib/client/profile'
 import { requireGroupRules } from '@/lib/client/group-rules'
+import HerdLoading from './loading'
 import { AppHeader } from '@/components/app-header'
 import { PostList } from '@/components/post-list'
 import { PostComposer } from '@/components/post-composer'
@@ -47,7 +48,7 @@ export default function GroupPage() {
   const [busy, setBusy] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [entry, setEntry] = useState<DirectoryEntry | null>(null)
-  const [publicPosts, setPublicPosts] = useState<HeardPost[]>([])
+  const [publicPosts, setPublicPosts] = useState<HeardPost[] | 'failed' | null>(null)
   const [following, setFollowing] = useState(false)
   const { followed, setFollow } = useHerdFollows(heard)
   const room = heard?.matrix.getRoom(roomId) ?? null
@@ -83,21 +84,23 @@ export default function GroupPage() {
       active = false
     }
   }, [heard, roomId])
+  // Discard a preview on joining so a later departure rechecks public access.
+  if (joined && publicPosts !== null) setPublicPosts(null)
   // Before joining a public herd, its posts come from the server (never for encrypted herds).
   useEffect(() => {
-    if (!heard || joined || chat) return
+    if (!heard || joined || chat || publicPosts !== null) return
     let active = true
     loadPublicHerdFeed(heard, roomId)
       .then(({ items }) => {
         if (active) setPublicPosts(items.map((item) => item.post).sort((a, b) => b.ts - a.ts))
       })
       .catch(() => {
-        if (active) setPublicPosts([])
+        if (active) setPublicPosts('failed')
       })
     return () => {
       active = false
     }
-  }, [heard, roomId, joined, chat])
+  }, [heard, roomId, joined, chat, publicPosts])
   useEffect(() => {
     if (!heard || !room || membership !== 'join') return
     const refresh = () => setPosts(roomPosts(room))
@@ -153,6 +156,7 @@ export default function GroupPage() {
         />
       </main>
     )
+  if (!heard && !error) return <HerdLoading />
   if (chat)
     return (
       <main className="p-6 text-sm text-gray-500 lg:p-8" data-testid="opening-chat">
@@ -220,11 +224,21 @@ export default function GroupPage() {
           {error || failure}
         </p>
       )}
+      {!joined && publicPosts === 'failed' && (
+        <p role="alert" className="px-4 text-sm">
+          Could not load herd posts.{' '}
+          <button type="button" className="min-h-11 underline" onClick={() => setPublicPosts(null)}>
+            Try again
+          </button>
+        </p>
+      )}
       {heard && (
         <div className="home-feed">
           <PostList
             heard={heard}
-            posts={joined ? posts : publicPosts}
+            posts={joined ? posts : Array.isArray(publicPosts) ? publicPosts : []}
+            loading={!joined && publicPosts === null}
+            incomplete={!joined && publicPosts === 'failed'}
             roomIds={joined ? [roomId] : []}
             presentation="home"
             leading={

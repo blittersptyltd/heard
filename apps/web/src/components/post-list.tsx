@@ -94,6 +94,7 @@ export { CommentAuthor, CommentRow, CommentPhotoTray, MAX_COMMENT_PHOTOS } from 
 import { DropHint } from '@/components/drop-hint'
 import { PhotoPicker } from '@/components/photo-picker'
 import { prepareImage } from '@/lib/client/images'
+import { HerdPageLink } from './herd-page-link'
 import { ProfileLinkAvatar } from './profile-loading'
 import { FeedSkeleton, Spinner } from '@/components/feed-loading'
 import { FEED_PAGE, FEED_PREFETCH, feedWindow, scrollRoot } from '@/lib/client/feed-window'
@@ -136,13 +137,9 @@ function HerdLink({ post, name, className }: { post: HeardPost; name: string; cl
       </button>
     )
   return (
-    <Link
-      href={`/g/${encodeURIComponent(post.roomId)}`}
-      data-testid="post-group-link"
-      className={className}
-    >
+    <HerdPageLink roomId={post.roomId} className={className} testId="post-group-link">
       {name}
-    </Link>
+    </HerdPageLink>
   )
 }
 
@@ -817,7 +814,7 @@ function FeedPost({
           <HerdLink
             post={post}
             name={room?.name || post.herdName || 'Herd'}
-            className="block px-4 pb-3 text-xs text-gray-600 underline dark:text-gray-400"
+            className="block min-h-11 px-4 py-3 text-left text-xs text-gray-600 underline lg:min-h-0 lg:pt-0 dark:text-gray-400"
           />
         )}
         <FeedPostDisclosure heard={heard} post={post} caption={caption}>
@@ -1238,7 +1235,7 @@ export function PostItem({
               <HerdLink
                 post={post}
                 name={room?.name || post.herdName || 'Herd'}
-                className="mt-2 block text-left text-sm text-gray-600 underline dark:text-gray-400"
+                className="mt-2 block min-h-11 text-left text-sm text-gray-600 underline lg:min-h-0 dark:text-gray-400"
               />
             )}
             {editing ? (
@@ -1319,13 +1316,13 @@ export function PostItem({
               />
             </div>
             {!room && post.publicCounts && (
-              <Link
-                href={`/g/${encodeURIComponent(post.roomId)}`}
-                data-testid="join-to-engage"
+              <HerdPageLink
+                roomId={post.roomId}
+                testId="join-to-engage"
                 className="inline-flex min-h-11 items-center text-sm underline"
               >
                 Join the herd to like and comment
-              </Link>
+              </HerdPageLink>
             )}
           </div>
           {open ? (

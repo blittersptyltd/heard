@@ -23,7 +23,7 @@ export function ProfileLinkAvatar({ children }: { children: ReactNode }) {
   )
 }
 
-export function ProfilePlaceholder() {
+export function ProfilePlaceholder({ label = 'Loading profile…' }: { label?: string }) {
   return (
     <div className="profile-tile !aspect-auto gap-5" role="status">
       <div className="flex items-center gap-4" aria-hidden="true">
@@ -40,12 +40,12 @@ export function ProfilePlaceholder() {
       </div>
       <span className="flex items-center gap-2 text-sm">
         <span aria-hidden="true" className="spinner" />
-        Loading profile…
+        {label}
       </span>
     </div>
   )
 }
 
-export function ProfileSkeleton() {
-  return <FeedSkeleton leading={<ProfilePlaceholder />} />
+export function ProfileSkeleton({ label }: { label?: string }) {
+  return <FeedSkeleton leading={<ProfilePlaceholder label={label} />} />
 }

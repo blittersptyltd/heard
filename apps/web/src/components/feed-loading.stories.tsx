@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import HerdLoading from '@/app/(app)/g/[roomId]/loading'
 import ProfileLoading from '@/app/(app)/u/[username]/loading'
 import { ViewTabs } from '@/components/view-tabs'
 import {
@@ -66,6 +67,9 @@ function OlderPosts() {
     </main>
   )
 }
+
+export const HerdPhone: Story = { render: () => <HerdLoading />, globals: phoneDark }
+export const HerdDesktop: Story = { render: () => <HerdLoading />, globals: desktop }
 
 export const ProfilePhone: Story = { render: () => <ProfileLoading />, globals: phoneDark }
 export const ProfileDesktop: Story = { render: () => <ProfileLoading />, globals: desktop }
