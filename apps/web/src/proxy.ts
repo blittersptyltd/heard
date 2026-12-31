@@ -7,6 +7,7 @@ export const config = {
     '/downloads/heard-agent-sdk.tgz',
     '/downloads/heard-agent-sdk-0.3.71.tgz',
     '/downloads/heard-agent-sdk-0.3.72.tgz',
+    '/downloads/heard-agent-sdk-0.3.73.tgz',
   ],
 }
 
@@ -14,15 +15,22 @@ export const config = {
 // Do not forward caller headers, query strings or cookies to the release host.
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname
-  if (latest.version !== '0.3.72' || !['GET', 'HEAD'].includes(req.method))
+  if (latest.version !== '0.3.73' || !['GET', 'HEAD'].includes(req.method))
     return NextResponse.next()
   if (path === '/downloads/latest.json')
     return NextResponse.json(latest, { headers: { 'Cache-Control': 'no-store' } })
-  const previous = path === '/downloads/heard-agent-sdk-0.3.71.tgz'
-  const version = previous ? '0.3.71' : latest.version
-  const digest = previous
-    ? 'e234e9564c18596e7956aa047362d5c94128f5dd0efeb85ad43b0e60e42f4e46'
-    : latest.sha256
+  const previous = [
+    {
+      version: '0.3.71',
+      digest: 'e234e9564c18596e7956aa047362d5c94128f5dd0efeb85ad43b0e60e42f4e46',
+    },
+    {
+      version: '0.3.72',
+      digest: 'cf33a3d1f7630d2c3a3551f05d0544576a0d74aee310d0a1435aec4fa5c5b43b',
+    },
+  ].find((sdk) => path === '/downloads/heard-agent-sdk-' + sdk.version + '.tgz')
+  const version = previous?.version ?? latest.version
+  const digest = previous?.digest ?? latest.sha256
   const name = 'heard-agent-sdk-' + version + '.tgz'
   const immutable = path === '/downloads/' + name
   if (!immutable && path !== '/downloads/heard-agent-sdk.tgz') return NextResponse.next()
