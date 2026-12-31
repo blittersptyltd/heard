@@ -30,7 +30,9 @@ async function call<T>(heard: HeardClient, path: string, init: RequestInit = {})
   return json
 }
 
+import type { HerdGrants } from '../herd-permissions'
 export type ImageSelection = {
+  permissions?: HerdGrants
   available: boolean
   changed?: boolean
   roomIds: string[]
@@ -40,10 +42,15 @@ const imagesUrl = (user: string) => '/api/agents/' + encodeURIComponent(user) + 
 export const agentsApi = {
   imageSelection: (heard: HeardClient, user: string) =>
     call<ImageSelection>(heard, imagesUrl(user)),
-  saveImages: (heard: HeardClient, user: string, roomIds: string[], revision: string | null) =>
+  saveHerdPermissions: (
+    heard: HeardClient,
+    user: string,
+    { image: roomIds = [], ...permissions }: HerdGrants,
+    revision: string | null,
+  ) =>
     call<{ saved: true }>(heard, imagesUrl(user), {
       method: 'POST',
-      body: JSON.stringify({ roomIds, revision }),
+      body: JSON.stringify({ roomIds, revision, permissions }),
     }),
   harnessDirectory: (heard: HeardClient) =>
     call<import('../harness-identity').HarnessDirectory>(heard, '/api/agents/harness-identity'),

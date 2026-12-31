@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { whoIs } from '@/lib/server/matrix-auth'
 import {
+  extraGrants,
   hermesImageIdentity,
   imageSelection,
   saveImageSelection,
@@ -10,8 +11,10 @@ import {
 import { checkHerdImageOwner } from '@/lib/server/owner-herds'
 import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
 
+import { selectedHerds } from '@/lib/herd-permissions'
 const input = z.strictObject({
   roomIds: z.array(herdRoomIdSchema).max(50),
+  permissions: extraGrants.optional(),
   revision: z.string().uuid().nullable(),
 })
 const reply = (body: unknown, status = 200) =>
@@ -35,6 +38,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
       if (!previous && !available) return reply({ available: false, roomIds: [], revision: null })
       return reply({
         available,
+        permissions: previous?.permissions ?? {},
         roomIds: previous?.room_ids ?? [],
         revision: previous?.revision ?? null,
         changed: !!previous && available && identity?.fingerprint !== previous.fingerprint,
@@ -45,26 +49,40 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
     const { revision } = parsed.data
     if ((previous?.revision ?? null) !== revision) return reply({ error: 'changed' }, 409)
     const roomIds = [...new Set(parsed.data.roomIds)]
+    const permissions = parsed.data.permissions
+    // An older tab cannot silently overwrite grants it cannot display.
+    if (!permissions && Object.keys(previous?.permissions ?? {}).length)
+      return reply({ error: 'changed' }, 409)
+    const all = selectedHerds({ ...permissions, image: roomIds })
+    if (all.length > 50) return reply({ error: 'invalid_input' }, 400)
     const token = req.headers.get('authorization')!.slice(7).trim()
     let fingerprint = null
     // Clearing permission must still work after disconnection or a change of manager.
-    if (roomIds.length) {
+    if (all.length) {
       const identity = await hermesImageIdentity(agentId)
       if (identity?.creator !== owner) return reply({ error: 'not_connected' }, 403)
       if (previous && previous.fingerprint !== identity.fingerprint)
         return reply({ error: 'changed' }, 409)
       fingerprint = identity.fingerprint
       const deps = ownerAccessDeps()
-      for (let i = 0; i < roomIds.length; i += 5) {
+      for (let i = 0; i < all.length; i += 5) {
         const reason = (
           await Promise.all(
-            roomIds.slice(i, i + 5).map((id) => checkHerdImageOwner(deps, token, owner, id)),
+            all.slice(i, i + 5).map((id) => checkHerdImageOwner(deps, token, owner, id)),
           )
         ).find(Boolean)
         if (reason) return reply({ error: reason }, 403)
       }
     }
-    const ok = await saveImageSelection(agentId, owner, revision, roomIds, fingerprint, token)
+    const ok = await saveImageSelection(
+      agentId,
+      owner,
+      revision,
+      roomIds,
+      fingerprint,
+      token,
+      permissions,
+    )
     return ok ? reply({ saved: true }) : reply({ error: 'changed' }, 409)
   } catch {
     return reply({ error: 'permissions_unavailable' }, 503)

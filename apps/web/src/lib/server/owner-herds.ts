@@ -7,7 +7,7 @@ import {
 } from '@heard/core/herd-content'
 import { matrix, type PublishDeps } from './post-as-owner'
 
-async function joinedHerd(deps: PublishDeps, token: string, owner: string, roomId: string) {
+export async function joinedHerd(deps: PublishDeps, token: string, owner: string, roomId: string) {
   const res = await matrix(
     deps,
     token,
@@ -56,7 +56,7 @@ export async function checkOwnerHerd(
   owner: string,
   roomId: string,
   draft?: HerdPostDraft,
-  source: 'delegate' | 'public-client' = 'delegate',
+  source: 'delegate' | 'public-client' | 'creator' = 'delegate',
 ) {
   const result: { roomId: string; name: string; reason: HerdReason | null } = {
     roomId,
@@ -64,7 +64,7 @@ export async function checkOwnerHerd(
     reason: 'herd_unavailable',
   }
   const herd = await joinedHerd(deps, token, owner, roomId)
-  if (!herd) return result
+  if (!herd || (source === 'creator' && herd.creator !== owner)) return result
   result.name = herd.name
   if (herd.encrypted) return { ...result, reason: 'encrypted_herd' as const }
   const { state } = herd
@@ -84,7 +84,7 @@ export async function checkOwnerHerd(
   const profile =
     rawProfile === undefined ? DEFAULT_HERD_PROFILE : herdProfileSchema.safeParse(rawProfile).data
   // Delegation must not bypass a herd's no-AI-posting rule by using a human sender.
-  const agentAuthored = source === 'delegate' || /^@(ai|agent)\./.test(owner)
+  const agentAuthored = source !== 'public-client' || /^@(ai|agent)\./.test(owner)
   if (
     !profile ||
     (agentAuthored && !profile.aiPosts) ||

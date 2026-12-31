@@ -10,10 +10,14 @@ it('serves the separate SDK release manifest and refuses unexpected archive byte
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () => new Response('wrong bytes'))
   try {
-    for (const name of ['heard-agent-sdk.tgz', 'heard-agent-sdk-0.3.71.tgz']) {
+    for (const name of [
+      'heard-agent-sdk.tgz',
+      'heard-agent-sdk-0.3.71.tgz',
+      'heard-agent-sdk-0.3.72.tgz',
+    ]) {
       expect((await proxy(request(name))).status).toBe(503)
     }
-    expect(get).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(3)
     expect(
       (await proxy(request('heard-agent-sdk-0.3.70.tgz'))).headers.get('x-middleware-next'),
     ).toBe('1')

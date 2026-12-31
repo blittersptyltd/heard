@@ -6,6 +6,20 @@ import { agentsApi, type ImageSelection } from '@/lib/client/agents-api'
 import type { PersonaSettingsGroup } from '@/lib/client/persona-settings'
 import { SettingsSection } from './workspace-layout'
 
+import {
+  herdPermissions,
+  selectedHerds,
+  type HerdGrants,
+  type HerdPermission,
+} from '@/lib/herd-permissions'
+const actions = Object.keys(herdPermissions) as HerdPermission[]
+const help: Partial<Record<HerdPermission, string>> = {
+  edit: 'Change the text of your existing posts.',
+  details: 'Change the name, description and tags.',
+  rules: 'Replace rules and require members to accept them again.',
+  members: 'Invite or remove ordinary members.',
+  moderate: 'Permanently remove other people’s posts and comments.',
+}
 type Herd = { id: string; name: string }
 type Account = { userId: string; label: string }
 const button = 'settings-button min-h-11 disabled:opacity-50'
@@ -19,14 +33,16 @@ export function ArtworkSelection({
   account: Account
   herds: Herd[]
   value: ImageSelection
-  save: (ids: string[]) => Promise<void>
+  save: (ids: HerdGrants) => Promise<void>
 }) {
-  const [ids, setIds] = useState(value.roomIds)
+  const [grants, setGrants] = useState<HerdGrants>({ ...value.permissions, image: value.roomIds })
+  const ids = selectedHerds(grants)
+  const original = selectedHerds({ ...value.permissions, image: value.roomIds })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const active = value.available && !value.changed
-  const previous = value.roomIds.filter((id) => !herds.some((h) => h.id === id))
-  async function submit(next: string[]) {
+  const previous = original.filter((id) => !herds.some((h) => h.id === id))
+  async function submit(next: HerdGrants) {
     setBusy(true)
     setError('')
     try {
@@ -61,28 +77,54 @@ export function ArtworkSelection({
       {active && !herds.length && <p className="text-sm">No eligible herds.</p>}
       {[
         ...(active ? herds : []),
-        ...(active ? previous : value.roomIds).map((id) => ({
+        ...(active ? previous : original).map((id) => ({
           id,
           name: herds.find((h) => h.id === id)?.name ?? id,
         })),
       ].map((h) => {
         const unavailable = !active || previous.includes(h.id)
+        const count = actions.filter((k) => grants[k]?.includes(h.id)).length
         return (
-          <label key={h.id} className="flex min-h-11 items-center gap-3 py-2 text-sm">
-            <input
-              type="checkbox"
-              checked={ids.includes(h.id)}
-              disabled={!active || (unavailable && !ids.includes(h.id))}
-              onChange={(e) => {
-                setIds(e.target.checked ? [...ids, h.id] : ids.filter((id) => id !== h.id))
-                setError('')
-              }}
-            />
-            <span className="min-w-0 [overflow-wrap:anywhere]">
+          <details key={h.id} className="border-t border-gray-500/25">
+            <summary className="cursor-pointer py-3 text-sm font-medium [overflow-wrap:anywhere]">
               {h.name}
               {unavailable ? ' (unavailable)' : ''}
-            </span>
-          </label>
+              <span className="ml-2 text-xs text-muted-foreground">
+                {count ? count + ' of 7 enabled' : 'No access'}
+              </span>
+            </summary>
+            <div role="group" aria-label={h.name} className="grid min-w-0 gap-x-4 lg:grid-cols-2">
+              {actions.map((k) => {
+                const rooms = grants[k] ?? []
+                const checked = rooms.includes(h.id)
+                return (
+                  <label key={k} className="flex min-h-11 items-start gap-3 py-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 shrink-0"
+                      checked={checked}
+                      disabled={!active || (unavailable && !checked)}
+                      onChange={() => {
+                        const next = {
+                          ...grants,
+                          [k]: checked ? rooms.filter((r) => r !== h.id) : [...rooms, h.id],
+                        }
+                        if (!next[k]?.length) delete next[k]
+                        setGrants(next)
+                        setError('')
+                      }}
+                    />
+                    <span>
+                      {herdPermissions[k]}
+                      {help[k] && (
+                        <span className="block text-xs text-muted-foreground">{help[k]}</span>
+                      )}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </details>
         )
       })}
       <div className="flex flex-wrap gap-2">
@@ -91,14 +133,14 @@ export function ArtworkSelection({
             type="button"
             className={button}
             disabled={ids.length > 50 || (!value.revision && !ids.length)}
-            onClick={() => void submit(ids)}
+            onClick={() => void submit(grants)}
           >
             Save permissions
           </button>
         )}
         {value.revision && (
-          <button className={button} type="button" onClick={() => void submit([])}>
-            Remove all image access
+          <button className={button} type="button" onClick={() => void submit({})}>
+            Remove all herd access
           </button>
         )}
       </div>
@@ -140,7 +182,7 @@ function Connection({
   if (failed)
     return (
       <div>
-        <p role="alert">Could not check image access for {account.label}.</p>
+        <p role="alert">Could not check herd access for {account.label}.</p>
         <button
           type="button"
           className={button}
@@ -159,9 +201,10 @@ function Connection({
       {saved && (
         <p role="status">
           {account.label} permissions saved.{' '}
-          {selection.roomIds.length === 1
+          {selectedHerds({ ...selection.permissions, image: selection.roomIds }).length === 1
             ? '1 herd selected.'
-            : selection.roomIds.length + ' herds selected.'}
+            : selectedHerds({ ...selection.permissions, image: selection.roomIds }).length +
+              ' herds selected.'}
         </p>
       )}
       <ArtworkSelection
@@ -170,7 +213,7 @@ function Connection({
         herds={herds}
         account={account}
         save={async (ids) => {
-          await agentsApi.saveImages(heard, userId, ids, selection.revision)
+          await agentsApi.saveHerdPermissions(heard, userId, ids, selection.revision)
           setSaved(true)
           setSelection(undefined)
           setReload((r) => r + 1)
@@ -201,12 +244,12 @@ export function PersonaArtwork({
   if (!accounts.length) return null
   return (
     <SettingsSection
-      title="Change herd images"
-      description="Choose which unencrypted herds this Hermes account can update. Only herds you created are eligible. Each account needs its own permission."
+      title="Manage herds"
+      description="Choose what each account can do on your behalf. Only unencrypted herds you created are eligible."
     >
       <p className="text-sm text-muted-foreground">
-        This uses your current sign-in. Save again after signing out to reconnect. Posting and
-        profile permissions stay unchanged.
+        Open a herd to choose permissions. Direct Chat works without a public persona. Save again
+        after signing out to reconnect. Your personal profile permissions stay separate.
       </p>
       {accounts.map((account) => (
         <Connection

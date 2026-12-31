@@ -11,6 +11,7 @@ import {
   uploadMedia,
   type PublishDeps,
 } from './post-as-owner'
+import { selectedHerds } from '../herd-permissions'
 import { checkOwnerHerd } from './owner-herds'
 
 export interface ImageAccessDeps extends PublishDeps {
@@ -54,15 +55,28 @@ export async function assistantAccess(deps: ImageAccessDeps, token: string) {
   const ownerToken = await ownerCredential(deps, row)
   const anyHerd = row.can_post_in_any_herd === true
   const roomIds =
-    anyHerd && ownerToken ? await joinedRooms(deps, ownerToken) : (row.owner_herd_ids ?? [])
+    'permissions' in row
+      ? selectedHerds({ ...row.permissions, image: row.herd_image_ids })
+      : anyHerd && ownerToken
+        ? await joinedRooms(deps, ownerToken)
+        : (row.owner_herd_ids ?? [])
   const herds: { roomId: string; name: string; reason: string | null; canPost: boolean }[] = []
   // Bound concurrent room reads: an owner may have many chats and profile rooms as well as herds.
   for (let offset = 0; offset < roomIds.length; offset += 8) {
     const batch = await Promise.all(
       roomIds.slice(offset, offset + 8).map(async (roomId) => {
         const herd = ownerToken
-          ? await checkOwnerHerd(deps, ownerToken, row.owner_user_id, roomId)
+          ? await checkOwnerHerd(
+              deps,
+              ownerToken,
+              row.owner_user_id,
+              roomId,
+              undefined,
+              'personaRevision' in row ? 'creator' : 'delegate',
+            )
           : { roomId, name: roomId, reason: 'owner_sign_in_required' }
+        if ('permissions' in row && !row.permissions.publish?.includes(roomId))
+          return { ...herd, canPost: false, reason: 'grant_off' }
         return { ...herd, canPost: herd.reason === null }
       }),
     )
@@ -93,6 +107,9 @@ export async function assistantAccess(deps: ImageAccessDeps, token: string) {
       agentUserId: row.matrix_user_id,
       ownerUserId: row.owner_user_id,
       credentialReady: Boolean(ownerToken),
+      ...('permissions' in row
+        ? { herdPermissions: { ...row.permissions, image: row.herd_image_ids } }
+        : {}),
       herdImages: {
         roomIds: row.herd_image_ids ?? [],
         requiresCreator: true,

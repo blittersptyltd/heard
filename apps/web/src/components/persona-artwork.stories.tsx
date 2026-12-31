@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ArtworkSelection } from './persona-artwork'
 const meta = {
-  title: 'Heard/Persona artwork',
+  title: 'Heard/Manage herds',
   component: ArtworkSelection,
   decorators: [
     (Story) => (
@@ -11,7 +11,7 @@ const meta = {
     ),
   ],
   args: {
-    account: { userId: '@ai.summerhamilton:example.invalid', label: 'Social Chat' },
+    account: { userId: '@ai.summerhamilton:example.invalid', label: 'Direct Chat' },
     herds: [
       { id: '!art:test', name: 'Local AI' },
       { id: '!two:test', name: 'Photography and digital illustration' },
@@ -34,3 +34,15 @@ export const Failure: Story = {
     },
   },
 }
+
+export const Existing: Story = {
+  args: {
+    value: {
+      roomIds: ['!art:test'],
+      available: true,
+      revision: 'test',
+      permissions: { publish: ['!two:test'] },
+    },
+  },
+}
+export const Empty: Story = { args: { herds: [] } }

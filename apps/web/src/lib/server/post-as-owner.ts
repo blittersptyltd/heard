@@ -18,6 +18,7 @@ export interface PublishDeps {
   homeserverUrl: string
   fetch: typeof fetch
   get(matrixUserId: string): Promise<AgentRow | null>
+  hermesArtwork?: typeof import('./hermes-image-grants').hermesArtwork
   rulesAccepted?(roomId: string, ownerId: string): Promise<boolean>
   decrypt(stored: string): string
 }
@@ -98,9 +99,14 @@ export async function publishAsOwner(
 
   const agentUserId = await whoami(deps, input.agentToken)
   if (!agentUserId) return { status: 401, error: 'unauthorised' }
-  const row = await deps.get(agentUserId)
+  const managed = await deps.get(agentUserId)
+  const row =
+    managed ??
+    (input.herdId && agentUserId.startsWith('@ai.')
+      ? await deps.hermesArtwork?.(agentUserId)
+      : null)
   if (!row) return { status: 403, error: 'not_agent' }
-  if (row.revoked_at) return { status: 403, error: 'revoked' }
+  if ('revoked_at' in row && row.revoked_at) return { status: 403, error: 'revoked' }
   if (
     !(input.herdId
       ? row.can_post_in_any_herd || (row.owner_herd_ids ?? []).includes(input.herdId)
@@ -119,10 +125,17 @@ export async function publishAsOwner(
   if (ownerUserId !== row.owner_user_id) return { status: 403, error: 'publish_unavailable' }
 
   if (input.herdId) {
-    const herd = await checkOwnerHerd(deps, ownerToken, ownerUserId, input.herdId, {
-      body: text,
-      images,
-    })
+    const herd = await checkOwnerHerd(
+      deps,
+      ownerToken,
+      ownerUserId,
+      input.herdId,
+      {
+        body: text,
+        images,
+      },
+      managed ? 'delegate' : 'creator',
+    )
     if (herd.reason) return { status: 403, error: herd.reason }
   }
   const roomId = input.herdId ?? (await resolveProfileRoom(deps, ownerToken, ownerUserId, audience))
@@ -154,7 +167,9 @@ export async function publishAsOwner(
       ? undefined
       : {
           agentUserId: row.matrix_user_id,
-          ...(cleanName(row.display_name) ? { displayName: cleanName(row.display_name) } : {}),
+          ...('display_name' in row && cleanName(row.display_name)
+            ? { displayName: cleanName(row.display_name) }
+            : {}),
         }
   const content: Record<string, unknown> = {
     ...postWarnings(input),
@@ -162,6 +177,16 @@ export async function publishAsOwner(
     version: 1,
     ...(uploaded.length ? { images: uploaded } : {}),
     ...(via ? { via } : {}),
+  }
+  if ('personaRevision' in row) {
+    const fresh = await deps.hermesArtwork?.(agentUserId)
+    if (
+      !row.personaRevision ||
+      fresh?.personaRevision !== row.personaRevision ||
+      fresh.owner_user_id !== ownerUserId ||
+      !fresh.permissions.publish?.includes(roomId)
+    )
+      return { status: 403, error: 'grant_off' }
   }
   const sent = await sendPost(deps, ownerToken, roomId, content)
   if (sent === 'forbidden') return { status: 403, error: 'cannot_post' }

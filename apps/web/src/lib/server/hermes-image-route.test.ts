@@ -9,7 +9,8 @@ const m = vi.hoisted(() => ({
   check: vi.fn(),
 }))
 vi.mock('./matrix-auth', () => ({ whoIs: m.who }))
-vi.mock('./hermes-image-grants', () => ({
+vi.mock('./hermes-image-grants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./hermes-image-grants')>()),
   hermesImageIdentity: m.identity,
   imageSelection: m.selection,
   saveImageSelection: m.save,
@@ -38,7 +39,7 @@ beforeEach(() => {
 })
 it('requires verified creator consent with no other grants', async () => {
   expect((await save()).status).toBe(200)
-  expect(m.save).toHaveBeenCalledWith(agentId, creator, null, [room], 'fp', 'test')
+  expect(m.save).toHaveBeenCalledWith(agentId, creator, null, [room], 'fp', 'test', undefined)
   expect(
     (await POST(req({ roomIds: [room], revision: null, canPostAsOwner: true }), ctx)).status,
   ).toBe(400)
@@ -66,10 +67,26 @@ it('can revoke offline without leaking stored secrets and rejects stale saves', 
   expect(await (await GET(req(), ctx)).json()).toEqual({
     available: false,
     changed: false,
+    permissions: {},
     roomIds: [room],
     revision,
   })
   expect((await save()).status).toBe(409)
   expect((await POST(req({ roomIds: [], revision }), ctx)).status).toBe(200)
-  expect(m.save).toHaveBeenCalledWith(agentId, creator, revision, [], null, 'test')
+  expect(m.save).toHaveBeenCalledWith(agentId, creator, revision, [], null, 'test', undefined)
+})
+it('checks non-image rooms and rejects unknown or duplicate image grant fields', async () => {
+  const permissions = { publish: [room], rules: ['!other:test'] }
+  expect((await POST(req({ roomIds: [], permissions, revision: null }), ctx)).status).toBe(200)
+  expect(m.check).toHaveBeenCalledTimes(2)
+  expect(m.save).toHaveBeenCalledWith(agentId, creator, null, [], 'fp', 'test', permissions)
+  for (const key of ['admin', 'image', 'delete', 'can_post_as_owner']) {
+    expect(
+      (await POST(req({ roomIds: [], permissions: { [key]: [room] }, revision: null }), ctx))
+        .status,
+    ).toBe(400)
+  }
+  m.selection.mockResolvedValue({ room_ids: [], revision, permissions, fingerprint: 'fp' })
+  expect((await POST(req({ roomIds: [room], revision }), ctx)).status).toBe(409)
+  expect((await POST(req({ roomIds: [], revision, permissions: {} }), ctx)).status).toBe(200)
 })

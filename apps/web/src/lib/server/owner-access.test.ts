@@ -428,6 +428,7 @@ describe('assistant herd images', () => {
       return {
         matrix_user_id: persona,
         owner_user_id: owner,
+        permissions: {},
         personaRevision: allowed ? revision : null,
         herd_image_ids: allowed ? [herd] : [],
         owner_publish_token_ciphertext: allowed ? 'private' : null,
@@ -448,7 +449,7 @@ describe('assistant herd images', () => {
         herdImages: { roomIds: [herd] },
         profileUpdates: { granted: false },
         profilePosts: { granted: false },
-        herds: [],
+        herds: [{ roomId: herd, canPost: false, reason: 'grant_off' }],
       },
     })
     expect(JSON.stringify(access)).not.toContain('private')
