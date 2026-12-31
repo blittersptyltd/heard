@@ -602,6 +602,8 @@ it('lists only social tools on a social connection, everything on management', a
   for (const name of [
     'update_profile',
     'update_owner_profile',
+    'get_herd_image',
+    'update_herd_image',
     'join_group',
     'set_room_mode',
     'update_soul',
@@ -832,4 +834,55 @@ it('reads a partial first page in one request without loading room state per mes
   expect(result.structuredContent).toMatchObject({ awaitingKeys: 1 })
   expect(request).toHaveBeenCalledTimes(1)
   expect(state).not.toHaveBeenCalled()
+})
+
+it.each([true, false])(
+  'reads, preflights and verifies herd images in management (compact=%s)',
+  async (compact) => {
+    const { client } = await setup('management', undefined, undefined, compact)
+    const herdId = '!garden:test'
+    const current = { herdId, name: 'Garden', imageMxc: null }
+    const expected = { ...current, imageMxc: 'mxc://test/new', verified: true }
+    const base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(Response.json(expected))
+      .mockResolvedValueOnce(Response.json(expected))
+      .mockResolvedValueOnce(Response.json({ error: 'grant_off' }, { status: 403 }))
+    const run = async (name: string, args: Record<string, unknown>) =>
+      output(
+        await client.callTool(
+          compact
+            ? { name: 'heard_action', arguments: { name, arguments: args } }
+            : { name, arguments: args },
+        ),
+      )
+    expect(JSON.parse(await run('get_herd_image', { herdId }))).toEqual(current)
+    const input = { herdId, expectedImageMxc: null, image: { base64 } }
+    expect(JSON.parse(await run('update_herd_image', input))).toEqual(expected)
+    expect(String(request.mock.calls[0]?.[0])).toContain(
+      '/api/agents/me/herd-image?herdId=!garden%3Atest',
+    )
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual(input)
+    expect(await run('update_herd_image', input)).toContain('herd_image_conflict')
+    expect(
+      await run('update_herd_image', { ...input, image: { path: '/not-read.png' } }),
+    ).toContain('grant_off')
+    expect(request).toHaveBeenCalledTimes(5)
+  },
+)
+it.each(['social', 'publisher'] as const)('keeps herd artwork out of %s calls', async (access) => {
+  const { client } = await setup(access)
+  const names = (await client.listTools()).tools.map((t) => t.name)
+  for (const name of ['get_herd_image', 'update_herd_image']) {
+    expect(names).not.toContain(name)
+    const result = await client.callTool({
+      name,
+      arguments: { herdId: '!x:test', expectedImageMxc: null, image: { path: '/not-read.png' } },
+    })
+    expect(output(result)).toContain('boundary')
+  }
 })

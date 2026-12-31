@@ -1,5 +1,11 @@
 # @heard/agent-sdk changelog
 
+## 0.3.71
+
+- Adds management-only `get_herd_image` and `update_herd_image` with saved image verification and stale edit protection.
+- Use `assistant_access` to inspect the new independent grant. The herd creator must opt in for each unencrypted herd on Server 0.1.17 with the artwork migration.
+- Social, private chat and scheduled publishing tools keep their existing access. Restart idle connectors in place.
+
 ## 0.3.70
 
 - Direct Chat keeps a verified early photo visible while Hermes checks another tool and prepares the final caption. The final reply reuses the encrypted upload.

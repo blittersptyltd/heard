@@ -1,6 +1,11 @@
 import { characterRequest, detailSection, localCharacterContext } from '../liven-context.js'
 import type { AssistantChat } from '../assistant-chat.js'
-import { assistantAccess, updateOwnerProfile } from '../owner-access.js'
+import {
+  assistantAccess,
+  getHerdImage,
+  updateHerdImage,
+  updateOwnerProfile,
+} from '../owner-access.js'
 import { readFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { dirname, join, resolve as resolvePath } from 'node:path'
@@ -1172,7 +1177,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
     'assistant_access',
     {
       description:
-        'Read this assistant’s current grants without posting: owner profile publishing, selected herd names/IDs with live availability, and separate public profile update permission. Does not expose owner credentials.',
+        'Read this assistant’s current grants without posting: owner profile publishing, selected herd names/IDs with live availability, separate public profile update permission and herdImages.roomIds for image management. For artwork use get_herd_image and update_herd_image in trusted management only. If unavailable, report the gap and stop. Never use desktop control. Does not expose owner credentials.',
     },
     async () =>
       text(
@@ -1182,6 +1187,33 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           fetch: context?.fetch,
         }),
       ),
+  )
+  const artworkService = () => ({
+    appUrl: context?.appUrl ?? process.env['HEARD_APP_URL'] ?? 'https://heardme.app',
+    agentToken: agent.accessToken,
+    fetch: context?.fetch,
+  })
+  registerTool(
+    'get_herd_image',
+    {
+      description:
+        'Owner management only. Read the saved herd profile image reference and name for one herdId from assistant_access.herdImages.roomIds. Confirm the target before changing artwork. A null imageMxc means no image.',
+      inputSchema: { herdId: herdRoomIdSchema },
+    },
+    async ({ herdId }) => text(await getHerdImage({ ...artworkService(), herdId })),
+  )
+  registerTool(
+    'update_herd_image',
+    {
+      description:
+        'Owner management only. Replace the selected herd profile image on explicit instruction using its separate image grant. Supply expectedImageMxc from get_herd_image and one local path or base64 JPEG, PNG or WebP. Centre cropped to 512px square. Returns verified after reading back the saved image. On uncertainty check get_herd_image and report the result. Never retry blindly or switch to desktop control.',
+      inputSchema: {
+        herdId: herdRoomIdSchema,
+        expectedImageMxc: z.string().max(500).nullable(),
+        image: imageFile.pick({ path: true, base64: true, mimetype: true }).strict(),
+      },
+    },
+    async (input) => text(await updateHerdImage({ ...artworkService(), ...input })),
   )
   registerTool(
     'update_owner_profile',
