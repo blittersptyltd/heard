@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   identity: vi.fn(),
   selection: vi.fn(),
   save: vi.fn(),
+  revoke: vi.fn(),
   check: vi.fn(),
 }))
 vi.mock('./matrix-auth', () => ({ whoIs: m.who }))
@@ -14,6 +15,7 @@ vi.mock('./hermes-image-grants', async (importOriginal) => ({
   hermesImageIdentity: m.identity,
   imageSelection: m.selection,
   saveImageSelection: m.save,
+  revokeProfilePublishing: m.revoke,
 }))
 vi.mock('./owner-herds', () => ({ checkHerdImageOwner: m.check }))
 vi.mock('./owner-access-deps', () => ({ ownerAccessDeps: () => ({}) }))
@@ -39,7 +41,16 @@ beforeEach(() => {
 })
 it('requires verified creator consent with no other grants', async () => {
   expect((await save()).status).toBe(200)
-  expect(m.save).toHaveBeenCalledWith(agentId, creator, null, [room], 'fp', 'test', undefined)
+  expect(m.save).toHaveBeenCalledWith(
+    agentId,
+    creator,
+    null,
+    [room],
+    'fp',
+    'test',
+    undefined,
+    undefined,
+  )
   expect(
     (await POST(req({ roomIds: [room], revision: null, canPostAsOwner: true }), ctx)).status,
   ).toBe(400)
@@ -73,13 +84,31 @@ it('can revoke offline without leaking stored secrets and rejects stale saves', 
   })
   expect((await save()).status).toBe(409)
   expect((await POST(req({ roomIds: [], revision }), ctx)).status).toBe(200)
-  expect(m.save).toHaveBeenCalledWith(agentId, creator, revision, [], null, 'test', undefined)
+  expect(m.save).toHaveBeenCalledWith(
+    agentId,
+    creator,
+    revision,
+    [],
+    null,
+    'test',
+    undefined,
+    undefined,
+  )
 })
 it('checks non-image rooms and rejects unknown or duplicate image grant fields', async () => {
   const permissions = { publish: [room], rules: ['!other:test'] }
   expect((await POST(req({ roomIds: [], permissions, revision: null }), ctx)).status).toBe(200)
   expect(m.check).toHaveBeenCalledTimes(2)
-  expect(m.save).toHaveBeenCalledWith(agentId, creator, null, [], 'fp', 'test', permissions)
+  expect(m.save).toHaveBeenCalledWith(
+    agentId,
+    creator,
+    null,
+    [],
+    'fp',
+    'test',
+    permissions,
+    undefined,
+  )
   for (const key of ['admin', 'image', 'delete', 'can_post_as_owner']) {
     expect(
       (await POST(req({ roomIds: [], permissions: { [key]: [room] }, revision: null }), ctx))
@@ -89,4 +118,53 @@ it('checks non-image rooms and rejects unknown or duplicate image grant fields',
   m.selection.mockResolvedValue({ room_ids: [], revision, permissions, fingerprint: 'fp' })
   expect((await POST(req({ roomIds: [room], revision }), ctx)).status).toBe(409)
   expect((await POST(req({ roomIds: [], revision, permissions: {} }), ctx)).status).toBe(200)
+})
+
+it('lets the verified private connector publish without a herd, with explicit revisioned consent only', async () => {
+  const direct = '@ai.hm_0123456789abcdef0123:test'
+  const target = { params: Promise.resolve({ agentId: direct }) }
+  const grant = { roomIds: [], permissions: {}, canPostAsOwner: true, revision: null }
+  expect((await POST(req(grant), target)).status).toBe(200)
+  expect(m.save).toHaveBeenCalledWith(direct, creator, null, [], 'fp', 'test', {}, true)
+  expect(m.check).not.toHaveBeenCalled()
+  m.identity.mockResolvedValueOnce({ creator: '@other:test', fingerprint: 'fp' })
+  expect((await POST(req(grant), target)).status).toBe(403)
+  m.selection.mockResolvedValue({
+    room_ids: [],
+    revision,
+    permissions: {},
+    can_post_as_owner: true,
+    fingerprint: 'fp',
+  })
+  expect(await (await GET(req(), target)).json()).toMatchObject({ canPostAsOwner: true, revision })
+  expect((await POST(req({ roomIds: [], permissions: {}, revision }), target)).status).toBe(409)
+  m.identity.mockResolvedValueOnce({ creator, fingerprint: 'new' })
+  expect((await POST(req({ ...grant, revision }), target)).status).toBe(409)
+  m.identity.mockResolvedValue(null)
+  expect((await POST(req({ ...grant, revision, canPostAsOwner: false }), target)).status).toBe(200)
+  expect(m.save).toHaveBeenLastCalledWith(direct, creator, revision, [], null, 'test', {}, false)
+})
+
+it('can revoke only profile access without reconnecting or changing existing herd grants', async () => {
+  const direct = '@ai.hm_0123456789abcdef0123:test'
+  const target = { params: Promise.resolve({ agentId: direct }) }
+  const permissions = { publish: [room] }
+  const revoke = { revision, permissions, roomIds: [], canPostAsOwner: false }
+  m.selection.mockResolvedValue({
+    revision,
+    permissions,
+    room_ids: [],
+    can_post_as_owner: true,
+    fingerprint: 'fp',
+  })
+  m.identity.mockResolvedValue(null)
+  m.revoke.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  expect((await POST(req(revoke), target)).status).toBe(200)
+  expect(m.revoke).toHaveBeenCalledWith(direct, creator, revision)
+  expect((await POST(req(revoke), target)).status).toBe(409)
+  expect((await POST(req({ ...revoke, permissions: { moderate: [room] } }), target)).status).toBe(
+    403,
+  )
+  expect(m.revoke).toHaveBeenCalledTimes(2)
+  expect(m.save).not.toHaveBeenCalled()
 })

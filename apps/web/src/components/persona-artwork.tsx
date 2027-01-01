@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { groups, groupCreator, type HeardClient } from '@heard/core'
+import { isPrivateConnectorAccount } from '@/lib/agent-role'
 import { agentsApi, type ImageSelection } from '@/lib/client/agents-api'
 import type { PersonaSettingsGroup } from '@/lib/client/persona-settings'
 import { SettingsSection } from './workspace-layout'
@@ -33,8 +34,10 @@ export function ArtworkSelection({
   account: Account
   herds: Herd[]
   value: ImageSelection
-  save: (ids: HerdGrants) => Promise<void>
+  save: (ids: HerdGrants, canPostAsOwner?: boolean) => Promise<void>
 }) {
+  const direct = isPrivateConnectorAccount(account.userId)
+  const [profile, setProfile] = useState(value.canPostAsOwner === true)
   const [grants, setGrants] = useState<HerdGrants>({ ...value.permissions, image: value.roomIds })
   const ids = selectedHerds(grants)
   const original = selectedHerds({ ...value.permissions, image: value.roomIds })
@@ -42,11 +45,11 @@ export function ArtworkSelection({
   const [error, setError] = useState('')
   const active = value.available && !value.changed
   const previous = original.filter((id) => !herds.some((h) => h.id === id))
-  async function submit(next: HerdGrants) {
+  async function submit(next: HerdGrants, publish = profile) {
     setBusy(true)
     setError('')
     try {
-      await save(next)
+      await save(next, direct ? publish : undefined)
     } catch (err) {
       const code = err instanceof Error ? err.message : ''
       setError(
@@ -74,6 +77,28 @@ export function ArtworkSelection({
             : 'Reconnect Hermes to grant access. You can still remove existing access.'}
         </p>
       ) : null}
+      {direct && (
+        <div className="border-t border-gray-500/25 pt-1">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0"
+              checked={profile}
+              disabled={!active}
+              onChange={(event) => {
+                setProfile(event.target.checked)
+                setError('')
+              }}
+            />
+            Post on my profile as me
+          </label>
+          <p className="pb-3 text-xs text-muted-foreground">
+            This assistant can publish under your name to everyone or just your connections. Your
+            server can read these posts, including those shared with connections.
+          </p>
+        </div>
+      )}
+      <h3 className="text-sm font-medium">Manage herds</h3>
       {active && !herds.length && <p className="text-sm">No eligible herds.</p>}
       {[
         ...(active ? herds : []),
@@ -128,19 +153,23 @@ export function ArtworkSelection({
         )
       })}
       <div className="flex flex-wrap gap-2">
-        {active && !!(herds.length || previous.length) && (
+        {active && (direct || !!(herds.length || previous.length)) && (
           <button
             type="button"
             className={button}
-            disabled={ids.length > 50 || (!value.revision && !ids.length)}
+            disabled={ids.length > 50 || (!value.revision && !ids.length && !profile)}
             onClick={() => void submit(grants)}
           >
             Save permissions
           </button>
         )}
-        {value.revision && (
-          <button className={button} type="button" onClick={() => void submit({})}>
-            Remove all herd access
+        {value.revision && (!active || original.length > 0) && (
+          <button
+            className={button}
+            type="button"
+            onClick={() => void submit({}, active && value.canPostAsOwner === true)}
+          >
+            {!active && value.canPostAsOwner ? 'Remove all access' : 'Remove all herd access'}
           </button>
         )}
       </div>
@@ -182,7 +211,7 @@ function Connection({
   if (failed)
     return (
       <div>
-        <p role="alert">Could not check herd access for {account.label}.</p>
+        <p role="alert">Could not check permissions for {account.label}.</p>
         <button
           type="button"
           className={button}
@@ -201,6 +230,8 @@ function Connection({
       {saved && (
         <p role="status">
           {account.label} permissions saved.{' '}
+          {selection.canPostAsOwner !== undefined &&
+            (selection.canPostAsOwner ? 'Profile publishing on. ' : 'Profile publishing off. ')}
           {selectedHerds({ ...selection.permissions, image: selection.roomIds }).length === 1
             ? '1 herd selected.'
             : selectedHerds({ ...selection.permissions, image: selection.roomIds }).length +
@@ -212,8 +243,14 @@ function Connection({
         value={selection}
         herds={herds}
         account={account}
-        save={async (ids) => {
-          await agentsApi.saveHerdPermissions(heard, userId, ids, selection.revision)
+        save={async (ids, canPostAsOwner) => {
+          await agentsApi.saveHerdPermissions(
+            heard,
+            userId,
+            ids,
+            selection.revision,
+            canPostAsOwner,
+          )
           setSaved(true)
           setSelection(undefined)
           setReload((r) => r + 1)
@@ -244,12 +281,12 @@ export function PersonaArtwork({
   if (!accounts.length) return null
   return (
     <SettingsSection
-      title="Manage herds"
-      description="Choose what each account can do on your behalf. Only unencrypted herds you created are eligible."
+      title="Act as me"
+      description="Choose what each account can do on your behalf."
     >
       <p className="text-sm text-muted-foreground">
-        Open a herd to choose permissions. Direct Chat works without a public persona. Save again
-        after signing out to reconnect. Your personal profile permissions stay separate.
+        Direct Chat works without a public persona. Herd permissions apply only to unencrypted herds
+        you created. Save again after signing out to reconnect.
       </p>
       {accounts.map((account) => (
         <Connection

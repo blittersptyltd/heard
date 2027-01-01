@@ -11,7 +11,7 @@ const meta = {
     ),
   ],
   args: {
-    account: { userId: '@ai.summerhamilton:example.invalid', label: 'Direct Chat' },
+    account: { userId: '@ai.hm_0123456789abcdef0123:example.invalid', label: 'Direct Chat' },
     herds: [
       { id: '!art:test', name: 'Local AI' },
       { id: '!two:test', name: 'Photography and digital illustration' },
@@ -46,3 +46,13 @@ export const Existing: Story = {
   },
 }
 export const Empty: Story = { args: { herds: [] } }
+
+export const ProfileOnly: Story = {
+  args: {
+    herds: [],
+    value: { roomIds: [], available: true, revision: 'test', canPostAsOwner: true },
+  },
+}
+export const Social: Story = {
+  args: { account: { userId: '@ai.summerhamilton:example.invalid', label: 'Social Chat' } },
+}

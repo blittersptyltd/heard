@@ -66,6 +66,7 @@ function homeserver(extra?: (path: string, init: RequestInit | undefined) => Res
     if (path.includes('/state/au.heard.group')) {
       return json({ kind: 'profile', version: 1, allowAgents: true })
     }
+    if (path.endsWith('/state/m.room.create/?format=event')) return json({ creator: OWNER })
     if (path.includes('/state/m.room.power_levels')) {
       return json({ users: { [OWNER]: 100 }, users_default: 0 })
     }
@@ -234,6 +235,27 @@ describe('publishAsOwner', () => {
     expect(calls.some((c) => c.path.includes('au.heard.public_profile_room'))).toBe(true)
   })
 
+  it.each([OWNER, '@other:localhost'])(
+    'checks creator %s even with implicit v12 power',
+    async (sender) => {
+      const { fetchImpl, calls } = homeserver((path) => {
+        if (path.endsWith('/state/m.room.create/?format=event'))
+          return json({
+            type: 'm.room.create',
+            state_key: '',
+            sender,
+            content: { room_version: '12' },
+          })
+        if (path.includes('/state/m.room.power_levels'))
+          return json({ users: sender === OWNER ? {} : { [OWNER]: 100 } })
+        return null
+      })
+      const result = await publish(row(), { agentToken: 'agent-token', text: 'hello' }, fetchImpl)
+      expect(result.status).toBe(sender === OWNER ? 200 : 404)
+      expect(calls.some((c) => c.path.includes('/send/'))).toBe(sender === OWNER)
+    },
+  )
+
   it('finds the profile room from joined rooms when account data is missing', async () => {
     const other = encodeURIComponent('!other:localhost')
     const { fetchImpl } = homeserver((path) => {
@@ -315,3 +337,149 @@ it.each(['verified', 'mismatch', 'wrong event', 'unavailable', 'redacted', 'edit
     })
   },
 )
+
+describe('private Hermes profile posts', () => {
+  const direct = '@ai.hm_0123456789abcdef0123:localhost'
+  const grant = {
+    matrix_user_id: direct,
+    owner_user_id: OWNER,
+    personaRevision: 'current',
+    owner_publish_token_ciphertext: 'cipher',
+    can_post_as_owner: true,
+    permissions: {},
+    herd_image_ids: [],
+    owner_herd_ids: [],
+    can_update_owner_profile: false,
+    can_post_in_any_herd: false,
+  }
+  function fixture(audience: 'connections' | 'everyone', reverse = false) {
+    const room = audience === 'connections' ? ROOM : '!public:localhost'
+    let sent: Record<string, unknown> = {}
+    let uploads = 0
+    const hs = homeserver((path, init) => {
+      if (path.endsWith('/whoami') && authOf(init) === 'Bearer direct')
+        return json({ user_id: direct })
+      if (path.endsWith('/account_data/au.heard.public_profile_room'))
+        return json({ room_id: '!public:localhost' })
+      if (path.includes('/state/au.heard.group'))
+        return json({
+          kind: 'profile',
+          audience: decodeURIComponent(path).includes('!public:') ? 'everyone' : 'connections',
+        })
+      if (path.includes('/media/v3/upload'))
+        return json({ content_uri: 'mxc://localhost/' + ++uploads })
+      if (path.includes('/send/au.heard.post/')) {
+        sent = JSON.parse(String(init?.body))
+        return json({ event_id: '$saved' })
+      }
+      if (decodeURIComponent(path).endsWith('/event/$saved')) {
+        if (reverse) (sent.images as unknown[]).reverse()
+        return json({
+          room_id: room,
+          event_id: '$saved',
+          sender: OWNER,
+          type: 'au.heard.post',
+          content: sent,
+        })
+      }
+      return null
+    })
+    const service: PublishDeps = { ...deps(null, hs.fetchImpl), hermesArtwork: async () => grant }
+    return { service, room, calls: hs.calls }
+  }
+  const draft = {
+    agentToken: 'direct',
+    text: '# Test\n\nOne  \nTwo',
+    images: [
+      { base64: PNG.toString('base64') },
+      { mxc: 'mxc://localhost/b' },
+      { base64: PNG.toString('base64') },
+    ],
+    sensitive: true,
+  }
+  it.each(['everyone', 'connections'] as const)(
+    'checks the exact %s event and carousel in order',
+    async (audience) => {
+      const { service, room, calls } = fixture(audience)
+      const result = await publishAsOwner(service, { ...draft, audience, viaAgent: false })
+      expect(result).toMatchObject({
+        status: 200,
+        result: {
+          eventId: '$saved',
+          roomId: room,
+          author: OWNER,
+          profileCheck: 'verified',
+          via: { agentUserId: direct },
+        },
+      })
+      const writes = calls.filter((c) => c.path.includes('/send/'))
+      expect(writes).toHaveLength(1)
+      expect(writes[0]?.path).toContain(encodeURIComponent(room))
+      expect(writes[0]).toMatchObject({
+        auth: 'Bearer owner-token',
+        body: {
+          body: draft.text,
+          sensitive: true,
+          images: [
+            { url: 'mxc://localhost/1' },
+            { url: 'mxc://localhost/b' },
+            { url: 'mxc://localhost/2' },
+          ],
+        },
+      })
+      expect(calls.filter((c) => c.path.includes('/event/'))).toHaveLength(1)
+    },
+  )
+  it('denies a herd-only connector before reading profile state or uploading files', async () => {
+    const { service, calls } = fixture('everyone')
+    service.hermesArtwork = async () => ({
+      ...grant,
+      can_post_as_owner: false,
+      owner_herd_ids: ['!local:test'],
+      permissions: { publish: ['!local:test'] },
+    })
+    expect(await publishAsOwner(service, { ...draft, audience: 'everyone' })).toEqual({
+      status: 403,
+      error: 'grant_off',
+    })
+    expect(calls.map((c) => c.path)).toEqual(['/_matrix/client/v3/account/whoami'])
+  })
+  it('retains one receipt if the saved image order differs', async () => {
+    const { service, calls } = fixture('connections', true)
+    expect(await publishAsOwner(service, draft)).toMatchObject({
+      status: 200,
+      result: { eventId: '$saved', profileCheck: 'mismatch' },
+    })
+    expect(calls.filter((c) => c.path.includes('/send/'))).toHaveLength(1)
+  })
+  it('checks the current private grant again after uploads and never falls back to a profile for a denied herd', async () => {
+    for (const changed of [
+      null,
+      { ...grant, can_post_as_owner: false },
+      { ...grant, personaRevision: 'replaced' },
+      { ...grant, owner_user_id: '@other:test' },
+    ]) {
+      const { service, calls } = fixture('connections')
+      let initial = true
+      service.hermesArtwork = async () => {
+        if (initial) {
+          initial = false
+          return grant
+        }
+        return changed
+      }
+      expect(await publishAsOwner(service, draft)).toMatchObject({
+        status: 403,
+        error: 'grant_off',
+      })
+      expect(calls.filter((c) => c.path.includes('/upload'))).toHaveLength(2)
+      expect(calls.some((c) => c.path.includes('/send/'))).toBe(false)
+    }
+    const { service, calls } = fixture('connections')
+    expect(await publishAsOwner(service, { ...draft, herdId: '!x:test' })).toMatchObject({
+      status: 403,
+      error: 'grant_off',
+    })
+    expect(calls.some((c) => c.path.includes('/upload'))).toBe(false)
+  })
+})

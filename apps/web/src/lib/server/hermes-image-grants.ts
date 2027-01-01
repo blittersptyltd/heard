@@ -1,5 +1,6 @@
 import 'server-only'
 import { createAdminClient } from './supabase-admin'
+import { isPrivateConnectorAccount } from '../agent-role'
 import { encryptSecret } from './secrets'
 
 import { z } from 'zod'
@@ -28,10 +29,11 @@ export async function hermesImageIdentity(persona: string): Promise<Identity | n
 const grants = () => createAdminClient().from('hermes_image_grants')
 export async function imageSelection(persona: string, creator: string) {
   const { data, error } = await grants()
-    .select('room_ids,revision,fingerprint,permissions')
+    .select('room_ids,revision,fingerprint,permissions,can_post_as_owner')
     .eq('persona', persona)
     .eq('creator', creator)
     .maybeSingle<{
+      can_post_as_owner: boolean
       room_ids: string[]
       permissions: HerdGrants
       revision: string
@@ -39,6 +41,20 @@ export async function imageSelection(persona: string, creator: string) {
     }>()
   if (error) throw Error('grants_unavailable')
   return data
+}
+
+// Narrow an existing grant without reauthorising any retained herd access
+// or replacing the owner's credential. The revision cancels pending writes.
+export async function revokeProfilePublishing(persona: string, creator: string, revision: string) {
+  const { data, error } = await grants()
+    .update({ can_post_as_owner: false, revision: crypto.randomUUID() })
+    .eq('persona', persona)
+    .eq('creator', creator)
+    .eq('revision', revision)
+    .select('revision')
+    .maybeSingle()
+  if (error) throw Error('revoke_failed')
+  return !!data
 }
 
 export async function saveImageSelection(
@@ -49,8 +65,10 @@ export async function saveImageSelection(
   fingerprint: string | null,
   token: string,
   permissions: HerdGrants = {},
+  canPostAsOwner = false,
 ) {
-  if (!rooms.length && !Object.keys(permissions).length) {
+  if (canPostAsOwner && !isPrivateConnectorAccount(persona)) return false
+  if (!canPostAsOwner && !rooms.length && !Object.keys(permissions).length) {
     if (!revision) return true
     const { data, error } = await grants()
       .delete()
@@ -67,6 +85,7 @@ export async function saveImageSelection(
     persona,
     creator,
     room_ids: rooms,
+    can_post_as_owner: canPostAsOwner,
     permissions,
     owner_ciphertext: encryptSecret(token),
     fingerprint,
@@ -80,17 +99,18 @@ export async function saveImageSelection(
   return !!data
 }
 
-// Deliberately outside the managed-agent lookup. This never supplies credentials
-// to personal profile publishing, profile editing, login, rotation or administration.
+// Only the exact verified connector may use the owner's explicit grants.
+// No profile editing, account administration or sibling persona access.
 export async function hermesArtwork(persona: string) {
   const identity = await hermesImageIdentity(persona)
   if (!identity) return null
   const { data, error } = await grants()
-    .select('room_ids,owner_ciphertext,revision,permissions')
+    .select('room_ids,owner_ciphertext,revision,permissions,can_post_as_owner')
     .eq('persona', persona)
     .eq('creator', identity.creator)
     .eq('fingerprint', identity.fingerprint)
     .maybeSingle<{
+      can_post_as_owner: boolean
       room_ids: string[]
       permissions: unknown
       owner_ciphertext: string
@@ -107,7 +127,7 @@ export async function hermesArtwork(persona: string) {
     owner_publish_token_ciphertext: data?.owner_ciphertext ?? null,
     can_post_in_any_herd: false,
     owner_herd_ids: permissions.publish ?? [],
-    can_post_as_owner: false,
+    can_post_as_owner: isPrivateConnectorAccount(persona) && data?.can_post_as_owner === true,
     can_update_owner_profile: false,
   }
 }

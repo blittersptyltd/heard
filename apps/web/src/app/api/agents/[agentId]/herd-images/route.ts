@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -6,15 +7,18 @@ import {
   extraGrants,
   hermesImageIdentity,
   imageSelection,
+  revokeProfilePublishing,
   saveImageSelection,
 } from '@/lib/server/hermes-image-grants'
 import { checkHerdImageOwner } from '@/lib/server/owner-herds'
 import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
 
+import { isPrivateConnectorAccount } from '@/lib/agent-role'
 import { selectedHerds } from '@/lib/herd-permissions'
 const input = z.strictObject({
   roomIds: z.array(herdRoomIdSchema).max(50),
   permissions: extraGrants.optional(),
+  canPostAsOwner: z.boolean().optional(),
   revision: z.string().uuid().nullable(),
 })
 const reply = (body: unknown, status = 200) =>
@@ -31,6 +35,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
       owner.startsWith('@agent.')
     )
       return reply({ error: 'not_owner' }, 403)
+    const direct = isPrivateConnectorAccount(agentId)
     const previous = await imageSelection(agentId, owner)
     if (req.method === 'GET') {
       const identity = await hermesImageIdentity(agentId)
@@ -38,6 +43,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
       if (!previous && !available) return reply({ available: false, roomIds: [], revision: null })
       return reply({
         available,
+        ...(direct ? { canPostAsOwner: previous?.can_post_as_owner === true } : {}),
         permissions: previous?.permissions ?? {},
         roomIds: previous?.room_ids ?? [],
         revision: previous?.revision ?? null,
@@ -46,7 +52,10 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
     }
     const parsed = input.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return reply({ error: 'invalid_input' }, 400)
-    const { revision } = parsed.data
+    const { revision, canPostAsOwner } = parsed.data
+    if (!direct && canPostAsOwner !== undefined) return reply({ error: 'invalid_input' }, 400)
+    if (previous?.can_post_as_owner && canPostAsOwner === undefined)
+      return reply({ error: 'changed' }, 409)
     if ((previous?.revision ?? null) !== revision) return reply({ error: 'changed' }, 409)
     const roomIds = [...new Set(parsed.data.roomIds)]
     const permissions = parsed.data.permissions
@@ -55,10 +64,23 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
       return reply({ error: 'changed' }, 409)
     const all = selectedHerds({ ...permissions, image: roomIds })
     if (all.length > 50) return reply({ error: 'invalid_input' }, 400)
+    // A stale or unreachable herd must not prevent revoking profile access.
+    if (
+      revision &&
+      previous?.can_post_as_owner &&
+      canPostAsOwner === false &&
+      all.length &&
+      isDeepStrictEqual(previous.room_ids, roomIds) &&
+      isDeepStrictEqual(previous.permissions, permissions ?? {})
+    ) {
+      return (await revokeProfilePublishing(agentId, owner, revision))
+        ? reply({ saved: true })
+        : reply({ error: 'changed' }, 409)
+    }
     const token = req.headers.get('authorization')!.slice(7).trim()
     let fingerprint = null
     // Clearing permission must still work after disconnection or a change of manager.
-    if (all.length) {
+    if (all.length || canPostAsOwner) {
       const identity = await hermesImageIdentity(agentId)
       if (identity?.creator !== owner) return reply({ error: 'not_connected' }, 403)
       if (previous && previous.fingerprint !== identity.fingerprint)
@@ -82,6 +104,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ agentId: string
       fingerprint,
       token,
       permissions,
+      canPostAsOwner,
     )
     return ok ? reply({ saved: true }) : reply({ error: 'changed' }, 409)
   } catch {

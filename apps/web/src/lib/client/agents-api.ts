@@ -32,6 +32,7 @@ async function call<T>(heard: HeardClient, path: string, init: RequestInit = {})
 
 import type { HerdGrants } from '../herd-permissions'
 export type ImageSelection = {
+  canPostAsOwner?: boolean
   permissions?: HerdGrants
   available: boolean
   changed?: boolean
@@ -47,10 +48,11 @@ export const agentsApi = {
     user: string,
     { image: roomIds = [], ...permissions }: HerdGrants,
     revision: string | null,
+    canPostAsOwner?: boolean,
   ) =>
     call<{ saved: true }>(heard, imagesUrl(user), {
       method: 'POST',
-      body: JSON.stringify({ roomIds, revision, permissions }),
+      body: JSON.stringify({ roomIds, revision, permissions, canPostAsOwner }),
     }),
   harnessDirectory: (heard: HeardClient) =>
     call<import('../harness-identity').HarnessDirectory>(heard, '/api/agents/harness-identity'),

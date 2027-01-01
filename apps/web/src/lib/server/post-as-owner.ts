@@ -3,9 +3,10 @@ import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
 import { isDeepStrictEqual } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import type { AgentRow } from './agents'
+import { isPrivateConnectorAccount } from '../agent-role'
 import { checkOwnerHerd } from './owner-herds'
 
-/** Same bar as POST_POWER_LEVEL in @heard/core. The owner is 100. */
+/** Same bar as POST_POWER_LEVEL in @heard/core. Before room v12 the owner is normally 100. */
 const POST_POWER = 50
 const MAX_IMAGES = 6
 const MAX_IMAGE_BYTES = 24 * 1024 * 1024
@@ -106,7 +107,7 @@ export async function publishAsOwner(
   const managed = await deps.get(agentUserId)
   const row =
     managed ??
-    (input.herdId && agentUserId.startsWith('@ai.')
+    ((input.herdId && agentUserId.startsWith('@ai.')) || isPrivateConnectorAccount(agentUserId)
       ? await deps.hermesArtwork?.(agentUserId)
       : null)
   if (!row) return { status: 403, error: 'not_agent' }
@@ -151,7 +152,7 @@ export async function publishAsOwner(
   if (!uploaded) return { status: 502, error: 'homeserver_error' }
 
   const via =
-    !input.herdId && input.viaAgent === false
+    managed && !input.herdId && input.viaAgent === false
       ? undefined
       : {
           agentUserId: row.matrix_user_id,
@@ -172,7 +173,8 @@ export async function publishAsOwner(
       !row.personaRevision ||
       fresh?.personaRevision !== row.personaRevision ||
       fresh.owner_user_id !== ownerUserId ||
-      !fresh.permissions.publish?.includes(roomId)
+      fresh.matrix_user_id !== agentUserId ||
+      !(input.herdId ? fresh.permissions.publish?.includes(roomId) : fresh.can_post_as_owner)
     )
       return { status: 403, error: 'grant_off' }
   }
@@ -186,7 +188,7 @@ export async function publishAsOwner(
       ...(input.verify && input.herdId && uploaded.length
         ? { imageUrls: uploaded.map((image) => image.url) }
         : {}),
-      ...(input.verify && !input.herdId
+      ...((input.verify || 'personaRevision' in row) && !input.herdId
         ? {
             profileCheck: await verifyProfileWrite(
               deps,
@@ -334,30 +336,31 @@ async function roomMatches(
   ownerUserId: string,
   audience: 'connections' | 'everyone',
 ): Promise<boolean> {
-  const [groupRes, powerRes] = await Promise.all([
-    matrix(
-      deps,
-      token,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(GROUP_TYPE)}/`,
-    ),
-    matrix(
-      deps,
-      token,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.power_levels/`,
-    ),
+  const state = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`
+  const [groupRes, createRes] = await Promise.all([
+    matrix(deps, token, `${state}/${encodeURIComponent(GROUP_TYPE)}/`),
+    matrix(deps, token, `${state}/m.room.create/?format=event`),
   ])
-  if (!groupRes?.ok || !powerRes?.ok) return false
+  if (!groupRes?.ok || !createRes?.ok) return false
   const group = (await groupRes.json().catch(() => null)) as {
     kind?: string
     audience?: string
   } | null
+  if (group?.kind !== 'profile' || (group.audience ?? 'connections') !== audience) return false
+  // Match core's profileOwner. Having posting power in another user's room
+  // does not make it our profile. Older servers may only return create content.
+  const create = await createRes.json().catch(() => null)
+  if (create?.type === 'm.room.create' && create.state_key === '') {
+    if (create.sender !== ownerUserId) return false
+    // v12 creators have implicit power and are omitted from power_levels.users.
+    if (create.content?.room_version === '12') return true
+  } else if (create?.creator !== ownerUserId) return false
+  const powerRes = await matrix(deps, token, `${state}/m.room.power_levels/`)
+  if (!powerRes?.ok) return false
   const power = (await powerRes.json().catch(() => null)) as {
     users?: Record<string, number>
     users_default?: number
   } | null
-  if (group?.kind !== 'profile') return false
-  const everyone = group.audience === 'everyone'
-  if ((audience === 'everyone') !== everyone) return false
   const level = power?.users?.[ownerUserId] ?? power?.users_default ?? 0
   return level >= POST_POWER
 }

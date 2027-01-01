@@ -16,10 +16,11 @@ it('serves the separate SDK release manifest and refuses unexpected archive byte
       'heard-agent-sdk-0.3.72.tgz',
       'heard-agent-sdk-0.3.73.tgz',
       'heard-agent-sdk-0.3.74.tgz',
+      'heard-agent-sdk-0.3.75.tgz',
     ]) {
       expect((await proxy(request(name))).status).toBe(503)
     }
-    expect(get).toHaveBeenCalledTimes(5)
+    expect(get).toHaveBeenCalledTimes(6)
     expect(
       (await proxy(request('heard-agent-sdk-0.3.70.tgz'))).headers.get('x-middleware-next'),
     ).toBe('1')

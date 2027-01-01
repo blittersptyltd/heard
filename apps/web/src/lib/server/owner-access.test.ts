@@ -82,6 +82,8 @@ function fixture(patch: Partial<AgentRow> = {}, statePatch: Record<string, unkno
         return Response.json({ room_id: profile })
       if (path.includes(`/rooms/${profile}/state/au.heard.group/`))
         return Response.json({ kind: 'profile', audience: 'everyone' })
+      if (path.endsWith(`/rooms/${profile}/state/m.room.create/`))
+        return Response.json({ creator: owner })
       if (path.includes(`/rooms/${profile}/state/m.room.power_levels/`))
         return Response.json({ users: { [owner]: 100 } })
       if (path.endsWith('/m.room.encryption/')) return Response.json({}, { status: 404 })
