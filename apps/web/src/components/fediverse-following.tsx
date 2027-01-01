@@ -1,4 +1,5 @@
 'use client'
+import { ProfileFilter } from './filter-as'
 import { AccountBadge } from './account-badge'
 import { recordLiveRead } from '@/lib/client/federation-timing'
 import type { HeardClient } from '@heard/core'
@@ -380,8 +381,18 @@ export function RemotePerson({
       >
         {busy ? 'Saving…' : !contact ? 'Follow' : accepted ? 'Following' : 'Requested'}
       </button>
-      {contact && accepted && (
-        <RepostPreference key={contact.id} heard={heard} source={contact.id} label={'@' + handle} />
+      {contact && accepted ? (
+        <RepostPreference
+          key={contact.id}
+          heard={heard}
+          actor={actor}
+          source={contact.id}
+          label={'@' + handle}
+        />
+      ) : (
+        <div className="w-full pl-12">
+          <ProfileFilter heard={heard} actor={actor} label={'@' + handle} />
+        </div>
       )}
       {error && (
         <p className="w-full" role="alert">

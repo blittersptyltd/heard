@@ -1,4 +1,5 @@
 'use client'
+import { useFilterAsOption } from './filter-as'
 import {
   localpart,
   authorPostAudience,
@@ -51,6 +52,10 @@ export function PostPersonalActions({
   }
   const feed = useFrequencyOption(
     { heard, source: post.author, label: '@' + localpart(post.author) },
+    frequencyBlocked,
+  )
+  const filters = useFilterAsOption(
+    { heard, actor: post.author, label: '@' + localpart(post.author) },
     frequencyBlocked,
   )
   const saved = !!bookmarks?.rows?.some(
@@ -138,6 +143,7 @@ export function PostPersonalActions({
             ...(post.author !== heard.userId
               ? [
                   ...(reference.herd ? [] : [feed.option]),
+                  filters.option,
                   {
                     id: 'report',
                     label: 'Report post',
@@ -154,6 +160,7 @@ export function PostPersonalActions({
         />
       </div>
       {feed.dialog}
+      {filters.dialog}
       {chooseAudience && audience && (
         <CreatePostDialog
           className="post-audience-dialog pointer-events-auto"

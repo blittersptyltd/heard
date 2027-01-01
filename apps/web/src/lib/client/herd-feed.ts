@@ -1,4 +1,5 @@
 'use client'
+import { filterAs, type FilterAs } from './filter-as'
 
 import { useLocalAccountTypes } from './account-types'
 import { useRemoteNonPeople } from './remote-profile'
@@ -40,8 +41,10 @@ export function excludedAccount(
   hideAutomated: boolean,
   local: ReadonlyMap<string, DeclaredAccountType | undefined>,
   remote: ReadonlySet<string>,
+  override: FilterAs = 'default',
 ) {
   if (!author || (!humanOnly && !hideAutomated)) return false
+  if (override !== 'default') return humanOnly || override === 'automated'
   if (author.startsWith('https://')) {
     const name = /^https:\/\/[^/]+\/ap\/([^/?#]+)\/?$/.exec(author)?.[1]
     return remote.has(author) || !!(humanOnly && name && isAgentUserId(name))
@@ -58,11 +61,31 @@ export function useAccountFilter(
 ) {
   const local = useLocalAccountTypes(heard)
   const remote = useRemoteNonPeople(humanOnly || hideAutomated, !humanOnly)
-  return (author?: string) => excludedAccount(author, humanOnly, hideAutomated, local, remote)
+  return (author?: string) =>
+    excludedAccount(
+      author,
+      humanOnly,
+      hideAutomated,
+      local,
+      remote,
+      (humanOnly || hideAutomated) && heard && author && author !== heard.userId
+        ? filterAs(heard, author)
+        : 'default',
+    )
 }
 
 /** Check the author, original and sharer before Highlights chooses its posts. */
-export function filterAccounts(posts: HeardPost[], excluded: (id?: string) => boolean) {
+export function filterAccounts(posts: HeardPost[], shouldHide: (id?: string) => boolean) {
+  // Matrix account data can change on every sync. Reuse a decision only within this pass.
+  const decisions = new Map<string, boolean>()
+  function excluded(actor?: string) {
+    if (!actor) return false
+    const prior = decisions.get(actor)
+    if (prior !== undefined) return prior
+    const hide = shouldHide(actor)
+    decisions.set(actor, hide)
+    return hide
+  }
   return posts.filter(
     (post) =>
       !excluded(post.author) &&

@@ -1,4 +1,5 @@
 'use client'
+import { useFilterAsOption } from './filter-as'
 import { AccountBadge } from './account-badge'
 import { recordFederationTime } from '@/lib/client/federation-timing'
 import { useEffect, useRef, useState, useId, useMemo, type ReactNode } from 'react'
@@ -261,6 +262,7 @@ export function RemoteCard({
   const handle = profileHandle(new URL(author), profile)
   const name = readableName(profile?.name) || handle
   const feed = useFrequencyOption({ heard, source: subscription, label: handle }, blocked)
+  const filters = useFilterAsOption({ heard, actor: author, label: handle }, blocked)
   const bylineName = profile ? (
     name
   ) : (
@@ -519,11 +521,12 @@ export function RemoteCard({
         <PostIcon name="share" />
       </button>
       {original}
-      {!source && (
-        <div className="post-personal-actions inline-flex">
-          <PageOptionsMenu label="More post actions" options={[feed.option]} />
-        </div>
-      )}
+      <div className="post-personal-actions inline-flex">
+        <PageOptionsMenu
+          label="More post actions"
+          options={source ? [filters.option] : [feed.option, filters.option]}
+        />
+      </div>
     </div>
   )
   const status = error ? (
@@ -570,6 +573,7 @@ export function RemoteCard({
         {!open && status}
       </article>
       {feed.dialog}
+      {filters.dialog}
       {open && (
         <MessagePresentation text={body}>
           <PostFocusView

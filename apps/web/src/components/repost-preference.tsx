@@ -1,4 +1,5 @@
 'use client'
+import { ProfileFilter, useFilterAsOption } from './filter-as'
 
 import { repostsEnabled, setRepostsEnabled, type HeardClient } from '@heard/core'
 import { useState } from 'react'
@@ -45,6 +46,7 @@ export function RepostCredit({
   blocked?: string
 }) {
   const kinds = useLocalAccountTypes(heard)
+  const filters = useFilterAsOption({ heard, actor, label: handle }, blocked)
   const feed = useFrequencyOption({ heard, source, label: handle }, blocked)
   const { saving, failed, save, enabled } = useRepostPreference(heard, source)
   return (
@@ -69,9 +71,11 @@ export function RepostCredit({
               onSelect: () => void save(!enabled),
             },
             feed.option,
+            filters.option,
           ]}
         />
         {feed.dialog}
+        {filters.dialog}
       </div>
       {saving !== null && <span role="status">Saving…</span>}
       {failed && <p role="alert">Could not save this preference. Try again.</p>}
@@ -82,8 +86,10 @@ export function RepostCredit({
 export function RepostPreference({
   heard,
   source,
+  actor = source,
   label,
 }: {
+  actor?: string
   heard: HeardClient
   source: string
   label: string
@@ -92,6 +98,7 @@ export function RepostPreference({
   return (
     <div className="flex w-full flex-wrap items-center gap-x-5 pl-12 text-sm">
       <ProfileFrequency heard={heard} source={source} label={label} />
+      <ProfileFilter heard={heard} actor={actor} label={label} />
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-1">
         <input
           type="checkbox"

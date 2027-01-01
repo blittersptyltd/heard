@@ -34,7 +34,7 @@ export function CreatePostDialog({
   openRequested?: boolean
   onRequestClose?: () => void
   className?: string
-  initialFocus?: 'textarea' | 'input'
+  initialFocus?: 'textarea' | 'input' | 'input:checked'
   closeDisabled?: boolean
 }) {
   const titleId = useId()

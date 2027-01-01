@@ -1,4 +1,5 @@
 'use client'
+import { ProfileFilter } from '@/components/filter-as'
 
 import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
@@ -432,13 +433,14 @@ export default function SignedInProfile({
       {heard && !blocked && !blockedBy && (
         <ProfileRelationships key={userId} heard={heard} userId={userId} />
       )}
-      {heard &&
-        relation !== 'self' &&
-        !blocked &&
-        !blockedBy &&
-        (following || relation === 'connected') && (
-          <ProfileFrequency heard={heard} source={userId} label={name} />
-        )}
+      {heard && relation !== 'self' && !blocked && !blockedBy && (
+        <div className="flex flex-wrap gap-x-5">
+          {(following || relation === 'connected') && (
+            <ProfileFrequency heard={heard} source={userId} label={name} />
+          )}
+          <ProfileFilter heard={heard} actor={userId} label={name} />
+        </div>
+      )}
       {!showStatusUnderMessage && relationStatus}
       {blockedBy && (
         <p data-testid="blocked-by" role="status" className="mt-2 text-sm text-gray-500">

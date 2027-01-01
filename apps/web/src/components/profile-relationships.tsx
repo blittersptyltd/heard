@@ -1,4 +1,5 @@
 'use client'
+import { ProfileFilter } from './filter-as'
 
 import { CloseIconButton } from './close-icon-button'
 import Link from 'next/link'
@@ -165,7 +166,8 @@ export function RelationshipList({
               </button>
             )}
             {onDisconnect && heard && person.userId !== heard.userId && (
-              <div className="w-full pl-12">
+              <div className="flex w-full flex-wrap gap-x-5 pl-12">
+                <ProfileFilter heard={heard} actor={person.userId} label={person.name} />
                 <ProfileFrequency heard={heard} source={person.userId} label={person.name} />
               </div>
             )}
