@@ -1,4 +1,4 @@
-# Invitation requests and email signup
+# Invitation requests and direct invitations
 
 ## Audit and resulting flow
 
@@ -11,11 +11,19 @@ Previously, `/signup` advertised email invitations but still asked uninvited vis
 - The public endpoint normalizes email addresses and deduplicates requests without revealing existing entries. Repeated submissions cannot overwrite a pending/approved/declined application. An expired, unused emailed invitation can be requested again.
 - There are three submissions per IP per hour and ten per day, enforced under a database lock. Only salted IP hashes are stored; attempt records older than one day are pruned on submission.
 - Existing `?invite=` and legacy `?code=` links still open account creation without showing a code field. Invalid/expired link errors offer a new invitation request. Existing registration, encryption setup and recovery-key onboarding remain in place.
-- Admin direct invitations reuse the member email dialog. Existing invitations remain available for revocation in a collapsed section. Compatibility APIs for old code clients remain; no new code-entry or reusable-code creation UI is promoted.
+- Admin direct invitations use the same email and SMS form as member invitations. Existing invitations remain available for revocation in a collapsed section. Compatibility APIs for old code clients remain; no new code-entry or reusable-code creation UI is promoted.
+
+## Direct SMS invitations
+
+Members and administrators can choose **SMS** in **Invite someone**. Choose the country for a local mobile number or paste a number starting with +. The form previews the international destination. The recipient opens the single-use link within seven days and chooses a username and password. No email address is needed. Public requests for an invitation still use email.
+
+The server uses the enabled SMS service in **Email and SMS** and the configured `ACCOUNT_SECURITY_APP_URL`. Provider charges can apply. A successful response means the provider accepted the text. The recipient number is sent to that provider, and Heard keeps it out of the invitation and rate-limit records. The number is never added to the recipient’s security settings.
+
+Both channels share the limit of 20 new direct invitations per member in 24 hours. SMS also limits attempts to 20 per sender in a day and three per destination in a day, with a minute between texts to a number. Retries with the same request ID and destination reuse the link for up to 24 hours while valid. An uncertain provider response may still have resulted in a text, so check with the recipient before retrying.
 
 ## Email
 
-All invitation mail uses **Resend**, shared by member invitations and admin-approved requests. Supabase is storage only; no Supabase Auth email API is used.
+Member invitations and admin-approved requests share the enabled email service. Supabase is storage only; no Supabase Auth email API is used.
 
 Production requires the configured app origin `https://heardme.app` and a Resend sender on `@heardme.app`. The currently configured sender was verified read-only as `hello@heardme.app`, enabled. The shared template uses `Heard <hello@heardme.app>`, a Heard logo, neutral warm styling, a Join Heard button, plain-text alternative, and reply-to `support@heardme.app`. Applicant reasons are never included in emails. Never derive invitation URLs from incoming Host headers.
 

@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { whoIs } from '@/lib/server/matrix-auth'
-import { createInvite, listInvites, revokeInvite, sendEmailInvite } from '@/lib/server/invites'
-import { emailInviteDeps } from '@/lib/server/email-invite-deps'
+import { createInvite, listInvites, revokeInvite, sendDirectInvite } from '@/lib/server/invites'
+import { inviteDeps } from '@/lib/server/invite-deps'
 
 /** The member's live invite codes. */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   try {
-    return NextResponse.json({ invites: await listInvites(emailInviteDeps(), me) })
+    return NextResponse.json({ invites: await listInvites(inviteDeps(), me) })
   } catch (error) {
     console.error('invites list failed', error instanceof Error ? error.message : error)
     return NextResponse.json({ error: 'server_error' }, { status: 500 })
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   try {
-    // Existing code-link clients can finish their flow; the current UI sends email invitations.
+    // Existing code-link clients can finish their flow; the current UI sends single-use invitations.
     if (req.headers.get('content-type')?.includes('application/json')) {
       let body: unknown
       try {
@@ -28,12 +28,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       } catch {
         return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
       }
-      const result = await sendEmailInvite(emailInviteDeps(), me, body)
+      const result = await sendDirectInvite(inviteDeps(), me, body)
       return NextResponse.json('sent' in result ? { sent: true } : { error: result.error }, {
         status: result.status,
       })
     }
-    const out = await createInvite(emailInviteDeps(), me)
+    const out = await createInvite(inviteDeps(), me)
     if (out.status === 201) return NextResponse.json({ invite: out.invite }, { status: 201 })
     return NextResponse.json({ error: out.error }, { status: out.status })
   } catch (error) {
@@ -49,7 +49,7 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   const code = req.nextUrl.searchParams.get('code')?.trim() ?? ''
   if (!code) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
-    const removed = await revokeInvite(emailInviteDeps(), me, code)
+    const removed = await revokeInvite(inviteDeps(), me, code)
     return NextResponse.json({ ok: removed }, { status: removed ? 200 : 404 })
   } catch (error) {
     console.error('invite revoke failed', error instanceof Error ? error.message : error)

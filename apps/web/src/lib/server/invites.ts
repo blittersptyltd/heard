@@ -71,22 +71,33 @@ export async function revokeInvite(
   return deps.remove(userId, code)
 }
 
-export const EMAIL_INVITE_SCHEMA = z.object({
-  email: z.string().trim().email().max(254),
-  requestId: z.string().uuid(),
-})
+const requestId = z.string().uuid()
+const directInvite = z.union([
+  z.strictObject({ email: z.string().trim().email().max(254), requestId }),
+  z.strictObject({ phone: z.string().regex(/^\+[1-9]\d{7,14}$/), requestId }),
+])
 
-export interface EmailInviteDeps extends InviteDeps {
-  tokenFor(userId: string, email: string, requestId: string): string
+export interface DirectInviteDeps extends InviteDeps {
+  tokenFor(userId: string, destination: string, requestId: string, channel: 'email' | 'sms'): string
   sendEmail(email: string, token: string, userId: string): Promise<void>
+  prepareSms(
+    userId: string,
+    phone: string,
+  ): Promise<
+    | { error: 'invalid_input' | 'sms_unavailable' | 'sms_throttled' | 'too_many_invites' }
+    | { send: (code: string) => Promise<'accepted' | 'failed' | 'unknown'> }
+  >
 }
 
-/** The opaque token is sent only in the email, never returned to the inviting client. */
-export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, input: unknown) {
-  const parsed = EMAIL_INVITE_SCHEMA.safeParse(input)
+/** Direct invitations share a quota and signup flow. Only the delivery provider gets the link. */
+export async function sendDirectInvite(deps: DirectInviteDeps, userId: string, input: unknown) {
+  const parsed = directInvite.safeParse(input)
   if (!parsed.success) return { status: 400, error: 'invalid_input' } as const
-  const { email, requestId } = parsed.data
-  const code = deps.tokenFor(userId, email, requestId)
+  const { data } = parsed
+  const code =
+    'phone' in data
+      ? deps.tokenFor(userId, data.phone, data.requestId, 'sms')
+      : deps.tokenFor(userId, data.email, data.requestId, 'email')
   const now = deps.now()
   const rows = await deps.listMine(userId)
   const existing = rows.find((row) => row.code === code)
@@ -97,6 +108,15 @@ export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, inp
   } else {
     if (rows.filter((row) => Date.parse(row.created_at) > now.getTime() - 86_400_000).length >= 20)
       return { status: 429, error: 'too_many_invites' } as const
+  }
+
+  // Check availability and throttle every SMS attempt, including retries, before minting.
+  const sms = 'phone' in data ? await deps.prepareSms(userId, data.phone) : null
+  if (sms && 'error' in sms) {
+    const status = sms.error === 'invalid_input' ? 400 : sms.error === 'sms_unavailable' ? 503 : 429
+    return { status, error: sms.error } as const
+  }
+  if (!existing) {
     await deps.insert({
       code,
       created_by: userId,
@@ -105,10 +125,16 @@ export async function sendEmailInvite(deps: EmailInviteDeps, userId: string, inp
     })
   }
   try {
-    await deps.sendEmail(email, code, userId)
+    if (sms) {
+      const status = await sms.send(code)
+      if (status !== 'accepted')
+        return { status: 503, error: status === 'unknown' ? 'sms_unknown' : 'sms_failed' } as const
+    } else if ('email' in data) {
+      await deps.sendEmail(data.email, code, userId)
+    }
     return { status: 200, sent: true } as const
   } catch {
-    // Reuse the link on retry. Only providers with idempotency support can suppress duplicate emails.
-    return { status: 503, error: 'email_unavailable' } as const
+    // Reuse the link on retry. Only providers with idempotency support can suppress duplicate messages.
+    return { status: 503, error: sms ? 'sms_unknown' : 'email_unavailable' } as const
   }
 }

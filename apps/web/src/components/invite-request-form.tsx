@@ -101,7 +101,7 @@ export function InviteRequestForm() {
       <FormError message={error} />
       <PrimaryButton disabled={busy}>{busy ? 'Sending request…' : 'Request invite'}</PrimaryButton>
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        Already invited? Open the link in your invitation email to create your account.
+        Already invited? Open the link in your email or text message to create your account.
       </p>
     </form>
   )

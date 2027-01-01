@@ -4,8 +4,8 @@ import {
   INVITE_DEFAULT_USES,
   INVITE_MAX_LIVE,
   createInvite,
-  sendEmailInvite,
-  type EmailInviteDeps,
+  sendDirectInvite,
+  type DirectInviteDeps,
   listInvites,
   type InviteDeps,
   type InviteRow,
@@ -80,16 +80,17 @@ describe('invites', () => {
 
 describe('email invitations', () => {
   const input = { email: ' friend@example.com ', requestId: '11111111-1111-4111-8111-111111111111' }
-  function deps(rows: InviteRow[] = []): EmailInviteDeps {
+  function deps(rows: InviteRow[] = []): DirectInviteDeps {
     return {
       ...fakeDeps(rows),
       tokenFor: vi.fn(() => 'opaque-token'),
+      prepareSms: vi.fn(),
       sendEmail: vi.fn(async () => undefined),
     }
   }
   it('emails a hidden single-use link without returning its token', async () => {
     const d = deps()
-    expect(await sendEmailInvite(d, '@brad:heardme.app', input)).toEqual({
+    expect(await sendDirectInvite(d, '@brad:heardme.app', input)).toEqual({
       status: 200,
       sent: true,
     })
@@ -97,6 +98,7 @@ describe('email invitations', () => {
       '@brad:heardme.app',
       'friend@example.com',
       input.requestId,
+      'email',
     )
     expect(d.insert).toHaveBeenCalledWith(
       expect.objectContaining({ uses_left: 1, expires_at: '2026-09-27T00:00:00.000Z' }),
@@ -109,7 +111,7 @@ describe('email invitations', () => {
   })
   it('rejects invalid addresses before any database or delivery operation', async () => {
     const d = deps()
-    expect(await sendEmailInvite(d, 'me', { ...input, email: 'invalid' })).toEqual({
+    expect(await sendDirectInvite(d, 'me', { ...input, email: 'invalid' })).toEqual({
       status: 400,
       error: 'invalid_input',
     })
@@ -119,17 +121,17 @@ describe('email invitations', () => {
   it('does not mint another token when retrying a failed email', async () => {
     const d = deps([row({ code: 'opaque-token' })])
     vi.mocked(d.sendEmail).mockRejectedValueOnce(new Error('timeout'))
-    expect(await sendEmailInvite(d, 'me', input)).toEqual({
+    expect(await sendDirectInvite(d, 'me', input)).toEqual({
       status: 503,
       error: 'email_unavailable',
     })
-    expect(await sendEmailInvite(d, 'me', input)).toEqual({ status: 200, sent: true })
+    expect(await sendDirectInvite(d, 'me', input)).toEqual({ status: 200, sent: true })
     expect(d.insert).not.toHaveBeenCalled()
     expect(d.sendEmail).toHaveBeenCalledTimes(2)
   })
   it('limits daily invitations even after earlier invitations were consumed or revoked', async () => {
     const d = deps(Array.from({ length: 20 }, (_, i) => row({ code: String(i), uses_left: 0 })))
-    expect(await sendEmailInvite(d, 'me', input)).toEqual({
+    expect(await sendDirectInvite(d, 'me', input)).toEqual({
       status: 429,
       error: 'too_many_invites',
     })
@@ -142,7 +144,7 @@ describe('email invitations', () => {
       row({ code: 'opaque-token', created_at: '2026-09-18T00:00:00Z' }),
     ]) {
       const d = deps([old])
-      expect(await sendEmailInvite(d, 'me', input)).toEqual({
+      expect(await sendDirectInvite(d, 'me', input)).toEqual({
         status: 409,
         error: 'invite_retry_expired',
       })

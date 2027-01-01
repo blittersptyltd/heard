@@ -8,8 +8,12 @@ const fixture = vi.hoisted(() => ({
   rows: vi.fn(),
   provider: vi.fn(),
   fetch: vi.fn(),
+  rate: vi.fn(),
+  operator: vi.fn(),
 }))
 vi.mock('./matrix-auth', () => ({ whoIs: fixture.who }))
+vi.mock('./operator-access', () => ({ authorizeOperator: fixture.operator }))
+vi.mock('./security-store', () => ({ securityStore: () => ({ rate: fixture.rate }) }))
 vi.mock('./supabase-admin', () => ({
   createAdminClient: () => ({
     from: () => ({
@@ -19,7 +23,12 @@ vi.mock('./supabase-admin', () => ({
   }),
 }))
 vi.mock('./operator-deps', () => ({ operatorDeps: () => ({ provider: fixture.provider }) }))
-vi.mock('./secrets', () => ({ decryptSecret: () => 'fixture-key' }))
+vi.mock('./secrets', () => ({
+  decryptSecret: (value: string) =>
+    value === 'sms-key'
+      ? JSON.stringify({ apiKey: 'fixture', apiSecret: 'fixture' })
+      : 'fixture-key',
+}))
 vi.mock('./env', () => ({
   serverEnv: () => ({
     APP_ENCRYPTION_KEY: 'fixture-signing-key',
@@ -27,6 +36,7 @@ vi.mock('./env', () => ({
   }),
 }))
 import { POST } from '@/app/api/invites/route'
+import { POST as operatorPost } from '@/app/api/operator/email-invite/route'
 
 function request(
   body: unknown = {
@@ -125,5 +135,134 @@ describe('email invitation route', () => {
     fixture.provider.mockResolvedValue({ enabled: false })
     expect((await POST(request())).status).toBe(503)
     expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('direct SMS invitations', () => {
+  const sms = { phone: '+61491570006', requestId: '11111111-1111-4111-8111-111111111111' }
+  beforeEach(() => {
+    fixture.rate.mockResolvedValue(true)
+    fixture.provider.mockResolvedValue({
+      provider: 'kudosity',
+      sender: 'Heard',
+      enabled: true,
+      encrypted_key: 'sms-key',
+    })
+    fixture.fetch.mockImplementation(async () =>
+      Response.json({ error: { code: 'SUCCESS' }, message_id: 123 }),
+    )
+  })
+
+  it('delivers a seven-day, single-use signup URL through the configured SMS service', async () => {
+    fixture.origin = 'https://community.example'
+    const response = await POST(request(sms))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ sent: true })
+    expect(fixture.provider).toHaveBeenCalledWith('sms')
+    const [url, options] = fixture.fetch.mock.calls[0]!
+    expect(url).toBe('https://api.transmitsms.com/send-sms.json')
+    const form = new URLSearchParams(options.body)
+    expect(form.get('to')).toBe('61491570006')
+    expect(form.get('from')).toBe('Heard')
+    const row = fixture.insert.mock.calls[0]![0]
+    expect(row.uses_left).toBe(1)
+    expect(row.code).toMatch(/^[0-9a-f]{64}$/)
+    expect(Date.parse(row.expires_at) - Date.now()).toBeCloseTo(7 * 86400000, -4)
+    expect(form.get('message')).toContain('https://community.example/signup?invite=' + row.code)
+    expect(form.get('message')!.length).toBeLessThanOrEqual(160)
+    expect(JSON.stringify([row, fixture.rate.mock.calls])).not.toContain(sms.phone.slice(1))
+  })
+
+  it('also authorises admin invitations through the operator endpoint', async () => {
+    fixture.operator.mockResolvedValue('owner:fixture')
+    const response = await operatorPost(request(sms))
+    expect(response.status).toBe(200)
+    expect(fixture.operator).toHaveBeenCalledOnce()
+    expect(fixture.insert.mock.calls[0]![0].created_by).toBe('owner:fixture')
+  })
+
+  it('rejects unsigned, mixed, malformed, landline and noncanonical requests', async () => {
+    fixture.who.mockResolvedValueOnce(null)
+    expect((await POST(request(sms))).status).toBe(401)
+    for (const body of [
+      { ...sms, email: 'friend@example.test' },
+      { ...sms, phone: '0491570006' },
+      { ...sms, phone: '+61255500000' },
+      { ...sms, phone: '+610491570006' },
+      { ...sms, phone: '+0001234' },
+      { ...sms, requestId: 'no' },
+      { ...sms, message: 'hello' },
+    ])
+      expect((await POST(request(body))).status).toBe(400)
+    expect(fixture.rate).not.toHaveBeenCalled()
+    expect(fixture.insert).not.toHaveBeenCalled()
+    expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+
+  it('fails before creating an invite if SMS is disabled or the origin is unsafe', async () => {
+    fixture.provider.mockResolvedValueOnce(null).mockResolvedValueOnce({ enabled: false })
+    for (const origin of [
+      'https://community.example',
+      'https://community.example',
+      'http://unsafe.example',
+      'https://user@unsafe.example',
+    ]) {
+      fixture.origin = origin
+      const response = await POST(request(sms))
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({ error: 'sms_unavailable' })
+    }
+    expect(fixture.insert).not.toHaveBeenCalled()
+    expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+
+  it('throttles repeat texts and counts retries without creating a second link', async () => {
+    fixture.fetch.mockResolvedValueOnce(Response.json({ error: { code: 'SUCCESS' } }))
+    const unknown = await POST(request(sms))
+    expect(unknown.status).toBe(503)
+    expect(await unknown.json()).toEqual({ error: 'sms_unknown' })
+    const row = fixture.insert.mock.calls[0]![0]
+    fixture.rows.mockResolvedValue({ data: [{ ...row, created_at: new Date().toISOString() }] })
+    fixture.rate.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    expect((await POST(request(sms))).status).toBe(429)
+    fixture.rate.mockResolvedValueOnce(false)
+    expect((await POST(request(sms))).status).toBe(429)
+    expect(fixture.fetch).toHaveBeenCalledOnce()
+    expect((await POST(request(sms))).status).toBe(200)
+    expect(fixture.insert).toHaveBeenCalledOnce()
+    expect(fixture.fetch.mock.calls[1]![1].body).toEqual(fixture.fetch.mock.calls[0]![1].body)
+  })
+
+  it('shares the direct invitation limit with email and stops when the destination hits its cap', async () => {
+    fixture.rows.mockResolvedValueOnce({
+      data: Array.from({ length: 20 }, (_, i) => ({
+        code: 'previous-' + i,
+        created_at: new Date().toISOString(),
+        uses_left: 0,
+      })),
+    })
+    expect((await POST(request(sms))).status).toBe(429)
+    expect(fixture.rate).not.toHaveBeenCalled()
+    fixture.rate
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+    expect((await POST(request(sms))).status).toBe(429)
+    expect(fixture.rate.mock.calls.map(([, limit, seconds]) => [limit, seconds])).toEqual([
+      [20, 86400],
+      [1, 60],
+      [3, 86400],
+    ])
+    expect(fixture.insert).not.toHaveBeenCalled()
+    expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+
+  it('never reports a rejected SMS as sent or returns provider details', async () => {
+    fixture.fetch.mockResolvedValueOnce(
+      Response.json({ error: { code: 'NO_ACCESS', description: sms.phone } }),
+    )
+    const response = await POST(request(sms))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'sms_failed' })
   })
 })

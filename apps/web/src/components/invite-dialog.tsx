@@ -3,7 +3,7 @@
 import { CloseIconButton } from './close-icon-button'
 import { useEffect, useState, useRef, useId } from 'react'
 import type { HeardClient } from '@heard/core'
-import { sendEmailInvite } from '@/lib/client/invites-api'
+import { sendDirectInvite } from '@/lib/client/invites-api'
 import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 export function InviteContent({
@@ -13,38 +13,85 @@ export function InviteContent({
   heard: HeardClient | null
   owner?: boolean
 }) {
+  const [sms, setSms] = useState(false)
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [country, setCountry] = useState('')
+  const [numbers, setNumbers] = useState<typeof import('@/lib/setup-country') | null>(null)
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const request = useRef<{ email: string; id: string } | null>(null)
+  const request = useRef<{ recipient: string; id: string } | null>(null)
   const sending = useRef(false)
-  const emailId = useId()
+  const id = useId()
+  const mobile = numbers?.setupMobile(phone, country)
+
+  function clearFeedback() {
+    setError(null)
+    setSentTo(null)
+  }
+
+  function chooseChannel(text: boolean) {
+    if (text === sms) return
+    clearFeedback()
+    setSms(text)
+    // Keep the phone metadata off the initial People feed.
+    if (text && !numbers) {
+      import('@/lib/setup-country')
+        .then((loaded) => {
+          const region = new Intl.Locale(navigator.language).region ?? ''
+          setCountry(loaded.serverCountry(region)?.code ?? 'AU')
+          setNumbers(loaded)
+        })
+        .catch(() => {
+          setSms(false)
+          setError('Could not load SMS options. Try again or use email.')
+        })
+    }
+  }
 
   async function send(event: React.FormEvent) {
     event.preventDefault()
     if ((!heard && !owner) || sending.current) return
-    const recipient = email.trim()
+    const recipient = sms ? mobile && mobile.number : email.trim()
+    if (!recipient) {
+      setError('Check the mobile number and country code.')
+      return
+    }
     sending.current = true
     setBusy(true)
-    setError(null)
+    clearFeedback()
     try {
-      if (request.current?.email !== recipient)
-        request.current = { email: recipient, id: crypto.randomUUID() }
-      await sendEmailInvite(heard, recipient, request.current.id)
-      setSentTo(recipient)
-      setEmail('')
+      if (request.current?.recipient !== recipient)
+        request.current = { recipient, id: crypto.randomUUID() }
+      await sendDirectInvite(
+        heard,
+        sms ? { phone: recipient } : { email: recipient },
+        request.current.id,
+      )
+      setSentTo(sms && mobile ? mobile.display : recipient)
+      if (sms) setPhone('')
+      else setEmail('')
       request.current = null
     } catch (err) {
       const code = err instanceof Error ? err.message : ''
+      const messages: Record<string, string> = {
+        invalid_input: sms
+          ? 'Check the mobile number and country code.'
+          : 'Enter a valid email address.',
+        too_many_invites: 'You’ve reached the invitation limit. Try again tomorrow.',
+        invite_retry_expired:
+          'That invitation can no longer be retried. Please send a new invitation.',
+        sms_unavailable: 'SMS is unavailable on this server. Try email instead.',
+        sms_throttled:
+          'Try again in a minute. Each number can receive up to three SMS invites a day.',
+        sms_failed: 'The SMS provider declined the message. Check the number or use email.',
+      }
       setError(
-        code === 'invalid_input'
-          ? 'Enter a valid email address.'
-          : code === 'too_many_invites'
-            ? 'You’ve sent quite a few invitations today. Try again tomorrow.'
-            : code === 'invite_retry_expired'
-              ? 'That invitation can no longer be retried. Please send a new invitation.'
-              : 'Could not send the invitation. Please try again.',
+        messages[code] ??
+          (sms
+            ? 'We couldn’t confirm the SMS was sent. Check with them before trying again.'
+            : 'Could not send the invitation. Please try again.'),
       )
       if (code === 'invite_retry_expired') request.current = null
     } finally {
@@ -54,26 +101,97 @@ export function InviteContent({
   }
 
   return (
-    <form onSubmit={send} className="space-y-5">
-      <p className="text-sm text-gray-600 dark:text-gray-300">
-        We’ll email them a link to join you on Heard.
-      </p>
-      <Field
-        label="Email address"
-        id={emailId}
-        type="email"
-        autoComplete="email"
-        value={email}
-        onChange={setEmail}
-      />
+    <form onSubmit={send} className="space-y-4">
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
+        <legend className="sr-only">Send invitation by</legend>
+        <div className="flex rounded-full border border-current/20 p-1">
+          {['Email', 'SMS'].map((label) => (
+            <label
+              key={label}
+              className="flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full text-sm font-medium has-checked:bg-gray-900 has-checked:text-white has-focus-visible:outline-2 dark:has-checked:bg-gray-100 dark:has-checked:text-gray-950"
+            >
+              <input
+                className="sr-only"
+                type="radio"
+                name="method"
+                value={label}
+                checked={sms === (label === 'SMS')}
+                onChange={() => chooseChannel(label === 'SMS')}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          {sms
+            ? 'We’ll text them a link to join you on Heard.'
+            : 'We’ll email them a link to join you on Heard.'}
+        </p>
+        {sms ? (
+          numbers ? (
+            <>
+              <label className="block text-sm font-medium" htmlFor={id + '-country'}>
+                Country or region
+                <select
+                  id={id + '-country'}
+                  className="mt-1 block h-12 w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-900"
+                  value={country}
+                  onChange={(event) => {
+                    setCountry(event.target.value)
+                    clearFeedback()
+                  }}
+                >
+                  {numbers.serverCountries.map(({ code, label, dial }) => (
+                    <option key={code} value={code}>
+                      {label} ({dial})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Field
+                key="phone"
+                label="Mobile number"
+                id={id + '-phone'}
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(value) => {
+                  setPhone(value)
+                  clearFeedback()
+                }}
+                hint={
+                  mobile
+                    ? 'Send to ' + mobile.display
+                    : 'Enter a local number or include the country code with +.'
+                }
+              />
+            </>
+          ) : (
+            <p role="status">Loading SMS options…</p>
+          )
+        ) : (
+          <Field
+            key="email"
+            label="Email address"
+            id={id + '-email'}
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(value) => {
+              setEmail(value)
+              clearFeedback()
+            }}
+          />
+        )}
+      </fieldset>
       <FormError message={error} />
       {sentTo && (
-        <p role="status" className="text-sm">
-          Invitation sent to {sentTo}.
+        <p role="status" className="text-sm wrap-anywhere">
+          {sms ? 'SMS invitation sent to' : 'Invitation sent to'} {sentTo}.
         </p>
       )}
-      <PrimaryButton disabled={busy || (!heard && !owner) || !email.trim()}>
-        {busy ? 'Sending…' : 'Send invite'}
+      <PrimaryButton disabled={busy || (!heard && !owner) || !(sms ? phone : email).trim()}>
+        {busy ? 'Sending…' : sms ? 'Send SMS invite' : 'Send invite'}
       </PrimaryButton>
     </form>
   )

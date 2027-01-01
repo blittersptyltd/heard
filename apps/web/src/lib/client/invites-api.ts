@@ -36,23 +36,18 @@ export function inviteLink(code: string): string {
   return `${window.location.origin}/signup?code=${encodeURIComponent(code)}`
 }
 
-export async function sendEmailInvite(
+export async function sendDirectInvite(
   heard: HeardClient | null,
-  email: string,
+  recipient: { email: string } | { phone: string },
   requestId: string,
 ): Promise<void> {
-  try {
-    const response = await fetch(heard ? '/api/invites' : '/api/operator/email-invite', {
-      method: 'POST',
-      headers: { ...(heard ? headers(heard) : {}), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.trim(), requestId }),
-    })
-    if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('email_unavailable')
-    const text = await response.text()
-    const body = text ? (JSON.parse(text) as { sent?: boolean; error?: string }) : null
-    if (!response.ok || body?.sent !== true) throw new Error(body?.error ?? 'email_unavailable')
-  } catch (error) {
-    throw error instanceof Error ? error : new Error('email_unavailable')
-  }
+  const response = await fetch(heard ? '/api/invites' : '/api/operator/email-invite', {
+    method: 'POST',
+    headers: { ...(heard ? headers(heard) : {}), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...recipient, requestId }),
+  })
+  const body = response.headers.get('content-type')?.includes('application/json')
+    ? await response.json().catch(() => null)
+    : null
+  if (!response.ok || body?.sent !== true) throw new Error(body?.error ?? 'invite_unconfirmed')
 }

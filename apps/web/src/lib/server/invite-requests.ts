@@ -2,7 +2,7 @@ import 'server-only'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { INVITE_REVIEW_SCHEMA, type InviteRequestPage } from '@/lib/invite-request-schema'
 import { createAdminClient } from './supabase-admin'
-import { emailInviteDeps } from './email-invite-deps'
+import { inviteDeps } from './invite-deps'
 import { OperatorError } from './operator'
 
 const PROJECTION = 'id, name, email, reason, status, created_at, reviewed_at, sent_at'
@@ -55,7 +55,7 @@ export function inviteReviewDeps(): InviteReviewDeps {
       if (error) throw new Error('invite_finish_failed')
       return data === true
     },
-    send: (email, code, actor) => emailInviteDeps().sendEmail(email, code, actor),
+    send: (email, code, actor) => inviteDeps().sendEmail(email, code, actor),
   }
 }
 export async function reviewInviteRequest(deps: InviteReviewDeps, actor: string, input: unknown) {
