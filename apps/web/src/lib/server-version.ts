@@ -1,1 +1,1 @@
-export const serverVersion = '0.1.23'
+export const serverVersion = '0.1.24'

@@ -4,12 +4,12 @@ import { filterAs, saveFilterAs } from './filter-as'
 import { excludedAccount, filterAccounts } from './herd-feed'
 import { frequency, saveFrequency } from './profile-frequency'
 
-function viewer() {
-  const events = new Map<string, unknown>()
+function viewer(events = new Map<string, unknown>()) {
   return {
     userId: '@me:heard.test',
     matrix: {
-      getAccountData: (key: string) => ({ getContent: () => events.get(key) }),
+      getAccountData: (key: string) =>
+        events.has(key) ? { getContent: () => events.get(key) } : undefined,
       setAccountData: async (key: string, content: unknown) => {
         events.set(key, content)
       },
@@ -58,3 +58,24 @@ it('restores declared types when cleared and ignores invalid data', async () => 
   h.matrix.getAccountData = () => ({ getContent: () => ({ kind: 'person' }) }) as never
   expect(filterAs(h, actor)).toBe('default')
 })
+
+it.each([
+  '@news:heard.test',
+  'https://mastodon.xyz/users/privacyint',
+  'https://example.test/users/café%20news',
+])(
+  'uses a gateway-safe key for %s and keeps legacy overrides cleared after sync',
+  async (actor) => {
+    const legacy = `au.heard.filter_as.${encodeURIComponent(actor)}`
+    const events = new Map<string, unknown>([[legacy, { kind: 'automated' }]])
+    const h = viewer(events)
+    expect(filterAs(h, actor)).toBe('automated')
+    await saveFilterAs(h, actor, 'organisation')
+    const keys = [...events.keys()].filter((name) => name !== legacy)
+    expect(keys).toEqual([`au.heard.filter_as.v2.${Buffer.from(actor).toString('hex')}`])
+    expect(filterAs(h, actor)).toBe('organisation')
+    await saveFilterAs(h, actor, 'default')
+    expect(events.get(legacy)).toEqual({ kind: 'automated' })
+    expect(filterAs(viewer(new Map(events)), actor)).toBe('default')
+  },
+)

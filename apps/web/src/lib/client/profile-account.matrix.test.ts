@@ -32,6 +32,10 @@ it.runIf(/^http:\/\/127\.0\.0\.1:\d+$/.test(homeserverUrl))(
       try {
         await otherDevice.login({ username: 'bob', password })
         for (const subject of [actor, alice.userId]) {
+          await saveFilterAs(bob, subject, 'automated')
+          await vi.waitFor(() => expect(filterAs(otherDevice, subject)).toBe('automated'), {
+            timeout: 5000,
+          })
           await saveFilterAs(bob, subject, 'organisation')
           await vi.waitFor(() => expect(filterAs(otherDevice, subject)).toBe('organisation'), {
             timeout: 5000,
