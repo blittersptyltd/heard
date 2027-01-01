@@ -911,7 +911,32 @@ The public persona management connection also supports the named actions directl
 Choose the exact account under Settings → Agents → Manage herds and enable only the required actions.
 Check the live grant and target before acting. Use `check_herd_post` for a no-write text check,
 then `post_as_me` with the herd ID and approved content. Never retry an uncertain write blindly.
-The private transport requires a herd ID and cannot publish to the personal profile.
+
+### Personal profile publishing through private Hermes
+
+Enable **Post on my profile as me** for the specific Direct Chat under Settings → Agents.
+It is off by default and independent of every herd and public persona. Check
+`herd_tools({})` for `profilePosts.granted` and `profilePosts.available`. Use
+`herd_tools({"name":"post_as_me"})` to inspect the schema. On explicit owner instruction
+call `herd_action` with the following arguments. Omit `herdId` entirely.
+
+```json
+{
+  "name": "post_as_me",
+  "arguments": {
+    "text": "## Field notes\n\nThe latest results.",
+    "audience": "connections",
+    "images": [{ "path": "/photos/cover.jpg" }, { "path": "/photos/results.png" }]
+  }
+}
+```
+
+Choose `everyone` for public posts or `connections` (default) for the connections
+room. The homeserver can read assistant-published posts in that room. Supply text,
+one to six images in display order, or both. Profile publishing checks the exact saved
+event with the owner's session. Inspect `verification.status` on the receipt.
+This does not grant access to read other profile posts. Never pass a profile room ID
+to a herd tool or retry a write to check it.
 
 ### Automatic publication checks
 

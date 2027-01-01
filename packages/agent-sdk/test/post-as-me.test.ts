@@ -1,3 +1,5 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { registerDirectHerdTools } from '../src/herd-management.js'
 /**
  * post_as_me talks to the heard app with the agent token. No homeserver.
  */
@@ -227,3 +229,145 @@ it.each(['verified', 'mismatch', 'unverified', undefined])(
     })
   },
 )
+
+describe('private Hermes profile publishing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'heard-private-post-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const images = [2, 1, 3].map((index) => {
+    const path = join(dir, index + '.png')
+    const bytes = Buffer.concat([PNG, Buffer.alloc(index)])
+    writeFileSync(path, bytes)
+    return { path, base64: bytes.toString('base64') }
+  })
+  const allowed = {
+    credentialReady: true,
+    profilePosts: { granted: true, available: true },
+    herds: [],
+  }
+  async function setup(access: object, profileCheck = 'verified') {
+    const server = new McpServer({ name: 'private', version: '1' })
+    const client = new Client({ name: 'test', version: '1' })
+    const paths: string[] = []
+    const writes: Record<string, unknown>[] = []
+    registerDirectHerdTools(server, async () => ({
+      appUrl: 'https://heard.test',
+      agentToken: 'test-only',
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname
+        paths.push(path)
+        if (path.endsWith('/access')) return Response.json(access)
+        expect(path).toBe('/api/agents/me/post-as-owner')
+        expect(new Headers(init?.headers).get('x-heard-verify-post')).toBe('1')
+        writes.push(JSON.parse(String(init?.body)))
+        return Response.json({
+          eventId: '$post',
+          roomId: '!profile:test',
+          author: '@owner:test',
+          profileCheck,
+        })
+      },
+    }))
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([client.connect(a), server.connect(b)])
+    return {
+      paths,
+      writes,
+      inspect: async (args: Record<string, string>) =>
+        JSON.parse(textOf(await client.callTool({ name: 'herd_tools', arguments: args }))),
+      send: (args: object) =>
+        client.callTool({
+          name: 'herd_action',
+          arguments: { name: 'post_as_me', arguments: args },
+        }),
+      close: async () => {
+        await client.close()
+        await server.close()
+      },
+    }
+  }
+  it.each(['everyone', 'connections', undefined])(
+    'discovers profile access and checks ordered attachments with %s',
+    async (audience) => {
+      const api = await setup(allowed)
+      try {
+        expect((await api.inspect({})).profilePosts).toEqual(allowed.profilePosts)
+        const { inputSchema } = await api.inspect({ name: 'post_as_me' })
+        expect(inputSchema.required ?? []).not.toContain('herdId')
+        expect(inputSchema.properties.audience.enum).toEqual(['connections', 'everyone'])
+        const text = audience ? '# Heading\n\nLine 1  \nLine 2' : undefined
+        const result = await api.send({
+          text,
+          audience,
+          images: images.map(({ path }) => ({ path })),
+          sensitive: true,
+        })
+        expect(JSON.parse(textOf(result))).toMatchObject({
+          published: true,
+          eventId: '$post',
+          verification: { status: 'verified' },
+        })
+        expect(api.writes).toHaveLength(1)
+        expect(api.writes[0]).not.toHaveProperty('herdId')
+        expect(api.writes[0]).toMatchObject({
+          audience: audience ?? 'connections',
+          text: text ?? '',
+          images: images.map(({ base64 }) => ({ base64 })),
+          sensitive: true,
+        })
+      } finally {
+        await api.close()
+      }
+    },
+  )
+  it('refuses ambiguous or empty drafts before access or upload', async () => {
+    const api = await setup(allowed)
+    try {
+      for (const invalid of [
+        {},
+        { text: ' ', images: [] },
+        { text: 'x', herdId: '' },
+        { text: 'x', audience: 'public' },
+        { text: 'x', audience: 'everyone', herdId: '!x:test' },
+        { images: Array(7).fill({ path: 'file' }) },
+        { text: 'x', roomId: '!x:test' },
+      ])
+        expect((await api.send(invalid)).isError).toBe(true)
+      expect(api.paths).toEqual([])
+      expect((await api.send({ herdId: '!other:test', text: 'x' })).isError).toBe(true)
+      expect(api.writes).toEqual([])
+    } finally {
+      await api.close()
+    }
+  })
+  it.each([
+    { herds: [{ roomId: '!x:test', canPost: true }], credentialReady: true },
+    { ...allowed, profilePosts: { granted: false, available: true } },
+    { ...allowed, profilePosts: { granted: true, available: false } },
+    { ...allowed, credentialReady: false },
+  ])('checks profile permission separately before touching any path', async (access) => {
+    const api = await setup(access)
+    try {
+      const result = await api.send({ images: [{ path: '/missing/path.png' }] })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toMatch(/grant_off|publish_unavailable/)
+      expect(api.paths).toEqual(['/api/agents/me/access'])
+    } finally {
+      await api.close()
+    }
+  })
+  it.each(['mismatch', 'unverified'])('retains a %s receipt and never retries', async (status) => {
+    const api = await setup(allowed, status)
+    try {
+      const result = await api.send({ text: 'Private draft' })
+      expect(JSON.parse(textOf(result))).toMatchObject({
+        published: true,
+        eventId: '$post',
+        verification: { status },
+      })
+      expect(textOf(result)).not.toContain('Private draft')
+      expect(api.paths).toEqual(['/api/agents/me/access', '/api/agents/me/post-as-owner'])
+    } finally {
+      await api.close()
+    }
+  })
+})

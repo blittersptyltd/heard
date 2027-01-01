@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { herdRoomIdSchema as herdId } from './herds.js'
 import { assistantAccess, getHerdImage, updateHerdImage, manageHerd } from './owner-access.js'
-import { postAsMe, toWireImage } from './post-as-owner.js'
-import { postWarningSchema } from './media.js'
+import { postAsMe, toWireImages } from './post-as-owner.js'
+import { MAX_POST_IMAGES, MAX_POST_LENGTH, postWarningSchema } from './media.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
 const eventId = z
@@ -76,17 +76,8 @@ export async function runHerdAction(
   if (name === 'edit_herd_post') {
     const { herdId, eventId, text, images } = herdActions.edit_herd_post.schema.parse(args)
     if (text === undefined && !images) throw Error('heard: supply text, images or both')
-    const wire = []
-    if (images) {
-      for (const image of images) wire.push(await toWireImage(image, service.fetch ?? fetch))
-      // Preserve the original files whenever the carousel fits as a whole.
-      if (wire.reduce((size, image) => size + (image.base64?.length ?? 0), 0) > 4_000_000) {
-        for (const [index, image] of wire.entries()) {
-          wire[index] = await toWireImage(image, service.fetch ?? fetch, images.length)
-        }
-      }
-    }
-    const command = { action: 'edit', herdId, eventId, text, images: images ? wire : undefined }
+    const wire = images ? await toWireImages(images, service.fetch ?? fetch) : undefined
+    const command = { action: 'edit', herdId, eventId, text, images: wire }
     const result: Record<string, unknown> = await manageHerd(service, command)
     const status =
       result.originalEventId === eventId &&
@@ -122,11 +113,12 @@ export function registerDirectHerdTools(server: McpServer, service: () => Promis
   const direct = {
     post_as_me: {
       description:
-        'Publish as owner on explicit instruction. Automatically checks saved Markdown and images. Report mismatches or incomplete checks. Never republish to verify.',
+        'Publish as owner only on explicit instruction. Omit herdId for the personal profile (requires profilePosts.available). Choose connections (default, server-readable) or everyone (public). For a herd supply herdId instead of audience. Send text, up to six local images in order, or both. Checks saved Markdown and images automatically. Report failed checks without republishing.',
       schema: z.strictObject({
-        herdId,
-        text: z.string().max(25000),
-        images: z.array(image).max(6).optional(),
+        herdId: herdId.optional(),
+        audience: z.enum(['connections', 'everyone']).optional(),
+        text: z.string().max(MAX_POST_LENGTH).optional(),
+        images: z.array(image).max(MAX_POST_IMAGES).optional(),
         ...postWarningSchema.shape,
       }),
     },
@@ -148,7 +140,7 @@ export function registerDirectHerdTools(server: McpServer, service: () => Promis
     'herd_tools',
     {
       description:
-        'Read my herd grants and available actions. Supply a name for its argument schema. No changes.',
+        'Read my profile publishing and herd grants. For post_as_me omit herdId to post on the owner profile. Supply a name for its argument schema. No changes.',
       inputSchema: { name: names.optional() },
     },
     async ({ name }) => {
@@ -159,6 +151,7 @@ export function registerDirectHerdTools(server: McpServer, service: () => Promis
         })
       const access = await assistantAccess(await service())
       return text({
+        profilePosts: access.profilePosts,
         herds: access.herds,
         permissions: access.herdPermissions,
         ready: access.credentialReady,
@@ -170,20 +163,35 @@ export function registerDirectHerdTools(server: McpServer, service: () => Promis
     'herd_action',
     {
       description:
-        'Run a herd_tools action on explicit owner instruction only. Never retry an uncertain write.',
+        'Run a herd_tools action on explicit owner instruction only. post_as_me publishes to the personal profile without herdId, or to a specified herd. Never retry an uncertain write.',
       inputSchema: { name: names, arguments: z.record(z.string(), z.unknown()) },
     },
     async ({ name, arguments: args }) => {
       const target = await service()
       if (name === 'post_as_me') {
         const draft = direct.post_as_me.schema.parse(args)
+        if (draft.herdId && draft.audience)
+          throw Error('heard: audience is only for personal profile posts')
+        if (!draft.text?.trim() && !draft.images?.length)
+          throw Error('heard: a post needs text or an image')
+        // Check before opening local files. The server authorises the write again.
         const access = await assistantAccess(target)
-        const allowed = z
-          .array(z.object({ roomId: z.string(), canPost: z.boolean() }))
-          .parse(access.herds)
-        if (!allowed.some((h) => h.roomId === draft.herdId && h.canPost))
-          throw Error('heard: grant_off')
-        return text(await postAsMe({ ...target, ...draft }))
+        if (draft.herdId) {
+          const allowed = z
+            .array(z.object({ roomId: z.string(), canPost: z.boolean() }))
+            .parse(access.herds)
+          if (!allowed.some((h) => h.roomId === draft.herdId && h.canPost))
+            throw Error('heard: grant_off')
+        } else {
+          const profile = z
+            .object({ granted: z.boolean(), available: z.boolean() })
+            .safeParse(access.profilePosts)
+          if (!profile.success || !profile.data.granted)
+            throw Error('heard: grant_off. Enable “Post on my profile as me” for this Direct Chat.')
+          if (!profile.data.available || access.credentialReady !== true)
+            throw Error('heard: publish_unavailable. Ask the owner to reconnect this Direct Chat.')
+        }
+        return text(await postAsMe({ ...target, ...draft, text: draft.text ?? '' }))
       }
       if (name === 'get_herd_image')
         return text(await getHerdImage({ ...target, ...direct.get_herd_image.schema.parse(args) }))

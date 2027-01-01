@@ -65,8 +65,7 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
   const text = input.text.trim()
   if (!text && images.length === 0) throw new Error('heard: a post needs text or an image')
   const fetchImpl = input.fetch ?? fetch
-  const wire: WireImage[] = []
-  for (const image of images) wire.push(await toWireImage(image, fetchImpl))
+  const wire = await toWireImages(images, fetchImpl)
   const base = input.appUrl.replace(/\/+$/, '')
   const res = await fetchImpl(`${base}/api/agents/me/post-as-owner`, {
     method: 'POST',
@@ -97,6 +96,8 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
     if (!input.herdId) {
       // Only the server holds the owner's profile credentials. It checks this
       // exact write without granting the agent the ability to browse the profile.
+      if (!json.roomId || !json.eventId || typeof json.author !== 'string' || !json.author)
+        return unverified('unexpected_receipt')
       if (json.profileCheck === 'verified') return compared([])
       if (json.profileCheck === 'mismatch') return compared(['profileContent'])
       return unverified(json.profileCheck === 'unverified' ? 'read_failed' : 'unsupported_server')
@@ -131,6 +132,20 @@ export async function postAsMe(input: PostAsMeInput): Promise<PostAsMeResult> {
     author: json.author,
     ...(json.via ? { via: json.via } : {}),
   }
+}
+
+// Retain original files when the complete carousel fits the hosted request.
+// Refit from the prepared bytes in order, without reopening paths or URLs.
+export async function toWireImages(images: PostAsMeImage[], fetchImpl: typeof fetch) {
+  const wire: WireImage[] = []
+  for (const image of images) wire.push(await toWireImage(image, fetchImpl))
+  if (wire.reduce((size, image) => size + (image.base64?.length ?? 0), 0) > 4_000_000) {
+    const count = wire.filter((image) => image.base64).length
+    for (const [index, image] of wire.entries()) {
+      if (image.base64) wire[index] = await toWireImage(image, fetchImpl, count)
+    }
+  }
+  return wire
 }
 
 export async function toWireImage(

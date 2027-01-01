@@ -1,5 +1,10 @@
 # @heard/agent-sdk changelog
 
+## 0.3.75
+
+- Private Hermes Direct Chat can use `post_as_me` without a herd ID after the owner enables **Post on my profile as me** on Heard Server 0.1.25. Choose connections (default, readable by the homeserver) or everyone.
+- Preserve up to six images in display order and verify the saved profile post in the same call. A failed check keeps the original receipt. Never publish again to verify.
+
 ## 0.3.74
 
 - Automatically check saved Markdown, ordered media and warnings after MCP publication. Keep the successful receipt on a mismatch or read failure, including for scheduled Hermes publishing.
