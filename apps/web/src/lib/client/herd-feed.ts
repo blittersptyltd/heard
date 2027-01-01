@@ -1,5 +1,8 @@
 'use client'
 
+import { useLocalAccountTypes } from './account-types'
+import { useRemoteNonPeople } from './remote-profile'
+import type { DeclaredAccountType } from '@/lib/account-type'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -31,22 +34,46 @@ export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
   )
 }
 
-/** Check both the original author and the sharer, independently of the media. */
-export function humanOnlyPosts(posts: HeardPost[], nonPeople?: ReadonlySet<string>): HeardPost[] {
-  function excluded(author?: string) {
-    if (!author) return false
-    if (!author.startsWith('https://')) return isAgentUserId(author)
-    // Heard reserves these localparts under /ap/. Other networks have their own
-    // naming conventions. Keep unknown profiles visible while metadata loads.
+export function excludedAccount(
+  author: string | undefined,
+  humanOnly: boolean,
+  hideAutomated: boolean,
+  local: ReadonlyMap<string, DeclaredAccountType | undefined>,
+  remote: ReadonlySet<string>,
+) {
+  if (!author || (!humanOnly && !hideAutomated)) return false
+  if (author.startsWith('https://')) {
     const name = /^https:\/\/[^/]+\/ap\/([^/?#]+)\/?$/.exec(author)?.[1]
-    return nonPeople?.has(author) || (name && isAgentUserId(name))
+    return remote.has(author) || !!(humanOnly && name && isAgentUserId(name))
   }
+  return humanOnly
+    ? isAgentUserId(author) || !!local.get(author)
+    : local.get(author) === 'automated'
+}
+
+export function useAccountFilter(
+  heard: HeardClient | null,
+  humanOnly: boolean,
+  hideAutomated: boolean,
+) {
+  const local = useLocalAccountTypes(heard)
+  const remote = useRemoteNonPeople(humanOnly || hideAutomated, !humanOnly)
+  return (author?: string) => excludedAccount(author, humanOnly, hideAutomated, local, remote)
+}
+
+/** Check the author, original and sharer before Highlights chooses its posts. */
+export function filterAccounts(posts: HeardPost[], excluded: (id?: string) => boolean) {
   return posts.filter(
     (post) =>
       !excluded(post.author) &&
       !excluded(post.repost?.author) &&
       !excluded(post.remote?.repostedBy?.actor),
   )
+}
+
+export function humanOnlyPosts(posts: HeardPost[], nonPeople: ReadonlySet<string> = new Set()) {
+  const local = new Map()
+  return filterAccounts(posts, (id) => excludedAccount(id, true, false, local, nonPeople))
 }
 
 const mxc = z.string().startsWith('mxc://')

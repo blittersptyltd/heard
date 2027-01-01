@@ -27,7 +27,12 @@ export async function GET(req: NextRequest) {
       const account = await lookupAccount(local, handle.data)
       const details = await profileDetails(account.actor).catch(() => null)
       return Response.json(
-        { ...account, ...details, name: details?.name || account.name },
+        {
+          ...account,
+          ...details,
+          accountType: details?.accountType ?? account.accountType,
+          name: details?.name || account.name,
+        },
         { headers },
       )
     } catch (error) {

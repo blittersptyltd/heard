@@ -1,5 +1,8 @@
 'use client'
 
+import { AccountBadge } from './account-badge'
+import { useLocalAccountTypes } from '@/lib/client/account-types'
+import type { AccountType } from '@/lib/account-type'
 import { isPersonaUserId } from '@heard/core'
 import Link from 'next/link'
 import { AiAvatarIndicator } from './ai-persona-icon'
@@ -53,6 +56,7 @@ export function ProfileAbout({
   compactBio?: boolean
   showIntroVideo?: boolean
 }) {
+  const accountTypes = useLocalAccountTypes(heard, showFediverseHandle ? userId : undefined)
   const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS)
   // 'key' = this device lacks the key for the encrypted introduction; 'error' = anything else.
   const [failed, setFailed] = useState<false | 'key' | 'error'>(false)
@@ -102,6 +106,7 @@ export function ProfileAbout({
   }, [failed, autoRetried])
   return (
     <ProfileSummary
+      accountKind={accountTypes.get(userId)}
       name={name}
       userId={userId}
       heading={heading}
@@ -165,6 +170,7 @@ export function IntroductionStatus({
 
 /** Shared profile identity for feeds, People and component previews. */
 export function ProfileSummary({
+  accountKind,
   name,
   userId,
   avatar,
@@ -178,6 +184,7 @@ export function ProfileSummary({
 }: {
   name: string
   userId: string
+  accountKind?: AccountType
   avatar: React.ReactNode
   bio?: string
   heading?: 'h1' | 'h3'
@@ -214,6 +221,7 @@ export function ProfileSummary({
                 <>{name}</>
               )}
             </Heading>
+            <AccountBadge author={userId} kind={accountKind} />
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
               {handleOf(userId)}
             </p>
@@ -238,6 +246,7 @@ export function ProfileSummary({
                 <>{name}</>
               )}
             </Heading>
+            <AccountBadge author={userId} kind={accountKind} />
             {showFediverseHandle ? (
               <FediverseHandle key={userId} userId={userId} />
             ) : (

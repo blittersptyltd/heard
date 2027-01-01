@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
 import { actorUrl, discoverActor } from './actors'
 import { context, domain, origin } from './protocol'
+import { actorAccountType } from '../../account-type'
 import { pilot, registerActor, signingKey, type Pilot } from './store'
 import {
   authenticate,
@@ -121,6 +122,11 @@ export async function publicAuthor(actor: string) {
         username: profile.username,
         icon: profile.avatar_static,
         nonPerson: profile.group || profile.bot,
+        accountType: profile.bot
+          ? ('automated' as const)
+          : profile.group
+            ? ('group' as const)
+            : undefined,
         profile: profileLink(actor, profile.url),
       }
     } catch {
@@ -133,6 +139,7 @@ export async function publicAuthor(actor: string) {
     username: doc.preferredUsername ?? undefined,
     icon: doc.icon?.url,
     nonPerson: doc.type !== 'Person',
+    accountType: actorAccountType(doc.type),
     profile: profileLink(actor, doc.url),
   }
 }
@@ -158,6 +165,7 @@ export async function lookupAccount(reader: string, handle: string) {
   const { data } = await currentSubscription(reader, address.actor)
   return {
     ...address,
+    accountType: (profile && actorAccountType(profile.type)) || undefined,
     name: profile?.name?.trim().slice(0, 100) || address.name,
     subscription: data,
   }

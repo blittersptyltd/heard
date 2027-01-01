@@ -9,7 +9,6 @@ import { hasChosenName, loadOwnProfile, type OwnProfile } from '@/lib/client/pro
 import { HomePostAction } from '@/components/home-post-action'
 import { AppHeader } from '@/components/app-header'
 import { useFediverseFollowing } from '@/components/fediverse-following'
-import { useRemoteNonPeople } from '@/lib/client/remote-profile'
 import { usePublicReposts } from '@/lib/client/public-reposts'
 import { followedPeople, localpart, repostsEnabled } from '@heard/core'
 import { SavedFeed } from '@/components/saved-feed'
@@ -22,7 +21,7 @@ import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
 import { latestPosts } from '@/lib/client/profile-frequency'
-import { humanOnlyPosts, mediaOnlyPosts } from '@/lib/client/herd-feed'
+import { filterAccounts, useAccountFilter, mediaOnlyPosts } from '@/lib/client/herd-feed'
 import { FeedRefresh, FeedSkeleton } from '@/components/feed-loading'
 import {
   HOME_VIEWS,
@@ -54,6 +53,7 @@ export default function HomePage() {
   const remoteFeed = useFediverseFollowing(heard)
   const roomsVersion = useRoomsVersion(heard)
   const [mediaOnly, setMediaOnly] = useState(false)
+  const [hideAutomated, setHideAutomated] = useState(false)
   const [humanOnly, setHumanOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(
     () =>
@@ -115,8 +115,8 @@ export default function HomePage() {
       : []
   }, [heard, posts, boosts, view, roomsVersion, seed, remoteFeed])
 
-  const nonPeople = useRemoteNonPeople(humanOnly)
-  const authors = humanOnly ? humanOnlyPosts(shown, nonPeople) : shown
+  const excluded = useAccountFilter(heard, humanOnly, hideAutomated)
+  const authors = humanOnly || hideAutomated ? filterAccounts(shown, excluded) : shown
   const eligible = mediaOnly ? mediaOnlyPosts(authors) : authors
   const visiblePosts = heard && view === 'main' ? latestPosts(eligible, heard) : eligible
 
@@ -188,6 +188,12 @@ export default function HomePage() {
             checked: humanOnly,
             onSelect: () => setHumanOnly(!humanOnly),
           },
+          {
+            id: 'hide-automated',
+            label: 'Hide automated accounts',
+            checked: hideAutomated,
+            onSelect: () => setHideAutomated(!hideAutomated),
+          },
           { id: 'find-people', label: 'Find people', onSelect: () => setBrowseOpen(!browseOpen) },
         ]}
         viewNavigation={
@@ -198,7 +204,9 @@ export default function HomePage() {
               mediaOnly={mediaOnly}
               onMediaOnlyChange={setMediaOnly}
               humanOnly={humanOnly}
+              hideAutomated={hideAutomated}
               onHumanOnlyChange={setHumanOnly}
+              onHideAutomatedChange={setHideAutomated}
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen(!browseOpen)}
               onShuffle={() => setSeed(Math.random().toString(36))}
@@ -228,6 +236,7 @@ export default function HomePage() {
                 herd={false}
                 mediaOnly={mediaOnly}
                 humanOnly={humanOnly}
+                hideAutomated={hideAutomated}
               />
             ) : (
               <PostList

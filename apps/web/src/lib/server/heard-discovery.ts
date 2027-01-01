@@ -1,4 +1,5 @@
 import 'server-only'
+import { declaredAccountType } from '@/lib/account-type'
 import { z } from 'zod'
 import { personName } from '../fediverse-handle'
 import { discoverActor, isProfileName } from './activitypub/actors'
@@ -9,6 +10,7 @@ import { localDirectory } from './public-profile'
 import { createAdminClient } from './supabase-admin'
 
 const person = z.object({
+  accountType: declaredAccountType.optional().catch(undefined),
   username: z.string().refine(isProfileName),
   name: z.string().trim().min(1).max(100),
 })
@@ -42,7 +44,11 @@ export async function publicPeople(term: string) {
         const existing = await pilot(username)
         if (existing && (!existing.enabled || existing.room_id !== found.actor.room_id)) return
         const name = (display_name?.trim() || found.profile.displayName || username).slice(0, 100)
-        const row = { username, name: name === user_id ? username : name }
+        const row = {
+          ...(found.profile.accountType && { accountType: found.profile.accountType }),
+          username,
+          name: name === user_id ? username : name,
+        }
         if (matches(term, row)) return row
       }),
     )
@@ -66,7 +72,8 @@ export async function peerPeople(reader: string, query: string, peers: string[])
       const data = directory.parse(JSON.parse((await exchange(url, null)).toString()))
       const accounts = data.people
         .filter((p) => matches(term, p))
-        .map(({ username, name }) => ({
+        .map(({ username, name, accountType }) => ({
+          ...(accountType && { accountType }),
           actor: origin + '/ap/' + username,
           handle: username + '@' + host,
           profile: origin + '/u/' + username,

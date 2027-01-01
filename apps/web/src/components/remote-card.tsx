@@ -1,4 +1,5 @@
 'use client'
+import { AccountBadge } from './account-badge'
 import { recordFederationTime } from '@/lib/client/federation-timing'
 import { useEffect, useRef, useState, useId, useMemo, type ReactNode } from 'react'
 import type { HeardClient, HeardPost } from '@heard/core'
@@ -175,7 +176,11 @@ export function RemoteCard({
   )
   const query = new URLSearchParams({ subscription, activity }).toString()
   const source = remote.repostedBy
-  const [sharer, setSharer] = useState<{ actor: string; name?: string }>()
+  const [sharer, setSharer] = useState<{
+    actor: string
+    name?: string
+    accountType?: Profile['accountType']
+  }>()
   useEffect(() => {
     if (!source || !heard.matrix.getAccessToken()) return
     let active = true
@@ -185,7 +190,8 @@ export function RemoteCard({
       'profile=1&id=' + encodeURIComponent(subscription),
       '/api/activitypub/subscriptions',
     ).then((p) => {
-      if (active) setSharer({ actor: source.actor, name: readableName(p.name) })
+      if (active)
+        setSharer({ actor: source.actor, name: readableName(p.name), accountType: p.accountType })
     })
     return () => {
       active = false
@@ -210,6 +216,8 @@ export function RemoteCard({
     <RepostCredit
       heard={heard}
       source={subscription}
+      actor={source.actor}
+      accountKind={sharer?.actor === source.actor ? sharer.accountType : undefined}
       handle={'@' + source.handle}
       name={sharer?.actor === source.actor ? sharer.name : undefined}
       blocked={blocked}
@@ -435,6 +443,7 @@ export function RemoteCard({
     >
       <Avatar heard={null} mxc={null} src={profile?.avatar ?? undefined} size={24} name={name} />
       <span className="truncate font-medium hover:underline">{bylineName}</span>
+      <AccountBadge compact author={author} kind={profile?.accountType} />
     </a>
   )
   const original = (
@@ -589,6 +598,7 @@ export function RemoteCard({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium hover:underline">{bylineName}</span>
                     <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                      <AccountBadge author={author} kind={profile?.accountType} />
                       {time} · {audience}
                     </span>
                   </span>

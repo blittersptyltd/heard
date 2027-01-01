@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
+import { discoverActor } from '@/lib/server/activitypub/actors'
 import { loadPublicProfile } from '@/lib/server/public-profile'
 
 const SERVER_NAME = process.env['NEXT_PUBLIC_SERVER_NAME'] ?? 'localhost'
@@ -13,6 +14,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!input.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
 
   try {
+    if (req.nextUrl.searchParams.get('type') === '1') {
+      const found = await discoverActor(input.data.username, undefined, true)
+      return NextResponse.json(
+        { accountType: found?.profile.accountType ?? null },
+        { headers: { 'Cache-Control': 'public, max-age=60' } },
+      )
+    }
     const profile = await loadPublicProfile(input.data.username, SERVER_NAME)
     if (!profile) return NextResponse.json({ profile: null }, { status: 404 })
     return NextResponse.json(

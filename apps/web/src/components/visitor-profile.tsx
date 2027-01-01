@@ -1,3 +1,4 @@
+import { AccountBadge } from './account-badge'
 import { Suspense } from 'react'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { RepostContent } from './shared-post-author'
@@ -154,6 +155,7 @@ export function VisitorProfile({
               >
                 {profile.displayName}
               </h1>
+              <AccountBadge author={profile.userId} kind={herd ? 'group' : profile.accountType} />
               {herd ? (
                 <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   {profile.userId.replace(':', '@')}
@@ -254,6 +256,7 @@ function VisitorItems({
         {cards && (
           <span className="me-2 font-medium">
             {herd && 'author' in post ? String(post.author) : profile.displayName}
+            {!herd && <AccountBadge compact author={profile.userId} kind={profile.accountType} />}
           </span>
         )}
         {when(post.ts)}

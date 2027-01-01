@@ -22,6 +22,7 @@ export async function profileDetails(actor: string) {
   return {
     name: profile.name,
     nonPerson: profile.nonPerson,
+    accountType: profile.accountType,
     username: profile.username,
     profile: profile.profile,
     avatar: profile.icon ? await portrait(profile.icon).catch(() => null) : null,

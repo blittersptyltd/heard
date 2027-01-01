@@ -1,3 +1,4 @@
+import { ACCOUNT_TYPE_EVENT, readAccountType } from '@/lib/account-type'
 import { createHash } from 'node:crypto'
 import type { Pilot } from './store'
 import { origin, domain, context, discoveryId } from './protocol'
@@ -179,6 +180,9 @@ export async function readProfileActor(
   const userId = '@' + username + ':' + domain
   if (!state || !everyoneState(state, userId)) return null
   const get = (type: string) => state.find((e) => e.type === type && e.state_key === '')?.content
+  const disclosure = state.find(
+    (e) => e.type === ACCOUNT_TYPE_EVENT && e.state_key === '' && e.sender === userId,
+  )
   const pointer = get('au.heard.profile_details_pointer')?.event_id
   const details =
     !identityOnly && typeof pointer === 'string' && pointer.startsWith('$')
@@ -190,6 +194,7 @@ export async function readProfileActor(
     actor,
     profile: {
       userId,
+      accountType: readAccountType(disclosure?.content.kind),
       roomId: actor.room_id,
       displayName: typeof name === 'string' ? name : username,
       avatarUrl: typeof avatar === 'string' ? avatar : null,
@@ -203,7 +208,14 @@ export function actorDocument(a: ActorRoom, profile: PublicProfile, pem: string)
   return {
     '@context': [context, 'https://w3id.org/security/v1'],
     id,
-    type: a.kind,
+    // A disclosure affects the public document only. Never change the registered
+    // actor, permissions, signing keys or account identity.
+    type:
+      a.kind === 'Person' && profile.accountType
+        ? ({ automated: 'Service', organisation: 'Organization', group: 'Group' } as const)[
+            profile.accountType
+          ]
+        : a.kind,
     preferredUsername: a.username,
     name: profile.displayName,
     summary: (profile.details?.bio ?? '')

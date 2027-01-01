@@ -294,6 +294,8 @@ export function HerdsNavigation({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
+  hideAutomated = false,
+  onHideAutomatedChange,
   onBrowse,
   onShuffle,
 }: {
@@ -304,6 +306,8 @@ export function HerdsNavigation({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
+  hideAutomated?: boolean
+  onHideAutomatedChange?: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }) {
@@ -343,6 +347,16 @@ export function HerdsNavigation({
           />
           Human only
         </label>
+        {onHideAutomatedChange && (
+          <label className="herds-media-only">
+            <input
+              type="checkbox"
+              checked={hideAutomated}
+              onChange={(event) => onHideAutomatedChange(event.target.checked)}
+            />
+            Hide automated accounts
+          </label>
+        )}
         <button
           type="button"
           className="herds-browse-action"
@@ -431,6 +445,8 @@ export function herdPageOptions({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
+  hideAutomated = false,
+  onHideAutomatedChange,
   onBrowse,
   onShuffle,
 }: {
@@ -439,6 +455,8 @@ export function herdPageOptions({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
+  hideAutomated?: boolean
+  onHideAutomatedChange?: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }): PageOption[] {
@@ -483,6 +501,16 @@ export function herdPageOptions({
       checked: humanOnly,
       onSelect: () => onHumanOnlyChange(!humanOnly),
     },
+    ...(onHideAutomatedChange
+      ? [
+          {
+            id: 'hide-automated',
+            label: 'Hide automated accounts',
+            checked: hideAutomated,
+            onSelect: () => onHideAutomatedChange(!hideAutomated),
+          },
+        ]
+      : []),
     {
       id: 'find-herds',
       label: 'Find Herds',

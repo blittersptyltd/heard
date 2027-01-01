@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { HeardClient } from '@heard/core'
+import { accountType, type AccountType } from '../account-type'
 import { mastodonAccount } from '../mastodon'
 export type Profile = {
   username?: string
@@ -7,6 +8,7 @@ export type Profile = {
   avatar?: string
   profile?: string
   nonPerson?: boolean
+  accountType?: AccountType
 }
 // The last component of /ap/users/:id is an opaque ID. Show the host
 // until we know the real username instead of presenting the ID as a handle.
@@ -26,6 +28,7 @@ export function readableName(name?: string) {
 // only public actor classifications, without fetching the entire feed again.
 const empty = new Set<string>()
 let nonPeople = empty
+let automated = empty
 const listeners = new Set<() => void>()
 function subscribe(notify: () => void) {
   listeners.add(notify)
@@ -33,26 +36,34 @@ function subscribe(notify: () => void) {
     listeners.delete(notify)
   }
 }
-export function useRemoteNonPeople(enabled: boolean) {
+export function useRemoteNonPeople(enabled: boolean, onlyAutomated = false) {
   return useSyncExternalStore(
     subscribe,
-    () => (enabled ? nonPeople : empty),
+    () => (enabled ? (onlyAutomated ? automated : nonPeople) : empty),
     () => empty,
   )
 }
-function classify(author: string, nonPerson?: boolean) {
+function classify(author: string, profile: Profile) {
   if (
     !author.startsWith('https://') ||
-    typeof nonPerson !== 'boolean' ||
-    nonPeople.has(author) === nonPerson
+    (!profile?.accountType && typeof profile?.nonPerson !== 'boolean')
   )
     return
-  const next = new Set(nonPeople)
-  if (nonPerson) {
-    if (next.size >= 128) next.delete(next.values().next().value!)
-    next.add(author)
-  } else next.delete(author)
-  nonPeople = next
+  const kind = accountType(author, profile.accountType)
+  const hide = !!kind || !!profile.nonPerson
+  if (nonPeople.has(author) === hide && automated.has(author) === (kind === 'automated')) return
+  nonPeople = new Set(nonPeople)
+  automated = new Set(automated)
+  if (hide) {
+    if (!nonPeople.has(author) && nonPeople.size >= 128) {
+      const oldest = nonPeople.values().next().value!
+      nonPeople.delete(oldest)
+      automated.delete(oldest)
+    }
+    nonPeople.add(author)
+  } else nonPeople.delete(author)
+  if (kind === 'automated') automated.add(author)
+  else automated.delete(author)
   for (const notify of listeners) notify()
 }
 
@@ -79,7 +90,7 @@ export function profileFor(
     .catch(() => ({}))
   void value.then((p: Profile) => {
     if (cache.get(author)?.value !== value) return
-    classify(author, p?.nonPerson)
+    classify(author, p)
     if (!p?.avatar && !readableName(p?.name)) cache.delete(author)
   })
   cache.set(author, { until: Date.now() + 10 * 60_000, value })

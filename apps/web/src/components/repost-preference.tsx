@@ -4,6 +4,9 @@ import { repostsEnabled, setRepostsEnabled, type HeardClient } from '@heard/core
 import { useState } from 'react'
 import { PageOptionsMenu } from './page-options-menu'
 import { ProfileFrequency, useFrequencyOption } from './profile-frequency'
+import { AccountBadge } from './account-badge'
+import { useLocalAccountTypes } from '@/lib/client/account-types'
+import type { AccountType } from '@/lib/account-type'
 import { PostIcon } from './post-icon'
 
 function useRepostPreference(heard: HeardClient, source: string) {
@@ -29,14 +32,19 @@ export function RepostCredit({
   source,
   handle,
   name,
+  actor = source,
+  accountKind,
   blocked,
 }: {
   heard: HeardClient
   source: string
   handle: string
   name?: string
+  actor?: string
+  accountKind?: AccountType
   blocked?: string
 }) {
+  const kinds = useLocalAccountTypes(heard)
   const feed = useFrequencyOption({ heard, source, label: handle }, blocked)
   const { saving, failed, save, enabled } = useRepostPreference(heard, source)
   return (
@@ -45,6 +53,7 @@ export function RepostCredit({
         <span className="flex min-w-0 items-center gap-1.5 opacity-70" title={handle}>
           <PostIcon name="repost" />
           <span className="min-w-0 truncate">{name || handle}</span>
+          <AccountBadge compact author={actor} kind={accountKind ?? kinds.get(actor)} />
           <span className="shrink-0">reposted</span>
         </span>
         <PageOptionsMenu

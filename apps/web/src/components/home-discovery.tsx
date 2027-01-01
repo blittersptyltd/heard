@@ -1,5 +1,7 @@
 'use client'
 
+import { useLocalAccountTypes } from '@/lib/client/account-types'
+import { AccountBadge } from './account-badge'
 import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { fediverseHandle, peopleQuery, personName } from '@/lib/fediverse-handle'
@@ -23,6 +25,8 @@ export function HomeNavigation({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
+  hideAutomated = false,
+  onHideAutomatedChange,
   browseOpen,
   onBrowse,
   onShuffle,
@@ -33,6 +37,8 @@ export function HomeNavigation({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
+  hideAutomated?: boolean
+  onHideAutomatedChange?: (checked: boolean) => void
   browseOpen: boolean
   onBrowse: () => void
   onShuffle: () => void
@@ -68,6 +74,16 @@ export function HomeNavigation({
           />
           Human only
         </label>
+        {onHideAutomatedChange && (
+          <label className="herds-media-only">
+            <input
+              type="checkbox"
+              checked={hideAutomated}
+              onChange={(event) => onHideAutomatedChange(event.target.checked)}
+            />
+            Hide automated accounts
+          </label>
+        )}
         <button
           className="herds-browse-action"
           aria-expanded={browseOpen}
@@ -88,6 +104,7 @@ export function HomeDiscovery({
   heard: HeardClient | null
   onClose: () => void
 }) {
+  const types = useLocalAccountTypes(heard)
   const warningsEnabled = useContentWarnings(heard)
   const coverSensitiveMedia = useCoverSensitiveMedia(heard)
   const narrow = useMediaQuery('(max-width: 639px)')
@@ -341,7 +358,8 @@ export function HomeDiscovery({
                       href={`/u/${encodeURIComponent(localpart(person.user_id))}`}
                       className="inline-flex min-h-11 max-w-full flex-col justify-center rounded-2xl border px-3 py-1 text-sm [overflow-wrap:anywhere]"
                     >
-                      {person.display_name || localpart(person.user_id)}
+                      {person.display_name || localpart(person.user_id)}{' '}
+                      <AccountBadge author={person.user_id} kind={types.get(person.user_id)} />
                       <span className="text-xs text-muted-foreground">
                         {fediverseHandle(person.user_id)}
                       </span>

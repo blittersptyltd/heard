@@ -1,5 +1,6 @@
 'use client'
 
+import { AccountBadge } from './account-badge'
 import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
 import {
   PostDisclosure,
@@ -19,7 +20,7 @@ import { PostDiscussion, PostFocusView, PostReadingView } from './post-reading-v
 import { hasMarkdownFormatting } from '@/lib/markdown-formatting'
 import { createPortal } from 'react-dom'
 
-import { firstPostLink, isPersonaUserId, previewText, truncateGraphemes } from '@heard/core'
+import { firstPostLink, previewText, truncateGraphemes } from '@heard/core'
 
 import Link from 'next/link'
 import {
@@ -61,7 +62,7 @@ import {
 import { loadProfileHistoryFirst } from '@/lib/client/profile-previews'
 import { checkGroupRules } from '@/lib/client/group-rules'
 import { Avatar } from '@/components/person'
-import { AiPersonaIcon } from '@/components/ai-persona-icon'
+import { useLocalAccountTypes } from '@/lib/client/account-types'
 import {
   AttachmentImage,
   AttachmentReadyContext,
@@ -160,10 +161,17 @@ function postAudience(post: HeardPost, group: ReturnType<typeof heardGroupState>
   return group?.kind === 'shared' || post.herdName ? 'group' : 'connections'
 }
 
-function PostAiIcon({ author }: { author: string }) {
-  return isPersonaUserId(author) ? (
-    <AiPersonaIcon className="inline-block h-4 w-4 shrink-0 align-middle text-violet-700 dark:text-violet-300" />
-  ) : null
+function PostAccountBadge({
+  author,
+  heard,
+  encrypted,
+}: {
+  author: string
+  heard: HeardClient
+  encrypted: boolean
+}) {
+  const kinds = useLocalAccountTypes(heard, encrypted ? undefined : author)
+  return <AccountBadge compact author={author} kind={kinds.get(author)} />
 }
 
 export function PostAudienceIcon({ audience }: { audience: PostAudience }) {
@@ -400,6 +408,7 @@ export function PostList({
               <li key={post.eventId} className="min-w-0">
                 <article className="relative isolate rounded-2xl border border-gray-500/20 p-5">
                   <RepostContent
+                    heard={post.wasEncrypted ? undefined : heard}
                     original={post.repost}
                     body={post.body}
                     credit={
@@ -641,7 +650,11 @@ function PostTile({
                   </span>
                 ) : null}
                 {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
-                <PostAiIcon author={post.author} />
+                <PostAccountBadge
+                  encrypted={post.wasEncrypted}
+                  heard={heard}
+                  author={post.author}
+                />
               </span>
               <div
                 className={`tile-copy pointer-events-none ${!post.quote && post.body.length < 80 ? 'short-copy' : ''}`}
@@ -808,7 +821,7 @@ function FeedPost({
               Question
             </span>
           ) : null}
-          <PostAiIcon author={post.author} />
+          <PostAccountBadge encrypted={post.wasEncrypted} heard={heard} author={post.author} />
         </div>
         {((room && heardGroupState(room)?.kind === 'shared') || (!room && post.herdName)) && (
           <HerdLink
@@ -1113,7 +1126,11 @@ export function PostItem({
                   <Link href={`/u/${localpart(post.author)}`} className="truncate font-medium">
                     {name}
                   </Link>
-                  <PostAiIcon author={post.author} />
+                  <PostAccountBadge
+                    encrypted={post.wasEncrypted}
+                    heard={heard}
+                    author={post.author}
+                  />
                   {post.question ? (
                     <span
                       data-testid="question-badge"
@@ -1141,7 +1158,7 @@ export function PostItem({
                   Question
                 </span>
               ) : null}
-              <PostAiIcon author={post.author} />
+              <PostAccountBadge encrypted={post.wasEncrypted} heard={heard} author={post.author} />
               <span>
                 {when(post.ts)}
                 {' · '}

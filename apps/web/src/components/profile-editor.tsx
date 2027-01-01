@@ -1,9 +1,12 @@
 'use client'
+import { profileAccountType, saveAccountType } from '@/lib/client/profile-account'
 
+import { readAccountType, type DeclaredAccountType } from '@/lib/account-type'
 import { SettingsSection } from './workspace-layout'
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
+  isAgentUserId,
   EMPTY_PROFILE_DETAILS,
   loadProfileDetails,
   saveProfileDetails,
@@ -36,6 +39,8 @@ interface ProfileEditorProps {
 
 export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(
   function ProfileEditor({ heard, onBusyChange, onReadyChange }, ref) {
+    const [kind, setKind] = useState<DeclaredAccountType>()
+    const [kindDirty, setKindDirty] = useState(false)
     const [bio, setBio] = useState('')
     const [intro, setIntro] = useState<Media>(null)
     const [share, setShare] = useState(false)
@@ -59,6 +64,8 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
               : EMPTY_PROFILE_DETAILS,
           ])
           if (!active) return
+          setKind(profileAccountType(heard.matrix.getRoom(id)))
+          setKindDirty(false)
           setBio(value.bio)
           setIntro(value.intro)
           setShare(!!(publicValue.bio || publicValue.intro))
@@ -117,11 +124,18 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
       })
     }
     async function save(): Promise<boolean> {
-      if (!dirty) return true
+      if (!dirty && !kindDirty) return true
       setBusy(true)
       setError('')
       try {
         const id = await heard.ensureProfileRoom()
+        if (kindDirty) {
+          const publicRoom = getPublicProfileRoom(heard.matrix)
+          if (publicRoom) await saveAccountType(heard.matrix, publicRoom.roomId, kind)
+          await saveAccountType(heard.matrix, id, kind)
+          setKindDirty(false)
+        }
+        if (!dirty) return true
         const details = profileDetailsSchema.parse({
           version: 1,
           bio: bio.trim(),
@@ -148,7 +162,7 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
         setDirty(false)
         return true
       } catch {
-        setError('Could not finish saving. Check your introduction and try again.')
+        setError('Could not finish saving your profile. Try again.')
         return false
       } finally {
         setBusy(false)
@@ -178,6 +192,29 @@ export const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>
           </>
         ) : (
           <div className="space-y-4">
+            {!isAgentUserId(heard.userId) && (
+              <label className="block text-sm">
+                Account type
+                <select
+                  className="my-2 block min-h-11 w-full rounded-lg border border-gray-300 bg-background px-3 text-base dark:border-gray-700"
+                  value={kind ?? 'person'}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setKind(readAccountType(e.target.value))
+                    setKindDirty(true)
+                  }}
+                >
+                  <option value="person">Personal</option>
+                  <option value="automated">Automated</option>
+                  <option value="organisation">Organisation</option>
+                  <option value="group">Group</option>
+                </select>
+                <span className="text-muted-foreground">
+                  Personal accounts have no badge. Other types appear on your profile and posts,
+                  including on the Fediverse when your profile is public.
+                </span>
+              </label>
+            )}
             <label className="block text-sm">
               About me
               <textarea

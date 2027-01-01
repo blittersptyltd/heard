@@ -1,4 +1,5 @@
 'use client'
+import { AccountBadge } from './account-badge'
 import { recordLiveRead } from '@/lib/client/federation-timing'
 import type { HeardClient } from '@heard/core'
 import type { RemotePost } from '@/lib/client/home-views'
@@ -93,7 +94,9 @@ export function useFediverseFollowing(heard: HeardClient | null, contactsOnly = 
     const requests = new Map<string, AbortController>()
     function updateObject(object: string, engagement: Engagement, signal: boolean) {
       engagementVersion++
-      summaryVersion++
+      // A live discussion change invalidates the outside reply count. A local
+      // reaction only invalidates the first pass that also writes likes and reposts.
+      if (signal) summaryVersion++
       setResult((old) =>
         old?.identity === identity
           ? {
@@ -182,6 +185,7 @@ export function useFediverseFollowing(heard: HeardClient | null, contactsOnly = 
         if (!resCounts.ok) return
         const { counts, totals } = await resCounts.json()
         if (controller.signal.aborted || batch !== summaryVersion || !counts) return
+        if (suffix === '?counts=1' && engagementVersion !== snapshot) return
         let needsCheck = false
         for (const id of current) {
           const replyCount = counts[id]
@@ -363,6 +367,7 @@ export function RemotePerson({
         <span className="min-w-0">
           <span className="block truncate font-medium">{name || handle.split('@')[0]}</span>
           <span className="block truncate text-xs text-gray-500 dark:text-gray-400">@{handle}</span>
+          <AccountBadge author={actor} kind={account.accountType} />
         </span>
       </a>
       <button

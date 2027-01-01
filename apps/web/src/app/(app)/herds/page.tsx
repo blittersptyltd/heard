@@ -10,7 +10,13 @@ import {
   discoverEntries,
   type DirectoryEntry,
 } from '@/lib/client/group-directory'
-import { humanOnlyPosts, mediaOnlyPosts, useHerdFeed, useHerdFollows } from '@/lib/client/herd-feed'
+import {
+  filterAccounts,
+  useAccountFilter,
+  mediaOnlyPosts,
+  useHerdFeed,
+  useHerdFollows,
+} from '@/lib/client/herd-feed'
 import { AppHeader } from '@/components/app-header'
 import { HERD_VIEWS, type HerdView } from '@/lib/client/herd-views'
 import { SavedFeed } from '@/components/saved-feed'
@@ -27,10 +33,16 @@ import { useMediaQuery } from '@/lib/client/media-query'
 import { SWIPE_QUERY, useFeedSwipe } from '@/lib/client/feed-swipe'
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
-const filterHref = (filter: HerdView, mediaOnly: boolean, humanOnly: boolean) => {
+const filterHref = (
+  filter: HerdView,
+  mediaOnly: boolean,
+  humanOnly: boolean,
+  hideAutomated: boolean,
+) => {
   const query = new URLSearchParams()
   if (filter !== 'latest') query.set('filter', filter)
   if (mediaOnly) query.set('media', '1')
+  if (hideAutomated) query.set('hideAutomated', '1')
   if (humanOnly) query.set('human', '1')
   return `/herds${query.size ? `?${query}` : ''}`
 }
@@ -48,6 +60,7 @@ function HerdsContent() {
   createParams.set('create', '1')
   const newHerdHref = `/herds?${createParams}`
   const mediaOnly = params.get('media') === '1'
+  const hideAutomated = params.get('hideAutomated') === '1'
   const humanOnly = params.get('human') === '1'
   const requested = params.get('filter')
   const filter: HerdView = HERD_VIEWS.find((view) => view === requested) ?? 'latest'
@@ -62,7 +75,8 @@ function HerdsContent() {
     loading,
     error: feedError,
   } = useHerdFeed(heard, filter === 'saved' ? 'latest' : filter, seed, followed)
-  const authors = humanOnly ? humanOnlyPosts(posts) : posts
+  const excluded = useAccountFilter(heard, humanOnly, hideAutomated)
+  const authors = humanOnly || hideAutomated ? filterAccounts(posts, excluded) : posts
   const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
   // A new object each time, so searching the same name again refreshes the results.
   const [search, setSearch] = useState({ query: '' })
@@ -127,7 +141,8 @@ function HerdsContent() {
     onSwipe: (direction) => {
       const index = HERD_VIEWS.indexOf(filter)
       const next = HERD_VIEWS[index + (direction === 'left' ? 1 : -1)]
-      if (next) router.replace(filterHref(next, mediaOnly, humanOnly), { scroll: false })
+      if (next)
+        router.replace(filterHref(next, mediaOnly, humanOnly, hideAutomated), { scroll: false })
     },
   })
   const membership = (roomId: string) => heard?.matrix.getRoom(roomId)?.getMyMembership()
@@ -188,10 +203,17 @@ function HerdsContent() {
           filter,
           mediaOnly,
           humanOnly,
+          hideAutomated,
+          onHideAutomatedChange: (checked) =>
+            router.replace(filterHref(filter, mediaOnly, humanOnly, checked), { scroll: false }),
           onHumanOnlyChange: (checked) =>
-            router.replace(filterHref(filter, mediaOnly, checked), { scroll: false }),
+            router.replace(filterHref(filter, mediaOnly, checked, hideAutomated), {
+              scroll: false,
+            }),
           onMediaOnlyChange: (checked) =>
-            router.replace(filterHref(filter, checked, humanOnly), { scroll: false }),
+            router.replace(filterHref(filter, checked, humanOnly, hideAutomated), {
+              scroll: false,
+            }),
           onBrowse: () => setBrowseOpen(true),
           onShuffle: () => setSeed(newSeed()),
         })}
@@ -207,15 +229,25 @@ function HerdsContent() {
             <HerdsNavigation
               filter={filter}
               onSelect={(next) =>
-                router.replace(filterHref(next, mediaOnly, humanOnly), { scroll: false })
+                router.replace(filterHref(next, mediaOnly, humanOnly, hideAutomated), {
+                  scroll: false,
+                })
               }
               humanOnly={humanOnly}
+              hideAutomated={hideAutomated}
+              onHideAutomatedChange={(checked) =>
+                router.replace(filterHref(filter, mediaOnly, humanOnly, checked), { scroll: false })
+              }
               onHumanOnlyChange={(checked) =>
-                router.replace(filterHref(filter, mediaOnly, checked), { scroll: false })
+                router.replace(filterHref(filter, mediaOnly, checked, hideAutomated), {
+                  scroll: false,
+                })
               }
               mediaOnly={mediaOnly}
               onMediaOnlyChange={(checked) =>
-                router.replace(filterHref(filter, checked, humanOnly), { scroll: false })
+                router.replace(filterHref(filter, checked, humanOnly, hideAutomated), {
+                  scroll: false,
+                })
               }
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen((open) => !open)}
@@ -268,11 +300,12 @@ function HerdsContent() {
               herd
               mediaOnly={mediaOnly}
               humanOnly={humanOnly}
+              hideAutomated={hideAutomated}
               loading={loading}
             />
           ) : (
             <PostList
-              key={`${filter}:${mediaOnly}:${humanOnly}`}
+              key={`${filter}:${mediaOnly}:${humanOnly}:${hideAutomated}`}
               heard={heard}
               posts={visiblePosts}
               roomIds={joined.map((room) => room.roomId)}
@@ -284,13 +317,15 @@ function HerdsContent() {
                     data-testid="herd-feed-empty"
                     className="mt-3 rounded-2xl border border-dashed p-5 text-sm"
                   >
-                    {humanOnly
-                      ? mediaOnly
-                        ? 'No photo or video posts from humans in this view. Try turning off a filter.'
-                        : 'No posts from humans in this view. Turn off Human only to see all authors.'
-                      : mediaOnly
-                        ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
-                        : empty}
+                    {hideAutomated
+                      ? 'No posts match these filters.'
+                      : humanOnly
+                        ? mediaOnly
+                          ? 'No photo or video posts from humans in this view. Try turning off a filter.'
+                          : 'No posts from humans in this view. Turn off Human only to see all authors.'
+                        : mediaOnly
+                          ? 'No photo or video posts in this view. Turn off Media only to see all posts.'
+                          : empty}
                   </p>
                 ) : null
               }

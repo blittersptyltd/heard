@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { isAgentUserId, localpart, type HeardClient, type HeardPost } from '@heard/core'
+import { localpart, type HeardClient, type HeardPost } from '@heard/core'
 import {
   postPath,
   refreshBookmarks,
@@ -10,7 +10,7 @@ import {
   useBookmarks,
   type Bookmark,
 } from '@/lib/client/post-bookmarks'
-import { mediaOnlyPosts, humanOnlyPosts } from '@/lib/client/herd-feed'
+import { mediaOnlyPosts, filterAccounts, useAccountFilter } from '@/lib/client/herd-feed'
 import { PostList } from './post-list'
 import { FeedSkeleton } from './feed-loading'
 
@@ -54,6 +54,7 @@ export function SavedFeed({
   herd,
   mediaOnly,
   humanOnly,
+  hideAutomated = false,
   loading = false,
 }: {
   heard: HeardClient
@@ -61,9 +62,11 @@ export function SavedFeed({
   herd: boolean
   mediaOnly: boolean
   humanOnly: boolean
+  hideAutomated?: boolean
   loading?: boolean
 }) {
   const saved = useBookmarks(heard)
+  const excluded = useAccountFilter(heard, humanOnly, hideAutomated)
   if (saved?.error)
     return (
       <p role="alert" className="p-4">
@@ -87,14 +90,14 @@ export function SavedFeed({
       post.author === bookmark.author
     )
       available.push(post)
-    else if (!mediaOnly && (!humanOnly || !isAgentUserId(bookmark.author))) missing.push(bookmark)
+    else if (!mediaOnly && !excluded(bookmark.author)) missing.push(bookmark)
   }
-  const authors = humanOnly ? humanOnlyPosts(available) : available
+  const authors = filterAccounts(available, excluded)
   const matches = mediaOnly ? mediaOnlyPosts(authors) : authors
   if (!matches.length && !missing.length)
     return (
       <p role="status" className="p-4 text-sm">
-        {mediaOnly || humanOnly
+        {mediaOnly || humanOnly || hideAutomated
           ? 'No saved posts match these filters.'
           : herd
             ? 'Herd posts you save will appear here.'

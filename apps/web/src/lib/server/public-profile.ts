@@ -36,6 +36,7 @@ export interface PublicPost extends PostWarnings {
 }
 
 export interface PublicProfile {
+  accountType?: import('@/lib/account-type').DeclaredAccountType
   userId: string
   displayName: string
   avatarUrl: string | null

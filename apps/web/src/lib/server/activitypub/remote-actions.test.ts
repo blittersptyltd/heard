@@ -299,7 +299,9 @@ it('passes through Mastodon bot and group flags and ActivityPub actor types', as
     exchange.mockResolvedValueOnce(
       Buffer.from(JSON.stringify({ uri: author, display_name: 'River', ...flags })),
     )
-    expect((await publicAuthor(author)).nonPerson).toBe(Boolean(flags.bot || flags.group))
+    const result = await publicAuthor(author)
+    expect(result.nonPerson).toBe(Boolean(flags.bot || flags.group))
+    expect(result.accountType).toBe(flags.bot ? 'automated' : flags.group ? 'group' : undefined)
   }
   for (const type of ['Service', 'Application', 'Group', 'Organization']) {
     exchange
@@ -307,7 +309,11 @@ it('passes through Mastodon bot and group flags and ActivityPub actor types', as
       .mockResolvedValueOnce(
         Buffer.from(JSON.stringify({ type, id: author, inbox, name: 'River' })),
       )
-    expect((await publicAuthor(author)).nonPerson).toBe(true)
+    expect(await publicAuthor(author)).toMatchObject({
+      nonPerson: true,
+      accountType:
+        type === 'Group' ? 'group' : type === 'Organization' ? 'organisation' : 'automated',
+    })
   }
 })
 it('only looks up the stored post author for a profile', async () => {

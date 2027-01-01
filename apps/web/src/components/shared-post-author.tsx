@@ -1,4 +1,7 @@
 'use client'
+import { useLocalAccountTypes } from '@/lib/client/account-types'
+import type { HeardClient } from '@heard/core'
+import { AccountBadge } from './account-badge'
 import { useEffect, useState, type ReactNode } from 'react'
 import { readableName, profileFor, profileHandle, type Profile } from '@/lib/client/remote-profile'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
@@ -11,6 +14,7 @@ import { handleOf, localpart } from '@/lib/client/profile'
 import { PostIcon } from './post-icon'
 
 interface OriginalAuthor {
+  heard?: HeardClient
   author: string
   remoteRepostId?: string
   discussionProfile?: string
@@ -19,12 +23,14 @@ interface OriginalAuthor {
 }
 
 export function SharedPostAuthor({
+  heard,
   author,
   displayName,
   avatarUrl,
   remoteRepostId,
   discussionProfile,
 }: OriginalAuthor) {
+  const kinds = useLocalAccountTypes(heard ?? null, author)
   const [loaded, setLoaded] = useState<{ author: string; profile: Profile }>()
   const profile = loaded?.author === author ? loaded.profile : undefined
   useEffect(() => {
@@ -76,6 +82,7 @@ export function SharedPostAuthor({
           displayName || handle
         )}
       </span>
+      <AccountBadge compact author={author} kind={profile?.accountType ?? kinds.get(author)} />
       {displayName && displayName !== handle && (
         <span className="min-w-0 truncate text-xs opacity-70">{handle}</span>
       )}
@@ -84,10 +91,12 @@ export function SharedPostAuthor({
 }
 
 export function RepostContent({
+  heard,
   original,
   body,
   credit,
 }: {
+  heard?: HeardClient
   original: NonNullable<HeardPost['repost']>
   body: string
   credit: ReactNode
@@ -117,7 +126,7 @@ export function RepostContent({
         <div className="mb-2">{credit}</div>
       )}
       <div className="relative z-10 w-fit max-w-full">
-        <SharedPostAuthor {...original} />
+        <SharedPostAuthor {...original} heard={heard} />
       </div>
       <PostDisclosure
         key={original.href}
