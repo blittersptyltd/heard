@@ -2,18 +2,27 @@
 import { resumeOAuthRequest } from '@/lib/client/profile-oauth'
 import { profileExtension } from '@/plugins/installed-profile'
 
-import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useState, type FormEvent } from 'react'
 import { ensureStarted } from '@/lib/client/heard'
 import { setPendingRecoveryKey } from '@/lib/client/recovery-pending'
 import { AuthShell, Field, FormError, PrimaryButton, SecondaryButton } from '@/components/auth-form'
 
 export default function RecoveryRestorePage() {
+  return (
+    <Suspense>
+      <RecoveryRestoreForm />
+    </Suspense>
+  )
+}
+
+function RecoveryRestoreForm() {
+  const params = useSearchParams()
   const router = useRouter()
   const [recoveryKey, setRecoveryKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [startFresh, setStartFresh] = useState(false)
+  const [startFresh, setStartFresh] = useState(params.get('lost') === '1')
   const [password, setPassword] = useState('')
 
   async function onRestore(event: FormEvent): Promise<void> {
@@ -61,7 +70,7 @@ export default function RecoveryRestorePage() {
     return (
       <AuthShell
         title="Start fresh"
-        intro="This creates a new recovery key. Messages sent before today stay unreadable on this device, forever. Your account, herds and group chats are unchanged."
+        intro="Creating a new recovery key replaces your old one. You won’t be able to restore earlier encrypted messages with the new key. Your account and herd memberships stay the same."
       >
         <form onSubmit={onStartFresh} className="mt-8 space-y-5" noValidate>
           <Field
@@ -77,7 +86,12 @@ export default function RecoveryRestorePage() {
           <PrimaryButton disabled={busy !== null || !password}>
             {busy ?? 'Create a new recovery key'}
           </PrimaryButton>
-          <SecondaryButton onClick={() => setStartFresh(false)}>Back</SecondaryButton>
+          <a
+            href="/recovery/restore"
+            className="flex min-h-12 w-full items-center justify-center rounded-lg border border-gray-300 dark:border-gray-700"
+          >
+            Back to recovery key
+          </a>
         </form>
       </AuthShell>
     )
@@ -86,7 +100,7 @@ export default function RecoveryRestorePage() {
   return (
     <AuthShell
       title="Enter your recovery key"
-      intro="This device is new. Your recovery key unlocks your message history here."
+      intro="Use the key you saved when you set up Heard to verify this device and unlock older messages."
     >
       <form onSubmit={onRestore} className="mt-8 space-y-5" noValidate>
         <Field

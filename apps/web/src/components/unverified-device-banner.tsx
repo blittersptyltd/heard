@@ -38,14 +38,14 @@ export function UnverifiedDeviceBanner({ heard }: { heard: HeardClient | null })
       <div className="mt-3 flex flex-wrap gap-3">
         <Link
           href="/device/approve"
-          className="heard-glass-action flex h-10 items-center px-4 font-medium"
+          className="heard-glass-action flex min-h-11 items-center px-4 font-medium"
         >
-          Approve from another device
+          Verification options
         </Link>
         <Link
           href="/recovery/restore"
           data-testid="use-recovery-key"
-          className="flex h-10 items-center rounded-lg border border-gray-300 px-4 dark:border-gray-700"
+          className="flex min-h-11 items-center rounded-lg border border-gray-300 px-4 dark:border-gray-700"
         >
           Use recovery key
         </Link>
