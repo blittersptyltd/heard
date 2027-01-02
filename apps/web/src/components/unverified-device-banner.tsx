@@ -32,8 +32,8 @@ export function UnverifiedDeviceBanner({ heard }: { heard: HeardClient | null })
     >
       <p className="font-medium">This device is not verified yet</p>
       <p className="mt-1 text-gray-700 dark:text-gray-200">
-        Older messages stay locked until it is. Approve it from a device you already use, enter your
-        recovery key, or start fresh if the key is lost.
+        Older messages stay locked until it is. Choose a message passkey, a verified device or your
+        recovery key if available.
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <Link

@@ -32,6 +32,20 @@ function sign(parts: string[]) {
     .digest('hex')
 }
 
+// Return only the sender's outstanding receipts. Never include the signup token.
+export async function pendingInvitations(userId: string) {
+  const { data, error } = await createAdminClient()
+    .from('invites')
+    .select('sent_at, sent_label, expires_at')
+    .eq('created_by', userId)
+    .gt('uses_left', 0)
+    .gt('expires_at', new Date().toISOString())
+    .not('sent_at', 'is', null)
+    .order('sent_at', { ascending: false })
+  if (error) throw new Error('Could not load pending invitations')
+  return data ?? []
+}
+
 export function inviteDeps(): DirectInviteDeps {
   const db = createAdminClient()
   return {
@@ -47,6 +61,14 @@ export function inviteDeps(): DirectInviteDeps {
     async insert(row) {
       const { error } = await db.from('invites').insert(row)
       if (error) throw new Error(`invites insert: ${error.message}`)
+    },
+    async recordSent(userId, code, label) {
+      const { error } = await db
+        .from('invites')
+        .update({ sent_at: new Date().toISOString(), sent_label: label })
+        .eq('created_by', userId)
+        .eq('code', code)
+      if (error) throw new Error('Could not record invitation')
     },
     async remove(userId, code) {
       const { data, error } = await db

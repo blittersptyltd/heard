@@ -51,7 +51,7 @@ export function AdminDiscovery({
         </div>
         <div>
           <label htmlFor="discovery-peers" className="font-medium">
-            Other Heard servers to search
+            Server shortcuts for Find people
           </label>
           <input
             id="discovery-peers"
@@ -67,8 +67,8 @@ export function AdminDiscovery({
             aria-describedby="discovery-help"
           />
           <p id="discovery-help" className="mt-2 text-muted-foreground">
-            Enter up to four trusted domains, separated by commas. Members can choose to share a
-            search with these servers. Leave blank for local searches only.
+            Enter up to four trusted domains, separated by commas. For example, adding town.example
+            lets members type alex.town. A name or username alone stays on this server.
           </p>
         </div>
         <button className="min-h-11 rounded-full border px-4 disabled:opacity-50" disabled={busy}>

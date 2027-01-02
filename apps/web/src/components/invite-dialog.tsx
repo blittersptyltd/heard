@@ -3,15 +3,17 @@
 import { CloseIconButton } from './close-icon-button'
 import { useEffect, useState, useRef, useId } from 'react'
 import type { HeardClient } from '@heard/core'
-import { sendDirectInvite } from '@/lib/client/invites-api'
+import { sendDirectInvite, type InviteReceipt } from '@/lib/client/invites-api'
 import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 
 export function InviteContent({
   heard,
   owner = false,
+  onSent,
 }: {
   heard: HeardClient | null
   owner?: boolean
+  onSent?: (receipt: InviteReceipt) => void
 }) {
   const [sms, setSms] = useState(false)
   const [email, setEmail] = useState('')
@@ -58,18 +60,20 @@ export function InviteContent({
       setError('Check the mobile number and country code.')
       return
     }
+    const form = event.currentTarget
+    let receipt: InviteReceipt
     sending.current = true
     setBusy(true)
     clearFeedback()
     try {
       if (request.current?.recipient !== recipient)
         request.current = { recipient, id: crypto.randomUUID() }
-      await sendDirectInvite(
+      receipt = await sendDirectInvite(
         heard,
         sms ? { phone: recipient } : { email: recipient },
         request.current.id,
       )
-      setSentTo(sms && mobile ? mobile.display : recipient)
+      if (!onSent) setSentTo(sms && mobile ? mobile.display : recipient)
       if (sms) setPhone('')
       else setEmail('')
       request.current = null
@@ -94,10 +98,12 @@ export function InviteContent({
             : 'Could not send the invitation. Please try again.'),
       )
       if (code === 'invite_retry_expired') request.current = null
+      return
     } finally {
       sending.current = false
       setBusy(false)
     }
+    if (form.isConnected) onSent?.(receipt)
   }
 
   return (
@@ -201,10 +207,12 @@ export function InviteDialog({
   heard,
   open,
   onClose,
+  onSent,
 }: {
   heard: HeardClient | null
   open: boolean
   onClose: () => void
+  onSent: (receipt: InviteReceipt) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
@@ -213,14 +221,23 @@ export function InviteDialog({
     if (!open && dialog.current?.open) dialog.current.close()
   }, [open])
   return (
-    <dialog ref={dialog} className="invite-dialog" aria-labelledby={title} onClose={onClose}>
+    <dialog ref={dialog} className="invite-dialog" aria-labelledby={title} onCancel={onClose}>
       <div className="flex items-center justify-between gap-4">
         <h2 id={title} className="text-xl font-semibold">
           Invite someone
         </h2>
         <CloseIconButton onClick={onClose} />
       </div>
-      {open && <InviteContent heard={heard} />}
+      {open && (
+        <InviteContent
+          heard={heard}
+          onSent={(receipt) => {
+            if (!dialog.current?.open) return
+            dialog.current.close()
+            onSent(receipt)
+          }}
+        />
+      )}
     </dialog>
   )
 }

@@ -4,20 +4,59 @@ import { profileExtension } from '@/plugins/installed-profile'
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { requestDeviceApproval } from '@heard/core'
+import { requestDeviceApproval, type HeardClient } from '@heard/core'
 import { deferDeviceVerification } from '@/lib/client/device-installation'
 import { ensureStarted } from '@/lib/client/heard'
 import { loadSession } from '@/lib/client/session'
 import { approvalRequest } from '@/lib/client/device-requests'
 import { DeviceVerification, type VerificationStep } from '@/components/device-verification'
 import { approvalOption } from '@/lib/client/approval-options'
+import {
+  readMessagePasskey,
+  supportsPasskeys,
+  unlockMessages,
+  type MessagePasskey,
+} from '@/lib/client/message-passkey'
 
-/** A new device waits here for one tap on an existing device. Recovery key is the other way in. */
+async function findPasskey(heard: HeardClient) {
+  if (!supportsPasskeys()) return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      readMessagePasskey(heard).catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 5000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export default function DeviceApprovePage() {
   const router = useRouter()
   const [state, setState] = useState<VerificationStep>('checking')
   const [attempt, setAttempt] = useState({ manual: false })
   const [pushNotice, setPushNotice] = useState<string | null>(null)
+
+  const [passkey, setPasskey] = useState<{ heard: HeardClient; saved: MessagePasskey } | null>(null)
+  const [unlocking, setUnlocking] = useState(false)
+  const [error, setError] = useState('')
+  async function unlock() {
+    if (!passkey || unlocking) return
+    setUnlocking(true)
+    setError('')
+    try {
+      await unlockMessages(passkey.heard, passkey.saved)
+      window.location.href =
+        resumeOAuthRequest() ?? profileExtension?.destinationAfterLogin() ?? '/home'
+    } catch {
+      setError(
+        'Couldn’t unlock your messages. Try the passkey you set up for Heard or choose another method.',
+      )
+      setUnlocking(false)
+    }
+  }
 
   async function skipForNow(): Promise<void> {
     const heard = await ensureStarted().catch(() => null)
@@ -39,12 +78,15 @@ export default function DeviceApprovePage() {
           router.replace('/login')
           return
         }
-        const option = await approvalOption(heard)
+        const [option, saved] = await Promise.all([approvalOption(heard), findPasskey(heard)])
         if (!active) return
-        if (option !== 'available' && (!attempt.manual || option === 'none')) {
+        // When a passkey is available, wait for an explicit choice before notifying other devices.
+        if (option === 'none' || (!attempt.manual && (saved || option !== 'available'))) {
+          setPasskey(saved ? { heard, saved } : null)
           setState(option)
           return
         }
+        setPasskey(null)
         setState('waiting')
         // Register the encrypted response listener before another device can approve.
         const waiting = requestDeviceApproval(heard.matrix, 'heard web', 10 * 60 * 1000)
@@ -109,9 +151,14 @@ export default function DeviceApprovePage() {
   return (
     <DeviceVerification
       step={state}
+      onUnlock={passkey ? () => void unlock() : undefined}
+      unlocking={unlocking}
+      error={error}
       notice={pushNotice}
       onRetry={() => {
-        setAttempt({ manual: state === 'unknown' || state === 'inactive' })
+        setError('')
+        setPasskey(null)
+        setAttempt({ manual: state === 'available' || state === 'unknown' || state === 'inactive' })
         setState('checking')
         setPushNotice(null)
       }}

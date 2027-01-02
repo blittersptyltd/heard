@@ -264,7 +264,12 @@ export const HomeDiscoveryFlow: Story = {
         getAccountData: () => undefined,
         on: () => {},
         off: () => {},
+        getRooms: () => [],
         getIgnoredUsers: () => ['@ai.blocked:heardme.app'],
+        getProfileInfo: async (userId: string) => {
+          if (userId === '@river:heardme.app') return { displayname: 'River Green' }
+          throw Object.assign(new Error('No profile'), { httpStatus: 404 })
+        },
         getUserId: () => null,
         searchUserDirectory: async ({ term }: { term: string }) => ({
           results: term.toLowerCase().includes('alex')

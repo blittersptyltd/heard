@@ -79,6 +79,7 @@ const directInvite = z.union([
 
 export interface DirectInviteDeps extends InviteDeps {
   tokenFor(userId: string, destination: string, requestId: string, channel: 'email' | 'sms'): string
+  recordSent(userId: string, code: string, label: string): Promise<void>
   sendEmail(email: string, token: string, userId: string): Promise<void>
   prepareSms(
     userId: string,
@@ -87,6 +88,11 @@ export interface DirectInviteDeps extends InviteDeps {
     | { error: 'invalid_input' | 'sms_unavailable' | 'sms_throttled' | 'too_many_invites' }
     | { send: (code: string) => Promise<'accepted' | 'failed' | 'unknown'> }
   >
+}
+
+function emailHint(email: string) {
+  const [name, host] = email.split('@')
+  return (name ?? '').slice(0, 2) + '•••@' + (host ?? '').slice(0, 1) + '•••'
 }
 
 /** Direct invitations share a quota and signup flow. Only the delivery provider gets the link. */
@@ -132,9 +138,18 @@ export async function sendDirectInvite(deps: DirectInviteDeps, userId: string, i
     } else if ('email' in data) {
       await deps.sendEmail(data.email, code, userId)
     }
-    return { status: 200, sent: true } as const
   } catch {
     // Reuse the link on retry. Only providers with idempotency support can suppress duplicate messages.
     return { status: 503, error: sms ? 'sms_unknown' : 'email_unavailable' } as const
+  }
+  // Invitation codes are minted before delivery so a failed request can be retried.
+  // A bookkeeping error after acceptance must never prompt a second send.
+  const label =
+    'phone' in data ? 'SMS ••• ' + data.phone.slice(-4) : 'Email ' + emailHint(data.email)
+  try {
+    await deps.recordSent(userId, code, label)
+    return { status: 200, sent: true } as const
+  } catch {
+    return { status: 200, sent: true, unlisted: true } as const
   }
 }

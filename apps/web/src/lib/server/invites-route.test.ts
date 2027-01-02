@@ -6,6 +6,11 @@ const fixture = vi.hoisted(() => ({
   who: vi.fn(),
   insert: vi.fn(),
   rows: vi.fn(),
+  select: vi.fn(),
+  update: vi.fn(),
+  eq: vi.fn(),
+  gt: vi.fn(),
+  not: vi.fn(),
   provider: vi.fn(),
   fetch: vi.fn(),
   rate: vi.fn(),
@@ -17,7 +22,12 @@ vi.mock('./security-store', () => ({ securityStore: () => ({ rate: fixture.rate 
 vi.mock('./supabase-admin', () => ({
   createAdminClient: () => ({
     from: () => ({
-      select: () => ({ eq: () => ({ order: fixture.rows }) }),
+      select: fixture.select.mockReturnThis(),
+      update: fixture.update.mockReturnThis(),
+      eq: fixture.eq.mockReturnThis(),
+      gt: fixture.gt.mockReturnThis(),
+      not: fixture.not.mockReturnThis(),
+      order: fixture.rows,
       insert: fixture.insert,
     }),
   }),
@@ -35,7 +45,7 @@ vi.mock('./env', () => ({
     ACCOUNT_SECURITY_APP_URL: fixture.origin,
   }),
 }))
-import { POST } from '@/app/api/invites/route'
+import { GET, POST } from '@/app/api/invites/route'
 import { POST as operatorPost } from '@/app/api/operator/email-invite/route'
 
 function request(
@@ -84,6 +94,11 @@ describe('email invitation route', () => {
     expect(url).toBe('https://api.resend.com/emails')
     const payload = JSON.parse(options.body)
     expect(payload.to).toEqual(['friend@example.com'])
+    expect(fixture.update).toHaveBeenCalledWith({
+      sent_at: expect.any(String),
+      sent_label: 'Email fr•••@e•••',
+    })
+    expect(fixture.eq).toHaveBeenCalledWith('code', fixture.insert.mock.calls[0]![0].code)
     expect(payload.from).toBe('Heard <hello@heardme.app>')
     expect(payload.reply_to).toBe('support@heardme.app')
     expect(payload.html).toContain('https://heardme.app/icon-192.png')
@@ -165,6 +180,10 @@ describe('direct SMS invitations', () => {
     expect(form.get('to')).toBe('61491570006')
     expect(form.get('from')).toBe('Heard')
     const row = fixture.insert.mock.calls[0]![0]
+    expect(fixture.update).toHaveBeenCalledWith({
+      sent_at: expect.any(String),
+      sent_label: 'SMS ••• 0006',
+    })
     expect(row.uses_left).toBe(1)
     expect(row.code).toMatch(/^[0-9a-f]{64}$/)
     expect(Date.parse(row.expires_at) - Date.now()).toBeCloseTo(7 * 86400000, -4)
@@ -264,5 +283,32 @@ describe('direct SMS invitations', () => {
     const response = await POST(request(sms))
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ error: 'sms_failed' })
+    expect(fixture.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('pending invitations', () => {
+  const pending = () => GET(new NextRequest('https://heard.example/api/invites?pending=1'))
+  it('requires authentication', async () => {
+    fixture.who.mockResolvedValue(null)
+    expect((await pending()).status).toBe(401)
+    expect(fixture.select).not.toHaveBeenCalled()
+  })
+  it('reads only this sender’s live, confirmed invitations without returning codes', async () => {
+    const row = {
+      sent_label: 'SMS ••• 0006',
+      sent_at: '2027-01-02T00:00:00Z',
+      expires_at: '2027-01-09T00:00:00Z',
+    }
+    fixture.rows.mockResolvedValue({ data: [row], error: null })
+    const response = await pending()
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    expect(await response.json()).toEqual({ pending: [row] })
+    expect(fixture.select).toHaveBeenCalledWith('sent_at, sent_label, expires_at')
+    expect(fixture.eq).toHaveBeenCalledWith('created_by', '@brad:heard.example')
+    expect(fixture.gt).toHaveBeenCalledWith('uses_left', 0)
+    expect(fixture.gt).toHaveBeenCalledWith('expires_at', expect.any(String))
+    expect(fixture.not).toHaveBeenCalledWith('sent_at', 'is', null)
+    expect(fixture.rows).toHaveBeenCalledWith('sent_at', { ascending: false })
   })
 })

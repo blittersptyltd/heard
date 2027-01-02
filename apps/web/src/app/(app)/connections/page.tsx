@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { ProfileRelationships, RelationshipList } from '@/components/profile-relationships'
+import type { InviteReceipt } from '@/lib/client/invites-api'
+import { PendingInvitations } from '@/components/pending-invitations'
 import { InviteDialog } from '@/components/invite-dialog'
 import { useEffect, useState } from 'react'
 import {
@@ -18,6 +20,7 @@ import { ConnectionProgressStatus } from '@/components/connection-progress'
 import { ConnectionRequests } from '@/components/connection-requests'
 
 export default function ConnectionsPage() {
+  const [sent, setSent] = useState<{ version: number; receipt?: InviteReceipt }>({ version: 0 })
   const [inviteOpen, setInviteOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -61,9 +64,24 @@ export default function ConnectionsPage() {
           </button>
         }
       >
-        <InviteDialog heard={heard} open={inviteOpen} onClose={() => setInviteOpen(false)} />
+        <InviteDialog
+          heard={heard}
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          onSent={(receipt) => {
+            setInviteOpen(false)
+            setSent((prev) => ({ version: prev.version + 1, receipt }))
+          }}
+        />
         {heard && <ProfileRelationships heard={heard} userId={heard.userId} settings />}
       </SettingsSection>
+      {heard && (
+        <PendingInvitations
+          key={heard.userId + sent.version}
+          heard={heard}
+          receipt={sent.receipt}
+        />
+      )}
       {notice && (
         <p role="status" className="mt-3 text-sm">
           {notice}

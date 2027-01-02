@@ -1,11 +1,12 @@
-import { AuthShell, SecondaryButton } from './auth-form'
+import { AuthShell, SecondaryButton, PrimaryButton, FormError } from './auth-form'
 import type { ApprovalOption } from '@/lib/client/approval-options'
 
 export type VerificationStep =
-  Exclude<ApprovalOption, 'available'> | 'checking' | 'waiting' | 'done' | 'timeout' | 'error'
+  ApprovalOption | 'checking' | 'waiting' | 'done' | 'timeout' | 'error'
 
 const instructions: Record<VerificationStep, string> = {
-  checking: 'Checking for another device that can approve this sign-in…',
+  available: 'Choose how to unlock your older encrypted messages.',
+  checking: 'Checking your verification options…',
   none: 'We couldn’t find another verified device. Use your recovery key to verify this one and unlock your older messages.',
   inactive:
     'Your other device hasn’t been active recently. You can use your recovery key or ask that device to approve this sign-in.',
@@ -21,16 +22,22 @@ const instructions: Record<VerificationStep, string> = {
 export function DeviceVerification({
   step,
   notice,
+  onUnlock,
+  unlocking,
+  error,
   onRetry,
   onSkip,
 }: {
   step: VerificationStep
   notice: string | null
+  onUnlock?: () => void
+  unlocking?: boolean
+  error?: string
   onRetry: () => void
   onSkip: () => void
 }) {
   const waiting = step === 'waiting'
-  const manual = step === 'unknown' || step === 'inactive'
+  const manual = step === 'available' || step === 'unknown' || step === 'inactive'
   return (
     <AuthShell
       title={
@@ -46,24 +53,38 @@ export function DeviceVerification({
         data-testid="approve-state"
         className="mt-3 text-gray-600 dark:text-gray-300"
       >
-        {instructions[step]}
+        {unlocking
+          ? 'Unlocking your messages…'
+          : onUnlock
+            ? 'Unlock your older messages with Face ID, a fingerprint or your screen lock. You can also choose another method.'
+            : instructions[step]}
       </p>
       {waiting && notice && (
         <p role="status" className="mt-3 text-sm text-gray-600 dark:text-gray-300">
           {notice}
         </p>
       )}
-      {step !== 'done' && (
+      {!unlocking && step !== 'done' && (
         <>
           <div className="mt-6 space-y-3">
+            {onUnlock && (
+              <PrimaryButton type="button" onClick={onUnlock}>
+                Use your passkey
+              </PrimaryButton>
+            )}
+            <FormError message={error ?? null} />
             {/* Leave the waiting client behind when switching to key recovery. */}
             <a
               href="/recovery/restore"
-              className="heard-glass-action flex min-h-12 items-center justify-center rounded-full bg-gray-900 px-3 text-center font-medium text-white dark:bg-gray-100 dark:text-gray-950"
+              className={
+                onUnlock
+                  ? 'flex min-h-12 items-center justify-center rounded-full border text-center'
+                  : 'heard-glass-action flex min-h-12 items-center justify-center rounded-full bg-gray-900 px-3 text-center font-medium text-white dark:bg-gray-100 dark:text-gray-950'
+              }
             >
               {waiting ? 'Use your recovery key instead' : 'Use your recovery key'}
             </a>
-            {!waiting && step !== 'checking' && (
+            {!waiting && step !== 'checking' && !(onUnlock && step === 'none') && (
               <SecondaryButton onClick={onRetry}>
                 {manual
                   ? 'Ask another device'
@@ -77,7 +98,7 @@ export function DeviceVerification({
             href="/recovery/restore?lost=1"
             className="mt-2 flex min-h-11 items-center justify-center text-sm underline"
           >
-            I don’t have my recovery key
+            {onUnlock ? 'I can’t use these methods' : 'I don’t have my recovery key'}
           </a>
           <div className="mt-4 border-t border-gray-200 pt-4 text-center dark:border-gray-800">
             <button

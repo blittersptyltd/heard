@@ -1,13 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { whoIs } from '@/lib/server/matrix-auth'
 import { createInvite, listInvites, revokeInvite, sendDirectInvite } from '@/lib/server/invites'
-import { inviteDeps } from '@/lib/server/invite-deps'
+import { inviteDeps, pendingInvitations } from '@/lib/server/invite-deps'
 
 /** The member's live invite codes. */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   try {
+    if (req.nextUrl.searchParams.has('pending')) {
+      return NextResponse.json(
+        { pending: await pendingInvitations(me) },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      )
+    }
     return NextResponse.json({ invites: await listInvites(inviteDeps(), me) })
   } catch (error) {
     console.error('invites list failed', error instanceof Error ? error.message : error)
@@ -29,9 +35,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
       }
       const result = await sendDirectInvite(inviteDeps(), me, body)
-      return NextResponse.json('sent' in result ? { sent: true } : { error: result.error }, {
-        status: result.status,
-      })
+      return NextResponse.json(
+        'sent' in result ? { sent: true, unlisted: result.unlisted } : { error: result.error },
+        {
+          status: result.status,
+        },
+      )
     }
     const out = await createInvite(inviteDeps(), me)
     if (out.status === 201) return NextResponse.json({ invite: out.invite }, { status: 201 })

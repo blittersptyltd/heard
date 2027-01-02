@@ -85,6 +85,7 @@ describe('email invitations', () => {
       ...fakeDeps(rows),
       tokenFor: vi.fn(() => 'opaque-token'),
       prepareSms: vi.fn(),
+      recordSent: vi.fn(),
       sendEmail: vi.fn(async () => undefined),
     }
   }
@@ -109,6 +110,16 @@ describe('email invitations', () => {
       '@brad:heardme.app',
     )
   })
+  it('keeps a confirmed send successful if the receipt cannot be recorded', async () => {
+    const d = deps()
+    vi.mocked(d.recordSent).mockRejectedValueOnce(new Error('offline'))
+    expect(await sendDirectInvite(d, 'me', input)).toEqual({
+      status: 200,
+      sent: true,
+      unlisted: true,
+    })
+    expect(d.sendEmail).toHaveBeenCalledOnce()
+  })
   it('rejects invalid addresses before any database or delivery operation', async () => {
     const d = deps()
     expect(await sendDirectInvite(d, 'me', { ...input, email: 'invalid' })).toEqual({
@@ -125,7 +136,9 @@ describe('email invitations', () => {
       status: 503,
       error: 'email_unavailable',
     })
+    expect(d.recordSent).not.toHaveBeenCalled()
     expect(await sendDirectInvite(d, 'me', input)).toEqual({ status: 200, sent: true })
+    expect(d.recordSent).toHaveBeenCalledOnce()
     expect(d.insert).not.toHaveBeenCalled()
     expect(d.sendEmail).toHaveBeenCalledTimes(2)
   })

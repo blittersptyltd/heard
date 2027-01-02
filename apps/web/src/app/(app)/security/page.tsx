@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { MessagePasskeySettings } from '@/components/message-passkey'
 import { AccountSecuritySettings } from '@/components/account-security-settings'
 import { FormError } from '@/components/auth-form'
 import { SettingsShell } from '@/components/settings-shell'
@@ -58,6 +59,7 @@ export default function SecurityPage() {
       ) : (
         !error && !connectionError && <p role="status">Loading security settings…</p>
       )}
+      {heard && <MessagePasskeySettings heard={heard} key={heard.userId} />}
     </SettingsShell>
   )
 }
