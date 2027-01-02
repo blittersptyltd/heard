@@ -13,6 +13,7 @@ import {
   matrixLogin,
   agentWriteKind,
   AgentWriteLimiter,
+  publicationMetadata,
 } from './gateway.ts'
 export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
   const upstream = new URL(config.MATRIX_UPSTREAM)
@@ -254,6 +255,7 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
       }
       const writeKind = trusted ? undefined : agentWriteKind(req.url ?? '', req.method ?? '')
       let agentUserId: string | undefined
+      let eventBytes: Buffer | undefined
       if (writeKind) {
         const authorization =
           req.headers.authorization ??
@@ -298,6 +300,59 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
             return
           }
         }
+        if (writeKind === 'event') {
+          const event =
+            decodeURIComponent((req.url ?? '').split('?')[0]!)
+              .split('/send/')[1]
+              ?.split('/')[0] ?? ''
+          if (
+            ['au.heard.post', 'm.room.message', 'm.room.encrypted', 'm.sticker'].includes(event)
+          ) {
+            const chunks: Buffer[] = []
+            let size = 0
+            for await (const chunk of req) {
+              size += chunk.length
+              if (size > 1048576 || (agentUserId && !limiter.bytes(agentUserId, chunk.length))) {
+                reply(413, { errcode: 'M_TOO_LARGE', error: 'Event limit exceeded.' })
+                return
+              }
+              chunks.push(chunk)
+            }
+            eventBytes = Buffer.concat(chunks)
+            let signal
+            try {
+              const raw = JSON.parse(eventBytes.toString())
+              signal = publicationMetadata(userId, event, raw)
+              if (signal?.post && (signal.service || signal.scheduled)) {
+                const post = raw['m.new_content'] ?? raw
+                post.disclosure = { ...signal.origin, automated: true }
+                eventBytes = Buffer.from(JSON.stringify(raw))
+              }
+            } catch {
+              reply(400, { errcode: 'M_BAD_JSON', error: 'Invalid event metadata.' })
+              return
+            }
+            if (signal) {
+              const result = await fetch(new URL('/api/automation', config.HEARD_AUTH_URL), {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-heard-gateway-key': config.AUTH_GATEWAY_KEY,
+                },
+                body: JSON.stringify(signal),
+                redirect: 'error',
+                signal: AbortSignal.timeout(6000),
+              })
+              if (!result.ok || !((await result.json()) as { ok?: boolean }).ok) {
+                reply(result.status === 403 ? 403 : 503, {
+                  errcode: 'M_FORBIDDEN',
+                  error: 'Server publication policy refused this event.',
+                })
+                return
+              }
+            }
+          }
+        }
       }
       const headers: import('node:http').OutgoingHttpHeaders = {
         ...req.headers,
@@ -306,6 +361,10 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
       delete headers['x-heard-gateway-key']
       delete headers['x-heard-client-ip']
       delete headers.connection
+      if (eventBytes) {
+        delete headers['transfer-encoding']
+        headers['content-length'] = String(eventBytes.length)
+      }
       const request = (upstream.protocol === 'https:' ? httpsRequest : httpRequest)(
         {
           hostname: upstream.hostname,
@@ -325,7 +384,8 @@ export function createGatewayServer(config: z.infer<typeof gatewayConfig>) {
         else res.destroy()
       })
       request.setTimeout(120_000, () => request.destroy())
-      if (agentUserId) {
+      if (eventBytes) request.end(eventBytes)
+      else if (agentUserId) {
         let bytes = 0
         const maximum = writeKind === 'upload' ? 24 * 1024 * 1024 + 65_536 : 1_048_576
         const meter = new Transform({

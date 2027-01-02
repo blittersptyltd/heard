@@ -7,6 +7,7 @@ import {
   routeRequest,
   trustedHeader,
   agentWriteKind,
+  publicationMetadata,
   AgentWriteLimiter,
 } from './gateway.ts'
 test('meters outer writes while leaving sync, encryption keys, typing and standard receipts available', () => {
@@ -175,6 +176,10 @@ test('HTTP gateway applies one agent-account limit across tokens and keeps sync 
   let writes = 0
   let identities = 0
   const upstream = createServer(async (req, res) => {
+    if (req.url === '/api/automation') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }))
+      return
+    }
     if (req.url?.endsWith('/whoami')) {
       identities++
       res
@@ -192,7 +197,7 @@ test('HTTP gateway applies one agent-account limit across tokens and keeps sync 
   await once(upstream, 'listening')
   const gateway = createGatewayServer({
     MATRIX_UPSTREAM: `http://127.0.0.1:${(upstream.address() as { port: number }).port}`,
-    HEARD_AUTH_URL: 'https://heard.invalid/auth',
+    HEARD_AUTH_URL: `http://127.0.0.1:${(upstream.address() as { port: number }).port}/api/auth`,
     AUTH_GATEWAY_KEY: 'test-only-key'.repeat(4),
     PORT: 8008,
   })
@@ -401,4 +406,32 @@ test('routes only public profile Note reads without forwarding viewer credential
   assert.equal((await send(url)).status, 404)
   status = 503
   assert.equal((await send(url)).headers.get('retry-after'), '1')
+})
+
+test('sends metadata only and leaves hand-written messages alone', () => {
+  const person = '@alex:local',
+    agent = '@agent.weather:local'
+  const raw = {
+    body: 'private',
+    images: [{ url: 'private' }],
+    disclosure: { aiMedia: [0], declared: true },
+  }
+  assert.deepEqual(publicationMetadata(person, 'au.heard.post', raw), {
+    actor: person,
+    post: true,
+    builtIn: false,
+    service: false,
+    scheduled: false,
+    origin: raw.disclosure,
+  })
+  assert.equal(publicationMetadata(person, 'm.room.message', { body: 'hi' }), undefined)
+  assert.equal(
+    publicationMetadata(person, 'm.room.encrypted', { ciphertext: 'private' }),
+    undefined,
+  )
+  assert.equal(
+    publicationMetadata(agent, 'm.room.encrypted', { ciphertext: 'private' })?.service,
+    true,
+  )
+  assert.equal(publicationMetadata(person, 'm.room.message', { scheduled: true })?.scheduled, true)
 })

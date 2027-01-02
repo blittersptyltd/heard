@@ -145,3 +145,34 @@ export class AgentWriteLimiter {
     return true
   }
 }
+
+// Only classifications cross the gateway boundary. Never forward captions,
+// attachment URLs, access tokens or encrypted payloads to the policy endpoint.
+export function publicationMetadata(actor: string, event: string, raw: unknown) {
+  const service = /^@(ai|agent)\./.test(actor)
+  const body = z.record(z.string(), z.unknown()).parse(raw)
+  const post = event === 'au.heard.post'
+  const content = z.record(z.string(), z.unknown()).parse(body['m.new_content'] ?? body)
+  const scheduled = content.scheduled === true || content.scheduledAt != null
+  const origin = z
+    .object({
+      aiText: z.boolean().optional(),
+      aiMedia: z.array(z.number().int().min(0).max(11)).max(12).optional(),
+      assistant: z.boolean().optional(),
+      automated: z.boolean().optional(),
+      declared: z.boolean().optional(),
+    })
+    .optional()
+    .parse(content.disclosure)
+  if (
+    !post &&
+    !service &&
+    !scheduled &&
+    !origin?.automated &&
+    !origin?.assistant &&
+    !origin?.aiText &&
+    !origin?.aiMedia?.length
+  )
+    return
+  return { actor, service, post, scheduled, builtIn: actor.startsWith('@ai.'), origin }
+}
