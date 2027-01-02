@@ -37,7 +37,7 @@ export function AppHeader({
   operator?: boolean
   /** Feed navigation shares the mobile header and becomes a desktop subnav row. */
   viewNavigation?: ReactNode
-  /** Contextual posting for herd feeds/pages; avatar always opens your profile. */
+  /** Contextual posting for community feeds/pages; avatar always opens your profile. */
   postAction?: ReactNode
   postHref?: string
   /** Mobile page options, displayed immediately before the profile controls. */
@@ -94,9 +94,9 @@ export function AppHeader({
           data-testid="groups-link"
           aria-current={path?.startsWith('/herds') || path?.startsWith('/g/') ? 'page' : undefined}
         >
-          Herds{' '}
+          Communities{' '}
           {groupRequests > 0 && (
-            <span className="nav-badge" aria-label={`${groupRequests} herd invitations`}>
+            <span className="nav-badge" aria-label={`${groupRequests} community invitations`}>
               {groupRequests}
             </span>
           )}
@@ -200,7 +200,7 @@ export function AppHeader({
               className="profile-post-action"
               aria-label={`Post as ${profile?.displayName ?? profile?.userId ?? 'yourself'}`}
               aria-haspopup="dialog"
-              title={postHref?.startsWith('/g/') ? 'New herd post' : 'New post'}
+              title={postHref?.startsWith('/g/') ? 'New community post' : 'New post'}
             >
               <span aria-hidden="true" className="text-2xl leading-none">
                 +

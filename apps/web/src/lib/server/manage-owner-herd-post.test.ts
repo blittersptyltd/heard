@@ -56,7 +56,7 @@ function setup(patch: Partial<AgentRow> = {}) {
 }
 const edit = { action: 'edit', roomId, eventId, text: '**New**' }
 
-describe('delegated herd post management', () => {
+describe('delegated community post management', () => {
   it('edits in place as the owner while retaining attachments and attribution', async () => {
     const s = setup()
     expect(
@@ -110,13 +110,13 @@ describe('delegated herd post management', () => {
     { owner_herd_ids: [], can_post_as_owner: true },
     { revoked_at: 'today' },
     { owner_publish_token_ciphertext: null },
-  ])('rejects missing/revoked herd authority: %j', async (patch) => {
+  ])('rejects missing/revoked community authority: %j', async (patch) => {
     const s = setup(patch)
     expect(await manageOwnerHerdPost(s.deps, 'agent-token', edit)).toMatchObject({ status: 403 })
     expect(s.writes).toHaveLength(0)
   })
   it.each(['encrypted', 'profile', 'left', 'rules', 'no-ai', 'video'])(
-    'rejects disallowed herd state: %s',
+    'rejects disallowed community state: %s',
     async (kind) => {
       const s = setup()
       if (kind === 'encrypted')

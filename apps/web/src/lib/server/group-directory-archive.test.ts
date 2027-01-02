@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { archiveDirectory } from './group-directory'
 
-describe('archiveDirectory (Delete herd)', () => {
+describe('archiveDirectory (Delete community)', () => {
   const roomId = '!herd:heardme.app'
-  it('unlists the herd for its creator only', async () => {
+  it('unlists the community for its creator only', async () => {
     const unlist = vi.fn(async () => undefined)
     const mayDelete = vi.fn(async (_room: string, user: string) => user === '@brad:heardme.app')
     await expect(
@@ -16,7 +16,7 @@ describe('archiveDirectory (Delete herd)', () => {
     const unlist = vi.fn(async () => undefined)
     await expect(
       archiveDirectory({ mayDelete: async () => false, unlist }, '@salem:heardme.app', { roomId }),
-    ).rejects.toThrow('Only the herd creator')
+    ).rejects.toThrow('Only the community creator')
     expect(unlist).not.toHaveBeenCalled()
   })
   it('rejects a malformed room id', async () => {

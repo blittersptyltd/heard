@@ -5,9 +5,9 @@ import { useId, type ReactNode } from 'react'
 import { HerdTags } from './herd-tags'
 
 /**
- * The card at the top of a herd (a shared group in the API). It is also the herd's card: feature
+ * The card at the top of a community (a shared group in the API). It is also the community's card: feature
  * picture, name, topic, description, members and access, Follow and the main action stay visible;
- * the herd profile, rules and other details sit in one "About this herd" disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
+ * the community profile, rules and other details sit in one "About this community" disclosure, collapsed by default. The details stay mounted while hidden so the rules panel
  * keeps loading and reporting whether the viewer may post.
  */
 export function GroupHeader({
@@ -36,7 +36,7 @@ export function GroupHeader({
   follow?: ReactNode
   memberCount: number | null
   membersHref: string | null
-  /** Herd settings, for whoever can open them (members); visible above About this herd. */
+  /** Community settings, for whoever can open them (members); visible above About this community. */
   settingsHref?: string | null
   action?: ReactNode
   about: ReactNode
@@ -45,14 +45,14 @@ export function GroupHeader({
 }) {
   const aboutId = useId()
   return (
-    <section className="home-controls group-header" aria-label="Herd information">
+    <section className="home-controls group-header" aria-label="Community information">
       <div className="flex items-center gap-4">
         {cover ? <div className="group-header-cover">{cover}</div> : null}
         <div className="min-w-0">
           <h1 data-testid="group-title" className="break-words text-2xl font-semibold">
             {name}
           </h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Herd</p>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Community</p>
         </div>
       </div>
       {topic ? (
@@ -94,7 +94,7 @@ export function GroupHeader({
             data-testid="herd-settings-link"
             className="inline-flex min-h-11 items-center text-sm underline"
           >
-            Herd settings
+            Community settings
           </Link>
         ) : null}
         {action}
@@ -107,7 +107,7 @@ export function GroupHeader({
         onClick={() => onOpenChange(!open)}
         className="group-header-toggle"
       >
-        <span>About this herd</span>
+        <span>About this community</span>
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"
@@ -126,7 +126,7 @@ export function GroupHeader({
       <div
         id={aboutId}
         role="region"
-        aria-label="About this herd"
+        aria-label="About this community"
         data-testid="group-about"
         hidden={!open}
       >

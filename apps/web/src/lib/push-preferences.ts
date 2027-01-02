@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const pushPreferencesSchema = z.object({
   dms: z.boolean(),
   comments: z.boolean(),
+  // Keep the original storage key for reactions across messages, posts and comments.
   likes: z.boolean(),
 })
 export type PushPreferences = z.infer<typeof pushPreferencesSchema>
@@ -13,7 +14,7 @@ export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
 }
 
 export const pushContextSchema = z.object({
-  kind: z.enum(['dm', 'comment', 'like']),
+  kind: z.enum(['dm', 'comment', 'like', 'message_reaction']),
   focusEventId: z.string().startsWith('$').max(255).optional(),
   title: z.string().trim().min(1).max(160),
   href: z

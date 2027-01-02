@@ -21,6 +21,7 @@ export function NotificationSettings({
   onToggle,
   onChange,
   onRepair,
+  onboarding = false,
 }: {
   state: PushState
   preferences: PushPreferences
@@ -30,6 +31,7 @@ export function NotificationSettings({
   error?: string | null
   onToggle: () => void
   onRepair?: () => void
+  onboarding?: boolean
   onChange: (preferences: PushPreferences) => void
 }) {
   return (
@@ -46,12 +48,14 @@ export function NotificationSettings({
               : unavailable
                 ? 'Could not verify notifications on this device.'
                 : state === 'unsupported'
-                  ? 'On iPhone, add heard to your home screen, then open it from there to turn on notifications.'
+                  ? 'Push notifications aren’t available here. On iPhone, open Heard from your Home Screen.'
                   : state === 'denied'
                     ? 'Blocked. Allow notifications in your browser or phone settings.'
                     : state === 'on'
                       ? 'On for this device.'
-                      : 'Off for this device.'}
+                      : onboarding
+                        ? 'Tap Turn on, then Allow when your device asks.'
+                        : 'Off for this device.'}
           </p>
         </div>
         {state !== 'unsupported' && state !== 'denied' && (
@@ -82,7 +86,7 @@ export function NotificationSettings({
           [
             ['dms', 'Direct messages', 'Messages sent directly to you.'],
             ['comments', 'Comments', 'Comments on your posts.'],
-            ['likes', 'Likes', 'Hearts on your posts and comments.'],
+            ['likes', 'Reactions', 'When someone reacts to your message, post or comment.'],
           ] as const
         ).map(([key, label, help]) => (
           <label key={key} className="flex min-h-14 cursor-pointer items-center gap-3 py-2">
@@ -119,7 +123,15 @@ export function NotificationSettings({
   )
 }
 
-export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
+export function NotificationsToggle({
+  heard,
+  onBusyChange,
+  onboarding,
+}: {
+  onboarding?: boolean
+  heard: HeardClient | null
+  onBusyChange?: (busy: boolean) => void
+}) {
   const [state, setState] = useState<PushState>('off')
   const [preferences, setPreferences] = useState(DEFAULT_PUSH_PREFERENCES)
   const [loading, setLoading] = useState(true)
@@ -159,6 +171,7 @@ export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
   async function change(next?: PushPreferences) {
     if (!heard || busy || loading || !loaded) return
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     const previous = preferences
     if (next) setPreferences(next)
@@ -173,12 +186,14 @@ export function NotificationsToggle({ heard }: { heard: HeardClient | null }) {
       setError('Could not update notifications. Your choices have not been changed. Try again.')
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
     }
   }
   return (
     <>
       <NotificationSettings
         state={state}
+        onboarding={onboarding}
         preferences={preferences}
         busy={busy}
         loading={loading || !heard}

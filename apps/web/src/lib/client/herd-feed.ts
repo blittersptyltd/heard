@@ -132,7 +132,7 @@ const publicHerdPostSchema = z.object({
 })
 type PublicHerdPost = z.infer<typeof publicHerdPostSchema>
 
-/** A server post as a HeardPost (unencrypted, with the herd name and counts as fallbacks). */
+/** A server post as a HeardPost (unencrypted, with the community name and counts as fallbacks). */
 export function publicHerdItem(post: PublicHerdPost, now = Date.now()): HerdFeedItem {
   const likes = uniqueInteractions(post.likes, now)
   const heardPost: HeardPost = {
@@ -173,7 +173,7 @@ export function publicHerdItem(post: PublicHerdPost, now = Date.now()): HerdFeed
   return { post: heardPost, likes, comments: post.comments }
 }
 
-/** Public herd posts from the server: every listed public herd, or one when roomId is given. */
+/** Public community posts from the server: every listed public community, or one when roomId is given. */
 export async function loadPublicHerdFeed(
   heard: HeardClient,
   roomId?: string,
@@ -183,7 +183,7 @@ export async function loadPublicHerdFeed(
     { headers: { Authorization: `Bearer ${heard.matrix.getAccessToken() ?? ''}` } },
   )
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-    throw new Error('Could not load public herd posts.')
+    throw new Error('Could not load public community posts.')
   const data = z
     .object({ posts: z.array(z.unknown()), public: z.boolean().optional() })
     .parse(await response.json())
@@ -195,7 +195,7 @@ export async function loadPublicHerdFeed(
   return { items, isPublic: data.public ?? true }
 }
 
-/** Followed herds, live across devices, with an optimistic toggle. */
+/** Followed communities, live across devices, with an optimistic toggle. */
 export function useHerdFollows(heard: HeardClient | null): {
   followed: ReadonlySet<string>
   setFollow: (roomId: string, follow: boolean) => Promise<void>
@@ -205,7 +205,7 @@ export function useHerdFollows(heard: HeardClient | null): {
   useEffect(() => {
     if (!heard) return
     // matrix-js-sdk's ClientEvent.AccountData, and RoomEvent.MyMembership (joining or leaving a
-    // herd follows or unfollows it implicitly).
+    // community follows or unfollows it implicitly).
     const onData = (event: { getType(): string }) => {
       if (event.getType() !== HERD_FOLLOWS_EVENT_TYPE) return
       // Synced account data is the truth again.
@@ -254,9 +254,9 @@ export function useHerdFollows(heard: HeardClient | null): {
 }
 
 /**
- * The /herds feed: public herds from the server merged with joined herds read on this device
- * (where encrypted herds are decrypted), ranked by the chosen filter. Refreshes every minute and
- * whenever a joined herd changes.
+ * The /herds feed: public communities from the server merged with joined communities read on this device
+ * (where encrypted communities are decrypted), ranked by the chosen filter. Refreshes every minute and
+ * whenever a joined community changes.
  */
 export function useHerdFeed(
   heard: HeardClient | null,
@@ -280,7 +280,8 @@ export function useHerdFeed(
           setError('')
         })
         .catch(() => {
-          if (active) setError('Could not load posts from public herds. Your herds still show.')
+          if (active)
+            setError('Could not load posts from public communities. Your communities still show.')
         })
         .finally(() => {
           if (active) setLoading(false)

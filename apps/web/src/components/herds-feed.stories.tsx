@@ -10,7 +10,7 @@ import { SavedFeed } from './saved-feed'
 import { PostList } from './post-list'
 import { HerdsFeedHeader } from './herds-feed-header'
 
-// Not joined to any of these herds: posts arrive from the server with the herd name and counts.
+// Not joined to any of these communities: posts arrive from the server with the community name and counts.
 const heard = {
   userId: '@brad:heardme.app',
   matrix: {
@@ -165,7 +165,8 @@ function HerdsFeed({
 }
 
 const meta = {
-  title: 'Heard/Herds feed',
+  id: 'heard-herds-feed',
+  title: 'Heard/Communities feed',
   component: HerdsFeed,
   parameters: { layout: 'fullscreen' },
   args: { filter: 'latest', followCount: 2 },
@@ -175,7 +176,7 @@ type Story = StoryObj<typeof meta>
 
 const desktop = { viewport: { value: 'desktop', isRotated: false } }
 const phone = { viewport: { value: 'phone', isRotated: false } }
-/** Latest: newest posts from public herds and yours. */
+/** Latest: newest posts from public communities and yours. */
 export const Desktop: Story = { globals: desktop }
 export const DesktopDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const Phone: Story = { globals: phone }
@@ -187,7 +188,7 @@ export const FollowedEmptyPhone: Story = {
   args: {
     filter: 'followed',
     followCount: 0,
-    empty: 'Join a herd or follow a public one to see its posts here.',
+    empty: 'Join a community or follow a public one to see its posts here.',
   },
   globals: phone,
 }
@@ -205,7 +206,7 @@ export const IncrementalLoading: Story = {
     const items = Array.from({ length: count }, (_, index) => ({
       ...post(
         `scroll-${index}`,
-        'Test herd',
+        'Test community',
         'Alex',
         'A stable post while more cards arrive. '.repeat(2 + (index % 4) * 3),
         index,
@@ -235,7 +236,7 @@ export const OrderedPhotos: Story = {
       },
     } as unknown as HeardClient
     const items = ['first', 'second', 'third'].map((id, index) => ({
-      ...post(id, 'Test herd', 'Alex', `Complete card ${index + 1}`, index, 0, 0),
+      ...post(id, 'Test community', 'Alex', `Complete card ${index + 1}`, index, 0, 0),
       images: [
         {
           url: `mxc://fixture/${id}`,
@@ -319,7 +320,7 @@ function EditablePost({
 }) {
   const ownPost = post(
     'owned',
-    'My herd',
+    'My community',
     'Brad Down',
     plain
       ? 'An ordinary post with https://example.com/notes'
@@ -344,7 +345,7 @@ function EditablePost({
   }
   const room = {
     roomId: ownPost.roomId,
-    name: 'My herd',
+    name: 'My community',
     getMember: () => null,
     getMyMembership: () => 'join',
     findEventById: () => event,
@@ -464,7 +465,10 @@ export const PromotedPostNonConnection: Story = {
   render: () => <EditablePost earlierLike="left" />,
 }
 export const OwnConnectionsPost: Story = { render: () => <EditablePost connectionsOnly /> }
-export const OwnHerdPost: Story = { render: () => <EditablePost herd /> }
+export const OwnHerdPost: Story = {
+  name: 'Own Community Post',
+  render: () => <EditablePost herd />,
+}
 
 export const RepostedPost: Story = {
   render: () => (
@@ -503,7 +507,10 @@ export const RepostedPost: Story = {
 export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }
 
 export const SavedPeople: Story = { render: () => <EditablePost saved /> }
-export const SavedHerds: Story = { render: () => <EditablePost herd saved /> }
+export const SavedHerds: Story = {
+  name: 'Saved Communities',
+  render: () => <EditablePost herd saved />,
+}
 
 export const ContentWarnings: Story = {
   render: () => (
@@ -555,7 +562,7 @@ export const SensitivePhotos: Story = {
         roomIds={[]}
         presentation="home"
         posts={[1, 2].map((count) => ({
-          ...post('photos-' + count, 'Test herd', 'Alex', 'Race day photos', count, 0, 0),
+          ...post('photos-' + count, 'Test community', 'Alex', 'Race day photos', count, 0, 0),
           sensitive: true,
           images: ['race-photo', 'second-photo'].slice(0, count).map((id) => ({
             url: 'mxc://fixture/' + id,

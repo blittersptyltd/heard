@@ -8,7 +8,7 @@ export default function HerdLoading() {
         <HeardHomeLink />
       </header>
       <div className="home-feed">
-        <ProfileSkeleton label="Loading herd…" />
+        <ProfileSkeleton label="Loading community…" />
       </div>
     </main>
   )

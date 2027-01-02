@@ -57,7 +57,7 @@ export function ArtworkSelection({
           ? 'Permissions changed. Reload before saving again.'
           : code === 'not_connected'
             ? 'Reconnect this account and try again.'
-            : 'Could not save. Check that you still own each selected herd and try again.',
+            : 'Could not save. Check that you still own each selected community and try again.',
       )
     } finally {
       setBusy(false)
@@ -98,8 +98,8 @@ export function ArtworkSelection({
           </p>
         </div>
       )}
-      <h3 className="text-sm font-medium">Manage herds</h3>
-      {active && !herds.length && <p className="text-sm">No eligible herds.</p>}
+      <h3 className="text-sm font-medium">Manage communities</h3>
+      {active && !herds.length && <p className="text-sm">No eligible communities.</p>}
       {[
         ...(active ? herds : []),
         ...(active ? previous : original).map((id) => ({
@@ -169,11 +169,11 @@ export function ArtworkSelection({
             type="button"
             onClick={() => void submit({}, active && value.canPostAsOwner === true)}
           >
-            {!active && value.canPostAsOwner ? 'Remove all access' : 'Remove all herd access'}
+            {!active && value.canPostAsOwner ? 'Remove all access' : 'Remove all community access'}
           </button>
         )}
       </div>
-      {ids.length > 50 && <p role="alert">Select up to 50 herds.</p>}
+      {ids.length > 50 && <p role="alert">Select up to 50 communities.</p>}
       {busy && <p role="status">Saving permissions…</p>}
       {error && <p role="alert">{error}</p>}
     </fieldset>
@@ -233,9 +233,9 @@ function Connection({
           {selection.canPostAsOwner !== undefined &&
             (selection.canPostAsOwner ? 'Profile publishing on. ' : 'Profile publishing off. ')}
           {selectedHerds({ ...selection.permissions, image: selection.roomIds }).length === 1
-            ? '1 herd selected.'
+            ? '1 community selected.'
             : selectedHerds({ ...selection.permissions, image: selection.roomIds }).length +
-              ' herds selected.'}
+              ' communities selected.'}
         </p>
       )}
       <ArtworkSelection
@@ -285,8 +285,8 @@ export function PersonaArtwork({
       description="Choose what each account can do on your behalf."
     >
       <p className="text-sm text-muted-foreground">
-        Direct Chat works without a public persona. Herd permissions apply only to unencrypted herds
-        you created. Save again after signing out to reconnect.
+        Direct Chat works without a public persona. Community permissions apply only to unencrypted
+        communities you created. Save again after signing out to reconnect.
       </p>
       {accounts.map((account) => (
         <Connection

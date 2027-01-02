@@ -15,8 +15,8 @@ export interface HerdDetailsTarget {
 }
 
 /**
- * A herd's details over the Herds feed: opened by a swipe right on one of its posts or by tapping
- * its name on the post. The herd page itself is one tap away.
+ * A community's details over the Communities feed: opened by a swipe right on one of its posts or by tapping
+ * its name on the post. The community page itself is one tap away.
  */
 export function HerdDetailsPanel({
   heard,
@@ -34,7 +34,7 @@ export function HerdDetailsPanel({
   return (
     <SidePanel
       open={herd !== null}
-      title="Herd details"
+      title="Community details"
       onClose={onClose}
       testId="herd-details-panel"
     >
@@ -89,7 +89,7 @@ function HerdDetailsBody({
       description={entry?.description ?? ''}
       tags={entry?.tags}
       meta={[
-        joined ? 'You’re in this herd' : access,
+        joined ? 'You’re in this community' : access,
         members === null ? null : `${members} ${members === 1 ? 'member' : 'members'}`,
       ]
         .filter(Boolean)
@@ -182,7 +182,7 @@ export function HerdDetailsContent({
           data-testid="herd-details-open"
           className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-gray-400/60 text-sm"
         >
-          Open herd
+          Open community
         </Link>
       </div>
       {error ? (

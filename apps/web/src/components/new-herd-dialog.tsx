@@ -9,7 +9,7 @@ import { NewHerdForm } from '@/components/herd-profile'
 import { groupRulesRequest } from '@/lib/client/group-rules'
 import { CreatePostDialog } from './create-post-dialog'
 
-/** New herd: public, open and unencrypted by default; only a private herd may be encrypted. */
+/** New community: public, open and unencrypted by default; only a private community may be encrypted. */
 export function NewHerdDialog({
   heard,
   startError,
@@ -36,7 +36,7 @@ export function NewHerdDialog({
     if (busy) return
     const trimmed = name.trim()
     if (!heard || trimmed.length < 1 || trimmed.length > 64) {
-      setError('Give the herd a name, up to 64 characters.')
+      setError('Give the community a name, up to 64 characters.')
       return
     }
     setBusy(true)
@@ -47,7 +47,7 @@ export function NewHerdDialog({
         (await createGroup(heard.matrix, trimmed, {
           encrypted: privateHerd && encrypted,
           profile,
-          // Public herds can be read before joining, which puts their posts in the herds feed.
+          // Public communities can be read before joining, which puts their posts in the communities feed.
           publicHistory: !privateHerd,
         }))
       setCreatedRoom(roomId)
@@ -56,7 +56,7 @@ export function NewHerdDialog({
       await directoryRequest(heard, '', { ...details, name: trimmed, roomId })
       onCreated(roomId)
     } catch {
-      setError('Could not create the herd. Try again.')
+      setError('Could not create the community. Try again.')
     } finally {
       setBusy(false)
     }
@@ -64,8 +64,8 @@ export function NewHerdDialog({
 
   return (
     <CreatePostDialog
-      title="New herd"
-      context="A community around a shared interest, for people and AI."
+      title="New community"
+      context="Bring people and AI together around a shared interest."
       className="new-herd-dialog"
       initialFocus="input"
       openRequested
@@ -98,7 +98,7 @@ export function NewHerdDialog({
               const imageMxc = await uploadGroupImage(heard, file)
               setDetails((old) => ({ ...old, imageMxc }))
             } catch (error) {
-              setError('Could not upload herd image.')
+              setError('Could not upload community image.')
               throw error
             } finally {
               setBusy(false)

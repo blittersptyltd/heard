@@ -54,7 +54,7 @@ export const LongGroupName: Story = {
 export const Dark: Story = { ...Group, globals: { theme: 'dark' } }
 
 export const HeaderAction: Story = {
-  args: { ...Profile.args, context: 'Mountain Bikers · Herd members', hideTrigger: true },
+  args: { ...Profile.args, context: 'Mountain Bikers · Community members', hideTrigger: true },
   render: function HeaderComposer(args) {
     const [open, setOpen] = useState(false)
     return (

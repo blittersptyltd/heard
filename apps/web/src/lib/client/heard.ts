@@ -8,6 +8,7 @@ import {
   watchRooms,
   type HeardSession,
 } from '@heard/core'
+import { installFeedbackRouting } from './feedback-routing'
 import { recordAiFollow } from './ai-directory'
 import {
   isVerificationDeferred,
@@ -50,7 +51,10 @@ export function ensureStarted(): Promise<HeardClient | null> {
       const heard = getHeardClient()
       // Keep the crypto store (IndexedDB) from being evicted between visits.
       requestPersistentStorage()
-      if (heard.isStarted) return heard
+      if (heard.isStarted) {
+        installFeedbackRouting(heard.matrix)
+        return heard
+      }
       const stored = loadSession()
       if (!stored) return null
       const session: HeardSession = stored
@@ -61,6 +65,7 @@ export function ensureStarted(): Promise<HeardClient | null> {
         if (loadSession()?.accessToken === stored.accessToken) clearSession()
         return null
       }
+      installFeedbackRouting(heard.matrix)
       watchProfileInvites(heard)
       return heard
     })().catch((error) => {

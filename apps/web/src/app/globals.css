@@ -435,12 +435,23 @@ body {
   }
   .app-nav a {
     flex: 1 0 auto;
+    min-width: 44px;
     padding-inline: 0.5rem;
     font-size: 0.8rem;
     min-height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+  /* Keep all five targets in view, including Communities on narrow phones. */
+  @media (max-width: 389px) {
+    .app-nav {
+      gap: 2px;
+      padding-inline: 4px;
+    }
+    .app-nav a {
+      padding-inline: 4px;
+    }
   }
   /* Phones: the pill hugs the label (30px tall) rather than filling the whole tab. */
   .app-nav a[aria-current='page']::before {

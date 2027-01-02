@@ -41,7 +41,7 @@ it('denies unauthenticated callers and other owners before touching grants', asy
   expect(mocks.set).not.toHaveBeenCalled()
   expect(mocks.check).not.toHaveBeenCalled()
 })
-it('rejects malformed grants and validates new herd grants with the owner token', async () => {
+it('rejects malformed grants and validates new community grants with the owner token', async () => {
   expect((await POST(request({ ...body, ownerHerdIds: ['not-a-room'] }), ctx)).status).toBe(400)
   expect((await POST(request(), ctx)).status).toBe(200)
   expect(mocks.check).toHaveBeenCalledWith({}, 'owner-token', '@brad:test', '!herd:test')
@@ -56,7 +56,7 @@ it('rejects malformed grants and validates new herd grants with the owner token'
     }),
   )
 })
-it('rejects an unavailable new herd and allows removing an unavailable old grant', async () => {
+it('rejects an unavailable new community and allows removing an unavailable old grant', async () => {
   mocks.check.mockResolvedValue({ reason: 'encrypted_herd' })
   expect((await POST(request(), ctx)).status).toBe(403)
   expect(mocks.set).not.toHaveBeenCalled()
@@ -64,7 +64,7 @@ it('rejects an unavailable new herd and allows removing an unavailable old grant
   expect((await POST(request({ ...body, ownerHerdIds: [] }), ctx)).status).toBe(200)
 })
 
-it('requires an owner and a boolean value for the any-herd permission', async () => {
+it('requires an owner and a boolean value for the any-community permission', async () => {
   expect((await POST(request({ ...body, canPostInAnyHerd: 'true' }), ctx)).status).toBe(400)
   expect(
     (await POST(request({ ...body, ownerHerdIds: [], canPostInAnyHerd: true }), ctx)).status,

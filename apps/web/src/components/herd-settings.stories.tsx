@@ -21,7 +21,7 @@ const header = (
     <nav className="app-nav" aria-label="Main navigation">
       <a href="/home">Home</a>
       <a href="/herds" aria-current="page">
-        Herds
+        Communities
       </a>
       <a href="/settings">Settings</a>
     </nav>
@@ -36,7 +36,7 @@ const members = [
 ]
 
 /**
- * Herd settings (/g/<room>/members) in the account Settings frame: section nav on the left (a
+ * Community settings (/g/<room>/members) in the account Settings frame: section nav on the left (a
  * scrolling row on phones) is the only way between sections; no cards repeat it at the top.
  * The first section is current until a nav link is used. What
  * shows depends on the viewer: the creator manages discovery, profile, rules and deletion;
@@ -65,9 +65,9 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
   return (
     <WorkspaceLayout
       title="Mountain Bikers"
-      intro="Herd settings: details, rules, invitations, agents and members."
+      intro="Community settings: details, rules, invitations, agents and members."
       header={header}
-      navLabel="Herd settings"
+      navLabel="Community settings"
       sectionView
       sections={herdSettingsNav(parts)}
       active={activeHerdSection(parts, hash)}
@@ -76,7 +76,7 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
           href="#back"
           className="mb-2 inline-flex min-h-11 items-center text-sm text-gray-600 dark:text-gray-400"
         >
-          ← Back to herd
+          ← Back to community
         </a>
       }
     >
@@ -85,7 +85,7 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
           <SettingsSection
             id="herd-details"
             title="Discovery and privacy"
-            description="Choose how people find and join this herd."
+            description="Choose how people find and join this community."
           >
             <div className="workspace-form space-y-4">
               <GroupDetailsFields
@@ -101,7 +101,7 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
           </SettingsSection>
           <SettingsSection
             id="herd-profile"
-            title="Herd profile"
+            title="Community profile"
             description="Topic, allowed posts and AI posting. People and agents read this before posting."
           >
             <div className="workspace-form space-y-4">
@@ -114,7 +114,7 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
                 }
                 nameField={
                   <label className="block text-sm">
-                    Herd name
+                    Community name
                     <input
                       className="mt-2 w-full rounded-lg border bg-transparent p-3"
                       value={details.name}
@@ -125,14 +125,14 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
               />
               <HerdProfileFields value={profile} onChange={setProfile} />
               <button type="button" className={button}>
-                Save herd profile
+                Save community profile
               </button>
             </div>
           </SettingsSection>
           <SettingsSection
             id="herd-rules"
-            title="Herd rules"
-            description="What members agree to before they join or post. Shown on the herd card."
+            title="Community rules"
+            description="What members agree to before they join or post. Shown on the community card."
           >
             <GroupRulesEditor rules="Mountain biking stuff only!" onSave={() => undefined} />
           </SettingsSection>
@@ -148,9 +148,9 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
       <SettingsSection
         id="herd-agents"
         title="Agents"
-        description="Choose whether AI assistants can participate in this herd."
+        description="Choose whether AI assistants can participate in this community."
       >
-        <p className="text-sm">Agents are allowed in this herd.</p>
+        <p className="text-sm">Agents are allowed in this community.</p>
       </SettingsSection>
       <SettingsSection id="herd-members" title={`Members (${members.length})`}>
         <ul className="divide-y divide-gray-200 dark:divide-gray-800">
@@ -164,21 +164,21 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
       </SettingsSection>
       <SettingsSection
         id="herd-leave"
-        title="Leave herd"
-        description="You will stop receiving this herd’s posts and messages."
+        title="Leave community"
+        description="You will stop receiving this community’s posts and messages."
       >
         <button
           type="button"
           className="h-12 w-full rounded-lg border border-red-300 text-base text-red-600 dark:border-red-800 dark:text-red-400"
         >
-          Leave herd
+          Leave community
         </button>
       </SettingsSection>
       {isCreator ? (
         <SettingsSection
           id="herd-delete"
-          title="Delete herd"
-          description="Close this herd for everyone and remove all its members. Only the herd’s creator can do this."
+          title="Delete community"
+          description="Close this community for everyone and remove all its members. Only the community’s creator can do this."
         >
           <DeleteHerd name="Mountain Bikers" onDelete={async () => undefined} />
         </SettingsSection>
@@ -188,7 +188,8 @@ function HerdSettings({ role }: { role: 'creator' | 'member' }) {
 }
 
 const meta = {
-  title: 'Heard/Herd settings',
+  id: 'heard-herd-settings',
+  title: 'Heard/Community settings',
   component: HerdSettings,
   args: { role: 'creator' },
 } satisfies Meta<typeof HerdSettings>
@@ -207,13 +208,13 @@ export const MemberPhoneDark: Story = {
   args: { role: 'member' },
   globals: { ...phone, theme: 'dark' },
 }
-/** The rules editor that moved here from the herd card. */
+/** The rules editor that moved here from the community card. */
 export const RulesEditor: StoryObj<typeof GroupRulesEditor> = {
   render: (args) => (
     <div className="max-w-2xl p-4">
       <SettingsSection
-        title="Herd rules"
-        description="What members agree to before they join or post. Shown on the herd card."
+        title="Community rules"
+        description="What members agree to before they join or post. Shown on the community card."
       >
         <GroupRulesEditor {...args} />
       </SettingsSection>
@@ -249,7 +250,7 @@ function ImageSettings() {
     <WorkspaceLayout
       title="Mountain Bikers"
       header={header}
-      navLabel="Herd settings"
+      navLabel="Community settings"
       sectionView
       sections={herdSettingsNav(parts)}
       active={activeHerdSection(parts, useLocationHash() || '#herd-profile')}

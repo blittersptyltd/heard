@@ -96,7 +96,7 @@ function fixture(patch: Partial<AgentRow> = {}, statePatch: Record<string, unkno
 }
 const writes = (f: ReturnType<typeof fixture>) => f.calls.filter((c) => c.method !== 'GET')
 describe('assistant owner access', () => {
-  it('publishes only into selected herds as the owner with mandatory attribution', async () => {
+  it('publishes only into selected communities as the owner with mandatory attribution', async () => {
     const f = fixture()
     const out = await publishAsOwner(f.deps, {
       agentToken: 'assistant-token',
@@ -141,7 +141,7 @@ describe('assistant owner access', () => {
       'herd_rules',
     ],
     [{ 'au.heard.group.profile': { broken: true } }, 'herd_rules'],
-  ])('refuses a disallowed herd before uploading or sending (%j)', async (state, reason) => {
+  ])('refuses a disallowed community before uploading or sending (%j)', async (state, reason) => {
     const f = fixture({}, state as Record<string, unknown>)
     expect(
       await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }),
@@ -162,7 +162,7 @@ describe('assistant owner access', () => {
     ).toBe(403)
     expect(writes(f)).toEqual([])
   })
-  it('allows any current or future joined herd without granting profile access', async () => {
+  it('allows any current or future joined community without granting profile access', async () => {
     const f = fixture({ can_post_in_any_herd: true, owner_herd_ids: [] })
     expect(
       (await publishAsOwner(f.deps, { agentToken: 'assistant-token', herdId: herd, text: 'Hello' }))
@@ -204,7 +204,7 @@ describe('assistant owner access', () => {
       { 'au.heard.group.profile': { topic: '', contentTypes: ['text'], aiPosts: false } },
       'herd_rules',
     ],
-  ])('any-herd permission still enforces restrictions (%j)', async (state, reason) => {
+  ])('any-community permission still enforces restrictions (%j)', async (state, reason) => {
     const f = fixture(
       { can_post_in_any_herd: true, owner_herd_ids: [] },
       state as Record<string, unknown>,
@@ -214,7 +214,7 @@ describe('assistant owner access', () => {
     ).toEqual({ status: 403, error: reason })
     expect(writes(f)).toEqual([])
   })
-  it('reports exact grants and live herd status without writes or owner credentials', async () => {
+  it('reports exact grants and live community status without writes or owner credentials', async () => {
     const f = fixture({ can_update_owner_profile: true })
     const out = await assistantAccess(f.deps, 'assistant-token')
     expect(out).toMatchObject({
@@ -352,7 +352,7 @@ it('never sends profile details into an encrypted room or uses expired owner cre
   expect(writes(f)).toEqual([])
 })
 
-describe('assistant herd images', () => {
+describe('assistant community images', () => {
   function artwork(patch: Partial<AgentRow> = {}, state: Record<string, unknown> = {}) {
     const f = fixture({ owner_herd_ids: [], herd_image_ids: [herd], ...patch }, state)
     let imageMxc: string | null = null

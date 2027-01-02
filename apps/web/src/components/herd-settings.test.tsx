@@ -7,7 +7,7 @@ import { GroupHeader } from './group-header'
 
 const ids = (parts: { id: string }[]) => parts.map((p) => p.id)
 
-describe('Herd settings sections', () => {
+describe('Community settings sections', () => {
   it('gives the creator every section, in page order, with delete last', () => {
     const parts = herdSettingsParts({ isCreator: true, isAdmin: true, canDelete: true })
     expect(ids(parts)).toEqual([
@@ -46,7 +46,7 @@ describe('Herd settings sections', () => {
       'herd-banned',
       'herd-leave',
     ])
-    expect(parts[0]!.label).toBe('Herd name')
+    expect(parts[0]!.label).toBe('Community name')
     expect(parts.find((p) => p.id === 'herd-requests')?.label).toBe('Requests (2)')
   })
 
@@ -75,8 +75,8 @@ describe('Herd settings sections', () => {
   })
 })
 
-describe('Herd rules editing', () => {
-  it('lives in Herd settings: Save rules stays disabled until the rules change', () => {
+describe('Community rules editing', () => {
+  it('lives in Community settings: Save rules stays disabled until the rules change', () => {
     const html = renderToStaticMarkup(
       createElement(GroupRulesEditor, { rules: 'Be kind.', onSave: () => undefined }),
     )
@@ -87,7 +87,7 @@ describe('Herd rules editing', () => {
   })
 })
 
-describe('Herd card', () => {
+describe('Community card', () => {
   const base = {
     name: 'Mountain Bikers',
     memberCount: 2,
@@ -96,11 +96,11 @@ describe('Herd card', () => {
     onOpenChange: () => {},
     open: true,
   }
-  it('keeps Herd settings outside collapsed About, alongside the members link', () => {
+  it('keeps Community settings outside collapsed About, alongside the members link', () => {
     const html = renderToStaticMarkup(
       createElement(GroupHeader, { ...base, open: false, settingsHref: '/g/x/members' }),
     )
-    expect(html).toMatch(/data-testid="herd-settings-link"[^>]*>Herd settings/)
+    expect(html).toMatch(/data-testid="herd-settings-link"[^>]*>Community settings/)
     const about = html.slice(html.indexOf('data-testid="group-about"'))
     expect(about).not.toContain('herd-settings-link')
     expect(html).toContain('data-testid="members-link"')

@@ -260,7 +260,7 @@ describe('agents', () => {
   })
 })
 
-it('keeps herd and profile grants independent and clears them when the agent is revoked', async () => {
+it('keeps community and profile grants independent and clears them when the agent is revoked', async () => {
   const deps = fakeDeps()
   const created = await createAgent(deps, {
     ownerUserId: '@brad:localhost',
@@ -328,7 +328,7 @@ it('does not invalidate existing delegated credentials if saving new permissions
   expect(deps.deviceLogouts).toEqual([])
 })
 
-it('keeps an any-herd-only grant, preserves it for older clients and revokes it independently', async () => {
+it('keeps an any-community-only grant, preserves it for older clients and revokes it independently', async () => {
   const deps = fakeDeps()
   const created = await createAgent(deps, {
     ownerUserId: '@brad:localhost',

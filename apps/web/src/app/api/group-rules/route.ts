@@ -19,7 +19,7 @@ function realDeps(req: NextRequest): GroupRulesDeps {
         .select('*')
         .eq('room_id', roomId)
         .maybeSingle()
-      if (error) throw new Error('Could not load herd rules.')
+      if (error) throw new Error('Could not load community rules.')
       return data
         ? { roomId, owner: data.owner_user_id, rules: data.rules, version: data.version }
         : null
@@ -45,7 +45,7 @@ function realDeps(req: NextRequest): GroupRulesDeps {
         rules: record.rules,
         version: record.version,
       })
-      if (error) throw new Error('Could not save herd rules.')
+      if (error) throw new Error('Could not save community rules.')
     },
     async accept(roomId, userId, version) {
       const { error } = await db.from('group_rule_acceptances').upsert({
@@ -54,7 +54,7 @@ function realDeps(req: NextRequest): GroupRulesDeps {
         version,
         accepted_at: new Date().toISOString(),
       })
-      if (error) throw new Error('Could not accept herd rules.')
+      if (error) throw new Error('Could not accept community rules.')
     },
   }
 }
@@ -62,11 +62,11 @@ export async function GET(req: NextRequest) {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   const id = herdRoomIdSchema.safeParse(req.nextUrl.searchParams.get('roomId'))
-  if (!id.success) return NextResponse.json({ error: 'Invalid herd.' }, { status: 400 })
+  if (!id.success) return NextResponse.json({ error: 'Invalid community.' }, { status: 400 })
   try {
     return NextResponse.json(await readGroupRules(realDeps(req), id.data, me))
   } catch {
-    return NextResponse.json({ error: 'Could not load herd rules.' }, { status: 503 })
+    return NextResponse.json({ error: 'Could not load community rules.' }, { status: 503 })
   }
 }
 export async function POST(req: NextRequest) {

@@ -93,6 +93,59 @@ describe('classified push gateway', () => {
     expect(d.sent).toHaveLength(2)
     expect(d.sent[0]).toMatchObject({ kind: 'comment', href: '/u/alice?post=%24post&event=%24e' })
   })
+  it('sends a message reaction independently of DMs and opens the conversation', async () => {
+    const body = notification()
+    body.notification.type = 'm.room.encrypted'
+    body.notification.sender_display_name = 'Alex'
+    body.notification.relation = { relType: 'au.heard.feedback', inReplyTo: false }
+    body.notification.devices[0]!.tweaks!['au.heard.context'] = {
+      kind: 'message_reaction',
+      title: 'Someone',
+      href: '/dm/!r%3Alocalhost',
+    }
+    const off = deps()
+    await handleNotify(off, body)
+    expect(off.claim).not.toHaveBeenCalled()
+    const on = deps({ preferences: async () => ({ dms: false, comments: false, likes: true }) })
+    await handleNotify(on, body)
+    expect(on.sent).toEqual([
+      {
+        kind: 'message_reaction',
+        title: 'Alex',
+        reactionTarget: 'message',
+        href: '/dm/!r%3Alocalhost',
+        eventId: '$e',
+        roomId: '!r:localhost',
+        unread: 7,
+      },
+    ])
+    delete body.notification.relation
+    await handleNotify(on, body)
+    expect(on.sent).toHaveLength(1)
+  })
+  it('rejects receipts and feedback under stale DM rules but allows true replies', async () => {
+    const d = deps()
+    const body = notification()
+    body.notification.type = 'm.room.encrypted'
+    body.notification.relation = { relType: 'au.heard.feedback', inReplyTo: false }
+    await handleNotify(d, body)
+    expect(d.claim).not.toHaveBeenCalled()
+    body.notification.relation = { inReplyTo: true }
+    await handleNotify(d, body)
+    expect(d.sent).toHaveLength(1)
+  })
+  it('identifies reactions to posts and opens the original post', async () => {
+    const d = deps({ preferences: async () => ({ dms: false, comments: false, likes: true }) })
+    const body = notification('like')
+    body.notification.sender_display_name = 'Alex'
+    await handleNotify(d, body)
+    expect(d.sent[0]).toMatchObject({
+      kind: 'like',
+      reactionTarget: 'post',
+      title: 'Alex',
+      href: '/u/alice?post=%24post',
+    })
+  })
   it('opens the original comment when a heart targets that comment', async () => {
     const d = deps({
       preferences: vi.fn(async () => ({ dms: true, comments: false, likes: true })),
@@ -107,6 +160,8 @@ describe('classified push gateway', () => {
     await handleNotify(d, body)
     expect(d.sent[0]).toMatchObject({
       eventId: '$e',
+      title: 'Someone',
+      reactionTarget: 'comment',
       href: '/u/alice?post=%24post&event=%24comment',
     })
   })

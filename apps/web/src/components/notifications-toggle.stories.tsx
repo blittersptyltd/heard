@@ -16,6 +16,9 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 export const Phone: Story = { parameters: { viewport: { defaultViewport: 'mobile1' } } }
+export const ReactionsOnly: Story = {
+  args: { preferences: { dms: false, comments: false, likes: true } },
+}
 export const AllCategories: Story = {
   args: { preferences: { dms: true, comments: true, likes: true } },
 }

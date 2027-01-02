@@ -1,5 +1,6 @@
 'use client'
 
+import { welcomeProgress, launchProgress, resumeStep, standalone } from '@/lib/client/welcome-steps'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { type HeardClient } from '@heard/core'
@@ -52,6 +53,7 @@ export default function HomePage() {
   const sync = useFeedSync(heard)
   const remoteFeed = useFediverseFollowing(heard)
   const roomsVersion = useRoomsVersion(heard)
+
   const [mediaOnly, setMediaOnly] = useState(false)
   const [hideAutomated, setHideAutomated] = useState(false)
   const [humanOnly, setHumanOnly] = useState(false)
@@ -134,9 +136,14 @@ export default function HomePage() {
           router.replace('/login')
           return
         }
-        const own = await loadOwnProfile(client)
+        const installed = standalone()
+        const [own, progress] = await Promise.all([
+          loadOwnProfile(client),
+          installed ? launchProgress(client) : welcomeProgress(client),
+        ])
         if (cancelled) return
-        if (!hasChosenName(own)) {
+        const needsName = !hasChosenName(own) && !(progress && own.displayName?.trim())
+        if (needsName || (installed && resumeStep(progress, true) !== 'profile')) {
           router.replace('/welcome')
           return
         }

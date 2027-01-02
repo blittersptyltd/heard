@@ -12,9 +12,19 @@ import { FediverseHandle } from '@/components/fediverse-handle'
 import { isProfilePublic, type HeardClient } from '@heard/core'
 import { ensureStarted } from '@/lib/client/heard'
 import { hasChosenName, loadOwnProfile } from '@/lib/client/profile'
-import { AuthShell, Field, FormError, PrimaryButton } from '@/components/auth-form'
+import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 import { useMediaUrl } from '@/lib/client/media'
 import { saveWelcomeProfile, WelcomeProfileError } from '@/lib/client/welcome-profile'
+
+import { WelcomeFrame, WelcomeExtras } from '@/components/welcome-steps'
+import {
+  launchProgress,
+  welcomeProgress,
+  rememberStep,
+  resumeStep,
+  standalone,
+  type WelcomeStep,
+} from '@/lib/client/welcome-steps'
 
 export default function WelcomePage() {
   const router = useRouter()
@@ -24,7 +34,7 @@ export default function WelcomePage() {
   const [externallyManaged, setExternallyManaged] = useState(false)
   const [displayName, setDisplayName] = useState('')
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null)
-  const [canLeave, setCanLeave] = useState(false)
+  const [step, setStep] = useState<WelcomeStep>('profile')
   const [profileLoaded, setProfileLoaded] = useState(false)
   const [reviewId, setReviewId] = useState<string | null>(null),
     [appliedId, setAppliedId] = useState<string | null>(null)
@@ -58,19 +68,34 @@ export default function WelcomePage() {
           router.replace('/login')
           return
         }
-        const profile = await loadOwnProfile(client, { fresh: true })
+        const [profile, progress] = await Promise.all([
+          loadOwnProfile(client, { fresh: true }),
+          editing ? welcomeProgress(client) : launchProgress(client),
+        ])
         if (cancelled) return
         setHeard(client)
         setExistingAvatarUrl(profile.avatarUrl)
-        setCanLeave(hasChosenName(profile))
+        if (!editing && profile.displayName && !nameTyped.current && !previewUrl.current) {
+          setStep(resumeStep(progress, standalone()))
+        }
         setProfileLoaded(true)
-        if (hasChosenName(profile) && !nameTyped.current) setDisplayName(profile.displayName ?? '')
+        if ((hasChosenName(profile) || progress) && !nameTyped.current)
+          setDisplayName(profile.displayName ?? '')
       })
       .catch(() => setError('Could not connect. Try again shortly.'))
     return () => {
       cancelled = true
     }
-  }, [router])
+  }, [router, editing])
+
+  async function go(next: WelcomeStep | 'done') {
+    if (!heard) return
+    setBusy('Saving…')
+    await rememberStep(heard, next)
+    setBusy(null)
+    if (next === 'done') router.replace('/home')
+    else setStep(next)
+  }
 
   function choosePhoto(file: File): void {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
@@ -85,10 +110,10 @@ export default function WelcomePage() {
     event.preventDefault()
     setError(null)
     setMessage(null)
-    if (!heard) return
+    if (!heard || busy) return
     setBusy('Saving…')
     try {
-      if (showEditWorkspace && !(await profileEditor.current?.save())) return
+      if (editing && !(await profileEditor.current?.save())) return
       const saved =
         identityDirty || !editing
           ? await saveWelcomeProfile(heard, {
@@ -97,15 +122,15 @@ export default function WelcomePage() {
               existingAvatarUrl,
             })
           : null
+      if (saved) {
+        setExistingAvatarUrl(saved.avatarUrl)
+        setPhoto(null)
+        setIdentityDirty(false)
+        if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+        previewUrl.current = null
+        setPreview(null)
+      }
       if (editing) {
-        if (saved) {
-          setExistingAvatarUrl(saved.avatarUrl)
-          setPhoto(null)
-          setIdentityDirty(false)
-          if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
-          previewUrl.current = null
-          setPreview(null)
-        }
         setMessage('Profile saved.')
         if (reviewId) {
           try {
@@ -117,7 +142,7 @@ export default function WelcomePage() {
           setReviewId(null)
         }
       } else {
-        router.replace('/home')
+        await go(standalone() ? 'notifications' : 'install')
       }
     } catch (err) {
       setError(
@@ -132,14 +157,16 @@ export default function WelcomePage() {
 
   const initial = (displayName.trim() || '?').charAt(0).toUpperCase()
 
-  const showEditWorkspace = editing || canLeave
-  const Shell = showEditWorkspace ? SettingsShell : AuthShell
+  if (!editing && heard && step !== 'profile')
+    return <WelcomeExtras heard={heard} step={step} saving={!!busy} go={go} />
+  const Shell = editing ? SettingsShell : WelcomeFrame
   return (
     <Shell
+      step="profile"
       heard={heard}
       active="/settings/profile"
-      title={showEditWorkspace ? 'Profile' : 'Welcome to heard'}
-      intro="This is how family and friends will see you."
+      title="Profile"
+      intro={editing ? 'This is how family and friends will see you.' : undefined}
     >
       {editing && heard && location.origin === 'https://heardme.app' && (
         <LivenProposal
@@ -171,19 +198,17 @@ export default function WelcomePage() {
         id="heard-basic-profile"
         tabIndex={-1}
         onSubmit={onSubmit}
-        className={
-          showEditWorkspace ? 'workspace-form settings-profile-form' : 'workspace-form mt-8'
-        }
+        className={editing ? 'workspace-form settings-profile-form' : 'workspace-form'}
         noValidate
       >
-        <fieldset disabled={externallyManaged} className="space-y-6">
+        <fieldset disabled={externallyManaged || !!busy} className="space-y-6">
           <ProfileIdentitySection
-            settings={showEditWorkspace}
+            settings={editing}
             title="Name and photo"
             description="How you appear on your posts and in conversations."
             layout="split"
           >
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 has-[input[type=file]:focus-visible]:outline-2">
               <label
                 htmlFor="photo"
                 aria-label={shown || existingAvatarUrl ? 'Change photo' : undefined}
@@ -238,7 +263,7 @@ export default function WelcomePage() {
               />
             )}
           </ProfileIdentitySection>
-          {heard && showEditWorkspace && (
+          {heard && editing && (
             <ProfileEditor
               ref={profileEditor}
               heard={heard}
@@ -249,10 +274,7 @@ export default function WelcomePage() {
           <FormError message={error} />
           <PrimaryButton
             disabled={
-              busy !== null ||
-              !heard ||
-              profileEditorBusy ||
-              (showEditWorkspace && !profileEditorReady)
+              busy !== null || !heard || profileEditorBusy || (editing && !profileEditorReady)
             }
           >
             {busy ?? (heard ? (editing ? 'Save profile' : 'Continue') : 'Connecting…')}

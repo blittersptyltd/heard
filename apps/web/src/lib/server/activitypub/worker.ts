@@ -154,7 +154,7 @@ async function deliverPhoto(
     } else {
       const found = await discoverActor(member)
       const publisher = found && (await registerActor(found.actor))
-      if (!publisher) throw Error('Herd member signing identity unavailable')
+      if (!publisher) throw Error('Community member signing identity unavailable')
       const update = publication('Update', id, revision, object, local)
       await exchange(
         f.inbox,

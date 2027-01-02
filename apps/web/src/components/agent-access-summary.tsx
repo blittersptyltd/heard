@@ -71,20 +71,20 @@ export function AgentAccessCard({
                 <dd>{permission(assistant.canPostAsOwner)}</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Post in herds as you</dt>
+                <dt className="text-muted-foreground">Post in communities as you</dt>
                 <dd>
                   {assistant.canPostInAnyHerd
-                    ? 'Any eligible herd you belong to'
+                    ? 'Any eligible community you belong to'
                     : assistant.ownerHerdIds?.length
-                      ? `${assistant.ownerHerdIds.length} selected ${assistant.ownerHerdIds.length === 1 ? 'herd' : 'herds'}`
+                      ? `${assistant.ownerHerdIds.length} selected ${assistant.ownerHerdIds.length === 1 ? 'community' : 'communities'}`
                       : 'Not allowed'}
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Change herd images</dt>
+                <dt className="text-muted-foreground">Change community images</dt>
                 <dd>
                   {assistant.herdImageIds?.length
-                    ? `${assistant.herdImageIds.length} selected ${assistant.herdImageIds.length === 1 ? 'herd' : 'herds'}`
+                    ? `${assistant.herdImageIds.length} selected ${assistant.herdImageIds.length === 1 ? 'community' : 'communities'}`
                     : 'Not allowed'}
                 </dd>
               </div>
@@ -101,8 +101,8 @@ export function AgentAccessCard({
             </p>
           )}
           <p className="text-muted-foreground">
-            Grants are checked again when an action runs. Herd membership and rules still apply;
-            encrypted herd posting as you is not supported.
+            Grants are checked again when an action runs. Community membership and rules still
+            apply; encrypted community posting as you is not supported.
           </p>
           <p>
             {privateChat

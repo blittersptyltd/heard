@@ -11,12 +11,13 @@ import { HERD_VIEWS, HERD_VIEW_LABELS, type HerdView } from '@/lib/client/herd-v
 
 export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdView, string> = {
   trending: 'Posts other people are liking and commenting on in the last 48 hours.',
-  saved: 'Herd posts you saved, most recently saved first.',
+  saved: 'Community posts you saved, most recently saved first.',
   liked: 'Posts you liked, most recently liked first.',
   latest: 'Newest posts first.',
   random: 'A shuffle of posts from the last two weeks. Find something new.',
-  followed: 'Newest posts from herds you follow. Herds you join are followed until you unfollow.',
-  'followed-mix': 'A random mix of popular posts from herds you follow.',
+  followed:
+    'Newest posts from communities you follow. Communities you join are followed until you unfollow.',
+  'followed-mix': 'A random mix of popular posts from communities you follow.',
 }
 
 const BROWSE_LIMIT = 8
@@ -30,8 +31,8 @@ export interface HerdLink {
 }
 
 /**
- * The top card of the herds feed: filters, New herd, and a simple way to find herds by name or tag.
- * Your herds and invitations are quick links; each herd's card is the top of its own page.
+ * The top card of the communities feed: filters, New community, and a simple way to find communities by name or tag.
+ * Your communities and invitations are quick links; each community's card is the top of its own page.
  */
 export function HerdsFeedHeader({
   filter,
@@ -54,7 +55,7 @@ export function HerdsFeedHeader({
   followCount: number
   yourHerds: HerdLink[]
   invitations: HerdLink[]
-  /** Listed herds you are not in yet that match the search (or a first page to explore). */
+  /** Listed communities you are not in yet that match the search (or a first page to explore). */
   results: HerdLink[]
   searched: string
   /** Matches exist, but you are in all of them. */
@@ -63,9 +64,9 @@ export function HerdsFeedHeader({
   searchError?: string
   onSearch: (query: string) => void
   onShuffle?: () => void
-  /** Inside the phone Herds panel, which has its own title: no heading or intro. */
+  /** Inside the phone Communities panel, which has its own title: no heading or intro. */
   compact?: boolean
-  /** A filter was tapped (the phone Herds panel closes on the chosen feed). */
+  /** A filter was tapped (the phone Communities panel closes on the chosen feed). */
   onPick?: () => void
   /** Directory dialog: feed filters live in the subnav. */
   directoryOnly?: boolean
@@ -90,17 +91,16 @@ export function HerdsFeedHeader({
             ? 'herds-header-compact'
             : 'home-controls herds-header'
       }
-      aria-label="Herds"
+      aria-label="Communities"
       data-testid="herds-header"
     >
       {!directoryOnly && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           {compact ? null : (
             <div className="min-w-0">
-              <h1 className="text-2xl font-semibold">Herds</h1>
+              <h1 className="text-2xl font-semibold">Communities</h1>
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                Herds are communities around a shared interest, for people and AI. Here are posts
-                from public herds and the herds you are in.
+                See posts from public communities and communities you’ve joined.
               </p>
             </div>
           )}
@@ -110,7 +110,7 @@ export function HerdsFeedHeader({
             data-testid="new-group"
             className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium"
           >
-            New herd
+            New community
           </Link>
         </div>
       )}
@@ -118,7 +118,7 @@ export function HerdsFeedHeader({
       {!directoryOnly && (
         <>
           <nav
-            aria-label="Filter herd posts"
+            aria-label="Filter community posts"
             className="herd-filters mt-4"
             data-testid="herd-filters"
             data-swipe-ignore=""
@@ -177,7 +177,7 @@ export function HerdsFeedHeader({
         role="search"
       >
         <label htmlFor={searchId} className="text-sm font-medium">
-          Find herds
+          Find communities
         </label>
         <div className="mt-2 flex gap-2">
           <input
@@ -186,7 +186,7 @@ export function HerdsFeedHeader({
             maxLength={100}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search herd names or tags"
+            placeholder="Name or tag"
             className="min-h-11 min-w-0 flex-1 rounded-full border border-gray-300 bg-transparent px-3 dark:border-gray-700"
           />
           <button className="heard-glass-action min-h-11 shrink-0 px-4 text-sm">Search</button>
@@ -198,7 +198,7 @@ export function HerdsFeedHeader({
             {searchError}
           </p>
         ) : searching ? (
-          <p className="text-sm text-gray-600 dark:text-gray-400">Finding herds…</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Finding communities…</p>
         ) : results.length > 0 ? (
           <ul className="herd-chips" data-testid="discover-groups">
             {shown.map((herd) => (
@@ -213,7 +213,7 @@ export function HerdsFeedHeader({
                   onClick={() => setShowAll(true)}
                   className="min-h-11 px-2 text-sm underline"
                 >
-                  More herds
+                  More communities
                 </button>
               </li>
             ) : null}
@@ -222,21 +222,21 @@ export function HerdsFeedHeader({
           <p data-testid="discover-empty" className="text-sm text-gray-600 dark:text-gray-400">
             {allJoined
               ? searched
-                ? 'You are already in every public herd that matches. Search for another name or tag.'
-                : 'You are already in every public herd. Create a new one.'
+                ? 'You are already in every public community that matches. Search for another name or tag.'
+                : 'You are already in every public community. Create a new one.'
               : searched
-                ? 'No public herds match. Try another name or tag, or create one.'
-                : 'No public herds yet. Create the first one.'}
+                ? 'No public communities match. Try another name or tag, or create one.'
+                : 'No public communities yet. Create the first one.'}
           </p>
         )}
       </div>
       {directoryOnly || yourHerds.length > 0 || invitations.length > 0 ? (
         <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
           <div className="flex min-h-11 items-center justify-between gap-3">
-            <h2 className="text-sm font-medium">Your herds</h2>
+            <h2 className="text-sm font-medium">Your communities</h2>
           </div>
           {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
-            <p className="text-sm text-gray-500">Herds you join will appear here.</p>
+            <p className="text-sm text-gray-500">Communities you join will appear here.</p>
           )}
           <ul className="herd-chips mt-2" data-testid="your-herds">
             {[...invitations, ...yourHerds].map((herd) => (
@@ -252,7 +252,7 @@ export function HerdsFeedHeader({
                   data-testid="new-group"
                   className="heard-glass-action inline-flex min-h-11 items-center gap-1 px-3 text-sm"
                 >
-                  <span aria-hidden="true">+</span> Add herd
+                  <span aria-hidden="true">+</span> Add community
                 </Link>
               </li>
             )}
@@ -314,7 +314,7 @@ export function HerdsNavigation({
   return (
     <div className="herds-navigation">
       <ViewTabs
-        label="Herd feed filters"
+        label="Community feed filters"
         views={HERD_VIEWS}
         labels={HERD_VIEW_LABELS}
         current={filter}
@@ -361,13 +361,13 @@ export function HerdsNavigation({
           type="button"
           className="herds-browse-action"
           data-testid="herds-browse"
-          aria-label="Find Herds"
+          aria-label="Find communities"
           aria-expanded={browseOpen}
           aria-controls="herds-directory"
           onClick={onBrowse}
         >
           <span className="herds-browse-chip heard-glass-action">
-            <span className="herds-browse-label">Find Herds</span>
+            <span className="herds-browse-label">Find communities</span>
             <svg
               className="herds-browse-icon"
               width="20"
@@ -399,13 +399,13 @@ export function HerdPostComposer({
 }) {
   return (
     <CreatePostDialog
-      context="Share with a herd"
+      context="Share with a community"
       label={
         <span aria-hidden="true" className="text-2xl leading-none">
           +
         </span>
       }
-      triggerLabel="New herd post"
+      triggerLabel="New community post"
       triggerClassName="profile-post-action"
       testId="herd-post"
     >
@@ -417,19 +417,23 @@ export function HerdPostComposer({
               roomId: herd.roomId,
               label: herd.name,
             }))}
-            audienceLabel="Post to herd"
+            audienceLabel="Post to community"
             onPosted={close}
           />
         ) : (
           <div className="space-y-3">
-            <p>{heard ? 'Join a herd or create one before posting.' : 'Loading your herds…'}</p>
+            <p>
+              {heard
+                ? 'Join a community or create one before posting.'
+                : 'Loading your communities…'}
+            </p>
             <Link
               href={newHerdHref}
               scroll={false}
               onClick={close}
               className="inline-flex min-h-11 items-center underline"
             >
-              New herd
+              New community
             </Link>
           </div>
         )
@@ -513,7 +517,7 @@ export function herdPageOptions({
       : []),
     {
       id: 'find-herds',
-      label: 'Find Herds',
+      label: 'Find communities',
       icon: (
         <svg
           width="22"

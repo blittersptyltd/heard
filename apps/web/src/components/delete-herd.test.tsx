@@ -10,7 +10,7 @@ const render = (initialTyped: string) =>
 const submit = (html: string) => /<button[^>]*data-testid="delete-herd-submit"[^>]*>/.exec(html)![0]
 
 describe('DeleteHerd', () => {
-  it('keeps Delete herd disabled until the exact name is typed', () => {
+  it('keeps Delete community disabled until the exact name is typed', () => {
     expect(submit(render(''))).toContain('disabled=""')
     expect(submit(render('mountain bikers'))).toContain('disabled=""')
     expect(submit(render('Mountain'))).toContain('disabled=""')
@@ -20,7 +20,7 @@ describe('DeleteHerd', () => {
   it('says precisely what happens', () => {
     const html = render('')
     expect(html).toContain('Delete Mountain Bikers?')
-    expect(html).toContain('Everyone is removed from the herd and told it was deleted.')
+    expect(html).toContain('Everyone is removed from the community and told it was deleted.')
     expect(html).toContain('its invite links stop working')
     expect(html).toContain('can’t be erased instantly')
     expect(html).toContain('within 30 days')

@@ -66,7 +66,7 @@ export async function publicGroup(roomId: string) {
         get: async (path) => {
           const response = await matrixGet(path)
           if (!response.ok && response.status !== 403 && response.status !== 404)
-            throw Error('Public Herd state unavailable')
+            throw Error('Public Community state unavailable')
           return response
         },
         listedHerds: async () => [],

@@ -94,7 +94,7 @@ describe('AppHeader avatar', () => {
 
 describe('Contextual header posting', () => {
   const profile = { userId: '@braddown:heardme.app', displayName: 'Brad Down', avatarUrl: null }
-  it('uses the herd composer destination while keeping avatar navigation personal', () => {
+  it('uses the community composer destination while keeping avatar navigation personal', () => {
     const html = renderToStaticMarkup(
       <AppHeader
         heard={null}
@@ -107,16 +107,16 @@ describe('Contextual header posting', () => {
     expect(html).toContain('href="/u/braddown"')
     expect(html).not.toContain('/u/braddown?compose=1')
   })
-  it('replaces profile posting with a herd picker on the aggregate feed', () => {
+  it('replaces profile posting with a community picker on the aggregate feed', () => {
     const html = renderToStaticMarkup(
       <AppHeader
         heard={null}
         profile={profile}
         operator={false}
-        postAction={<button>Post to a herd</button>}
+        postAction={<button>Post to a community</button>}
       />,
     )
-    expect(html).toContain('Post to a herd')
+    expect(html).toContain('Post to a community')
     expect(html).not.toContain('/u/braddown?compose=1')
     expect(html).toContain('href="/u/braddown"')
   })

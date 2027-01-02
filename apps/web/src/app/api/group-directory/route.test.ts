@@ -31,7 +31,7 @@ beforeEach(() => {
   creator.mockResolvedValue('@owner:local')
 })
 
-it('restricts changes to the signed-in herd creator', async () => {
+it('restricts changes to the signed-in community creator', async () => {
   who.mockResolvedValueOnce(null).mockResolvedValueOnce('@member:local')
   expect((await change({ roomId, imageMxc })).status).toBe(401)
   expect((await change({ roomId, imageMxc })).status).toBe(403)

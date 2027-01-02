@@ -27,7 +27,7 @@ describe.each(['!room:local', '!' + 'a'.repeat(43)])('group directory for %s', (
   it('only the creator can publish or change a listing', async () => {
     await expect(
       saveDirectory(deps(), '@stranger:local', { ...entry, listed: true }),
-    ).rejects.toThrow('Only the herd creator')
+    ).rejects.toThrow('Only the community creator')
     await expect(
       saveDirectory(deps(), '@owner:local', { ...entry, name: ' Friends ', listed: true }),
     ).resolves.toMatchObject({ name: 'Friends', listed: true })

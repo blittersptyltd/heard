@@ -15,7 +15,7 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
       ...(entry ? { body: JSON.stringify(entry) } : {}),
     })
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Could not load or save herd details.')
+      throw new Error('Could not load or save community details.')
     return z
       .object({
         entry: directoryInput.nullable().optional(),
@@ -23,7 +23,7 @@ export async function directoryRequest(heard: HeardClient, query: string, entry?
       })
       .parse(await response.json())
   } catch (error) {
-    throw error instanceof Error ? error : new Error('Could not load herd details.')
+    throw error instanceof Error ? error : new Error('Could not load community details.')
   }
 }
 
@@ -41,7 +41,7 @@ export async function saveDirectoryImage(
     body: JSON.stringify({ roomId, imageMxc }),
   })
   if (!response.ok || (await response.json())?.imageMxc !== imageMxc)
-    throw new Error('Could not save the herd image.')
+    throw new Error('Could not save the community image.')
 }
 
 /** The directory's page size; a full page means there may be more after it. */
@@ -50,9 +50,9 @@ export const DIRECTORY_PAGE_SIZE = 24
 export type DiscoverEntry = DirectoryEntry & { requested: boolean }
 
 /**
- * Directory results for "Discover herds", minus herds the user already has somewhere else on the
- * page: joined herds are under "Your herds" and invitations under "Herd invitations". Banned
- * herds are hidden too, since they cannot be joined. A herd the user has asked to join (Matrix
+ * Directory results for "Discover communities", minus communities the user already has somewhere else on the
+ * page: joined communities are under "Your communities" and invitations under "Community invitations". Banned
+ * communities are hidden too, since they cannot be joined. A community the user has asked to join (Matrix
  * knock) stays, marked `requested`, so it can still be found.
  */
 export function discoverEntries(

@@ -53,7 +53,7 @@ const events = [
   ev('$r4', 'm.reaction', '@kirra:local', NOW - 10, {}),
 ]
 
-describe('herd feed server', () => {
+describe('community feed server', () => {
   beforeEach(() => clearHerdFeedCache())
 
   it('resolves posts, same-author edits, likes per person and comments', () => {
@@ -127,17 +127,17 @@ describe('herd feed server', () => {
     return { deps, get }
   }
 
-  it('reads only unencrypted, world readable herds', async () => {
+  it('reads only unencrypted, world readable communities', async () => {
     const { deps, get } = fakeDeps({
       '!open:local': { history: 'world_readable' },
       '!secret:local': { encrypted: true, history: 'world_readable' },
       '!members:local': { history: 'shared' },
-      // A deleted herd is archived: never shown, even if still listed.
+      // A deleted community is archived: never shown, even if still listed.
       '!deleted:local': { history: 'world_readable', archived: true },
     })
     const posts = await loadHerdFeed(deps)
     expect(posts.map((p) => p.roomId)).toEqual(['!open:local'])
-    // No messages were requested from the encrypted or members-only herd.
+    // No messages were requested from the encrypted or members-only community.
     expect(get.mock.calls.filter(([p]) => p.includes('/messages'))).toHaveLength(1)
   })
 

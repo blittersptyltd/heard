@@ -2,14 +2,14 @@
 
 import type { WorkspaceSection } from './workspace-layout'
 
-/** One part of Herd settings: its in-page anchor and nav label. */
+/** One part of Community settings: its in-page anchor and nav label. */
 export interface HerdSettingsPart {
   id: string
   label: string
 }
 
 /**
- * What a member's Herd settings contain, in page order. The creator manages discovery, the herd
+ * What a member's Community settings contain, in page order. The creator manages discovery, the community
  * profile and the rules; admins invite and handle requests; everyone sees agents and members and
  * can leave; only the creator can delete.
  */
@@ -28,22 +28,22 @@ export function herdSettingsParts({
 }): HerdSettingsPart[] {
   const parts: (HerdSettingsPart | false)[] = [
     isCreator && { id: 'herd-details', label: 'Discovery and privacy' },
-    isAdmin && !isCreator && { id: 'herd-details', label: 'Herd name' },
-    isCreator && { id: 'herd-profile', label: 'Herd profile' },
-    isCreator && { id: 'herd-rules', label: 'Herd rules' },
+    isAdmin && !isCreator && { id: 'herd-details', label: 'Community name' },
+    isCreator && { id: 'herd-profile', label: 'Community profile' },
+    isCreator && { id: 'herd-rules', label: 'Community rules' },
     isAdmin && { id: 'herd-invite', label: 'Invitations' },
     { id: 'herd-agents', label: 'Agents' },
     isAdmin && requests > 0 && { id: 'herd-requests', label: `Requests (${requests})` },
     { id: 'herd-members', label: 'Members' },
     isAdmin && banned > 0 && { id: 'herd-banned', label: 'Banned' },
-    { id: 'herd-leave', label: 'Leave herd' },
-    canDelete && { id: 'herd-delete', label: 'Delete herd' },
+    { id: 'herd-leave', label: 'Leave community' },
+    canDelete && { id: 'herd-delete', label: 'Delete community' },
   ]
   return parts.filter((part): part is HerdSettingsPart => part !== false)
 }
 
 /**
- * Section nav for Herd settings, same frame as account Settings. The nav is the only way between
+ * Section nav for Community settings, same frame as account Settings. The nav is the only way between
  * sections: the page doesn't repeat it as cards at the top.
  */
 export function herdSettingsNav(parts: HerdSettingsPart[]): WorkspaceSection[] {

@@ -10,7 +10,7 @@ const entry = (roomId: string, name: string): DirectoryEntry => ({
   joinMode: 'approval',
 })
 
-describe('Discover herds', () => {
+describe('Discover communities', () => {
   const entries = [
     entry('!joined:x', 'Mountain Bikers'),
     entry('!invited:x', 'Invited'),
@@ -27,7 +27,7 @@ describe('Discover herds', () => {
     '!left:x': 'leave',
   }
 
-  it('leaves out herds you are in, invited to or banned from, and marks requests', () => {
+  it('leaves out communities you are in, invited to or banned from, and marks requests', () => {
     expect(discoverEntries(entries, (id) => membership[id])).toEqual([
       { ...entries[2], requested: true },
       { ...entries[4], requested: false },

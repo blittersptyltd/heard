@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { notificationWorker } from './lib/notification-worker'
 import { latest } from './lib/agent-sdk-release'
 
 export const config = {
   matcher: [
+    '/sw.js',
     '/downloads/latest.json',
     '/downloads/heard-agent-sdk.tgz',
     '/downloads/heard-agent-sdk-0.3.71.tgz',
@@ -17,6 +19,14 @@ export const config = {
 // Do not forward caller headers, query strings or cookies to the release host.
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname
+  if (path === '/sw.js' && ['GET', 'HEAD'].includes(req.method)) {
+    return new Response(req.method === 'HEAD' ? null : notificationWorker, {
+      headers: {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    })
+  }
   if (latest.version !== '0.3.75' || !['GET', 'HEAD'].includes(req.method))
     return NextResponse.next()
   if (path === '/downloads/latest.json')

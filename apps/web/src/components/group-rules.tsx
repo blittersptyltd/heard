@@ -6,8 +6,8 @@ import { groupRulesRequest, type GroupRules } from '@/lib/client/group-rules'
 import { SettingsSection } from '@/components/workspace-layout'
 
 /**
- * Rules are onboarding metadata, visible to anyone with the herd link. On the herd card and the
- * join page they are read-only text (plus Accept when needed); admins edit them in Herd settings.
+ * Rules are onboarding metadata, visible to anyone with the community link. On the community card and the
+ * join page they are read-only text (plus Accept when needed); admins edit them in Community settings.
  */
 export function GroupRulesPanel({
   heard,
@@ -34,7 +34,7 @@ export function GroupRulesPanel({
         onReady?.(next.accepted)
       } catch {
         if (active) {
-          setError('Could not load herd rules. Retrying…')
+          setError('Could not load community rules. Retrying…')
           onReady?.(false)
         }
       }
@@ -66,10 +66,10 @@ export function GroupRulesPanel({
   }
   return (
     <section
-      aria-label="Herd rules"
+      aria-label="Community rules"
       className="mt-4 space-y-3 border-t border-gray-300 pt-4 dark:border-gray-700"
     >
-      <h2 className="font-medium">Herd rules</h2>
+      <h2 className="font-medium">Community rules</h2>
       {!rules ? (
         <p>Loading rules…</p>
       ) : (
@@ -85,7 +85,7 @@ export function GroupRulesPanel({
                   checked={checked}
                   onChange={(e) => setCheckedVersion(e.target.checked ? rules.version : null)}
                 />
-                I accept these herd rules
+                I accept these community rules
               </label>
               <button
                 type="button"
@@ -108,7 +108,7 @@ export function GroupRulesPanel({
   )
 }
 
-/** The rules editor in Herd settings: what Edit herd rules on the herd card used to be. */
+/** The rules editor in Community settings: what Edit community rules on the community card used to be. */
 export function GroupRulesEditor({
   rules,
   onSave,
@@ -136,8 +136,8 @@ export function GroupRulesEditor({
         />
       </label>
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Shown before joining to anyone with the herd link. Changes require members to accept again
-        before posting.
+        Shown before joining to anyone with the community link. Changes require members to accept
+        again before posting.
       </p>
       <button
         type="button"
@@ -156,7 +156,7 @@ export function GroupRulesEditor({
   )
 }
 
-/** Herd settings section for the herd rules; shown only to people the server lets edit them. */
+/** Community settings section for the community rules; shown only to people the server lets edit them. */
 export function GroupRulesSettings({
   heard,
   roomId,
@@ -173,7 +173,7 @@ export function GroupRulesSettings({
     let active = true
     groupRulesRequest(heard, roomId)
       .then((next) => active && setRules(next))
-      .catch(() => active && setMessage('Could not load herd rules.'))
+      .catch(() => active && setMessage('Could not load community rules.'))
     return () => {
       active = false
     }
@@ -182,8 +182,8 @@ export function GroupRulesSettings({
   return (
     <SettingsSection
       id={id}
-      title="Herd rules"
-      description="What members agree to before they join or post. Shown on the herd card."
+      title="Community rules"
+      description="What members agree to before they join or post. Shown on the community card."
     >
       {rules ? (
         <GroupRulesEditor

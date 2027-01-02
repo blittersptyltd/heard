@@ -192,7 +192,7 @@ function HerdsWorkspace() {
       {browseOpen && (
         <section
           id="herds-directory"
-          aria-label="Find Herds"
+          aria-label="Find communities"
           className="herds-directory"
           data-testid="herds-directory"
         >
@@ -222,12 +222,17 @@ function HerdsWorkspace() {
   )
 }
 export const Herds: Story = {
+  name: 'Communities',
   render: () => <HerdsWorkspace />,
   globals: desktop,
   parameters: { nextjs: { navigation: { pathname: '/herds' } } },
 }
-export const HerdsPhone: Story = { ...Herds, globals: phone }
-export const HerdsPhoneDark: Story = { ...Herds, globals: { ...phone, theme: 'dark' } }
+export const HerdsPhone: Story = { ...Herds, name: 'Communities Phone', globals: phone }
+export const HerdsPhoneDark: Story = {
+  ...Herds,
+  name: 'Communities Phone Dark',
+  globals: { ...phone, theme: 'dark' },
+}
 
 export const LoadingProfile: Story = {
   args: { profile: null },

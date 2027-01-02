@@ -1,5 +1,6 @@
 'use client'
 
+import { InviteContact } from './invite-contact'
 import { CloseIconButton } from './close-icon-button'
 import { useEffect, useState, useRef, useId } from 'react'
 import type { HeardClient } from '@heard/core'
@@ -9,10 +10,16 @@ import { Field, FormError, PrimaryButton } from '@/components/auth-form'
 export function InviteContent({
   heard,
   owner = false,
+  onboarding = false,
+  onBusyChange,
+  onSentConfirmation,
   onSent,
 }: {
   heard: HeardClient | null
   owner?: boolean
+  onboarding?: boolean
+  onBusyChange?: (value: boolean) => void
+  onSentConfirmation?: () => void
   onSent?: (receipt: InviteReceipt) => void
 }) {
   const [sms, setSms] = useState(false)
@@ -64,6 +71,7 @@ export function InviteContent({
     let receipt: InviteReceipt
     sending.current = true
     setBusy(true)
+    onBusyChange?.(true)
     clearFeedback()
     try {
       if (request.current?.recipient !== recipient)
@@ -102,8 +110,12 @@ export function InviteContent({
     } finally {
       sending.current = false
       setBusy(false)
+      onBusyChange?.(false)
     }
-    if (form.isConnected) onSent?.(receipt)
+    if (form.isConnected) {
+      onSent?.(receipt)
+      onSentConfirmation?.()
+    }
   }
 
   return (
@@ -133,6 +145,17 @@ export function InviteContent({
             ? 'We’ll text them a link to join you on Heard.'
             : 'We’ll email them a link to join you on Heard.'}
         </p>
+        {onboarding && (
+          <InviteContact
+            key={sms ? 'pick-tel' : 'pick-email'}
+            sms={sms}
+            choose={(value) => {
+              clearFeedback()
+              if (sms) setPhone(value)
+              else setEmail(value)
+            }}
+          />
+        )}
         {sms ? (
           numbers ? (
             <>

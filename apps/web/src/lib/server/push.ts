@@ -41,6 +41,7 @@ export interface MessagePushPayload {
   roomId: string
   eventId: string
   kind: PushContext['kind']
+  reactionTarget?: 'message' | 'post' | 'comment'
   title: string
   href: string
   unread: number
@@ -108,23 +109,48 @@ export async function handleNotify(
     const prefs = preferences.get(sub.user_id) ?? DEFAULT_PUSH_PREFERENCES
     const { kind, title, href } = context.data
     if (!(kind === 'dm' ? prefs.dms : kind === 'comment' ? prefs.comments : prefs.likes)) continue
-    const url = new URL(href, 'https://heard.invalid')
+    const { type, relation } = body.notification
+    // A stale DM rule must never turn feedback, receipts or edits into messages.
     if (
-      (kind === 'dm' && url.pathname !== `/dm/${encodeURIComponent(roomId)}`) ||
-      (kind !== 'dm' && (!url.searchParams.get('post') || !/^\/(g|u)\//.test(url.pathname)))
+      kind === 'dm' &&
+      (type === 'm.reaction' ||
+        (relation?.relType &&
+          ['m.replace', 'm.annotation', 'm.thread', 'au.heard.feedback'].includes(
+            relation.relType,
+          )))
     )
       continue
-    url.searchParams.set(
-      'event',
-      kind === 'like' ? (context.data.focusEventId ?? eventId) : eventId,
+    if (
+      kind === 'message_reaction' &&
+      (type !== 'm.room.encrypted' || relation?.relType !== 'au.heard.feedback')
     )
+      continue
+    const url = new URL(href, 'https://heard.invalid')
+    const chat = kind === 'dm' || kind === 'message_reaction'
+    if (
+      chat
+        ? url.pathname !== `/dm/${encodeURIComponent(roomId)}` || url.search
+        : !url.searchParams.get('post') || !/^\/(g|u)\//.test(url.pathname)
+    )
+      continue
+    // Open the original target. For encrypted chats only the conversation is known.
+    let reactionTarget: MessagePushPayload['reactionTarget']
+    if (kind === 'message_reaction') {
+      reactionTarget = 'message'
+    } else if (kind === 'like') {
+      reactionTarget = context.data.focusEventId ? 'comment' : 'post'
+      if (context.data.focusEventId) url.searchParams.set('event', context.data.focusEventId)
+    } else {
+      url.searchParams.set('event', eventId)
+    }
+    const sender = body.notification.sender_display_name?.trim().slice(0, 100)
+    const fallback = kind === 'like' ? 'Someone' : title
     const payload: PushPayload = {
       roomId,
       eventId,
       kind,
-      title: body.notification.sender_display_name?.trim()
-        ? `${body.notification.sender_display_name.trim().slice(0, 100)}${kind === 'comment' ? ' commented' : kind === 'like' ? ' liked your post or comment' : ''}`
-        : title,
+      ...(reactionTarget ? { reactionTarget } : {}),
+      title: kind === 'comment' && sender ? `${sender} commented` : sender || fallback,
       href: url.pathname + url.search,
       unread: body.notification.counts?.unread ?? 0,
     }

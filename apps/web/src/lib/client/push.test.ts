@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HeardClient } from '@heard/core'
 
 const core = vi.hoisted(() => ({ enablePush: vi.fn(), syncPushRules: vi.fn() }))
+vi.mock('./web-push-rules', () => core)
 vi.mock('@heard/core', () => ({ ...core, disablePush: vi.fn(), watchRooms: vi.fn() }))
-import { restoreNotifications } from './push'
+import { enableNotifications, restoreNotifications } from './push'
 
 describe('restoring an enabled device subscription', () => {
   let heard: HeardClient
@@ -43,6 +44,22 @@ describe('restoring an enabled device subscription', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  it('keeps Turn on available after dismissing the permission prompt', async () => {
+    const requestPermission = vi.fn(async () => 'default')
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission })
+    expect(await restoreNotifications(heard)).toBe('off')
+    expect(requestPermission).not.toHaveBeenCalled()
+    expect(await enableNotifications(heard)).toBe('off')
+    expect(requestPermission).toHaveBeenCalledOnce()
+    expect(register).not.toHaveBeenCalled()
+  })
+  it('handles missing or blocked browser permissions without requesting them on load', async () => {
+    vi.stubGlobal('Notification', undefined)
+    expect(await restoreNotifications(heard)).toBe('unsupported')
+    vi.stubGlobal('Notification', { permission: 'denied' })
+    expect(await restoreNotifications(heard)).toBe('denied')
+    expect(register).not.toHaveBeenCalled()
+  })
   it('restores server registration using the existing subscription without requesting permission', async () => {
     expect(await restoreNotifications(heard)).toBe('on')
     expect(register).toHaveBeenCalledWith('/sw.js')

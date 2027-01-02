@@ -1,8 +1,9 @@
 'use client'
 
+import { communityDiagnostic } from '@/lib/community-wording'
 import { useEffect, useId, useRef, useState } from 'react'
 
-/** Where to ask for a deleted herd back (within 30 days). The mailbox is not set up yet. */
+/** Where to ask for a deleted community back (within 30 days). The mailbox is not set up yet. */
 export const SUPPORT_EMAIL = 'support@heardme.app'
 
 /** Same rule as deleteNameMatches in @heard/core (kept here so Storybook needs no client). */
@@ -11,8 +12,8 @@ function matches(name: string, typed: string): boolean {
 }
 
 /**
- * Delete herd: a danger button that opens a confirmation dialog. The herd's name must be typed
- * exactly before Delete herd is enabled. The wording is precise about what Matrix allows: the herd
+ * Delete community: a danger button that opens a confirmation dialog. The community's name must be typed
+ * exactly before Delete community is enabled. The wording is precise about what Matrix allows: the community
  * is closed and archived for everyone now, and erased from the server later.
  */
 export function DeleteHerd({
@@ -54,7 +55,11 @@ export function DeleteHerd({
       await onDelete(typed)
       setOpen(false)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete the herd. Try again.')
+      setError(
+        e instanceof Error
+          ? communityDiagnostic(e.message)
+          : 'Could not delete the community. Try again.',
+      )
     } finally {
       setBusy(false)
     }
@@ -72,7 +77,7 @@ export function DeleteHerd({
         }}
         className="h-12 w-full rounded-lg bg-red-700 text-base font-medium text-white"
       >
-        Delete herd
+        Delete community
       </button>
       <dialog
         ref={dialog}
@@ -85,14 +90,15 @@ export function DeleteHerd({
           Delete {name}?
         </h2>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm">
-          <li>Everyone is removed from the herd and told it was deleted.</li>
+          <li>Everyone is removed from the community and told it was deleted.</li>
           <li>
-            It disappears from Find herds and the Herds feed, and its invite links stop working.
+            It disappears from Find communities and the Communities feed, and its invite links stop
+            working.
           </li>
           <li>Nobody can open, join or post in it again.</li>
         </ul>
         <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-          A herd can’t be erased instantly. Its posts are archived on the Heard server, out of
+          A community can’t be erased instantly. Its posts are archived on the Heard server, out of
           everyone’s reach, and permanently erased later. Copies people already saved on their
           devices can’t be recalled. If this is a mistake, email{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
@@ -133,7 +139,7 @@ export function DeleteHerd({
             data-testid="delete-herd-submit"
             className="min-h-11 rounded-full bg-red-700 px-5 text-sm font-medium text-white disabled:bg-gray-300 disabled:text-gray-600 dark:disabled:bg-gray-700 dark:disabled:text-gray-300"
           >
-            {busy ? 'Deleting…' : 'Delete herd'}
+            {busy ? 'Deleting…' : 'Delete community'}
           </button>
         </div>
       </dialog>
@@ -141,14 +147,14 @@ export function DeleteHerd({
   )
 }
 
-/** Shown on a deleted herd's page, and for old links to it. */
+/** Shown on a deleted community's page, and for old links to it. */
 export function DeletedHerdNotice({ name, by }: { name: string | null; by: string | null }) {
   return (
     <section
       data-testid="herd-deleted"
       className="home-controls mx-auto mt-6 max-w-xl dark:border-gray-800 dark:bg-gray-900 dark:text-gray-100"
     >
-      <h1 className="text-xl font-semibold">This herd was deleted</h1>
+      <h1 className="text-xl font-semibold">This community was deleted</h1>
       <p className="mt-2 text-sm">
         {name ? `${name} was deleted` : 'It was deleted'}
         {by ? ` by ${by}` : ''}. Its posts are no longer available.
@@ -161,7 +167,7 @@ export function DeletedHerdNotice({ name, by }: { name: string | null; by: strin
         .
       </p>
       <a href="/herds" className="mt-3 inline-flex min-h-11 items-center text-sm underline">
-        Go to Herds
+        Go to Communities
       </a>
     </section>
   )

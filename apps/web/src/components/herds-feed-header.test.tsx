@@ -17,7 +17,7 @@ const base = {
 }
 
 describe('HerdsFeedHeader', () => {
-  it('offers every filter with Herd and Follow wording, marking the current one', () => {
+  it('offers every filter with Community and Follow wording, marking the current one', () => {
     const html = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, filter: 'trending', followCount: 3 }),
     )
@@ -45,7 +45,7 @@ describe('HerdsFeedHeader', () => {
     ).toContain('herd-shuffle')
   })
 
-  it('links your herds and search results to herd pages, and New herd', () => {
+  it('links your communities and search results to community pages, and New community', () => {
     const html = renderToStaticMarkup(createElement(HerdsFeedHeader, base))
     expect(html).toContain('href="/g/!mtb%3Alocal"')
     expect(html).toMatch(/data-testid="directory-group"[^>]*>.*Backyard Birders.*Request sent/)
@@ -56,21 +56,21 @@ describe('HerdsFeedHeader', () => {
     const none = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, results: [], searched: 'kayak' }),
     )
-    expect(none).toContain('No public herds match.')
+    expect(none).toContain('No public communities match.')
     const joined = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, results: [], searched: 'moun', allJoined: true }),
     )
-    expect(joined).toContain('You are already in every public herd that matches.')
+    expect(joined).toContain('You are already in every public community that matches.')
   })
 })
 
-describe('Herds navigation separation', () => {
+describe('Communities navigation separation', () => {
   it('keeps directory links and search without duplicate feed filters', () => {
     const html = renderToStaticMarkup(
       createElement(HerdsFeedHeader, { ...base, compact: true, directoryOnly: true }),
     )
     expect(html).toContain('your-herds')
-    expect(html).toContain('Find herds')
+    expect(html).toContain('Find communities')
     expect(html).not.toContain('herd-filters')
     expect(html).not.toContain('herd-filter-help')
   })
@@ -91,12 +91,12 @@ describe('Herds navigation separation', () => {
     expect(html).toContain('role="tablist"')
     expect(html).toMatch(/data-testid="view-tab-liked" aria-selected="true"/)
     expect(html).not.toContain('role="search"')
-    expect(html).toContain('Find Herds')
+    expect(html).toContain('Find communities')
     expect(html).toContain('aria-expanded="false"')
   })
 })
 
-describe('Media only herd posts', () => {
+describe('Media only community posts', () => {
   it('keeps photos and videos in feed order and excludes text and empty attachments', () => {
     const posts = [
       { eventId: 'text', images: [] },

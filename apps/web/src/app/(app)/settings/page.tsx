@@ -52,6 +52,9 @@ export default function SettingsPage() {
         ) : (
           failure && <p role="alert">{failure}</p>
         )}
+        <Link href="/welcome" className="inline-flex min-h-11 items-center text-sm underline">
+          Open setup guide
+        </Link>
         <SettingsSection
           title="Appearance"
           description="Choose how Heard looks on this device."

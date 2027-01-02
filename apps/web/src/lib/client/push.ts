@@ -1,5 +1,6 @@
+import { enablePush, syncPushRules } from './web-push-rules'
 import { z } from 'zod'
-import { disablePush, enablePush, syncPushRules, watchRooms, type HeardClient } from '@heard/core'
+import { disablePush, watchRooms, type HeardClient } from '@heard/core'
 import { pushPreferencesSchema, type PushPreferences } from '../push-preferences'
 
 const KEY = 'heard.pushkey'
@@ -11,6 +12,7 @@ export function pushState(): PushState {
   if (
     typeof window === 'undefined' ||
     !('serviceWorker' in navigator) ||
+    typeof Notification === 'undefined' ||
     !('PushManager' in window)
   )
     return 'unsupported'
@@ -26,7 +28,7 @@ export function pushState(): PushState {
 export async function enableNotifications(heard: HeardClient): Promise<PushState> {
   if (pushState() === 'unsupported') return 'unsupported'
   const permission = await Notification.requestPermission()
-  if (permission !== 'granted') return 'denied'
+  if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off'
   const registration = await navigator.serviceWorker.register('/sw.js')
   await navigator.serviceWorker.ready
   const publicKey = process.env['NEXT_PUBLIC_VAPID_PUBLIC_KEY'] ?? ''

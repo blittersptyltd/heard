@@ -26,7 +26,7 @@ export interface DirectoryDeps {
 export async function saveDirectory(deps: DirectoryDeps, user: string, input: unknown) {
   const entry = directoryInput.parse(input)
   if ((await deps.creator(entry.roomId)) !== user)
-    throw new Error('Only the herd creator can change its listing.')
+    throw new Error('Only the community creator can change its listing.')
   await deps.save(entry, user)
   return entry
 }
@@ -43,13 +43,13 @@ export interface ArchiveDeps {
   unlist(roomId: string): Promise<void>
 }
 /**
- * Delete herd, server side: unlists the directory row (kept, not deleted, so an operator can undo
+ * Delete community, server side: unlists the directory row (kept, not deleted, so an operator can undo
  * within 30 days). Only the creator may, checked from room state.
  */
 export async function archiveDirectory(deps: ArchiveDeps, user: string, input: unknown) {
   const { roomId } = z.object({ roomId: directoryInput.shape.roomId }).parse(input)
   if (!(await deps.mayDelete(roomId, user)))
-    throw new Error('Only the herd creator can delete this herd.')
+    throw new Error('Only the community creator can delete this community.')
   await deps.unlist(roomId)
   return { roomId }
 }

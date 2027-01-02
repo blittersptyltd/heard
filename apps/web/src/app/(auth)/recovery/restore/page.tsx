@@ -70,7 +70,7 @@ function RecoveryRestoreForm() {
     return (
       <AuthShell
         title="Start fresh"
-        intro="Creating a new recovery key replaces your old one and disconnects any message passkey. You won’t be able to restore earlier encrypted messages with the new key. Your account and herd memberships stay the same."
+        intro="Creating a new recovery key replaces your old one and disconnects any message passkey. You won’t be able to restore earlier encrypted messages with the new key. Your account and community memberships stay the same."
       >
         <form onSubmit={onStartFresh} className="mt-8 space-y-5" noValidate>
           <Field

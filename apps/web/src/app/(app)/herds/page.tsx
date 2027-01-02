@@ -48,9 +48,9 @@ const filterHref = (
 }
 
 /**
- * Herds: one feed of posts from every public herd and the herds you are in, with filters for
- * finding topics. Public herd posts come from the server; your herds are read and decrypted on
- * this device. Each herd's card (picture, Follow, profile) is the top of its own page.
+ * Communities: one feed of posts from every public community and the communities you are in, with filters for
+ * finding topics. Public community posts come from the server; your communities are read and decrypted on
+ * this device. Each community's card (picture, Follow, profile) is the top of its own page.
  */
 function HerdsContent() {
   const { heard, error } = useHeard()
@@ -98,7 +98,7 @@ function HerdsContent() {
     }
   }, [heard])
 
-  // Open shared history in herds we joined, so older encrypted posts decrypt into the feed.
+  // Open shared history in communities we joined, so older encrypted posts decrypt into the feed.
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -107,7 +107,7 @@ function HerdsContent() {
         for (const id of JSON.parse(scope) as string[]) await acceptGroupHistory(heard!.matrix, id)
         if (active) setHistoryError('')
       } catch {
-        if (active) setHistoryError('Some herd history could not be opened yet.')
+        if (active) setHistoryError('Some community history could not be opened yet.')
       }
     }
     void load()
@@ -126,7 +126,7 @@ function HerdsContent() {
         setSearchError('')
       })
       .catch(() => {
-        if (active) setSearchError('Could not search herds. Try again.')
+        if (active) setSearchError('Could not search communities. Try again.')
       })
       .finally(() => {
         if (active) setSearching(false)
@@ -157,11 +157,11 @@ function HerdsContent() {
       followCount={followed.size}
       yourHerds={joined.map((room) => ({
         roomId: room.roomId,
-        name: room.name || 'Herd',
+        name: room.name || 'Community',
       }))}
       invitations={invitations.map((room) => ({
         roomId: room.roomId,
-        name: room.name || 'Herd',
+        name: room.name || 'Community',
         note: 'Invitation',
       }))}
       results={discover.map((entry) => ({
@@ -184,15 +184,15 @@ function HerdsContent() {
   const empty =
     filter === 'followed' || filter === 'followed-mix'
       ? followed.size === 0
-        ? 'Join a herd or follow a public one to see its posts here.'
-        : 'No recent posts from the herds you follow.'
+        ? 'Join a community or follow a public one to see its posts here.'
+        : 'No recent posts from the communities you follow.'
       : filter === 'random'
         ? 'No posts in the last two weeks. Try Latest.'
         : filter === 'liked'
           ? 'Posts you like show here, most recent first.'
           : filter === 'trending'
             ? 'Nothing other people liked or commented on this week. Try Latest.'
-            : 'No herd posts yet. Join a public herd or create one.'
+            : 'No community posts yet. Join a public community or create one.'
 
   return (
     <main className="home-shell group-shell herds-shell">
@@ -221,7 +221,7 @@ function HerdsContent() {
           <HerdPostComposer
             newHerdHref={newHerdHref}
             heard={heard}
-            herds={joined.map((room) => ({ roomId: room.roomId, name: room.name || 'Herd' }))}
+            herds={joined.map((room) => ({ roomId: room.roomId, name: room.name || 'Community' }))}
           />
         }
         viewNavigation={
@@ -271,7 +271,7 @@ function HerdsContent() {
       {browseOpen && (
         <section
           id="herds-directory"
-          aria-label="Find Herds"
+          aria-label="Find communities"
           className="herds-directory"
           data-testid="herds-directory"
         >
@@ -334,7 +334,7 @@ function HerdsContent() {
         </div>
       ) : (
         <div className="px-1 pt-1">
-          <FeedSkeleton presentation="stream" label="Loading herds…" />
+          <FeedSkeleton presentation="stream" label="Loading communities…" />
         </div>
       )}
     </main>
@@ -346,7 +346,7 @@ export default function HerdsPage() {
     <Suspense
       fallback={
         <div className="px-4 pt-20">
-          <FeedSkeleton presentation="stream" label="Loading herds…" />
+          <FeedSkeleton presentation="stream" label="Loading communities…" />
         </div>
       }
     >

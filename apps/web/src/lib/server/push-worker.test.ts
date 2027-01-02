@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { notificationWorker } from '../notification-worker'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +7,7 @@ function worker() {
   const showNotification = vi.fn(async () => undefined)
   const navigate = vi.fn(async () => undefined)
   const focus = vi.fn(async () => undefined)
-  runInNewContext(readFileSync(new URL('../../../public/sw.js', import.meta.url), 'utf8'), {
+  runInNewContext(notificationWorker, {
     URL,
     Response,
     self: {
@@ -22,6 +22,55 @@ function worker() {
   return { handlers, showNotification, navigate, focus }
 }
 describe('push notification display and navigation', () => {
+  it.each(['message', 'post', 'comment'])(
+    'names the actor and the %s that received a reaction',
+    async (reactionTarget) => {
+      const w = worker()
+      let pending: unknown
+      w.handlers.push!({
+        waitUntil: (task: unknown) => {
+          pending = task
+        },
+        data: {
+          json: () => ({
+            kind: reactionTarget === 'message' ? 'message_reaction' : 'like',
+            reactionTarget,
+            title: 'Alex',
+            roomId: '!r',
+            eventId: '$r',
+            href: reactionTarget === 'message' ? '/dm/!r' : '/u/alice?post=%24p',
+          }),
+        },
+      })
+      await pending
+      expect(w.showNotification).toHaveBeenCalledWith(
+        'New reaction',
+        expect.objectContaining({
+          body: `Alex reacted to your ${reactionTarget}.`,
+        }),
+      )
+    },
+  )
+  it('keeps queued legacy likes visible without treating the old title as a name', async () => {
+    const w = worker()
+    w.handlers.push!({
+      waitUntil: () => {},
+      data: {
+        json: () => ({
+          kind: 'like',
+          title: 'Alex liked your post or comment',
+          roomId: '!r',
+          eventId: '$old',
+        }),
+      },
+    })
+    expect(w.showNotification).toHaveBeenCalledWith(
+      'New reaction',
+      expect.objectContaining({
+        body: 'Someone reacted to your post or comment.',
+      }),
+    )
+  })
   it('shows a comment alert and preserves post and event on tap', async () => {
     const w = worker()
     let pending: unknown
@@ -77,7 +126,7 @@ describe('push notification display and navigation', () => {
     expect(w.showNotification.mock.calls[0]).toEqual(w.showNotification.mock.calls[1])
     expect(w.showNotification).toHaveBeenLastCalledWith(
       'Kirra',
-      expect.objectContaining({ tag: '!r:$message', renotify: false }),
+      expect.objectContaining({ body: 'New direct message', tag: '!r:$message', renotify: false }),
     )
   })
   it('ignores old generic or count-only pushes instead of mislabelling them as a DM', () => {

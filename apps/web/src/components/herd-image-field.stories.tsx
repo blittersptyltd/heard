@@ -17,7 +17,7 @@ function Preview({ fail = false }: { fail?: boolean }) {
         }}
       >
         <label className="block text-sm">
-          Herd name
+          Community name
           <input
             defaultValue="Mountain Bikers"
             className="mt-2 w-full rounded-lg border bg-transparent p-3 text-base"
@@ -27,7 +27,11 @@ function Preview({ fail = false }: { fail?: boolean }) {
     </div>
   )
 }
-const meta = { title: 'Heard/Herd image', component: Preview } satisfies Meta<typeof Preview>
+const meta = {
+  id: 'heard-herd-image',
+  title: 'Heard/Community image',
+  component: Preview,
+} satisfies Meta<typeof Preview>
 export default meta
 type Story = StoryObj<typeof meta>
 export const Existing: Story = {}

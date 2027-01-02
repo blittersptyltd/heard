@@ -1,5 +1,6 @@
 'use client'
 
+import { communityDiagnostic } from '@/lib/community-wording'
 import { recordFederationTime } from '@/lib/client/federation-timing'
 import { PostWarningFields } from './post-disclosure'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -104,7 +105,7 @@ export function PostComposer({
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
   const target = audiences[Math.min(audience, audiences.length - 1)]
   const targetRoom = target ? heard.matrix.getRoom(target.roomId) : null
-  // A herd's profile decides which kinds of posts it takes; other rooms take everything.
+  // A community's profile decides which kinds of posts it takes; other rooms take everything.
   const profile = targetRoom && isHerd(targetRoom) ? herdProfile(targetRoom) : null
   const allows = (type: 'photos' | 'video' | 'questions') =>
     !profile || profile.contentTypes.includes(type)
@@ -168,7 +169,7 @@ export function PostComposer({
         heard.userId,
       )
     if (problem) {
-      setError(problem)
+      setError(communityDiagnostic(problem))
       return
     }
     setError(null)
@@ -271,7 +272,9 @@ export function PostComposer({
           : err instanceof VideoInputError ||
               err instanceof GroupRulesRequiredError ||
               err instanceof HerdPostError
-            ? err.message
+            ? err instanceof HerdPostError
+              ? communityDiagnostic(err.message)
+              : err.message
             : post
               ? 'Could not save changes. Try again.'
               : 'Could not post. Try again.',
@@ -468,7 +471,7 @@ export function PostComposer({
         ) : null}
         {profile ? (
           <p data-testid="herd-allows" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            This herd takes:{' '}
+            This community takes:{' '}
             {profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}.
           </p>
         ) : null}
@@ -520,7 +523,7 @@ export function PostComposer({
           placement="below"
           align="start"
         />
-        {!post && (audiences.length > 1 || audienceLabel === 'Post to herd') ? (
+        {!post && (audiences.length > 1 || audienceLabel === 'Post to community') ? (
           <span className="relative min-w-40 max-w-48 flex-1">
             <select
               aria-label={audienceLabel}
