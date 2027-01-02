@@ -1,4 +1,5 @@
 import type { HeardClient } from '@heard/core'
+import type { MatrixClient } from '../../../../../packages/core/node_modules/matrix-js-sdk'
 // Reuse the recovery codec from the same Matrix SDK installation as Heard.
 import { decodeRecoveryKey } from '../../../../../packages/core/node_modules/matrix-js-sdk/lib/crypto-api/recovery-key.js'
 import { z } from 'zod'
@@ -143,7 +144,7 @@ export async function unlockMessages(heard: HeardClient, saved: MessagePasskey) 
 
 /** Validate a key before protecting it, without importing secrets or changing device trust. */
 export async function matchesRecoveryKey(
-  client: HeardClient['matrix'],
+  client: MatrixClient,
   keyId: string,
   encoded: string,
 ): Promise<boolean> {
