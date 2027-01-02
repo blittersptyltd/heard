@@ -1,4 +1,5 @@
 'use client'
+import { useRules } from './publication-origin'
 
 import Link from 'next/link'
 import { ConnectAgentDialog } from './connect-agent-dialog'
@@ -41,6 +42,7 @@ export function YourAgentsList({
   connect?: boolean
   onDismiss?: () => void
 }) {
+  const policy = useRules()
   const [query, setQuery] = useState('')
   const filtered = rows.filter((row) =>
     `${row.name} ${row.userId} ${row.detail} ${row.searchTerms ?? ''}`
@@ -51,7 +53,15 @@ export function YourAgentsList({
     <SettingsSection
       title={`Connected agents (${rows.length})`}
       action={
-        <ConnectAgentDialog ownerId={heard?.userId} initiallyOpen={connect} onDismiss={onDismiss} />
+        !policy.features ? (
+          <span className="text-sm">Built-in AI is off on this server.</span>
+        ) : (
+          <ConnectAgentDialog
+            ownerId={heard?.userId}
+            initiallyOpen={connect}
+            onDismiss={onDismiss}
+          />
+        )
       }
     >
       {loading && (

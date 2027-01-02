@@ -1,3 +1,5 @@
+import { visiblePosts } from '@/lib/server/automation'
+import { OriginLabels } from './publication-origin'
 import { AccountBadge } from './account-badge'
 import { Suspense } from 'react'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
@@ -27,7 +29,10 @@ function when(ts: number): string {
 }
 
 export async function loadVisitorProfile(username: string, requested?: string | string[]) {
-  if (!requested) return readTimeline(username)
+  if (!requested) {
+    const page = await readTimeline(username)
+    return page ? { ...page, posts: await visiblePosts(page.posts) } : null
+  }
   // A permalink may refer to any original, including one outside the first page.
   const result = await loadTimeline(username, 'all')
   if (!result) return null
@@ -62,7 +67,7 @@ export async function loadVisitorProfile(username: string, requested?: string | 
     posts.find((p) => p.eventId === requested || p.originalId === requested)
   if (selected) posts = [selected, ...posts.filter((p) => p.eventId !== selected.eventId)]
 
-  return { ...profile, posts, more: undefined }
+  return { ...profile, posts: await visiblePosts(posts), more: undefined }
 }
 
 async function VisitorReposts({
@@ -232,7 +237,7 @@ async function OlderItems({
 }: ItemProps & { more: () => Promise<PublicProfile['posts']> }) {
   const posts = await more().catch(() => null)
   if (!posts) return <li role="status">Older posts are temporarily unavailable.</li>
-  return <VisitorItems {...props} posts={posts} older />
+  return <VisitorItems {...props} posts={await visiblePosts(posts)} older />
 }
 
 function VisitorItems({
@@ -256,6 +261,7 @@ function VisitorItems({
         {cards && (
           <span className="me-2 font-medium">
             {herd && 'author' in post ? String(post.author) : profile.displayName}
+            <OriginLabels origin={post.disclosure} />
             {!herd && <AccountBadge compact author={profile.userId} kind={profile.accountType} />}
           </span>
         )}

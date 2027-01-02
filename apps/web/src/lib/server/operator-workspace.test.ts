@@ -23,6 +23,7 @@ function call(section: string, body?: unknown) {
 }
 it.each([
   ['alerts', 'admin'],
+  ['automation', 'staff'],
   ['staff', 'staff'],
   ['moderation', 'moderate'],
 ])('guards %s on reads and writes before touching storage', async (section, permission) => {

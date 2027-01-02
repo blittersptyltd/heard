@@ -1,3 +1,4 @@
+import { visiblePosts } from '../automation'
 import { federatedNote } from '@/lib/server/activitypub/quotes'
 import { localMember } from '@/lib/server/activitypub/group-post'
 import { apJson, context, requestedPostId } from '@/lib/server/activitypub/protocol'
@@ -34,10 +35,11 @@ export async function servePost(
       : await resolveProfileRoom(username)
   if (!a || a.username !== username) return missing()
   const resolved = performance.now()
-  const post =
+  const candidate =
     peerRead && registered && !herd
       ? await readPost(a.room_id, id, 0, a, true)
       : await publicPhoto(a.room_id, id, 0, a, registered ? 'registeredProfile' : 'discussion')
+  const post = candidate ? (await visiblePosts([candidate]))[0] : undefined
   if (!post) return missing()
   if (!registered) {
     const saved = herd ? await registerActor(a) : await registerDiscoveredActor(a)

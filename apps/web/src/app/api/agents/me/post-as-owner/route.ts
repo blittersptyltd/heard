@@ -1,6 +1,6 @@
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
-import { warningFields } from '@heard/core/post-identity'
+import { warningFields } from '@/lib/post-metadata'
 import { z } from 'zod'
 import { ownerAccessDeps } from '@/lib/server/owner-access-deps'
 import { publishAsOwner } from '@/lib/server/post-as-owner'

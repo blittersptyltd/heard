@@ -1,5 +1,5 @@
 import 'server-only'
-import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
+import { postWarnings, type PostWarnings } from '@/lib/post-metadata'
 import { isDeepStrictEqual } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import type { AgentRow } from './agents'
@@ -17,6 +17,7 @@ const POST_TYPE = 'au.heard.post'
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
 
 export interface PublishDeps {
+  checkPublication?: typeof import('./automation').checkPublication
   homeserverUrl: string
   fetch: typeof fetch
   get(matrixUserId: string): Promise<AgentRow | null>
@@ -71,6 +72,7 @@ export type PublishOutcome =
         | 'not_agent'
         | 'revoked'
         | 'grant_off'
+        | 'server_policy'
         | 'publish_unavailable'
         | 'cannot_post'
         | 'herd_unavailable'
@@ -146,6 +148,15 @@ export async function publishAsOwner(
   const roomId = input.herdId ?? (await resolveProfileRoom(deps, ownerToken, ownerUserId, audience))
   if (!roomId) return { status: 404, error: 'no_profile_room' }
 
+  if (
+    await deps.checkPublication?.({
+      actor: agentUserId,
+      service: true,
+      post: true,
+      origin: input.disclosure,
+    })
+  )
+    return { status: 403, error: 'server_policy' }
   const prepared = prepareImages(images, ownerUserId)
   if (!prepared.ok) return { status: 400, error: 'invalid_input' }
   const uploaded = await uploadPostImages(deps, ownerToken, prepared.images)
@@ -162,6 +173,7 @@ export async function publishAsOwner(
         }
   const content: Record<string, unknown> = {
     ...postWarnings(input),
+    disclosure: { ...input.disclosure, assistant: true, automated: true },
     body: text,
     version: 1,
     ...(uploaded.length ? { images: uploaded } : {}),
@@ -178,6 +190,15 @@ export async function publishAsOwner(
     )
       return { status: 403, error: 'grant_off' }
   }
+  if (
+    await deps.checkPublication?.({
+      actor: agentUserId,
+      service: true,
+      post: true,
+      origin: input.disclosure,
+    })
+  )
+    return { status: 403, error: 'server_policy' }
   const sent = await sendPost(deps, ownerToken, roomId, content)
   if (sent === 'forbidden') return { status: 403, error: 'cannot_post' }
   if (!sent) return { status: 502, error: 'homeserver_error' }

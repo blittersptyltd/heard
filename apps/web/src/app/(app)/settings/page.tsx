@@ -1,4 +1,5 @@
 'use client'
+import { Appeals } from '@/components/publication-origin'
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -65,6 +66,7 @@ export default function SettingsPage() {
             Auto follows your device. Your choice is saved in this browser.
           </p>
         </SettingsSection>
+        {heard && <Appeals heard={heard} />}
         <PostVisibilitySettings key={heard?.userId} heard={heard} disabled={signingOut} />
         <SettingsSection
           title="Profile visibility"

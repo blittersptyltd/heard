@@ -105,3 +105,8 @@ describe('publishing through a trusted device', () => {
     },
   )
 })
+
+vi.mock('@/lib/server/automation', () => ({
+  checkPublication: vi.fn(async () => undefined),
+  visiblePosts: async (posts: unknown[]) => posts,
+}))

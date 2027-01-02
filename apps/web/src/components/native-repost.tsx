@@ -1,8 +1,9 @@
 'use client'
+import { DisclosureFields, useRules } from '@/components/publication-origin'
 import { PageOptionsMenu } from './page-options-menu'
 import { CreatePostDialog } from './create-post-dialog'
 import { PostWarningFields } from './post-disclosure'
-import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
+import { postWarnings, type PostWarnings } from '@/lib/post-metadata'
 import { EmojiPicker } from './emoji-picker'
 import { QuotedPost } from './quoted-post'
 import { PostIcon } from './post-icon'
@@ -30,12 +31,17 @@ export function NativeRepost({
   const [draft, setDraft] = useState('')
   const [warnings, setWarnings] = useState<PostWarnings>({})
   const editor = useRef<HTMLTextAreaElement>(null)
+  const policy = useRules()
   const [quoteError, setQuoteError] = useState('')
   const transaction = useRef<{ key: string; id: string } | null>(null)
   const sending = useRef(false)
   async function publish() {
     const body = draft.trim()
     if (!body || sending.current) return
+    if (policy.declaration && !warnings.disclosure?.declared) {
+      setQuoteError('Confirm the AI declaration before posting.')
+      return
+    }
     sending.current = true
     setBusy(true)
     setQuoteError('')
@@ -197,6 +203,13 @@ export function NativeRepost({
                   className="!absolute top-0 right-0"
                 />
               </div>
+              <DisclosureFields
+                value={warnings.disclosure}
+                required={policy.declaration}
+                blocked={policy.generated === 'block'}
+                disabled={busy}
+                onChange={(disclosure) => setWarnings({ ...warnings, disclosure })}
+              />
               <PostWarningFields value={warnings} onChange={setWarnings} disabled={busy} />
               <QuotedPost original={{ actor: target, event }} writer={heard.userId} />
               {quoteError && <p role="alert">{quoteError}</p>}

@@ -2,6 +2,7 @@
 
 import {
   ModerationQueue,
+  AutomationPanel,
   StaffDirectory,
   StaffAlerts,
   useStaffAlerts,
@@ -34,6 +35,7 @@ const adminSections = [
   { href: '#authentication', label: 'Authentication' },
   { href: '#accounts', label: 'Accounts and invitations' },
   { href: '#delivery', label: 'Email and SMS' },
+  { href: '#automation', label: 'AI and automation' },
   { href: '#reports', label: 'Moderation' },
   { href: '#alerts', label: 'Alerts' },
   { href: '#staff', label: 'Administrators and moderators' },
@@ -76,6 +78,7 @@ export function OperatorConsole({
   const hash = useLocationHash()
   const alerts = useStaffAlerts(heard, ready)
   const sections = adminSections
+    .filter((s) => s.href !== '#automation' || primaryOwner)
     .filter((s) => s.href !== '#staff' || (primaryOwner && !localOwner))
     .map((s) =>
       s.href === '#alerts' && alerts.data?.unread
@@ -385,6 +388,7 @@ export function OperatorConsole({
               </ul>
             </section>
           </div>
+          {section.href === '#automation' && primaryOwner && <AutomationPanel heard={heard} />}
           {section.href === '#reports' && <ModerationQueue heard={heard} />}
           {section.href === '#alerts' && <StaffAlerts panel={alerts} />}
           {section.href === '#staff' && primaryOwner && <StaffDirectory heard={heard} />}

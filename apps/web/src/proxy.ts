@@ -12,6 +12,7 @@ export const config = {
     '/downloads/heard-agent-sdk-0.3.73.tgz',
     '/downloads/heard-agent-sdk-0.3.74.tgz',
     '/downloads/heard-agent-sdk-0.3.75.tgz',
+    '/downloads/heard-agent-sdk-0.3.76.tgz',
   ],
 }
 
@@ -27,7 +28,7 @@ export async function proxy(req: NextRequest) {
       },
     })
   }
-  if (latest.version !== '0.3.75' || !['GET', 'HEAD'].includes(req.method))
+  if (latest.version !== '0.3.76' || !['GET', 'HEAD'].includes(req.method))
     return NextResponse.next()
   if (path === '/downloads/latest.json')
     return NextResponse.json(latest, { headers: { 'Cache-Control': 'no-store' } })
@@ -47,6 +48,10 @@ export async function proxy(req: NextRequest) {
     {
       version: '0.3.74',
       digest: '4e6bfdc5e67da5450d428655dbc848c83cfb3cc854919eba54936ef36c9e441f',
+    },
+    {
+      version: '0.3.75',
+      digest: '8888c6b47bea856758e75123793e33c660b76e419bdaec3e60d4034a82549af0',
     },
   ].find((sdk) => path === '/downloads/heard-agent-sdk-' + sdk.version + '.tgz')
   const version = previous?.version ?? latest.version

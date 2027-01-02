@@ -203,18 +203,26 @@ async function importHistory(job: Job) {
   for (const post of posts) {
     const { href, body, photos } = timelineContent(post)
     await createAdminClient()
-      .rpc('activitypub_remote_event', {
-        p_sub: job.id,
-        p_activity: post.id,
-        p_object: post.id,
-        p_author: job.actor,
-        p_href: href,
-        p_body: body,
-        p_photos: photos,
-        p_published: post.published,
-        p_changed: post.updated ?? post.published,
-        p_withdrawn: false,
-      })
+      .rpc(
+        post['https://heardme.app/ns/disclosure']
+          ? 'heard_remote_disclosed'
+          : 'activitypub_remote_event',
+        {
+          ...(post['https://heardme.app/ns/disclosure'] && {
+            p_disclosure: post['https://heardme.app/ns/disclosure'],
+          }),
+          p_sub: job.id,
+          p_activity: post.id,
+          p_object: post.id,
+          p_author: job.actor,
+          p_href: href,
+          p_body: body,
+          p_photos: photos,
+          p_published: post.published,
+          p_changed: post.updated ?? post.published,
+          p_withdrawn: false,
+        },
+      )
       .throwOnError()
   }
   await jobs()

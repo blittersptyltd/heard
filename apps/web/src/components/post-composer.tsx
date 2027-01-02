@@ -1,4 +1,6 @@
 'use client'
+import { forPublication } from '@/lib/client/publication-metadata'
+import { DisclosureFields, useRules, readRules } from '@/components/publication-origin'
 
 import { communityDiagnostic } from '@/lib/community-wording'
 import { recordFederationTime } from '@/lib/client/federation-timing'
@@ -72,6 +74,7 @@ export function PostComposer({
   onCancel?: () => void
   onPosted?: () => void
 }) {
+  const policy = useRules()
   const photoInputId = useId()
   const progressId = useId()
   const editor = useRef<HTMLTextAreaElement>(null)
@@ -110,6 +113,7 @@ export function PostComposer({
   const allows = (type: 'photos' | 'video' | 'questions') =>
     !profile || profile.contentTypes.includes(type)
   const [warnings, setWarnings] = useState<PostWarnings>({
+    disclosure: post?.disclosure ? { ...post.disclosure, declared: false } : undefined,
     contentWarning: post?.contentWarning,
     sensitive: post?.sensitive,
   })
@@ -124,6 +128,36 @@ export function PostComposer({
 
   const drop = useFileDrop({ disabled: busy !== null, onFiles: (dropped) => dropFiles(dropped) })
 
+  // Media labels follow the attachment when another item is removed or reordered.
+  const order = useMemo(
+    () => [
+      ...existingImages,
+      ...files.filter((f) => !isVideoFile(f)),
+      ...existingVideos,
+      ...files.filter(isVideoFile),
+    ],
+    [existingImages, existingVideos, files],
+  )
+  const previous = useRef(order)
+  useEffect(() => {
+    const before = previous.current
+    previous.current = order
+    if (before === order) return
+    setWarnings((w) =>
+      !w.disclosure
+        ? w
+        : {
+            ...w,
+            disclosure: {
+              ...w.disclosure,
+              declared: false,
+              aiMedia: order.flatMap((file, i) =>
+                w.disclosure?.aiMedia?.includes(before.indexOf(file)) ? [i] : [],
+              ),
+            },
+          },
+    )
+  }, [order])
   function addFiles(picked: File[]): void {
     if (busy) return
 
@@ -142,6 +176,25 @@ export function PostComposer({
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
+    if (busy) return
+    setBusy('Checking posting rules…')
+    const current = await readRules().catch(() => null)
+    setBusy(null)
+    if (!current) {
+      setError('Could not check posting rules. Try again.')
+      return
+    }
+    if (current.declaration && !warnings.disclosure?.declared) {
+      setError('Confirm the AI declaration before posting.')
+      return
+    }
+    if (
+      current.generated === 'block' &&
+      (warnings.disclosure?.aiText || warnings.disclosure?.aiMedia?.length)
+    ) {
+      setError('This server does not accept AI-generated work.')
+      return
+    }
     const parsed = postTextSchema.safeParse(text)
     if (!parsed.success) {
       setError('Posts can contain up to 25,000 characters.')
@@ -219,7 +272,7 @@ export function PostComposer({
       if (publicProfile) recordFederationTime('post.beforeMatrix', click)
       const eventId = post
         ? await editPost(
-            heard.matrix,
+            forPublication(heard.matrix, warnings.disclosure, post),
             post,
             body,
             images,
@@ -230,7 +283,7 @@ export function PostComposer({
             warnings,
           )
         : await createPost(
-            heard.matrix,
+            forPublication(heard.matrix, warnings.disclosure),
             target.roomId,
             body,
             images,
@@ -285,6 +338,9 @@ export function PostComposer({
   }
 
   function updateText(value: string) {
+    setWarnings((w) =>
+      w.disclosure?.declared ? { ...w, disclosure: { ...w.disclosure, declared: false } } : w,
+    )
     setText(value)
     setMentions((current) => current.filter((userId) => value.includes(`@${localpart(userId)}`)))
   }
@@ -486,6 +542,21 @@ export function PostComposer({
           </p>
         ) : null}
       </div>
+      <DisclosureFields
+        required={policy.declaration}
+        blocked={policy.generated === 'block'}
+        disabled={busy !== null}
+        value={warnings.disclosure}
+        onChange={(disclosure) => setWarnings({ ...warnings, disclosure })}
+        media={[
+          ...existingImages.map((_, i) => 'photo ' + (i + 1)),
+          ...files
+            .filter((f) => !isVideoFile(f))
+            .map((f, i) => 'photo ' + (i + 1 + existingImages.length) + ' · ' + f.name),
+          ...existingVideos.map((_, i) => 'video ' + (i + 1)),
+          ...files.filter(isVideoFile).map((f) => 'video · ' + f.name),
+        ]}
+      />
       <PostWarningFields value={warnings} onChange={setWarnings} disabled={busy !== null} />
       <div className="post-composer-actions mt-2 flex flex-wrap items-center gap-2">
         {allows('photos') || allows('video') ? (

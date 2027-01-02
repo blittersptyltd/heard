@@ -1,3 +1,4 @@
+import { serverPolicy } from '@/lib/server/automation'
 import { NextResponse, type NextRequest } from 'next/server'
 import { personaInput, registerPersona } from '@/lib/server/personas'
 import { createAdminClient } from '@/lib/server/supabase-admin'
@@ -12,6 +13,8 @@ export async function POST(req: NextRequest) {
   const input = personaInput.safeParse(await req.json().catch(() => null))
   if (!input.success) return reply({ error: 'Invalid registration details.' }, 400)
   try {
+    if (!(await serverPolicy()).features)
+      return NextResponse.json({ error: 'Built-in AI is off on this server.' }, { status: 403 })
     const env = serverEnv()
     const db = createAdminClient()
     const ip = hashIp(

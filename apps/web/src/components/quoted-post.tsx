@@ -1,4 +1,5 @@
 'use client'
+import { OriginLabels } from '@/components/publication-origin'
 import { PostDisclosure, BlurredPhoto } from './post-disclosure'
 import { useEffect, useState } from 'react'
 import { firstLink } from '@heard/core/links'
@@ -85,6 +86,7 @@ export function QuotedPost({ original, writer }: { original: PostQuote; writer: 
             }
             caption={<p className="px-3 pt-2 whitespace-pre-wrap">{post.body}</p>}
           >
+            <OriginLabels origin={post.disclosure} />
             {!post.sensitive && caption}
             {post.images?.length || post.videos?.length || linkCard ? (
               <div className="pointer-events-auto">

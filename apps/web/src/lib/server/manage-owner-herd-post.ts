@@ -2,7 +2,7 @@ import 'server-only'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { warningFields } from '@heard/core/post-identity'
+import { warningFields, preserveDisclosure } from '@/lib/post-metadata'
 import { checkOwnerHerd } from './owner-herds'
 import { matrix, whoami, type PublishDeps } from './post-as-owner'
 
@@ -97,7 +97,21 @@ export async function manageOwnerHerdPost(deps: PublishDeps, token: string, inpu
         return fail(502, 'invalid_replacement')
       currentContent = latest.content['m.new_content']
     }
-    const content = { ...currentContent, body: parsed.data.text }
+    const disclosure = {
+      ...preserveDisclosure(currentContent.disclosure, parsed.data.disclosure),
+      assistant: true,
+      automated: true,
+    }
+    if (
+      await deps.checkPublication?.({
+        actor: agentId,
+        service: true,
+        post: true,
+        origin: disclosure,
+      })
+    )
+      return fail(403, 'server_policy')
+    const content = { ...currentContent, body: parsed.data.text, disclosure }
     if (parsed.data.contentWarning !== undefined)
       content.contentWarning = parsed.data.contentWarning
     if (parsed.data.sensitive !== undefined) content.sensitive = parsed.data.sensitive

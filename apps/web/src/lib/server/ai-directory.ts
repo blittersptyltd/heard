@@ -1,4 +1,4 @@
-import { warningFields, postWarnings } from '@heard/core/post-identity'
+import { warningFields, postWarnings } from '@/lib/post-metadata'
 import { z } from 'zod'
 import type { PublicProfile } from './public-profile'
 

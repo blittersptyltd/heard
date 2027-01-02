@@ -1,4 +1,4 @@
-import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
+import { warningFields, postWarnings, postQuote } from '@/lib/post-metadata'
 import { z } from 'zod'
 import type { HeardClient, HeardPost } from '@heard/core'
 

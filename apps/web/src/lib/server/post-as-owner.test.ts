@@ -157,6 +157,7 @@ describe('publishAsOwner', () => {
     const sent = calls.find((c) => c.path.includes('/send/au.heard.post/'))
     expect(sent?.auth).toBe('Bearer owner-token')
     expect(sent?.body).toEqual({
+      disclosure: { assistant: true, automated: true },
       body: 'morning',
       version: 1,
       via: { agentUserId: AGENT, displayName: 'Elon' },

@@ -43,16 +43,24 @@ export function PostImages({
     <>
       <ImageCarousel show={shown}>
         {images.map((image, i) => {
+          const marked = post?.disclosure?.aiMedia?.includes(i)
           const photo = (
-            <AttachmentImage
-              heard={heard}
-              attachment={image}
-              post={post}
-              backdrop
-              gifControls
-              alt={several ? `Photo ${i + 1} of ${images.length}` : ''}
-              fit={several ? 'contain' : 'cover'}
-            />
+            <>
+              {marked && (
+                <span className="pointer-events-none absolute top-2 left-2 z-10 rounded-full bg-black/80 px-3 py-1 text-xs text-white">
+                  AI-generated image
+                </span>
+              )}
+              <AttachmentImage
+                heard={heard}
+                attachment={image}
+                post={post}
+                backdrop
+                gifControls
+                alt={several ? `Photo ${i + 1} of ${images.length}` : ''}
+                fit={several ? 'contain' : 'cover'}
+              />
+            </>
           )
           if (zoomable && image.info.mimetype === 'image/gif') {
             return (
@@ -83,7 +91,7 @@ export function PostImages({
               key={image.file?.url ?? image.url ?? i}
               type="button"
               aria-label={`Enlarge photo ${i + 1}`}
-              className="block h-full w-full cursor-zoom-in"
+              className="relative block h-full w-full cursor-zoom-in"
               onPointerDown={(event) => {
                 gesture.current = { x: event.clientX, y: event.clientY, moved: false }
               }}

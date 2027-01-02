@@ -1,3 +1,4 @@
+import { visibleRemote } from '@/lib/server/automation'
 import { replyCounts } from '@/lib/server/activitypub/reply-counts'
 import { profileDetails } from '@/lib/server/activitypub/remote-media'
 import { remoteCounts } from '@/lib/server/activitypub/remote-actions'
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
   const posts = await db
     .from('activitypub_remote_posts')
     .select(
-      'subscription,activity_id,object_id,author,href,body,photos,published,activitypub_subscriptions!inner(reader,state)',
+      'subscription,activity_id,object_id,author,href,body,photos,published,disclosure,activitypub_subscriptions!inner(reader,state)',
     )
     .eq('activitypub_subscriptions.reader', local)
     .eq('activitypub_subscriptions.state', 'accepted')
@@ -100,15 +101,27 @@ export async function GET(req: NextRequest) {
     .order('published', { ascending: false })
     .limit(100)
     .throwOnError()
+  const visible = await visibleRemote(posts.data)
   const counts = await remoteCounts(
     local,
-    posts.data.map((p) => p.object_id),
+    visible.map((p) => p.object_id),
   )
   return Response.json(
     {
       following: data,
-      posts: posts.data.map(
-        ({ photos, subscription, activity_id, object_id, author, href, body, published }) => ({
+      posts: visible.map(
+        ({
+          photos,
+          subscription,
+          activity_id,
+          object_id,
+          author,
+          href,
+          body,
+          published,
+          disclosure,
+        }) => ({
+          disclosure,
           activity_id,
           object_id,
           author,

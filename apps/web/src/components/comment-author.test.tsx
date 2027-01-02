@@ -23,6 +23,7 @@ describe('CommentAuthor', () => {
     expect(html).toMatch(/width:24px;height:24px[^>]*>T<\/span>/)
     expect(html).toContain('href="/u/ai.tilly_hargreaves"')
     expect(html).toContain('>Tilly Hargreaves</a>')
+    expect(html).toContain('>Automated</span>')
   })
 })
 

@@ -1,3 +1,4 @@
+import { serverPolicy } from '@/lib/server/automation'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const parsed = CREATE.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
+    if (!(await serverPolicy()).features)
+      return NextResponse.json({ error: 'Built-in AI is off on this server.' }, { status: 403 })
     const out = await createAgent(realAgentDeps(), { ownerUserId: me, ...parsed.data })
     if (out.status === 201)
       return NextResponse.json({ agent: out.agent, accessToken: out.accessToken }, { status: 201 })

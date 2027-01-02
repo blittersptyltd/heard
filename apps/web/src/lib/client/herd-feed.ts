@@ -5,7 +5,7 @@ import { useLocalAccountTypes } from './account-types'
 import { useRemoteNonPeople } from './remote-profile'
 import type { DeclaredAccountType } from '@/lib/account-type'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
-import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
+import { warningFields, postWarnings, postQuote } from '@/lib/post-metadata'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
 import {

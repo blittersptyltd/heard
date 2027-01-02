@@ -1,8 +1,9 @@
-import { postWarnings } from '@heard/core/post-identity'
+import { checkPublication, visibleRemote, visiblePosts } from '../automation'
+import { postWarnings } from '@/lib/post-metadata'
 import { publicAuthorIdentity } from '../public-profile'
 import { createAdminClient } from '../supabase-admin'
 import { actorPage, actorUrl, scopeOf } from './actors'
-import { context, objectId } from './protocol'
+import { context, objectId, domain } from './protocol'
 import { publicLinkPreview, publicPhoto, visibleRoom } from './source'
 import { federationEnabled, pilot, signingKey } from './store'
 import { exchange } from './transport'
@@ -77,30 +78,35 @@ export async function publicBoosts(publishers: string[]) {
     .throwOnError()
   const rows = (data ?? []) as Boost[]
   const [shared, result] = await Promise.all([remoteReposts(publishers), validateBoosts(rows)])
+  const allowed = new Map(
+    (await visiblePosts(result.map((r) => r.source.post))).map((p) => [p.eventId, p]),
+  )
   const identities = new Map(
     [...new Set(result.map(({ source }) => source.author))].map(
       (id) => [id, publicAuthorIdentity(id)] as const,
     ),
   )
   const local = await Promise.all(
-    result.map(async ({ row, source }) => ({
-      ...(await identities.get(source.author)!),
-      id: row.id,
-      publisher: row.publisher,
-      created: row.created_at,
-      href: source.targetUrl,
-      author: source.author,
-      ...postWarnings(source.post),
-      body: source.post.body,
-      room: source.roomId,
-      preview: publicLinkPreview(source.post.linkPreview),
-      photos: source.post.images.map((image) => ({
-        src: '/api/public-media?mxc=' + encodeURIComponent(image.url),
-        alt: image.description ?? '',
-        width: image.w,
-        height: image.h,
+    result
+      .filter((r) => allowed.has(r.source.post.eventId))
+      .map(async ({ row, source }) => ({
+        ...(await identities.get(source.author)!),
+        id: row.id,
+        publisher: row.publisher,
+        created: row.created_at,
+        href: source.targetUrl,
+        author: source.author,
+        ...postWarnings(allowed.get(source.post.eventId)!),
+        body: source.post.body,
+        room: source.roomId,
+        preview: publicLinkPreview(source.post.linkPreview),
+        photos: source.post.images.map((image) => ({
+          src: '/api/public-media?mxc=' + encodeURIComponent(image.url),
+          alt: image.description ?? '',
+          width: image.w,
+          height: image.h,
+        })),
       })),
-    })),
   )
   return [...local, ...shared]
     .sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
@@ -110,7 +116,9 @@ export async function publicBoosts(publishers: string[]) {
 async function remoteReposts(publishers: string[]) {
   const { data } = await createAdminClient()
     .from('activitypub_remote_actions')
-    .select('id,publisher,created_at,author,activitypub_remote_posts!inner(body,href,withdrawn)')
+    .select(
+      'id,publisher,created_at,author,activitypub_remote_posts!inner(body,href,withdrawn,disclosure,object_id,author)',
+    )
     .in('publisher', publishers)
     .eq('withdrawn', false)
     .eq('kind', 'repost')
@@ -123,7 +131,13 @@ async function remoteReposts(publishers: string[]) {
     publisher: string
     created_at: string
     author: string
-    activitypub_remote_posts: { body: string; href: string }
+    activitypub_remote_posts: {
+      body: string
+      href: string
+      object_id: string
+      author: string
+      disclosure?: import('../../automation').Origin
+    }
   }[]
   const rooms = new Map<string, string>()
   await Promise.all(
@@ -132,7 +146,12 @@ async function remoteReposts(publishers: string[]) {
       if (p?.enabled && (await visibleRoom(p.room_id, scopeOf(p)))) rooms.set(name, p.room_id)
     }),
   )
+  const allowed = new Map(
+    (await visibleRemote(rows.map((r) => r.activitypub_remote_posts))).map((p) => [p.object_id, p]),
+  )
   return rows.flatMap((r) => {
+    const source = allowed.get(r.activitypub_remote_posts.object_id)
+    if (!source) return []
     const room = rooms.get(r.publisher)
     return room
       ? [
@@ -142,6 +161,7 @@ async function remoteReposts(publishers: string[]) {
             created: r.created_at,
             author: r.author,
             room,
+            ...postWarnings(source),
             body: r.activitypub_remote_posts.body,
             href: r.activitypub_remote_posts.href,
           },
@@ -182,6 +202,11 @@ export async function deliverBoosts() {
       continue
     }
     if (!job.delivered && f.state === 'accepted') {
+      if (
+        /^(ai|agent)\./.test(b.publisher) &&
+        (await checkPublication({ actor: '@' + b.publisher + ':' + domain, service: true }))
+      )
+        continue
       const p = await pilot(b.publisher)
       if (!p) throw Error('Missing signing identity')
       const { data: claim } = await delivery()

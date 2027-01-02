@@ -292,3 +292,8 @@ it('refills follower slots without waiting for a slow inbox and only retries bus
     vi.useRealTimers()
   }
 })
+
+vi.mock('../automation', () => ({
+  visiblePosts: async (p: unknown[]) => p,
+  checkPublication: async () => undefined,
+}))

@@ -1,4 +1,5 @@
 import 'server-only'
+import { disclosureSchema, preserveDisclosure } from '@/lib/post-metadata'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { directoryInput } from './group-directory'
@@ -24,6 +25,7 @@ export const herdCommand = z.discriminatedUnion('action', [
     .strictObject({
       herdId,
       action: z.literal('edit'),
+      disclosure: disclosureSchema.optional(),
       eventId,
       text: z.string().trim().min(1).max(25000).optional(),
       images: z
@@ -78,6 +80,16 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
     !row.permissions[action]?.includes(herdId)
   )
     return denied
+  if (
+    (action === 'publish' || action === 'edit') &&
+    (await deps.checkPublication?.({
+      actor: row.matrix_user_id,
+      service: true,
+      post: action === 'edit',
+      origin: input.action === 'edit' ? input.disclosure : undefined,
+    }))
+  )
+    return { status: 403, error: 'server_policy' }
   const token = await ownerCredential(deps, row)
   if (!token) return { status: 403, error: 'publish_unavailable' }
   const owner = row.owner_user_id
@@ -184,11 +196,18 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
   const previous = await revision()
   if (!previous) return { status: 404, error: 'post_unavailable' }
   const body = input.text ?? previous.parsed.data.body
+  const prior = { ...previous.parsed.data.disclosure }
+  if (input.images) delete prior.aiMedia
   const content: Record<string, unknown> & { body: string } = {
     ...previous.content,
     version: 1,
     body,
     via: { agentUserId: row.matrix_user_id },
+    disclosure: {
+      ...preserveDisclosure(prior, input.disclosure),
+      assistant: true,
+      automated: true,
+    },
   }
   if (body !== previous.parsed.data.body) delete content.preview
   if (input.images && previous.parsed.data.videos?.length) return invalid
@@ -214,6 +233,15 @@ export async function manageHerd(deps: ManagementDeps, agentToken: string, input
     // Uploads can take time. Don't overwrite a newer edit while adding media.
     if ((await revision())?.id !== previous.id) return { status: 409, error: 'post_changed' }
   }
+  if (
+    await deps.checkPublication?.({
+      actor: row.matrix_user_id,
+      service: true,
+      post: true,
+      origin: content.disclosure as typeof input.disclosure,
+    })
+  )
+    return { status: 403, error: 'server_policy' }
   const result = await write('PUT', '/send/au.heard.post/' + crypto.randomUUID(), {
     ...content,
     'm.new_content': content,

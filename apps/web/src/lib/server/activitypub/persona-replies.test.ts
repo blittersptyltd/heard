@@ -177,3 +177,8 @@ it('keeps a follow-up attached to a delivered answer in the same public thread',
   })
   expect((await post()).status).toBe(409)
 })
+
+vi.mock('@/lib/server/automation', () => ({
+  checkPublication: vi.fn(async () => undefined),
+  visiblePosts: async (posts: unknown[]) => posts,
+}))

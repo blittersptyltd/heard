@@ -1,5 +1,6 @@
-import { postWarnings, warningFields } from '@heard/core/post-identity'
-import { postQuote } from '@heard/core/post-identity'
+import { checkPublication, visiblePosts } from '@/lib/server/automation'
+import { postWarnings, warningFields } from '@/lib/post-metadata'
+import { postQuote } from '@/lib/post-metadata'
 import { type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { publicAuthorIdentity } from '@/lib/server/public-profile'
@@ -21,6 +22,8 @@ export async function GET(req: NextRequest) {
   if (!ref || !writer) return missing()
   const source = await quoteSource(ref, actorUrl(writer))
   if (!source) return missing()
+  const [visible] = await visiblePosts([source.post])
+  if (!visible) return missing()
   const identity = await publicAuthorIdentity(source.post.author)
   const images = source.post.images.map((image) => ({
     url: mediaUrl(image.url),
@@ -30,7 +33,7 @@ export async function GET(req: NextRequest) {
     {
       author: source.post.author,
       ...identity,
-      ...postWarnings(source.post),
+      ...postWarnings(visible),
       body: source.post.body,
       href: source.href,
       images,
@@ -67,6 +70,8 @@ export async function PUT(req: NextRequest) {
     encodeURIComponent(publisher.actor.room_id) +
     '/send/au.heard.post/quote-' +
     parsed.data.transaction
+  if (await checkPublication({ actor: me!, post: true, origin: parsed.data.disclosure }))
+    return Response.json({ error: 'server_policy' }, { status: 403 })
   const response = await matrixServerFetch(path, {
     method: 'PUT',
     headers: {

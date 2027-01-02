@@ -38,6 +38,11 @@ export function CommentAuthor({
         fallbackName={fallbackName}
         className="block min-w-0 truncate font-semibold hover:underline focus:underline"
       />
+      {isAgentUserId(userId) && (
+        <span className="shrink-0 rounded-md bg-current/10 px-2 py-1 text-xs font-medium">
+          Automated
+        </span>
+      )}
     </span>
   )
 }

@@ -1,3 +1,4 @@
+import { visiblePosts } from '@/lib/server/automation'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { discoverActor } from '@/lib/server/activitypub/actors'
@@ -24,8 +25,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     const profile = await loadPublicProfile(input.data.username, SERVER_NAME)
     if (!profile) return NextResponse.json({ profile: null }, { status: 404 })
     return NextResponse.json(
-      { profile },
-      { headers: { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=30' } },
+      { profile: { ...profile, posts: await visiblePosts(profile.posts) } },
+      { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch {
     return NextResponse.json({ error: 'Could not load public profile.' }, { status: 503 })

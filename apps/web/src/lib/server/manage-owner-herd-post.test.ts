@@ -160,6 +160,7 @@ describe('delegated community post management', () => {
     expect(await manageOwnerHerdPost(s.deps, 'agent-token', edit)).toMatchObject({ status: 200 })
     expect(s.writes[0].body['m.new_content']).toEqual({
       body: '**New**',
+      disclosure: { assistant: true, automated: true },
       images: [{ url: 'mxc://test/new' }],
     })
   })

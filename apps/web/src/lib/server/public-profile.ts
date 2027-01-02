@@ -5,9 +5,10 @@ import {
   postQuote,
   postWarnings,
   warningFields,
+  revisionDisclosure,
   type PostWarnings,
   type PostQuote,
-} from '@heard/core/post-identity'
+} from '@/lib/post-metadata'
 import { z } from 'zod'
 import { serverEnv } from './env'
 import { matrixServerHeaders } from './matrix-fetch'
@@ -134,6 +135,7 @@ export function latestPostRevision(original: PublicEvent, owned: PublicEvent[]) 
   let parsed = CONTENT.safeParse(original.content)
   if (!parsed.success) return null
   let editedAt: number | undefined
+  const revisions = [parsed.data]
   let latestId = ''
   for (const edit of owned) {
     const relation = RELATION.safeParse(edit.content['m.relates_to'])
@@ -149,6 +151,7 @@ export function latestPostRevision(original: PublicEvent, owned: PublicEvent[]) 
       (!next.data.body.trim() && !next.data.images?.length && !next.data.videos?.length)
     )
       continue
+    revisions.push(next.data)
     if (
       editedAt === undefined ||
       edit.origin_server_ts > editedAt ||
@@ -161,6 +164,11 @@ export function latestPostRevision(original: PublicEvent, owned: PublicEvent[]) 
     }
   }
   if (!parsed.success) return null
+  const disclosure = revisionDisclosure(parsed.data, revisions)
+  if (disclosure) {
+    parsed.data.disclosure = disclosure
+    content = { ...content, disclosure }
+  }
   return { parsed, editedAt, content, id: latestId || original.event_id }
 }
 
@@ -187,7 +195,10 @@ export function resolvePublicPosts(
           eventId: original.event_id,
           ts: origin?.ts ?? original.origin_server_ts,
           body: parsed.data.body,
-          ...postWarnings(parsed.data),
+          ...postWarnings({
+            ...parsed.data,
+            disclosure: parsed.data.disclosure,
+          }),
           ...(parsed.data.preview && {
             linkPreview: {
               url: parsed.data.preview.url,

@@ -1,3 +1,4 @@
+import { visiblePosts } from '@/lib/server/automation'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
@@ -44,7 +45,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   try {
     const d = deps()
     const { roomId } = input.data
-    if (!roomId) return NextResponse.json({ posts: await cachedHerdFeed(d) }, { headers })
+    if (!roomId)
+      return NextResponse.json({ posts: await visiblePosts(await cachedHerdFeed(d)) }, { headers })
     const { data, error } = await createAdminClient()
       .from('group_directory')
       .select('room_id, name')
@@ -53,7 +55,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       .maybeSingle()
     if (error) throw new Error('Could not read community.')
     const posts = data ? await loadPublicHerdPosts(d, { roomId, name: String(data.name) }) : null
-    return NextResponse.json({ posts: posts ?? [], public: posts !== null }, { headers })
+    return NextResponse.json(
+      { posts: await visiblePosts(posts ?? []), public: posts !== null },
+      { headers },
+    )
   } catch {
     return NextResponse.json({ error: 'Could not load community posts.' }, { status: 503 })
   }

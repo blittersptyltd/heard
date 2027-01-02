@@ -39,3 +39,8 @@ it('discards the timeline if the current profile is private', async () => {
   vi.mocked(readProfileActor).mockResolvedValueOnce(null)
   expect(await loadVisitorProfile('alice')).toBeNull()
 })
+
+vi.mock('@/lib/server/automation', () => ({
+  visiblePosts: async (posts: unknown[]) => posts,
+  visibleRemote: async (posts: unknown[]) => posts,
+}))

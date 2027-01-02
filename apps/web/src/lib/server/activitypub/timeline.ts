@@ -1,4 +1,5 @@
 import 'server-only'
+import { disclosureSchema } from '@/lib/post-metadata'
 import { plainText } from './plain-text'
 import { z } from 'zod'
 import { context } from './protocol'
@@ -8,6 +9,7 @@ export const address = z.union([z.string(), z.array(z.string())]).optional()
 export const publicAudience = (v: { to?: string | string[]; cc?: string | string[] }) =>
   [v.to, v.cc].flat().includes(context + '#Public')
 export const note = z.object({
+  'https://heardme.app/ns/disclosure': disclosureSchema.optional().catch(undefined),
   id: z.string().max(2048),
   type: z.literal('Note'),
   attachment: z.array(z.unknown()).optional(),

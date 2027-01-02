@@ -1,7 +1,9 @@
+import { isService } from '@/lib/automation'
+import { checkPublication } from '@/lib/server/automation'
 import { herdRoomIdSchema } from '@heard/core/herd-content'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
-import { warningFields, postWarnings } from '@heard/core/post-identity'
+import { warningFields, postWarnings } from '@/lib/post-metadata'
 import { discoverActor, publicGroup } from '@/lib/server/activitypub/actors'
 import { localMember } from '@/lib/server/activitypub/group-post'
 import { whoIs } from '@/lib/server/matrix-auth'
@@ -54,6 +56,8 @@ export async function PUT(req: NextRequest, route: { params: Promise<{ transacti
     const parsed = input.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return json(400, { error: 'invalid_post' })
     const post = parsed.data
+    const denied = await checkPublication({ actor, post: true, origin: post.disclosure })
+    if (denied) return json(403, { error: denied })
     let roomId = post.herdId
     if (roomId) {
       if (!(await publicGroup(roomId))) return json(404, { error: 'public_herd_unavailable' })
@@ -88,6 +92,7 @@ export async function PUT(req: NextRequest, route: { params: Promise<{ transacti
           version: 1,
           body: post.body,
           ...postWarnings(post),
+          ...(isService(actor) && { disclosure: { ...post.disclosure, automated: true } }),
           ...(post.images.length && { images: post.images }),
           ...(post.allowQuotes && { allowQuotes: true }),
         }),

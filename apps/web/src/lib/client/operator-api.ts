@@ -31,6 +31,11 @@ export interface OperatorOverview {
     created_at: string
   }[]
   reports: {
+    event_id?: string
+    room_id?: string
+    category?: string
+    outcome?: string
+    appeal_of?: number
     id: number
     reporter_user_id: string
     reported_user_id: string

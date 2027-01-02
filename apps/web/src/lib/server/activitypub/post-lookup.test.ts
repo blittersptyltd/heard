@@ -96,3 +96,5 @@ it('overlaps a single cold Matrix login with registration and preserves both pub
     vi.unstubAllEnvs()
   }
 })
+
+vi.mock('@/lib/server/automation', () => ({ visiblePosts: async (posts: unknown[]) => posts }))

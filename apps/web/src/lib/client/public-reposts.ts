@@ -1,5 +1,5 @@
 'use client'
-import { postWarnings, type PostWarnings } from '@heard/core/post-identity'
+import { postWarnings, type PostWarnings } from '@/lib/post-metadata'
 import { useEffect, useState } from 'react'
 import type { HeardPost } from '@heard/core'
 

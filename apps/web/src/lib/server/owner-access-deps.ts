@@ -1,4 +1,6 @@
 import 'server-only'
+import { matrixPrivilegedFetch } from './matrix-fetch'
+import { checkPublication } from './automation'
 import { serverEnv } from './env'
 import { realAgentDeps } from './agent-deps'
 import { createAdminClient } from './supabase-admin'
@@ -8,8 +10,9 @@ export function ownerAccessDeps(): ImageAccessDeps {
   const agents = realAgentDeps()
   const db = createAdminClient()
   return {
+    checkPublication,
     homeserverUrl: serverEnv().HOMESERVER_URL,
-    fetch,
+    fetch: matrixPrivilegedFetch,
     get: agents.get,
     hermesArtwork,
     decrypt: agents.decrypt,

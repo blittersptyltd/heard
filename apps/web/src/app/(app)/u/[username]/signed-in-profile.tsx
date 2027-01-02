@@ -1,7 +1,7 @@
 'use client'
 import { ProfileFilter } from '@/components/filter-as'
 
-import { warningFields, postWarnings, postQuote } from '@heard/core/post-identity'
+import { warningFields, postWarnings, postQuote } from '@/lib/post-metadata'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'

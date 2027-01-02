@@ -1,3 +1,4 @@
+import { serverPolicy } from '@/lib/server/automation'
 import { NextResponse, type NextRequest } from 'next/server'
 import { personaOnboarding } from '@/lib/server/persona-onboarding'
 import { securityDeps } from '@/lib/server/security-deps'
@@ -6,6 +7,8 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 export async function POST(req: NextRequest) {
   const headers = { 'Cache-Control': 'no-store' }
   try {
+    if (!(await serverPolicy()).features)
+      return NextResponse.json({ error: 'Built-in AI is off on this server.' }, { status: 403 })
     if (!req.headers.get('content-type')?.includes('application/json'))
       throw new SecurityError(415, 'JSON is required.')
     const text = await req.text()

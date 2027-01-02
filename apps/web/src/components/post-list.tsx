@@ -1,4 +1,5 @@
 'use client'
+import { OriginLabels, useModeratedPosts } from '@/components/publication-origin'
 import { comment, commentImage, comments, type HeardComment } from '@/lib/client/web-comments'
 import { when } from '@/lib/post-time'
 import { CommentThread, ReplyTarget } from './comment-thread'
@@ -238,7 +239,7 @@ export function PostList({
   const coverSensitiveMedia = useCoverSensitiveMedia(heard)
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
   // Sync can briefly include an acknowledged send in both pending and live events.
-  const posts = profilePostEditions(incomingPosts)
+  const posts = profilePostEditions(useModeratedPosts(heard, incomingPosts))
   const scope = JSON.stringify(
     (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
   )
@@ -398,6 +399,7 @@ export function PostList({
             ) : post.repost ? (
               <li key={post.eventId} className="min-w-0">
                 <article className="relative isolate rounded-2xl border border-gray-500/20 p-5">
+                  <OriginLabels origin={post.repost.disclosure} />
                   <RepostContent
                     heard={post.wasEncrypted ? undefined : heard}
                     original={post.repost}
@@ -641,6 +643,7 @@ function PostTile({
                   </span>
                 ) : null}
                 {post.images.length > 1 ? <span>{post.images.length} photos</span> : null}
+                <OriginLabels origin={post.disclosure} />
                 <PostAccountBadge
                   encrypted={post.wasEncrypted}
                   heard={heard}
@@ -821,6 +824,7 @@ function FeedPost({
             className="block min-h-11 px-4 py-3 text-left text-xs text-gray-600 underline lg:min-h-0 lg:pt-0 dark:text-gray-400"
           />
         )}
+        <OriginLabels origin={post.disclosure} />
         <FeedPostDisclosure heard={heard} post={post} caption={caption}>
           {post.images.length > 0 && (
             <div className="mobile-post-media">
@@ -1253,6 +1257,7 @@ export function PostItem({
                 className="mt-2 block min-h-11 text-left text-sm text-gray-600 underline lg:min-h-0 dark:text-gray-400"
               />
             )}
+            <OriginLabels origin={post.disclosure} />
             {editing ? (
               <div className="mt-4">
                 <PostComposer

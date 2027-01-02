@@ -102,3 +102,8 @@ it('publishes a distinct post in the writer’s room and reuses its Matrix trans
     quote: original,
   })
 })
+
+vi.mock('@/lib/server/automation', () => ({
+  checkPublication: vi.fn(async () => undefined),
+  visiblePosts: async (posts: unknown[]) => posts,
+}))

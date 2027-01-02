@@ -1,3 +1,5 @@
+import { checkPublication } from '@/lib/server/automation'
+import { domain } from '@/lib/server/activitypub/protocol'
 import { startOutbound } from '@/lib/server/activitypub/outbound-client'
 import { federationTrace } from '@/lib/server/activitypub/timing'
 import { after, type NextRequest } from 'next/server'
@@ -121,6 +123,11 @@ export async function PUT(req: NextRequest) {
       files.some((f) => typeof f === 'string' || !f.size || f.size > 950000))
   )
     return json(null, 400)
+  if (
+    /^(ai|agent)\./.test(user) &&
+    (await checkPublication({ actor: '@' + user + ':' + domain, service: true }))
+  )
+    return json({ error: 'server_policy' }, 403)
   if (v.kind === 'comment' && !v.body && !files.length) return json(null, 400)
   const active = v.kind === 'comment' || v.active
   const [post, found] = await Promise.all([

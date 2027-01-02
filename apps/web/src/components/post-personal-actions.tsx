@@ -1,4 +1,5 @@
 'use client'
+import { reportOption } from '@/components/publication-origin'
 import { useFilterAsOption } from './filter-as'
 import {
   localpart,
@@ -144,6 +145,13 @@ export function PostPersonalActions({
               ? [
                   ...(reference.herd ? [] : [feed.option]),
                   filters.option,
+                  reportOption(
+                    heard,
+                    post.originalId ?? post.eventId,
+                    post.author,
+                    post.roomId,
+                    setMessage,
+                  ),
                   {
                     id: 'report',
                     label: 'Report post',

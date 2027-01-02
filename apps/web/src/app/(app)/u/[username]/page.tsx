@@ -1,3 +1,4 @@
+import { visiblePosts } from '@/lib/server/automation'
 import { cache, Suspense } from 'react'
 import { headers } from 'next/headers'
 import ProfileLoading from './loading'
@@ -18,7 +19,7 @@ const publicProfile = cache(async (name: string, post?: string | string[]) => {
     const found = await discoverActor(name)
     if (!found || found.actor.kind === 'Group') return null
     const linked = await publicPhoto(found.actor.room_id, post, 0, found.actor)
-    if (linked) return { ...found.profile, posts: [linked] }
+    if (linked) return { ...found.profile, posts: await visiblePosts([linked]) }
     // A moved post may require the original permalink's audience pointer.
   }
   return loadVisitorProfile(name, post)

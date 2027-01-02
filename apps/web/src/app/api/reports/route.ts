@@ -7,8 +7,15 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 
 const REPORT = z.object({
   roomId: z.string().min(1).max(255),
-  eventId: z.string().max(255).optional(),
-  reportedUserId: z.string().regex(/^@[^:]+:.+$/),
+  eventId: z.string().max(2048).optional(),
+  category: z.literal('automation').optional(),
+  reportedUserId: z.union([
+    z
+      .string()
+      .regex(/^@[^:]+:.+$/)
+      .max(255),
+    z.url({ protocol: /^https$/ }).max(2048),
+  ]),
   reason: z.string().trim().min(1).max(1000),
 })
 
@@ -17,8 +24,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   const parsed = REPORT.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
+  if (!parsed.success || (parsed.data.category && !parsed.data.eventId))
+    return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
+    const { category, roomId, eventId, reportedUserId } = parsed.data
+    if (category && roomId === 'fediverse') {
+      const { data } = await createAdminClient()
+        .from('activitypub_remote_posts')
+        .select('object_id,activitypub_subscriptions!inner(reader,state)')
+        .eq('activitypub_subscriptions.reader', me.slice(1).split(':')[0])
+        .eq('activitypub_subscriptions.state', 'accepted')
+        .eq('author', reportedUserId)
+        .eq('object_id', eventId!)
+        .eq('withdrawn', false)
+        .limit(1)
+        .throwOnError()
+      if (!data.length) return NextResponse.json({ error: 'post_unavailable' }, { status: 404 })
+    } else if (category && (!reportedUserId.startsWith('@') || !eventId?.startsWith('$'))) {
+      return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
+    }
     const { error } = await createAdminClient()
       .from('reports')
       .insert({
@@ -27,6 +51,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         room_id: parsed.data.roomId,
         event_id: parsed.data.eventId ?? null,
         reason: parsed.data.reason,
+        ...(parsed.data.category && { category: parsed.data.category }),
       })
     if (error) throw new Error(error.message)
     return NextResponse.json({ ok: true }, { status: 201 })

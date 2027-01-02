@@ -1,4 +1,6 @@
 import 'server-only'
+import { checkPublication } from '../automation'
+import { domain } from './protocol'
 import { z } from 'zod'
 import { createAdminClient } from '../supabase-admin'
 import { actorPage, actorUrl, scopeOf } from './actors'
@@ -53,6 +55,14 @@ export async function queueReply(
   input: z.infer<typeof replyInput>,
   publisher = p,
 ) {
+  if (
+    /^(ai|agent)\./.test(publisher.username ?? username) &&
+    (await checkPublication({
+      actor: '@' + (publisher.username ?? username) + ':' + domain,
+      service: true,
+    }))
+  )
+    return 403
   if (!(await visible(p, event, input.actor, input.object))) return 404
   function sameThread(row: ReplyJob) {
     return (
@@ -145,6 +155,11 @@ async function deliverReply(p: Pilot, row: ReplyJob, key: string, enabled: boole
     return
   }
   if (!row.delivered) {
+    const actor = '@' + (row.publisher ?? username) + ':' + domain
+    if (/^@(ai|agent)\./.test(actor) && (await checkPublication({ actor, service: true }))) {
+      await update({ due_at: new Date(Date.now() + 60000).toISOString() })
+      return
+    }
     if (!(await update({ attempted: true }))) return
     await exchange(
       row.inbox,

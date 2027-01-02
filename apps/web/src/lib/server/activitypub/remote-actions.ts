@@ -1,4 +1,6 @@
 import 'server-only'
+import { checkPublication } from '../automation'
+import { domain } from './protocol'
 import { createAdminClient } from '../supabase-admin'
 import { actorUrl, scopeOf } from './actors'
 import { context, noteContent, origin } from './protocol'
@@ -148,6 +150,12 @@ async function deliver(job: Job, mark?: (stage: string) => void) {
   if (recipient && recipient.data?.state !== 'accepted') return done()
   if (!p) throw Error('Missing signing identity')
   const scope = scopeOf(p)
+  if (
+    !a.withdrawn &&
+    /^(ai|agent)\./.test(a.publisher) &&
+    (await checkPublication({ actor: '@' + a.publisher + ':' + domain, service: true }))
+  )
+    return
   const delegate = workerEligible(scope) && scope.username === a.publisher
   if (
     !a.withdrawn &&

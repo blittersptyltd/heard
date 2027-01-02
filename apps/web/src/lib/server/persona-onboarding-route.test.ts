@@ -71,3 +71,5 @@ describe('public AI application API', () => {
     expect(mock.db).not.toHaveBeenCalled()
   })
 })
+
+vi.mock('./automation', () => ({ serverPolicy: async () => ({ features: true }) }))

@@ -59,3 +59,8 @@ it('bounds in-flight checks, keeps descending order and omits inaccessible origi
   expect(await publicBoosts(['alice'])).toEqual([])
   expect(publicPhoto).toHaveBeenCalledTimes(7)
 })
+
+vi.mock('@/lib/server/automation', () => ({
+  visiblePosts: async (posts: unknown[]) => posts,
+  visibleRemote: async (posts: unknown[]) => posts,
+}))

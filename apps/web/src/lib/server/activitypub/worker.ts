@@ -1,3 +1,4 @@
+import { visiblePosts, checkPublication } from '../automation'
 import { workerEligible, dispatchOutbound } from './outbound-client'
 import type { VerifiedPost } from './outbound'
 import { readPost } from './public-read'
@@ -52,6 +53,12 @@ async function deliverPhoto(
     const object = comment ? comment.object : { id: commentId(a, id), type: 'Tombstone' }
     const member = comment ? comment.member : receipt?.member
     if (!member) throw Error('Comment author unavailable')
+    if (
+      comment &&
+      /^(ai|agent)\./.test(member) &&
+      (await checkPublication({ actor: '@' + member + ':' + domain, service: true }))
+    )
+      throw Error('Service delivery paused')
     const publisher = comment ? await registerActor(comment.writer) : await pilot(member)
     if (!publisher) throw Error('Comment signing identity unavailable')
     const revision = digestId(JSON.stringify(object))
@@ -90,7 +97,18 @@ async function deliverPhoto(
     snapshot.author === '@' + a.username + ':' + domain &&
     snapshot.matrixTs !== undefined &&
     snapshot.matrixTs >= since
-  const post = fresh.enabled ? (reuse ? snapshot : await readPost(p.room_id, id, since, a)) : null
+  const candidate = fresh.enabled
+    ? reuse
+      ? snapshot
+      : await readPost(p.room_id, id, since, a)
+    : null
+  const post = candidate ? (await visiblePosts([candidate]))[0] : undefined
+  if (
+    post &&
+    /^@(ai|agent)\./.test(post.author) &&
+    (await checkPublication({ actor: post.author, service: true }))
+  )
+    throw Error('Service delivery paused')
   if (!post && !receipt) return
   if (!post) {
     if (a?.kind === 'Group') {

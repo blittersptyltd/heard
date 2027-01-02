@@ -1,4 +1,5 @@
 'use client'
+import { OriginLabels, reportOption } from '@/components/publication-origin'
 import { CommentThread, ReplyTarget } from './comment-thread'
 import { useFilterAsOption } from './filter-as'
 import { AccountBadge } from './account-badge'
@@ -32,7 +33,10 @@ import { ComposerSubmitButton } from './composer-submit-button'
 import { EmojiPicker } from './emoji-picker'
 import { MessagePresentation, MessageActions } from './message-markdown'
 
-type Remote = NonNullable<HeardPost['remote']>
+type Remote = NonNullable<HeardPost['remote']> & {
+  object_id?: string
+  disclosure?: import('@/lib/automation').Origin
+}
 
 export type Reply = {
   created?: string
@@ -112,9 +116,11 @@ function ReplyAuthor({ heard, reply, query }: { heard: HeardClient; reply: Reply
 function Photos({
   heard,
   photos,
+  generated,
   focused = false,
 }: {
   heard: HeardClient
+  generated?: number[]
   photos: Remote['photos']
   focused?: boolean
 }) {
@@ -122,8 +128,15 @@ function Photos({
   return (
     <div className={focused ? 'focus-images' : 'mobile-post-media'}>
       <ImageCarousel>
-        {photos.map((photo) => (
-          <RemotePostPhoto key={photo.src} heard={heard} {...photo} />
+        {photos.map((photo, i) => (
+          <div key={photo.src} className="relative h-full">
+            {generated?.includes(i) && (
+              <span className="pointer-events-none absolute top-2 left-2 z-10 rounded-full bg-black/80 px-3 py-1 text-xs text-white">
+                AI-generated image
+              </span>
+            )}
+            <RemotePostPhoto heard={heard} {...photo} />
+          </div>
         ))}
       </ImageCarousel>
     </div>
@@ -145,6 +158,8 @@ export function RemoteCard({
   audience: ReactNode
 }) {
   const { subscription, author, photos, href } = remote
+  const [reportStatus, report] = useState('')
+  const option = reportOption(heard, remote.object_id ?? activity, author, 'fediverse', report)
   // The status batch may be newer than the stored post, especially during edits.
   const candidate = remote.preview
   const links = candidate ? linkSegments(body.trimEnd()) : []
@@ -541,7 +556,7 @@ export function RemoteCard({
       <div className="post-personal-actions inline-flex">
         <PageOptionsMenu
           label="More post actions"
-          options={source ? [filters.option] : [feed.option, filters.option]}
+          options={source ? [filters.option, option] : [feed.option, filters.option, option]}
         />
       </div>
     </div>
@@ -567,7 +582,13 @@ export function RemoteCard({
           <span className="text-xs opacity-60">{time}</span>
           {audience}
         </div>
-        <Photos heard={heard} photos={photos} />
+        {reportStatus && (
+          <p role="status" className="px-4 text-sm">
+            {reportStatus}
+          </p>
+        )}
+        <OriginLabels remote origin={remote.disclosure} />
+        <Photos heard={heard} photos={photos} generated={remote.disclosure?.aiMedia} />
         <div
           className={
             'mobile-post-copy relative w-full text-left ' +
@@ -633,7 +654,13 @@ export function RemoteCard({
               data-testid="focused-post"
             >
               <div className="post-focus-main" role="region" aria-label="Post body" tabIndex={0}>
-                <Photos heard={heard} photos={photos} focused />
+                <OriginLabels remote origin={remote.disclosure} />
+                <Photos
+                  heard={heard}
+                  photos={photos}
+                  generated={remote.disclosure?.aiMedia}
+                  focused
+                />
                 {caption && (
                   <p className="mt-4 whitespace-pre-wrap" data-testid="post-reading-text">
                     <LinkedText text={caption} />

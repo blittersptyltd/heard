@@ -115,6 +115,7 @@ export function note(post: PublicPost, actorId = actor, page = profileUrl, attri
     to: [audience],
     cc: [actorId + '/followers'],
     content: noteContent(post.body),
+    ...(post.disclosure && { 'https://heardme.app/ns/disclosure': post.disclosure }),
     attachment: [
       ...post.images.map((i) => ({
         type: 'Document',

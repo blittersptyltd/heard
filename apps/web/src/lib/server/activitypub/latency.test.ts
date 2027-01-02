@@ -476,3 +476,5 @@ it.runIf(process.env.HEARD_WORKER_BENCH === '1')(
   },
   60000,
 )
+
+vi.mock('@/lib/server/automation', () => ({ visiblePosts: async (posts: unknown[]) => posts }))

@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { serverPolicy } from '@/lib/server/automation'
+import { policyInput, transition, outcomes } from '@/lib/automation'
 import { z } from 'zod'
 import { authorizeOperator } from '@/lib/server/operator-access'
 import { operatorSso } from '@/lib/server/operator-sso'
@@ -31,15 +33,20 @@ function reply(body: unknown, status = 200) {
 async function handle(req: NextRequest, ctx: Context) {
   try {
     const { workspace } = await ctx.params
-    if (!['staff', 'alerts', 'moderation'].includes(workspace))
+    if (!['staff', 'alerts', 'moderation', 'automation'].includes(workspace))
       return reply({ error: 'Unknown section.' }, 404)
     const actor = await authorizeOperator(
       req,
-      workspace === 'staff' ? 'staff' : workspace === 'moderation' ? 'moderate' : 'admin',
+      workspace === 'staff' || workspace === 'automation'
+        ? 'staff'
+        : workspace === 'moderation'
+          ? 'moderate'
+          : 'admin',
     )
     if (workspace === 'staff' && !operatorSso())
       return reply({ error: 'Staff accounts require single sign-on.' }, 403)
     const db = createAdminClient()
+    if (workspace === 'automation' && req.method === 'GET') return reply(await serverPolicy())
     if (req.method === 'POST') {
       if (!req.headers.get('content-type')?.includes('application/json'))
         return reply({ error: 'JSON required.' }, 415)
@@ -51,7 +58,52 @@ async function handle(req: NextRequest, ctx: Context) {
       } catch {
         return reply({ error: 'Invalid JSON.' }, 400)
       }
+      if (workspace === 'automation') {
+        const { settings, restart } = z
+          .strictObject({ settings: policyInput, restart: z.boolean() })
+          .parse(input)
+        const before = await serverPolicy()
+        if (before.revision !== settings.revision)
+          return reply({ error: 'Settings changed. Refresh before saving.' }, 409)
+        const next = transition(before, settings, restart)
+        const { data } = await db
+          .rpc('save_heard_automation', {
+            p_actor: actor,
+            p_revision: before.revision,
+            p_settings: next,
+          })
+          .throwOnError()
+        return data
+          ? reply(next)
+          : reply({ error: 'Settings changed. Refresh before saving.' }, 409)
+      }
       if (workspace === 'moderation') {
+        if ((input as { action?: string })?.action === 'review') {
+          const decision = z
+            .strictObject({
+              action: z.literal('review'),
+              id,
+              outcome: z.enum(outcomes),
+              media: z.number().int().min(0).max(11).optional(),
+              resolution: z.string().trim().min(5).max(1000),
+              evidence: z.boolean(),
+            })
+            .parse(input)
+          if (!['dismiss', 'restore', 'reinstate'].includes(decision.outcome) && !decision.evidence)
+            return reply({ error: 'Review direct evidence first.' }, 400)
+          const { data } = await db
+            .rpc('resolve_automation_report', {
+              p_actor: actor,
+              p_id: decision.id,
+              p_outcome: decision.outcome,
+              p_media: decision.outcome === 'aiMedia' ? (decision.media ?? 0) : null,
+              p_note: decision.resolution,
+            })
+            .throwOnError()
+          return data
+            ? reply({ ok: true })
+            : reply({ error: 'Check the target or refresh the queue.' }, 409)
+        }
         const command = resolveInput.parse(input)
         return reply(await operatorAction(operatorDeps(), actor, command))
       }
@@ -102,7 +154,9 @@ async function handle(req: NextRequest, ctx: Context) {
     }
     let query = db
       .from('reports')
-      .select('id,reason,reported_user_id,reporter_user_id,created_at,resolved_at,resolution')
+      .select(
+        'id,reason,reported_user_id,reporter_user_id,created_at,resolved_at,resolution,event_id,room_id,category,outcome,appeal_of',
+      )
       .order('id', { ascending: false })
       .limit(26)
     query =

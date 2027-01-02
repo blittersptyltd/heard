@@ -396,18 +396,26 @@ export async function receiveSubscription(
     if (seen.has(key)) continue
     seen.add(key)
     await createAdminClient()
-      .rpc('activitypub_remote_event', {
-        p_sub: copy.subscription,
-        p_activity: copy.activity_id,
-        p_object: post.id,
-        p_author: post.attributedTo,
-        p_href: publicPost ? href : null,
-        p_body: publicPost ? body : null,
-        p_photos: photos,
-        p_published: boosted ? (a.published ?? post.published) : post.published,
-        p_changed: post.updated ?? post.published,
-        p_withdrawn: !publicPost,
-      })
+      .rpc(
+        post['https://heardme.app/ns/disclosure']
+          ? 'heard_remote_disclosed'
+          : 'activitypub_remote_event',
+        {
+          ...(post['https://heardme.app/ns/disclosure'] && {
+            p_disclosure: post['https://heardme.app/ns/disclosure'],
+          }),
+          p_sub: copy.subscription,
+          p_activity: copy.activity_id,
+          p_object: post.id,
+          p_author: post.attributedTo,
+          p_href: publicPost ? href : null,
+          p_body: publicPost ? body : null,
+          p_photos: photos,
+          p_published: boosted ? (a.published ?? post.published) : post.published,
+          p_changed: post.updated ?? post.published,
+          p_withdrawn: !publicPost,
+        },
+      )
       .throwOnError()
   }
   return true

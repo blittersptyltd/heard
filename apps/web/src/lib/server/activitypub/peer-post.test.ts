@@ -93,3 +93,5 @@ it('uses one fresh worker check per registered peer read, and stops on a denial'
   expect(check).toHaveBeenCalledTimes(3)
   expect(matrixGet).not.toHaveBeenCalled()
 })
+
+vi.mock('@/lib/server/automation', () => ({ visiblePosts: async (posts: unknown[]) => posts }))

@@ -1,4 +1,6 @@
 'use client'
+import { AutomationSettings } from './automation-settings'
+import type { Policy } from '@/lib/automation'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HeardClient } from '@heard/core'
 import { operatorHeaders, type OperatorOverview } from '@/lib/client/operator-api'
@@ -229,6 +231,29 @@ export function StaffAlerts({ panel }: { panel: ReturnType<typeof useStaffAlerts
   )
 }
 
+export function AutomationPanel({ heard }: { heard: Client }) {
+  const panel = usePanel<Policy>(heard, 'automation')
+  const [saved, setSaved] = useState(false)
+  return (
+    <section className="space-y-3">
+      <Feedback {...panel} loading={!panel.data} />
+      {saved && <p role="status">AI and automation settings saved.</p>}
+      {panel.data && (
+        <AutomationSettings
+          key={panel.data.revision}
+          policy={panel.data}
+          busy={panel.busy}
+          save={async (input) => {
+            setSaved(false)
+            const ok = await panel.save(input)
+            setSaved(ok)
+            return ok
+          }}
+        />
+      )}
+    </section>
+  )
+}
 export function ModerationQueue({ heard }: { heard: Client }) {
   const [status, setStatus] = useState('open'),
     [pages, setPages] = useState<number[]>([])
@@ -267,6 +292,24 @@ export function ModerationQueue({ heard }: { heard: Client }) {
             <p className="break-all text-sm text-muted-foreground">
               Reported by {r.reporter_user_id} · {new Date(r.created_at).toLocaleString()}
             </p>
+            {r.category === 'automation' && (
+              <p className="break-all text-sm">
+                Post ·{' '}
+                {r.event_id?.startsWith('https://') ? (
+                  <a
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                    href={r.event_id}
+                  >
+                    {r.event_id}
+                  </a>
+                ) : (
+                  r.event_id
+                )}{' '}
+                {r.outcome && ' · ' + r.outcome}
+              </p>
+            )}
             {r.resolved_at ? (
               <p className="whitespace-pre-wrap break-words">Resolution · {r.resolution}</p>
             ) : (
@@ -274,6 +317,18 @@ export function ModerationQueue({ heard }: { heard: Client }) {
                 className="space-y-2"
                 onSubmit={async (e) => {
                   e.preventDefault()
+                  if (r.category === 'automation') {
+                    const form = new FormData(e.currentTarget)
+                    await panel.save({
+                      action: 'review',
+                      id: r.id,
+                      outcome: form.get('outcome'),
+                      media: Number(form.get('media')) - 1,
+                      evidence: form.has('evidence'),
+                      resolution: notes[r.id] ?? '',
+                    })
+                    return
+                  }
                   await panel.save({
                     action: 'report.resolve',
                     id: r.id,
@@ -281,8 +336,42 @@ export function ModerationQueue({ heard }: { heard: Client }) {
                   })
                 }}
               >
+                {r.category === 'automation' && (
+                  <>
+                    <label className="block">
+                      Decision
+                      <select name="outcome" className={field}>
+                        <option value="dismiss">No action</option>
+                        <option value="aiText">Label AI-generated text</option>
+                        <option value="aiMedia">Label AI-generated media</option>
+                        <option value="automated">Label automated publication</option>
+                        <option value="restrict">Restrict this post</option>
+                        <option value="suspend">Suspend this bot</option>
+                        <option value="restore">Reverse post restriction or correction</option>
+                        <option value="reinstate">Lift bot suspension</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      Media number for an image or video label
+                      <input
+                        className={field}
+                        type="number"
+                        min="1"
+                        max="12"
+                        defaultValue="1"
+                        name="media"
+                      />
+                    </label>
+                    <label className="flex min-h-11 items-center gap-2">
+                      <input type="checkbox" name="evidence" />I checked the author, post and direct
+                      evidence. Writing style or a detector score alone is insufficient.
+                    </label>
+                  </>
+                )}
                 <label className="block">
-                  Resolution note
+                  {r.category === 'automation'
+                    ? 'Explain the decision to the author. Omit reporter details.'
+                    : 'Resolution note'}
                   <textarea
                     required
                     maxLength={1000}
