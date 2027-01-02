@@ -28,7 +28,6 @@ export function readableName(name?: string) {
 // only public actor classifications, without fetching the entire feed again.
 const empty = new Set<string>()
 let nonPeople = empty
-let automated = empty
 const listeners = new Set<() => void>()
 function subscribe(notify: () => void) {
   listeners.add(notify)
@@ -36,10 +35,10 @@ function subscribe(notify: () => void) {
     listeners.delete(notify)
   }
 }
-export function useRemoteNonPeople(enabled: boolean, onlyAutomated = false) {
+export function useRemoteNonPeople(enabled: boolean) {
   return useSyncExternalStore(
     subscribe,
-    () => (enabled ? (onlyAutomated ? automated : nonPeople) : empty),
+    () => (enabled ? nonPeople : empty),
     () => empty,
   )
 }
@@ -51,19 +50,15 @@ function classify(author: string, profile: Profile) {
     return
   const kind = accountType(author, profile.accountType)
   const hide = !!kind || !!profile.nonPerson
-  if (nonPeople.has(author) === hide && automated.has(author) === (kind === 'automated')) return
+  if (nonPeople.has(author) === hide) return
   nonPeople = new Set(nonPeople)
-  automated = new Set(automated)
   if (hide) {
     if (!nonPeople.has(author) && nonPeople.size >= 128) {
       const oldest = nonPeople.values().next().value!
       nonPeople.delete(oldest)
-      automated.delete(oldest)
     }
     nonPeople.add(author)
   } else nonPeople.delete(author)
-  if (kind === 'automated') automated.add(author)
-  else automated.delete(author)
   for (const notify of listeners) notify()
 }
 

@@ -9,8 +9,8 @@ import type { PageOption } from './page-options-menu'
 type Target = { heard: HeardClient; actor: string; label: string }
 const choices = {
   default: ['Use profile default', 'Follow the account’s own settings.'],
-  automated: ['Automated', 'Hidden by “Hide automated accounts” and “Human only”.'],
-  organisation: ['Organisation', 'Hidden when you select “Human only”.'],
+  automated: ['Automated', 'Hidden when you select “Human”.'],
+  organisation: ['Organisation', 'Hidden when you select “Human”.'],
 } as const
 
 function FilterDialog({ heard, actor, label, close }: Target & { close: () => void }) {

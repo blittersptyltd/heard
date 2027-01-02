@@ -272,7 +272,7 @@ it('filters only the selected sharer, including live reposts, without suppressin
   ).toEqual(['original', 'other', 'direct'])
 })
 
-describe('Human only on Home', () => {
+describe('Human on Home', () => {
   const remote = (id: string, author: string): RemotePost => ({
     activity_id: id,
     object_id: id,

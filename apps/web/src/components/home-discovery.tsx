@@ -1,5 +1,6 @@
 'use client'
 
+import { FeedFilters } from './feed-filters'
 import { useLocalAccountTypes } from '@/lib/client/account-types'
 import { AccountBadge } from './account-badge'
 import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
@@ -33,8 +34,6 @@ export function HomeNavigation({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
-  hideAutomated = false,
-  onHideAutomatedChange,
   browseOpen,
   onBrowse,
   onShuffle,
@@ -45,8 +44,6 @@ export function HomeNavigation({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
-  hideAutomated?: boolean
-  onHideAutomatedChange?: (checked: boolean) => void
   browseOpen: boolean
   onBrowse: () => void
   onShuffle: () => void
@@ -66,32 +63,12 @@ export function HomeNavigation({
         testId="home-view-tabs"
       />
       <div className="herds-navigation-tools" data-swipe-ignore="">
-        <label className="herds-media-only">
-          <input
-            type="checkbox"
-            checked={mediaOnly}
-            onChange={(e) => onMediaOnlyChange(e.target.checked)}
-          />
-          Media only
-        </label>
-        <label className="herds-media-only">
-          <input
-            type="checkbox"
-            checked={humanOnly}
-            onChange={(event) => onHumanOnlyChange(event.target.checked)}
-          />
-          Human only
-        </label>
-        {onHideAutomatedChange && (
-          <label className="herds-media-only">
-            <input
-              type="checkbox"
-              checked={hideAutomated}
-              onChange={(event) => onHideAutomatedChange(event.target.checked)}
-            />
-            Hide automated accounts
-          </label>
-        )}
+        <FeedFilters
+          mediaOnly={mediaOnly}
+          onMediaOnlyChange={onMediaOnlyChange}
+          humanOnly={humanOnly}
+          onHumanOnlyChange={onHumanOnlyChange}
+        />
         <button
           className="herds-browse-action"
           aria-expanded={browseOpen}

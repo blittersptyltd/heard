@@ -1,3 +1,4 @@
+import { feedPageOptions } from './feed-filters'
 import { HomeNavigation, HomeDiscovery } from './home-discovery'
 import { NewMessageMenu } from './new-message-menu'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
@@ -288,21 +289,16 @@ export const HomeDiscoveryFlow: Story = {
         <AppHeader
           heard={null}
           profile={{ userId: client.userId, displayName: 'Brad', avatarUrl: null }}
-          pageOptions={[
+          pageOptions={feedPageOptions(
             {
-              id: 'media',
-              label: 'Media only',
-              checked: mediaOnly,
-              onSelect: () => setMediaOnly(!mediaOnly),
+              mediaOnly,
+              onMediaOnlyChange: setMediaOnly,
+              humanOnly,
+              onHumanOnlyChange: setHumanOnly,
             },
-            {
-              id: 'human-only',
-              label: 'Human only',
-              checked: humanOnly,
-              onSelect: () => setHumanOnly(!humanOnly),
-            },
-            { id: 'people', label: 'Find people', onSelect: () => setOpen(!open) },
-          ]}
+            'people',
+            () => setOpen(!open),
+          )}
           viewNavigation={
             <HomeNavigation
               view={view}

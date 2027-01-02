@@ -20,14 +20,12 @@ it.each(['@news:heard.test', 'https://mastodon.xyz/users/privacyint'])(
   'applies private account filters separately from Highlights for %s',
   async (actor) => {
     const heard = viewer()
-    const hide = (id?: string, human = false, auto = true) =>
-      excludedAccount(id, human, auto, new Map(), new Set(), id ? filterAs(heard, id) : 'default')
+    const hide = (id?: string) =>
+      excludedAccount(id, new Map(), new Set(), id ? filterAs(heard, id) : 'default')
     await saveFrequency(heard, actor, 'highlights')
     expect(hide(actor)).toBe(false)
     await saveFilterAs(heard, actor, 'automated')
     expect(hide(actor)).toBe(true)
-    expect(hide(actor, true, false)).toBe(true)
-    expect(hide(actor, false, false)).toBe(false)
     expect(filterAs(viewer(), actor)).toBe('default')
     const post = { author: '@other:test' }
     const posts = [
@@ -38,20 +36,18 @@ it.each(['@news:heard.test', 'https://mastodon.xyz/users/privacyint'])(
     ] as HeardPost[]
     expect(filterAccounts(posts, (id) => hide(id))).toEqual([post])
     await saveFilterAs(heard, actor, 'organisation')
-    expect(hide(actor)).toBe(false)
-    expect(hide(actor, true, false)).toBe(true)
+    expect(hide(actor)).toBe(true)
     await saveFilterAs(heard, actor, 'default')
-    expect(hide(actor, true, true)).toBe(false)
+    expect(hide(actor)).toBe(false)
     expect(frequency(heard, actor)).toBe('highlights')
   },
 )
 it('restores declared types when cleared and ignores invalid data', async () => {
   const h = viewer()
   const actor = 'https://town.example/users/news'
-  const hidden = () =>
-    excludedAccount(actor, false, true, new Map(), new Set([actor]), filterAs(h, actor))
+  const hidden = () => excludedAccount(actor, new Map(), new Set([actor]), filterAs(h, actor))
   await saveFilterAs(h, actor, 'organisation')
-  expect(hidden()).toBe(false)
+  expect(hidden()).toBe(true)
   await saveFilterAs(h, actor, 'default')
   expect(hidden()).toBe(true)
   await expect(saveFilterAs(h, h.userId, 'automated')).rejects.toThrow()

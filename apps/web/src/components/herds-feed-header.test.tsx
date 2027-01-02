@@ -96,7 +96,7 @@ describe('Communities navigation separation', () => {
   })
 })
 
-describe('Media only community posts', () => {
+describe('Media community posts', () => {
   it('keeps photos and videos in feed order and excludes text and empty attachments', () => {
     const posts = [
       { eventId: 'text', images: [] },
@@ -110,7 +110,7 @@ describe('Media only community posts', () => {
   })
 })
 
-describe('Human only posts', () => {
+describe('Human posts', () => {
   it('excludes AI personas and agents, retains human authors and combines with media filtering', () => {
     const posts = [
       { eventId: 'human-text', author: '@brad:local', images: [] },

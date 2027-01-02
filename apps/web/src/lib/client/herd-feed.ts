@@ -37,40 +37,29 @@ export function mediaOnlyPosts(posts: HeardPost[]): HeardPost[] {
 
 export function excludedAccount(
   author: string | undefined,
-  humanOnly: boolean,
-  hideAutomated: boolean,
   local: ReadonlyMap<string, DeclaredAccountType | undefined>,
   remote: ReadonlySet<string>,
   override: FilterAs = 'default',
 ) {
-  if (!author || (!humanOnly && !hideAutomated)) return false
-  if (override !== 'default') return humanOnly || override === 'automated'
+  if (!author) return false
+  if (override !== 'default') return true
   if (author.startsWith('https://')) {
     const name = /^https:\/\/[^/]+\/ap\/([^/?#]+)\/?$/.exec(author)?.[1]
-    return remote.has(author) || !!(humanOnly && name && isAgentUserId(name))
+    return remote.has(author) || !!(name && isAgentUserId(name))
   }
-  return humanOnly
-    ? isAgentUserId(author) || !!local.get(author)
-    : local.get(author) === 'automated'
+  return isAgentUserId(author) || !!local.get(author)
 }
 
-export function useAccountFilter(
-  heard: HeardClient | null,
-  humanOnly: boolean,
-  hideAutomated: boolean,
-) {
+export function useAccountFilter(heard: HeardClient | null, humanOnly: boolean) {
   const local = useLocalAccountTypes(heard)
-  const remote = useRemoteNonPeople(humanOnly || hideAutomated, !humanOnly)
+  const remote = useRemoteNonPeople(humanOnly)
   return (author?: string) =>
+    humanOnly &&
     excludedAccount(
       author,
-      humanOnly,
-      hideAutomated,
       local,
       remote,
-      (humanOnly || hideAutomated) && heard && author && author !== heard.userId
-        ? filterAs(heard, author)
-        : 'default',
+      heard && author && author !== heard.userId ? filterAs(heard, author) : 'default',
     )
 }
 
@@ -96,7 +85,7 @@ export function filterAccounts(posts: HeardPost[], shouldHide: (id?: string) => 
 
 export function humanOnlyPosts(posts: HeardPost[], nonPeople: ReadonlySet<string> = new Set()) {
   const local = new Map()
-  return filterAccounts(posts, (id) => excludedAccount(id, true, false, local, nonPeople))
+  return filterAccounts(posts, (id) => excludedAccount(id, local, nonPeople))
 }
 
 const mxc = z.string().startsWith('mxc://')

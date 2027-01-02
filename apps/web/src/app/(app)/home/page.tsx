@@ -1,5 +1,6 @@
 'use client'
 
+import { feedPageOptions } from '@/components/feed-filters'
 import { welcomeProgress, launchProgress, resumeStep, standalone } from '@/lib/client/welcome-steps'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
@@ -55,7 +56,6 @@ export default function HomePage() {
   const roomsVersion = useRoomsVersion(heard)
 
   const [mediaOnly, setMediaOnly] = useState(false)
-  const [hideAutomated, setHideAutomated] = useState(false)
   const [humanOnly, setHumanOnly] = useState(false)
   const [browseOpen, setBrowseOpen] = useState(
     () =>
@@ -117,8 +117,8 @@ export default function HomePage() {
       : []
   }, [heard, posts, boosts, view, roomsVersion, seed, remoteFeed])
 
-  const excluded = useAccountFilter(heard, humanOnly, hideAutomated)
-  const authors = humanOnly || hideAutomated ? filterAccounts(shown, excluded) : shown
+  const excluded = useAccountFilter(heard, humanOnly)
+  const authors = humanOnly ? filterAccounts(shown, excluded) : shown
   const eligible = mediaOnly ? mediaOnlyPosts(authors) : authors
   const visiblePosts = heard && view === 'main' ? latestPosts(eligible, heard) : eligible
 
@@ -182,27 +182,16 @@ export default function HomePage() {
             failed={state === 'failed'}
           />
         }
-        pageOptions={[
+        pageOptions={feedPageOptions(
           {
-            id: 'media-only',
-            label: 'Media only',
-            checked: mediaOnly,
-            onSelect: () => setMediaOnly(!mediaOnly),
+            mediaOnly,
+            onMediaOnlyChange: setMediaOnly,
+            humanOnly,
+            onHumanOnlyChange: setHumanOnly,
           },
-          {
-            id: 'human-only',
-            label: 'Human only',
-            checked: humanOnly,
-            onSelect: () => setHumanOnly(!humanOnly),
-          },
-          {
-            id: 'hide-automated',
-            label: 'Hide automated accounts',
-            checked: hideAutomated,
-            onSelect: () => setHideAutomated(!hideAutomated),
-          },
-          { id: 'find-people', label: 'Find people', onSelect: () => setBrowseOpen(!browseOpen) },
-        ]}
+          'people',
+          () => setBrowseOpen(!browseOpen),
+        )}
         viewNavigation={
           <div className="home-views" data-testid="home-views" {...swipe}>
             <HomeNavigation
@@ -211,9 +200,7 @@ export default function HomePage() {
               mediaOnly={mediaOnly}
               onMediaOnlyChange={setMediaOnly}
               humanOnly={humanOnly}
-              hideAutomated={hideAutomated}
               onHumanOnlyChange={setHumanOnly}
-              onHideAutomatedChange={setHideAutomated}
               browseOpen={browseOpen}
               onBrowse={() => setBrowseOpen(!browseOpen)}
               onShuffle={() => setSeed(Math.random().toString(36))}
@@ -243,7 +230,6 @@ export default function HomePage() {
                 herd={false}
                 mediaOnly={mediaOnly}
                 humanOnly={humanOnly}
-                hideAutomated={hideAutomated}
               />
             ) : (
               <PostList

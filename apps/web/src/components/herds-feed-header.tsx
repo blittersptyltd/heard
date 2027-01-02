@@ -1,5 +1,6 @@
 'use client'
 
+import { FeedFilters, feedPageOptions } from './feed-filters'
 import Link from 'next/link'
 import { useId, useState, type FormEvent } from 'react'
 import type { PageOption } from './page-options-menu'
@@ -294,8 +295,6 @@ export function HerdsNavigation({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
-  hideAutomated = false,
-  onHideAutomatedChange,
   onBrowse,
   onShuffle,
 }: {
@@ -306,8 +305,6 @@ export function HerdsNavigation({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
-  hideAutomated?: boolean
-  onHideAutomatedChange?: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }) {
@@ -331,32 +328,12 @@ export function HerdsNavigation({
             Shuffle
           </button>
         )}
-        <label className="herds-media-only">
-          <input
-            type="checkbox"
-            checked={mediaOnly}
-            onChange={(event) => onMediaOnlyChange(event.target.checked)}
-          />
-          Media only
-        </label>
-        <label className="herds-media-only">
-          <input
-            type="checkbox"
-            checked={humanOnly}
-            onChange={(event) => onHumanOnlyChange(event.target.checked)}
-          />
-          Human only
-        </label>
-        {onHideAutomatedChange && (
-          <label className="herds-media-only">
-            <input
-              type="checkbox"
-              checked={hideAutomated}
-              onChange={(event) => onHideAutomatedChange(event.target.checked)}
-            />
-            Hide automated accounts
-          </label>
-        )}
+        <FeedFilters
+          mediaOnly={mediaOnly}
+          onMediaOnlyChange={onMediaOnlyChange}
+          humanOnly={humanOnly}
+          onHumanOnlyChange={onHumanOnlyChange}
+        />
         <button
           type="button"
           className="herds-browse-action"
@@ -449,8 +426,6 @@ export function herdPageOptions({
   onMediaOnlyChange,
   humanOnly,
   onHumanOnlyChange,
-  hideAutomated = false,
-  onHideAutomatedChange,
   onBrowse,
   onShuffle,
 }: {
@@ -459,80 +434,15 @@ export function herdPageOptions({
   onMediaOnlyChange: (checked: boolean) => void
   humanOnly: boolean
   onHumanOnlyChange: (checked: boolean) => void
-  hideAutomated?: boolean
-  onHideAutomatedChange?: (checked: boolean) => void
   onBrowse: () => void
   onShuffle: () => void
 }): PageOption[] {
   return [
-    {
-      id: 'media-only',
-      label: 'Media only',
-      checked: mediaOnly,
-      icon: (
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="3" />
-          <circle cx="8" cy="8" r="1.5" />
-          <path d="m3 17 6-6 4 4 3-3 5 5" />
-        </svg>
-      ),
-      onSelect: () => onMediaOnlyChange(!mediaOnly),
-    },
-    {
-      id: 'human-only',
-      label: 'Human only',
-      icon: (
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 21v-2a8 8 0 0 1 16 0v2" strokeLinecap="round" />
-        </svg>
-      ),
-      checked: humanOnly,
-      onSelect: () => onHumanOnlyChange(!humanOnly),
-    },
-    ...(onHideAutomatedChange
-      ? [
-          {
-            id: 'hide-automated',
-            label: 'Hide automated accounts',
-            checked: hideAutomated,
-            onSelect: () => onHideAutomatedChange(!hideAutomated),
-          },
-        ]
-      : []),
-    {
-      id: 'find-herds',
-      label: 'Find communities',
-      icon: (
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <circle cx="10" cy="10" r="7" />
-          <path d="m15 15 6 6" />
-        </svg>
-      ),
-      onSelect: onBrowse,
-    },
+    ...feedPageOptions(
+      { mediaOnly, onMediaOnlyChange, humanOnly, onHumanOnlyChange },
+      'communities',
+      onBrowse,
+    ),
     ...(filter === 'random' || filter === 'followed-mix'
       ? [
           {

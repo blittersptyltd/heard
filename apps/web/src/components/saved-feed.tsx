@@ -54,7 +54,6 @@ export function SavedFeed({
   herd,
   mediaOnly,
   humanOnly,
-  hideAutomated = false,
   loading = false,
 }: {
   heard: HeardClient
@@ -62,11 +61,10 @@ export function SavedFeed({
   herd: boolean
   mediaOnly: boolean
   humanOnly: boolean
-  hideAutomated?: boolean
   loading?: boolean
 }) {
   const saved = useBookmarks(heard)
-  const excluded = useAccountFilter(heard, humanOnly, hideAutomated)
+  const excluded = useAccountFilter(heard, humanOnly)
   if (saved?.error)
     return (
       <p role="alert" className="p-4">
@@ -97,7 +95,7 @@ export function SavedFeed({
   if (!matches.length && !missing.length)
     return (
       <p role="status" className="p-4 text-sm">
-        {mediaOnly || humanOnly || hideAutomated
+        {mediaOnly || humanOnly
           ? 'No saved posts match these filters.'
           : herd
             ? 'Community posts you save will appear here.'
