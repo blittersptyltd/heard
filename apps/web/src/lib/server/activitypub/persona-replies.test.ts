@@ -37,6 +37,7 @@ const initial = {
   withdrawn: false,
 }
 let row: typeof initial | null
+let answer: typeof initial | null
 let parentVisible: boolean
 let photoPublic: boolean
 vi.mock('../matrix-auth', () => ({ whoIs: vi.fn() }))
@@ -60,7 +61,10 @@ vi.mock('../supabase-admin', () => ({
       let result = () =>
         table === 'activitypub_reply_parents' ? (parentVisible ? { object_id: object } : null) : row
       const query = {
-        eq: () => query,
+        eq: (column: string, value: string) => {
+          if (column === 'id' && value === answer?.id) result = () => answer
+          return query
+        },
         select: () => query,
         maybeSingle: () => query,
         upsert: (value: Partial<typeof initial>) => {
@@ -77,7 +81,7 @@ vi.mock('../supabase-admin', () => ({
     },
   }),
 }))
-function post(body = input) {
+function post(body: typeof input & { answer?: string } = input) {
   return POST(
     new NextRequest('https://heardme.app/api/activitypub/discussion/%24photo', {
       method: 'POST',
@@ -88,6 +92,7 @@ function post(body = input) {
 }
 beforeEach(() => {
   row = null
+  answer = null
   parentVisible = true
   photoPublic = true
   vi.resetAllMocks()
@@ -156,4 +161,19 @@ it('drops undelivered content when the photo is private', async () => {
   await runReplyWorker()
   expect(exchange).not.toHaveBeenCalled()
   expect(row).toMatchObject({ withdrawn: true })
+})
+
+it('keeps a follow-up attached to a delivered answer in the same public thread', async () => {
+  answer = { ...initial, id: crypto.randomUUID() }
+  const next = { ...input, answer: answer.id }
+  expect((await post(next)).status).toBe(404)
+  answer.delivered = true
+  answer.event_id = '$other'
+  expect((await post(next)).status).toBe(404)
+  answer.event_id = initial.event_id
+  expect((await post(next)).status).toBe(202)
+  expect(personaReplyActivity(row!, 'Create').object).toMatchObject({
+    inReplyTo: actor + '/replies/' + answer.id,
+  })
+  expect((await post()).status).toBe(409)
 })

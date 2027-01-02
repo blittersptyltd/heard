@@ -1,4 +1,7 @@
 'use client'
+import { comment, commentImage, comments, type HeardComment } from '@/lib/client/web-comments'
+import { when } from '@/lib/post-time'
+import { CommentThread, ReplyTarget } from './comment-thread'
 
 import { AccountBadge } from './account-badge'
 import { useContentWarnings, useCoverSensitiveMedia } from '@/lib/client/use-content-warnings'
@@ -45,18 +48,14 @@ import {
   feedRooms,
   loadOlder,
   UploadTooLargeError,
-  comment,
-  commentImage,
   editComment,
   commentCount,
-  comments,
   heardGroupState,
   localpart,
   memberDisplayName,
   reactions,
   toggleReaction,
   type HeardClient,
-  type HeardComment,
   type HeardPost,
 } from '@heard/core'
 import { loadProfileHistoryFirst } from '@/lib/client/profile-previews'
@@ -106,15 +105,7 @@ import {
   useFileDrop,
 } from '@/lib/client/file-drop'
 
-/** Photos one comment can carry; each is sent as its own threaded image. */
-
-export function when(ts: number): string {
-  const diff = Date.now() - ts
-  if (diff < 60_000) return 'just now'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`
-  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
+export { when } from '@/lib/post-time'
 
 /**
  * Where a post's community name goes. By default it links to the community page; the Communities feed provides
@@ -1011,6 +1002,7 @@ export function PostItem({
   const earlierComments = open && archive ? comments(archive.room, archive.eventId) : []
   const commentIds = list.map((item) => item.eventId).join(',')
   const article = useRef<HTMLElement>(null)
+  const [parent, setParent] = useState<{ id: string; name: string } | null>(null)
   const [replyRequest, setReplyRequest] = useState(focusComment ? 1 : 0)
   useEffect(() => {
     if (!replyRequest || !open) return
@@ -1069,11 +1061,15 @@ export function PostItem({
           post.eventId,
           await prepareImage(file),
           file.name || 'Photo',
+          parent?.id,
         )
         sent++
       }
       setPhotos([])
-      if (!body) return
+      if (!body) {
+        setParent(null)
+        return
+      }
       const target = heard.matrix.getRoom(post.roomId)
       const preview =
         linkDraft.preview && linkDraft.link && target
@@ -1086,7 +1082,9 @@ export function PostItem({
         body,
         activeMentionIds(body, mentions),
         preview,
+        parent?.id,
       )
+      setParent(null)
       setMentions([])
       setText('')
     } catch (err) {
@@ -1362,6 +1360,16 @@ export function PostItem({
                     }}
                     {...commentDrop.dropProps}
                   >
+                    {parent && (
+                      <ReplyTarget
+                        name={parent.name}
+                        disabled={!!busy}
+                        cancel={() => {
+                          setParent(null)
+                          setReplyRequest((n) => n + 1)
+                        }}
+                      />
+                    )}
                     <DropHint active={commentDrop.dragging} label="Drop to add photos" />
                     <span id={`comment-drop-help-${post.eventId}`} className="sr-only">
                       You can also drop or paste photos here.
@@ -1429,14 +1437,23 @@ export function PostItem({
                   aria-label="Connections only"
                 >
                   <h4 className="text-sm font-medium">Connections-only replies</h4>
-                  {earlierComments.map((comment) => (
-                    <CommentItem
-                      key={comment.eventId}
-                      heard={heard}
-                      comment={comment}
-                      allowEngagement={allowEngagement}
-                    />
-                  ))}
+                  <CommentThread
+                    items={earlierComments.map((item) => ({
+                      item,
+                      id: item.eventId,
+                      parentId: item.parentId,
+                      name: localpart(item.sender),
+                    }))}
+                  >
+                    {(comment) => (
+                      <CommentItem
+                        key={comment.eventId}
+                        heard={heard}
+                        comment={comment}
+                        allowEngagement={allowEngagement}
+                      />
+                    )}
+                  </CommentThread>
                 </section>
               )}
               <RemoteReplies
@@ -1445,15 +1462,29 @@ export function PostItem({
                 eventId={post.eventId}
                 roomId={post.roomId}
                 postAuthor={post.author}
+                local={list.map((comment) => ({
+                  id: comment.eventId,
+                  parentId: comment.parentId,
+                  name: room?.getMember(comment.sender)?.name || localpart(comment.sender),
+                  ts: comment.ts,
+                  item: (
+                    <CommentItem
+                      heard={heard}
+                      comment={comment}
+                      allowEngagement={allowEngagement}
+                    />
+                  ),
+                }))}
+                disabled={!!busy}
+                onLocalReply={
+                  allowEngagement
+                    ? ({ id, name }) => {
+                        setParent({ id, name })
+                        setReplyRequest((n) => n + 1)
+                      }
+                    : undefined
+                }
               />
-              {list.map((comment) => (
-                <CommentItem
-                  key={comment.eventId}
-                  heard={heard}
-                  comment={comment}
-                  allowEngagement={allowEngagement}
-                />
-              ))}
             </PostDiscussion>
           ) : null}
         </article>
@@ -1529,6 +1560,7 @@ function CommentItem({
           avatarMxc={member?.getMxcAvatarUrl() ?? null}
         />
       }
+      timestamp={comment.ts}
       body={comment.body}
       renderedBody={
         comment.image ? null : (

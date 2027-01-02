@@ -1,15 +1,11 @@
 'use client'
 
+import { unseenNotificationCount } from '@/lib/client/web-comments'
 import Link from 'next/link'
 import { ProfileLinkAvatar } from './profile-loading'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
-import {
-  unreadDmCount,
-  unreadGroupChatTotal,
-  unseenNotificationCount,
-  type HeardClient,
-} from '@heard/core'
+import { unreadDmCount, unreadGroupChatTotal, type HeardClient } from '@heard/core'
 import { DeviceApprovalBanner } from '@/components/device-approval-banner'
 import { SettingsIcon } from './settings-icon'
 import { HeardHomeLink } from '@/components/heard-mark'

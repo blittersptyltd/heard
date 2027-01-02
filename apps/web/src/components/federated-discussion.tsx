@@ -1,4 +1,8 @@
 'use client'
+import type { ReactNode } from 'react'
+import { Avatar } from './person'
+import { when } from '@/lib/post-time'
+import { CommentActions, ReplyIcon, CommentThread, type Branch } from './comment-thread'
 import { recordLiveRead } from '@/lib/client/federation-timing'
 import { onDiscussionRecovery, watchDiscussion } from '@/lib/client/discussion-live'
 import { SharedPostAuthor } from './shared-post-author'
@@ -14,10 +18,18 @@ import { CloseIconButton } from './close-icon-button'
 const summer = '@ai.summerhamilton:heardme.app'
 const discussionChanged = 'heard:federated-discussion-updated'
 export interface RemoteReply {
+  reply_to?: string | null
   object_id: string
   actor: string
   body: string
-  answers?: { publisher?: string; id: string; body: string; created_at: string }[]
+  answers?: {
+    delivered?: boolean
+    reply_to_answer?: string | null
+    publisher?: string
+    id: string
+    body: string
+    created_at: string
+  }[]
   recipient_name?: string | null
   warning: string | null
   created_at: string
@@ -117,6 +129,7 @@ export function useFederatedDiscussion(eventId: string | null, roomId?: string, 
   return result?.url === url ? result.data : empty
 }
 function PublicReplyForm({
+  answer,
   heard,
   eventId,
   query,
@@ -128,6 +141,7 @@ function PublicReplyForm({
   query: string
   postAuthor: string
   reply: RemoteReply
+  answer?: string
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
@@ -154,6 +168,7 @@ function PublicReplyForm({
           },
           body: JSON.stringify({
             action: 'reply',
+            answer,
             id: transaction.current.id,
             body,
             actor: reply.actor,
@@ -189,7 +204,7 @@ function PublicReplyForm({
             event.preventDefault()
             void submit()
           }}
-          className="space-y-2"
+          className="w-full space-y-2 text-base font-normal"
         >
           <label className="block">
             Reply publicly as {postAuthor === summer ? 'Summer Hamilton' : postAuthor.split(':')[0]}
@@ -220,18 +235,18 @@ function PublicReplyForm({
       ) : (
         <button
           type="button"
-          className="inline-grid size-11 place-items-center"
-          aria-label="Reply"
+          className="thread-reply"
+          aria-label={answer ? 'Reply to your comment' : 'Reply'}
           title="Reply"
           onClick={() => {
             setOpen(true)
             setStatus('')
           }}
         >
-          <PostIcon name="reply" />
+          <ReplyIcon /> Reply
         </button>
       )}
-      <span role="status" className="ml-2">
+      <span role="status" className="w-full text-end font-normal empty:hidden">
         {status}
       </span>
     </>
@@ -304,9 +319,15 @@ export function RemoteReplies({
   eventId,
   roomId,
   postAuthor = summer,
+  local = [],
+  onLocalReply,
+  disabled,
 }: {
   roomId?: string
   postAuthor?: string
+  local?: (Branch<ReactNode> & { ts: number })[]
+  onLocalReply?: (node: { id: string; name: string }) => void
+  disabled?: boolean
   discussion: RemoteDiscussion
   heard?: HeardClient
   eventId?: string
@@ -329,6 +350,141 @@ export function RemoteReplies({
     window.addEventListener('hashchange', reveal)
     return () => window.removeEventListener('hashchange', reveal)
   }, [discussion])
+  const actor = discussion.objectUrl?.split('/posts/')[0]
+  const localPrefix = actor && actor + '/comments/'
+  const server = actor?.split('/ap/')[0]
+  const items = local.map(({ item, ...node }) => ({
+    ...node,
+    item: { local: !node.id.startsWith('~'), content: item },
+  }))
+  for (const reply of discussion.replies) {
+    const body = <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.body}</p>
+    const target = reply.reply_to
+    const parentId =
+      target && localPrefix && target.startsWith(localPrefix)
+        ? target.slice(localPrefix.length).replace(/^%24/, '$')
+        : target
+    items.push({
+      id: reply.object_id,
+      parentId,
+      ts: Date.parse(reply.created_at),
+      name: reply.recipient_name || reply.actor.split('/').pop() || 'Fediverse member',
+      item: {
+        local: false,
+        content: (
+          <article key={reply.actor + reply.object_id} className="min-w-0 text-base leading-snug">
+            <div className="flex flex-wrap min-h-8 items-center gap-x-2 font-semibold">
+              <SharedPostAuthor
+                author={reply.actor}
+                displayName={reply.recipient_name ?? undefined}
+                discussionProfile={
+                  eventId
+                    ? '/api/activitypub/discussion/' +
+                      encodeURIComponent(eventId) +
+                      query +
+                      (query ? '&' : '?') +
+                      'profile=' +
+                      encodeURIComponent(reply.object_id)
+                    : undefined
+                }
+              />
+              <time
+                suppressHydrationWarning
+                className="text-xs font-normal text-gray-500 dark:text-gray-400"
+                dateTime={reply.created_at}
+              >
+                · {when(Date.parse(reply.created_at))}
+              </time>
+            </div>
+            {reply.warning ? (
+              <details>
+                <summary>{reply.warning}</summary>
+                {body}
+              </details>
+            ) : (
+              body
+            )}
+            <CommentActions>
+              {heard?.userId === postAuthor && eventId && (
+                <PublicReplyForm
+                  heard={heard}
+                  eventId={eventId}
+                  reply={reply}
+                  query={query}
+                  postAuthor={postAuthor}
+                />
+              )}
+              {heard && eventId && (
+                <ReplyModeration
+                  heard={heard}
+                  eventId={eventId}
+                  reply={reply}
+                  query={query}
+                  postAuthor={postAuthor}
+                />
+              )}
+            </CommentActions>
+          </article>
+        ),
+      },
+    })
+    for (const answer of reply.answers ?? []) {
+      const name = answer.publisher ?? 'ai.summerhamilton'
+      const displayName = name === 'ai.summerhamilton' ? 'Summer Hamilton' : name
+      items.push({
+        id: server + '/ap/' + encodeURIComponent(name) + '/replies/' + answer.id,
+        parentId: answer.reply_to_answer
+          ? server + '/ap/' + encodeURIComponent(name) + '/replies/' + answer.reply_to_answer
+          : reply.object_id,
+        name,
+        ts: Date.parse(answer.created_at),
+        item: {
+          local: false,
+          content: (
+            <article
+              id={'reply-' + answer.id}
+              key={answer.id}
+              className="text-base leading-snug [overflow-wrap:anywhere]"
+            >
+              <div className="flex flex-wrap min-h-8 items-center gap-x-2 text-sm">
+                <a
+                  href={'/u/' + encodeURIComponent(name)}
+                  className="inline-flex min-w-0 max-w-full items-center gap-2 font-semibold hover:underline"
+                >
+                  <Avatar heard={null} mxc={null} size={24} name={displayName} />
+                  <span className="truncate">{displayName}</span>
+                </a>
+                <time
+                  suppressHydrationWarning
+                  className="text-xs text-gray-500 dark:text-gray-400"
+                  dateTime={answer.created_at}
+                >
+                  · {when(Date.parse(answer.created_at))}
+                </time>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words">{answer.body}</p>
+              <CommentActions>
+                {answer.delivered &&
+                  heard?.userId === postAuthor &&
+                  postAuthor.split(':')[0] === '@' + name &&
+                  eventId && (
+                    <PublicReplyForm
+                      heard={heard}
+                      eventId={eventId}
+                      answer={answer.id}
+                      reply={reply}
+                      query={query}
+                      postAuthor={postAuthor}
+                    />
+                  )}
+              </CommentActions>
+            </article>
+          ),
+        },
+      })
+    }
+  }
+  items.sort((a, b) => a.ts - b.ts)
   return (
     <div ref={thread} className="space-y-3">
       {discussion.comments >
@@ -340,70 +496,14 @@ export function RemoteReplies({
           Showing the latest {discussion.replies.length} fediverse comment threads.
         </p>
       )}
-      {discussion.replies.map((reply) => {
-        const body = <p className="mt-1 whitespace-pre-wrap break-words">{reply.body}</p>
-        return (
-          <article key={reply.actor + reply.object_id} className="min-w-0 text-sm">
-            <SharedPostAuthor
-              author={reply.actor}
-              displayName={reply.recipient_name ?? undefined}
-              discussionProfile={
-                eventId
-                  ? '/api/activitypub/discussion/' +
-                    encodeURIComponent(eventId) +
-                    query +
-                    (query ? '&' : '?') +
-                    'profile=' +
-                    encodeURIComponent(reply.object_id)
-                  : undefined
-              }
-            />
-            {reply.warning ? (
-              <details>
-                <summary>{reply.warning}</summary>
-                {body}
-              </details>
-            ) : (
-              body
-            )}
-            {reply.answers?.map((answer) => (
-              <article
-                id={'reply-' + answer.id}
-                key={answer.id}
-                className="my-2 ms-3 border-s-2 ps-3"
-              >
-                <a
-                  href={'/u/' + encodeURIComponent(answer.publisher ?? 'ai.summerhamilton')}
-                  className="font-medium underline"
-                >
-                  {answer.publisher && answer.publisher !== 'ai.summerhamilton'
-                    ? answer.publisher
-                    : 'Summer Hamilton'}
-                </a>
-                <p className="mt-1 whitespace-pre-wrap break-words">{answer.body}</p>
-              </article>
-            ))}
-            {heard?.userId === postAuthor && eventId && (
-              <PublicReplyForm
-                heard={heard}
-                eventId={eventId}
-                reply={reply}
-                query={query}
-                postAuthor={postAuthor}
-              />
-            )}
-            {heard && eventId && (
-              <ReplyModeration
-                heard={heard}
-                eventId={eventId}
-                reply={reply}
-                query={query}
-                postAuthor={postAuthor}
-              />
-            )}
-          </article>
-        )
-      })}
+      <CommentThread
+        items={items}
+        disabled={disabled}
+        canReply={(item) => item.local}
+        onReply={onLocalReply}
+      >
+        {(item) => item.content}
+      </CommentThread>
     </div>
   )
 }

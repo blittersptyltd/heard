@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { HeardClient } from '@heard/core'
-import { RemoteCard } from './remote-card'
+import { RemoteCard, type Reply } from './remote-card'
 import { PostAuthor, PostAudienceIcon } from './post-list'
 
 // No profile pictures in the fixture, so the letter fallback shows; a real photo replaces it in
@@ -24,7 +24,14 @@ function FeedHeader({ name, userId, labels }: { name: string; userId: string; la
   )
 }
 
-const discussionClient = { matrix: { getAccessToken: () => 'fixture' } } as unknown as HeardClient
+const discussionClient = {
+  matrix: {
+    getAccountData: () => undefined,
+    on: () => {},
+    off: () => {},
+    getAccessToken: () => 'fixture',
+  },
+} as unknown as HeardClient
 function FeedHeaders({
   numeric = false,
   article = false,
@@ -91,25 +98,69 @@ export const Dark: Story = { globals: { viewport: { value: 'phone' }, theme: 'da
 // Keep the discussion interactive without contacting an instance or publishing a reply.
 const discussion: Story = {
   args: { numeric: true },
-  beforeEach() {
+  beforeEach({ id }) {
     const original = window.fetch
-    const comments = [
-      {
-        id: '1',
-        likes: 2,
-        liked: true,
-        photos: [{ src: '/icon-192.png', alt: 'Fixture image' }],
-        name: 'Sky Woods',
-        profile: 'https://town.example/@sky',
-        handle: '@sky@town.example',
-        body: 'The trail along the lake. There’s a lookout just past the bridge.',
-      },
-      {
-        id: '2',
-        name: '@averylongusername@someone-elses-community.example',
-        body: 'I go there early in the morning. The sunrise is worth it!',
-      },
-    ]
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60000).toISOString()
+    const comments: Reply[] = id.includes('branched')
+      ? [
+          {
+            id: '1',
+            name: 'Sky Woods',
+            body: 'The lakeside track. Does anyone know if the footbridge is open again?',
+            created: minutesAgo(93),
+            likes: 8,
+          },
+          {
+            id: '2',
+            parentId: '1',
+            name: 'Alex Chen',
+            body: 'Walked across it this morning. The shortcut by the jetty is still closed.',
+            created: minutesAgo(46),
+            likes: 5,
+            liked: true,
+          },
+          {
+            id: '3',
+            parentId: '2',
+            name: 'Sky Woods',
+            body: 'Thanks! I’ll take the long way round.',
+            created: minutesAgo(35),
+            likes: 2,
+          },
+          {
+            id: '4',
+            parentId: '1',
+            name: 'Ruby Ellis',
+            body: 'We spotted a lyrebird near the bridge just after sunrise.',
+            created: minutesAgo(18),
+            likes: 3,
+          },
+          {
+            id: '5',
+            name: 'Sam Bell',
+            body: 'The waterfall loop after rain. Bring boots!',
+            created: minutesAgo(9),
+            likes: 4,
+          },
+        ]
+      : [
+          {
+            id: '1',
+            likes: 2,
+            liked: true,
+            photos: [{ src: '/icon-192.png', alt: 'Fixture image' }],
+            name: 'Sky Woods',
+            profile: 'https://town.example/@sky',
+            handle: '@sky@town.example',
+            body: 'The trail along the lake. There’s a lookout just past the bridge.',
+          },
+          {
+            id: '2',
+            parentId: '1',
+            name: '@averylongusername@someone-elses-community.example',
+            body: 'I go there early in the morning. The sunrise is worth it!',
+          },
+        ]
     window.fetch = async (input, init) => {
       if (typeof input === 'string' && input.startsWith('/api/activitypub/timeline-image?'))
         return original('/icon-192.png')
@@ -130,7 +181,13 @@ const discussion: Story = {
             engagement: { liked: action.active, likes: 1 + Number(action.active) },
           })
         if (action.kind === 'comment')
-          comments.push({ id: String(comments.length + 1), name: '@reader', body: action.body })
+          comments.push({
+            id: String(comments.length + 1),
+            name: '@reader',
+            created: minutesAgo(0),
+            parentId: action.reply,
+            body: action.body,
+          })
         return Response.json({
           engagement: {
             likes: 4,
@@ -167,3 +224,6 @@ export const FediverseEditedLink: Story = {
   ...FediverseArticle,
   args: { numeric: true, article: 'edited' },
 }
+
+export const BranchedDiscussion: Story = { ...Desktop, ...discussion }
+export const BranchedDiscussionPhone: Story = { ...Dark, ...discussion }

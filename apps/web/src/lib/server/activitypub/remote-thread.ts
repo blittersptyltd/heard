@@ -13,6 +13,10 @@ import { pilot } from './store'
 import { visibleRoom } from './source'
 
 const reply = z.object({
+  id: z
+    .string()
+    .regex(/^\d{1,32}$/)
+    .optional(),
   uri: z.string().max(2048),
   media_attachments: z
     .array(
@@ -62,7 +66,7 @@ export async function replyPortrait(object: string, key: string, image = false) 
 
 // Mastodon exposes public replies by numeric status ID. Never submit the
 // reader's credentials to that API or trust it to speak for a Heard user.
-async function directReplies(object: string) {
+async function contextReplies(object: string) {
   const url = remoteUrl(object)
   const statusId = mastodonStatusId(url)
   if (!statusId) return null
@@ -70,31 +74,49 @@ async function directReplies(object: string) {
   const { descendants } = z
     .object({ descendants: z.array(z.unknown()) })
     .parse(JSON.parse(bytes.toString()))
-  const seen = new Set<string>()
-  return descendants
-    .flatMap((item) => {
-      const data = reply.safeParse(item)
-      if (!data.success || data.data.in_reply_to_id !== statusId) return []
-      const r = data.data
-      const name = r.account.acct.includes('@') ? r.account.acct : r.account.acct + '@' + url.host
-      if (name.toLowerCase().endsWith('@' + domain) || r.uri.startsWith('https://' + domain + '/'))
-        return []
-      if (seen.has(r.uri)) return []
+  // Context IDs belong to this instance. Map them to canonical URIs before
+  // merging local responses, even when children precede their parents.
+  const valid = descendants.flatMap((item) => {
+    const parsed = reply.safeParse(item)
+    return parsed.success ? [parsed.data] : []
+  })
+  const ids = new Map([[statusId, object]])
+  const seen = new Set<string>([object])
+  const rows = []
+  let pending = valid
+  while (pending.length && rows.length < 80) {
+    const waiting: typeof valid = []
+    for (const r of pending) {
+      const parentId = ids.get(r.in_reply_to_id)
+      if (!parentId) {
+        waiting.push(r)
+        continue
+      }
+      if (seen.has(r.uri) || (r.id && ids.has(r.id))) continue
       seen.add(r.uri)
-      return [{ r, name }]
-    })
-    .slice(0, 80)
+      if (r.id) ids.set(r.id, r.uri)
+      const name = r.account.acct.includes('@') ? r.account.acct : r.account.acct + '@' + url.host
+      // Retain local IDs as bridges only. Read local text and visibility from Heard.
+      if (name.toLowerCase().endsWith('@' + domain) || r.uri.startsWith('https://' + domain + '/'))
+        continue
+      rows.push({ r, name, parentId })
+      if (rows.length >= 80) break
+    }
+    if (waiting.length === pending.length) break
+    pending = waiting
+  }
+  return rows
 }
-
 export async function visibleReplyCount(object: string) {
-  return (await directReplies(object))?.length
+  return (await contextReplies(object))?.length
 }
 
 export async function mastodonReplies(object: string) {
-  const rows = await directReplies(object)
+  const rows = await contextReplies(object)
   if (!rows) return null
   const urls = new Map<string, string>()
-  const entries = rows.map(({ r, name }) => ({
+  const entries = rows.map(({ r, name, parentId }) => ({
+    ...(parentId === object ? {} : { parentId }),
     id: r.uri,
     sourceLikes: r.favourites_count,
     photos:
@@ -126,7 +148,7 @@ export async function mastodonReplies(object: string) {
 async function localReplies(object: string) {
   const { data } = await createAdminClient()
     .from('activitypub_remote_actions')
-    .select('id,publisher,body,created_at,photo_count')
+    .select('id,publisher,body,created_at,photo_count,reply_to')
     .eq('object_id', object)
     .eq('kind', 'comment')
     .eq('withdrawn', false)
@@ -144,6 +166,7 @@ async function localReplies(object: string) {
     .filter((r) => visible.has(r.publisher))
     .map((r) => ({
       id: actorUrl(r.publisher) + '/responses/' + r.id,
+      parentId: r.reply_to,
       name: '@' + r.publisher,
       userId: '@' + r.publisher + ':' + domain,
       body: r.body,
@@ -157,12 +180,13 @@ export async function replyRecipient(parent: string, id: string, key: string, lo
     const found = (await localReplies(parent)).find((c) => c.id === id)
     return found ? { author: id.split('/responses/')[0]!, inbox: null } : null
   }
-  if (!(await mastodonReplies(parent))?.some((c) => c.id === id)) return null
+  const match = (await mastodonReplies(parent))?.find((c) => c.id === id)
+  if (!match) return null
   const bytes = await exchange(id, key, undefined, local)
   const n = note.parse(JSON.parse(bytes.toString()))
   if (
     n.id !== id ||
-    n.inReplyTo !== parent ||
+    n.inReplyTo !== (match.parentId ?? parent) ||
     !publicAudience(n) ||
     remoteUrl(id).origin !== remoteUrl(n.attributedTo).origin
   )

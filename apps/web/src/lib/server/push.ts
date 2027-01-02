@@ -41,6 +41,7 @@ export interface MessagePushPayload {
   roomId: string
   eventId: string
   kind: PushContext['kind']
+  commentReply?: boolean
   reactionTarget?: 'message' | 'post' | 'comment'
   title: string
   href: string
@@ -149,8 +150,12 @@ export async function handleNotify(
       roomId,
       eventId,
       kind,
+      ...(kind === 'comment' && context.data.focusEventId ? { commentReply: true } : {}),
       ...(reactionTarget ? { reactionTarget } : {}),
-      title: kind === 'comment' && sender ? `${sender} commented` : sender || fallback,
+      title:
+        kind === 'comment' && sender
+          ? sender + (context.data.focusEventId ? ' replied' : ' commented')
+          : sender || fallback,
       href: url.pathname + url.search,
       unread: body.notification.counts?.unread ?? 0,
     }

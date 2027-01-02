@@ -1,4 +1,5 @@
 'use client'
+import { CommentThread, ReplyTarget } from './comment-thread'
 import { useFilterAsOption } from './filter-as'
 import { AccountBadge } from './account-badge'
 import { recordFederationTime } from '@/lib/client/federation-timing'
@@ -33,7 +34,9 @@ import { MessagePresentation, MessageActions } from './message-markdown'
 
 type Remote = NonNullable<HeardPost['remote']>
 
-type Reply = {
+export type Reply = {
+  created?: string
+  parentId?: string | null
   id: string
   body: string
   name: string
@@ -95,12 +98,12 @@ function ReplyAuthor({ heard, reply, query }: { heard: HeardClient; reply: Reply
           target="_blank"
           rel="external nofollow ugc noreferrer"
           aria-label={handle && handle !== name ? name + ' ' + handle : name}
-          className="block min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current"
+          className="block min-w-0 truncate font-semibold hover:underline"
         >
           {name}
         </a>
       ) : (
-        <span className="truncate font-medium">{name}</span>
+        <span className="truncate font-semibold">{name}</span>
       )}
     </span>
   )
@@ -201,6 +204,7 @@ export function RemoteCard({
   const [loaded, setLoaded] = useState<{ author: string; profile: Profile }>()
   const profile = loaded?.author === author ? loaded.profile : undefined
   const [open, setOpen] = useState(false)
+  const [parent, setParent] = useState<{ id: string; name: string } | null>(null)
   const [thread, setThread] = useState<Thread | null>()
   const [verified, setVerified] = useState<{ reported?: number; count: number; query: string }>()
   const [refresh, setRefresh] = useState(0)
@@ -259,6 +263,7 @@ export function RemoteCard({
   const toggleTransaction = useRef<{ key: string; request: string; files: File[] } | null>(null)
   const sending = useRef(false)
   const focusComment = useRef(false)
+  const sentReply = useRef<string | undefined>(undefined)
   const handle = profileHandle(new URL(author), profile)
   const name = readableName(profile?.name) || handle
   const feed = useFrequencyOption({ heard, source: subscription, label: handle }, blocked)
@@ -308,7 +313,17 @@ export function RemoteCard({
     const input = field.current
     if (thread !== undefined) focusComment.current = false
     input?.focus({ preventScroll: true })
-    if (list.current && thread) list.current.scrollTop = list.current.scrollHeight
+    if (list.current && thread) {
+      const target = sentReply.current
+      sentReply.current = undefined
+      const row =
+        target &&
+        Array.from(list.current.querySelectorAll<HTMLElement>('[data-comment-id]')).find((el) =>
+          el.dataset.commentId?.endsWith('/responses/' + target),
+        )
+      if (row) row.scrollIntoView({ block: 'nearest' })
+      else list.current.scrollTop = list.current.scrollHeight
+    }
     input?.closest('.post-discussion-composer')?.scrollIntoView({ block: 'nearest' })
   }, [open, thread])
 
@@ -329,7 +344,7 @@ export function RemoteCard({
       subscription,
       kind,
       ...(kind === 'comment'
-        ? { body }
+        ? { body, ...(parent ? { reply: parent.id } : {}) }
         : reply
           ? { reply: reply.id, active: !reply.liked }
           : { active: kind === 'like' ? !stats.liked : !stats.reposted }),
@@ -412,7 +427,9 @@ export function RemoteCard({
         }),
       )
       if (kind === 'comment') {
+        sentReply.current = parent ? result.id : undefined
         focusComment.current = true
+        setParent(null)
         setDraft('')
         setAttachments([])
         setRefresh((n) => n + 1)
@@ -648,6 +665,16 @@ export function RemoteCard({
                         void act('comment')
                       }}
                     >
+                      {parent && (
+                        <ReplyTarget
+                          name={parent.name}
+                          disabled={!!pending}
+                          cancel={() => {
+                            setParent(null)
+                            field.current?.focus()
+                          }}
+                        />
+                      )}
                       <DropHint active={drop.dragging} label="Drop to add photos" />
                       <CommentPhotoTray
                         previews={previews}
@@ -722,49 +749,65 @@ export function RemoteCard({
                   </button>
                 ) : (
                   <>
-                    {thread.comments.map((c) => (
-                      <CommentRow
-                        key={c.id}
-                        author={<ReplyAuthor heard={heard} reply={c} query={query} />}
-                        body={c.body}
-                        renderedBody={c.body ? <LinkedText text={c.body} /> : null}
-                        attachment={
-                          !!c.photos?.length && (
-                            <div className="mt-2 space-y-2 overflow-hidden rounded-lg">
-                              {c.photos.map((photo, index) => (
-                                <RemotePostPhoto
-                                  key={index}
-                                  heard={heard}
-                                  alt={photo.alt}
-                                  src={
-                                    'src' in photo
-                                      ? photo.src
-                                      : endpoint +
-                                        '?image=' +
-                                        encodeURIComponent(photo.key) +
-                                        '&' +
-                                        query
-                                  }
-                                />
-                              ))}
-                            </div>
-                          )
-                        }
-                        feedback={
-                          <button
-                            type="button"
-                            className="flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center gap-1 rounded-full text-xs hover:bg-black/5 dark:hover:bg-white/10"
-                            aria-label={(c.liked ? 'Unlike' : 'Like') + ' comment by ' + c.name}
-                            aria-pressed={!!c.liked}
-                            disabled={!!pending}
-                            onClick={() => void act('reply-like', c)}
-                          >
-                            <PostIcon name="like" filled={!!c.liked} />
-                            {!!c.likes && <span>{c.likes}</span>}
-                          </button>
-                        }
-                      />
-                    ))}
+                    <CommentThread
+                      items={thread.comments.map((item) => ({
+                        item,
+                        id: item.id,
+                        name: item.name,
+                        parentId: item.parentId,
+                      }))}
+                      disabled={!!pending}
+                      onReply={({ id, name }) => {
+                        setParent({ id, name })
+                        field.current?.focus()
+                        field.current?.closest('form')?.scrollIntoView({ block: 'nearest' })
+                      }}
+                    >
+                      {(c) => (
+                        <CommentRow
+                          key={c.id}
+                          author={<ReplyAuthor heard={heard} reply={c} query={query} />}
+                          timestamp={c.created ? Date.parse(c.created) : undefined}
+                          body={c.body}
+                          renderedBody={c.body ? <LinkedText text={c.body} /> : null}
+                          attachment={
+                            !!c.photos?.length && (
+                              <div className="mt-2 space-y-2 overflow-hidden rounded-lg">
+                                {c.photos.map((photo, index) => (
+                                  <RemotePostPhoto
+                                    key={index}
+                                    heard={heard}
+                                    alt={photo.alt}
+                                    src={
+                                      'src' in photo
+                                        ? photo.src
+                                        : endpoint +
+                                          '?image=' +
+                                          encodeURIComponent(photo.key) +
+                                          '&' +
+                                          query
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )
+                          }
+                          feedback={
+                            <button
+                              type="button"
+                              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full text-sm hover:bg-black/5 dark:hover:bg-white/10"
+                              aria-label={(c.liked ? 'Unlike' : 'Like') + ' comment by ' + c.name}
+                              aria-pressed={!!c.liked}
+                              disabled={!!pending}
+                              onClick={() => void act('reply-like', c)}
+                            >
+                              <PostIcon name="like" filled={!!c.liked} />
+                              {!!c.likes && <span>{c.likes}</span>}
+                            </button>
+                          }
+                        />
+                      )}
+                    </CommentThread>
                     {!thread.comments.length && !thread.partial && (
                       <p className="text-sm">No comments yet.</p>
                     )}

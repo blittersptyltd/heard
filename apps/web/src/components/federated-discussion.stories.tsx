@@ -28,6 +28,7 @@ export const AnswerFromSummer: Story = {
       likes: 1,
       reposts: 0,
       comments: 2,
+      objectUrl: 'https://heardme.app/ap/ai.summerhamilton/posts/%24story',
       replies: [
         {
           ...reply,
@@ -35,6 +36,7 @@ export const AnswerFromSummer: Story = {
             {
               id: '772ca39e-d57f-45d6-9b5e-e64061ac0b59',
               created_at: '2026-11-30T11:05:00Z',
+              delivered: true,
               body: 'Thanks for dropping by!',
             },
           ],

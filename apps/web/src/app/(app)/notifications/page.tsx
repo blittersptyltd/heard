@@ -1,5 +1,6 @@
 'use client'
 
+import { notifications } from '@/lib/client/web-comments'
 import { useContentWarnings } from '@/lib/client/use-content-warnings'
 import { ConnectionRequests } from '@/components/connection-requests'
 import { SettingsSection } from '@/components/workspace-layout'
@@ -15,7 +16,6 @@ import {
   localpart,
   memberDisplayName,
   markNotificationsSeen,
-  notifications,
   notificationsSeenAt,
 } from '@heard/core'
 import { useHeard, useRoomsVersion } from '@/lib/client/use-heard'
@@ -23,7 +23,8 @@ import { PersonRow } from '@/components/person'
 import { NotificationsToggle } from '@/components/notifications-toggle'
 import { loadPublicPostMentions, type PublicMentionEntry } from '@/lib/client/post-mentions'
 import { activityText } from '@/lib/client/activity-text'
-import type { HeardClient, HeardNotification } from '@heard/core'
+import type { HeardClient } from '@heard/core'
+import type { HeardNotification } from '@/lib/client/web-comments'
 
 type Room = NonNullable<ReturnType<HeardClient['matrix']['getRoom']>>
 

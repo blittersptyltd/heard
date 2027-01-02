@@ -169,6 +169,7 @@ export interface PersonaReply {
   id: string
   event_id: string
   parent_actor: string
+  reply_to_answer?: string | null
   parent_object: string
   recipient_name: string
   body: string
@@ -183,7 +184,9 @@ export function personaReplyNote(reply: PersonaReply) {
     type: 'Note',
     attributedTo: author,
     published: reply.created_at,
-    inReplyTo: reply.parent_object,
+    inReplyTo: reply.reply_to_answer
+      ? author + '/replies/' + reply.reply_to_answer
+      : reply.parent_object,
     to: [audience, reply.parent_actor],
     tag: [{ type: 'Mention', href: reply.parent_actor, name: reply.recipient_name }],
     content: noteContent(reply.body),

@@ -24,7 +24,11 @@ import { createAdminClient } from '@/lib/server/supabase-admin'
 const target = z.object({ subscription: z.uuid(), activity: z.string().min(1).max(2048) })
 const mutation = z
   .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('comment'), body: z.string().trim().max(2000) }),
+    z.object({
+      kind: z.literal('comment'),
+      reply: z.string().min(1).max(2048).optional(),
+      body: z.string().trim().max(2000),
+    }),
     z.object({
       kind: z.literal('reply-like'),
       reply: z.string().min(1).max(2048),
@@ -130,6 +134,7 @@ export async function PUT(req: NextRequest) {
       : null,
   ])
   if (!post) return json(null, 404)
+  let replyInbox: string | null = null
   let recipient: string | null = null
   let inbox: string | null = null
   if (active) {
@@ -148,6 +153,17 @@ export async function PUT(req: NextRequest) {
         recipient = resolved.author
         inbox = resolved.inbox
       } else {
+        if (v.kind === 'comment' && v.reply) {
+          const resolved = await replyRecipient(
+            post.object_id,
+            v.reply,
+            await signingKey(p),
+            actorUrl(user),
+          )
+          if (!resolved) return json(null, 409)
+          recipient = resolved.author
+          replyInbox = resolved.inbox
+        }
         // A forwarded post belongs to its original author, not the boosting actor.
         const forwarded = post.author !== sub.actor
         const repost = v.kind === 'repost'
@@ -200,14 +216,24 @@ export async function PUT(req: NextRequest) {
           p_author: recipient,
           p_active: active,
         })
-      : v.kind === 'comment' && photos.length
-        ? db.rpc('activitypub_photo_reply', { ...args, p_body: v.body, p_photos: photos })
-        : db.rpc('activitypub_remote_action', {
+      : v.kind === 'comment' && v.reply
+        ? db.rpc('activitypub_thread_reply', {
             ...args,
-            p_kind: v.kind,
-            p_active: active,
-            p_body: v.kind === 'comment' ? v.body : null,
+            p_root: post.object_id,
+            p_body: v.body,
+            p_photos: photos,
+            p_reply: v.reply,
+            p_author: recipient,
+            p_reply_inbox: replyInbox,
           })
+        : v.kind === 'comment' && photos.length
+          ? db.rpc('activitypub_photo_reply', { ...args, p_body: v.body, p_photos: photos })
+          : db.rpc('activitypub_remote_action', {
+              ...args,
+              p_kind: v.kind,
+              p_active: active,
+              p_body: v.kind === 'comment' ? v.body : null,
+            })
   const { data: id } = await job.throwOnError()
   timing.mark('queued')
   if (!id && active) return json(null, 409)

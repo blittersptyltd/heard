@@ -17,6 +17,7 @@ interface ReplyJob extends PersonaReply {
 
 export const replyInput = z.object({
   action: z.literal('reply'),
+  answer: z.uuid().optional(),
   id: z.uuid(),
   actor: z.string().max(2048),
   object: z.string().max(1600),
@@ -53,14 +54,24 @@ export async function queueReply(
   publisher = p,
 ) {
   if (!(await visible(p, event, input.actor, input.object))) return 404
-  function status(row: ReplyJob) {
-    return (row.publisher ?? username) === (publisher.username ?? username) &&
+  function sameThread(row: ReplyJob) {
+    return (
+      (row.publisher ?? username) === (publisher.username ?? username) &&
       (row.target_actor ?? username) === (p.username ?? username) &&
       row.event_id === event &&
       row.parent_actor === input.actor &&
       row.parent_object === input.object &&
-      row.body === input.body &&
       !row.withdrawn
+    )
+  }
+  if (input.answer) {
+    const parent = await lookup(input.answer)
+    if (!parent?.delivered || !sameThread(parent)) return 404
+  }
+  function status(row: ReplyJob) {
+    return sameThread(row) &&
+      (row.reply_to_answer ?? undefined) === input.answer &&
+      row.body === input.body
       ? 202
       : 409
   }
@@ -83,6 +94,7 @@ export async function queueReply(
         event_id: event,
         parent_actor: input.actor,
         parent_object: input.object,
+        ...(input.answer ? { reply_to_answer: input.answer } : {}),
         body: input.body,
         ...recipient,
       },

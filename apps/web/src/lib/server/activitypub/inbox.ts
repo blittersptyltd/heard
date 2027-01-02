@@ -1,3 +1,5 @@
+import { publicComment } from './comments'
+import { publicReply } from './persona-replies'
 import { receiveQuoteRequest } from './quotes'
 import { inboxVerifier, receiveSubscription } from './subscriptions'
 import 'server-only'
@@ -39,6 +41,50 @@ export function subscription(value: unknown, localActor = actor) {
       throw new InvalidActivity('Wrong activity origin')
   }
   return { actorId: activity.actor, followId, isUndo: activity.type === 'Undo' }
+}
+
+// Resolve only previously visible parents. Do not fetch arbitrary URLs supplied
+// in an inbox delivery, or allow a peer to choose a local room or root event.
+export async function resolveParent(target: string, name: string) {
+  const prefix = origin + '/ap/'
+  if (target.startsWith(prefix)) {
+    const parts = target.slice(prefix.length).split('/')
+    const [owner, kind, id] = parts
+    if (parts.length !== 3 || !owner || !id || (owner !== name && kind !== 'comments')) return
+    const p = await pilot(owner)
+    if (!p?.enabled) return
+    if (kind === 'comments') {
+      const room = scopeOf(p)
+      const comment = room && (await publicComment(room, id.replace(/^%24/, '$')))
+      if (comment && (owner === name || comment.member === name))
+        return { source: p, root: comment.root, parent: comment.object.id }
+    }
+    if (kind === 'replies' && owner === name) {
+      const answer = await publicReply(p, id)
+      if (!answer) return
+      const source = answer.target_actor ? await pilot(answer.target_actor) : p
+      if (source?.enabled) return { source, root: answer.event_id, parent: target }
+    }
+    return
+  }
+  const db = createAdminClient()
+  const { data } = await db
+    .from('activitypub_reply_parents')
+    .select('event_id')
+    .eq('object_id', target)
+    .maybeSingle()
+    .throwOnError()
+  if (!data) return
+  const { data: link } = await db
+    .from('activitypub_event_actors')
+    .select('local_actor')
+    .eq('event_id', data.event_id)
+    .maybeSingle()
+    .throwOnError()
+  const owner = link?.local_actor ?? username
+  if (owner !== name) return
+  const source = await pilot(owner)
+  if (source?.enabled) return { source, root: data.event_id as string, parent: target }
 }
 
 export async function receive(req: Request, name = username) {
@@ -90,6 +136,22 @@ export async function receive(req: Request, name = username) {
       change = interaction(value, destination)
     } catch {
       throw new InvalidActivity('Invalid interaction')
+    }
+    if (
+      !change &&
+      ['Create', 'Update'].includes(value.type) &&
+      typeof targetId === 'string' &&
+      targetId.length <= 2048 &&
+      typeof value.actor === 'string' &&
+      value.object?.type === 'Note'
+    ) {
+      await verify(value.actor, true)
+      const parent = await resolveParent(targetId, name)
+      if (parent) {
+        const nested = interaction(value, local, { parent: targetId, root: parent.root })
+        if (nested) await saveInteraction({ ...nested, p_parent: parent.parent }, parent.source)
+      }
+      return new Response(null, { status: 202 })
     }
     if (change) {
       const verifyStart = performance.now()

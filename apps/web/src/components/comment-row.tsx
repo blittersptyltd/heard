@@ -1,6 +1,8 @@
 'use client'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isAgentUserId, isPersonaUserId, localpart, type HeardClient } from '@heard/core'
+import { CommentActions } from './comment-thread'
+import { when } from '@/lib/post-time'
 import { Avatar } from './person'
 import { ProfileHoverLink } from './profile-hover-link'
 import { EmojiPicker } from './emoji-picker'
@@ -34,15 +36,16 @@ export function CommentAuthor({
         heard={heard}
         userId={userId}
         fallbackName={fallbackName}
-        className="block min-w-0 truncate font-medium underline decoration-current/30 underline-offset-2 hover:decoration-current focus:decoration-current"
+        className="block min-w-0 truncate font-semibold hover:underline focus:underline"
       />
     </span>
   )
 }
 
-/** Shared comment layout keeps long author names above the message, with feedback beside it. */
+/** Shared comment layout keeps long author names above the message, with actions below. */
 export function CommentRow({
   author,
+  timestamp,
   body,
   renderedBody,
   feedback,
@@ -52,6 +55,7 @@ export function CommentRow({
   attachment,
 }: {
   author: ReactNode
+  timestamp?: number
   body: string
   renderedBody?: ReactNode
   /** Shown under the text, e.g. the link card the commenter attached. */
@@ -91,29 +95,22 @@ export function CommentRow({
       id={id}
       tabIndex={-1}
       data-testid="comment"
-      className="flex items-center gap-2 rounded-lg text-sm outline-none"
+      className="min-w-0 rounded-lg text-base outline-none"
     >
-      <div
-        className="min-w-0 flex-1 rounded-2xl bg-gray-100 p-3 [overflow-wrap:anywhere] dark:bg-gray-800"
-        data-testid="comment-bubble"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">{author}</div>
-          {onSave && !editing && (
-            <button
-              ref={editButton}
-              type="button"
-              aria-label="Edit comment"
-              className="-my-2 -mr-1 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-xs text-gray-600 hover:bg-gray-200 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-gray-300 dark:hover:bg-gray-700"
-              onClick={() => {
-                setDraft(body)
-                setError('')
-                setEditing(true)
-              }}
+      <div className="min-w-0 [overflow-wrap:anywhere]" data-testid="comment-bubble">
+        <div className="flex min-h-8 flex-wrap items-center gap-x-2 text-sm">
+          <div className="flex min-w-0 max-w-full items-center">{author}</div>
+          {timestamp !== undefined && Number.isFinite(timestamp) && (
+            <time
+              title={new Date(timestamp).toLocaleString()}
+              dateTime={new Date(timestamp).toISOString()}
+              suppressHydrationWarning
+              className="shrink-0 text-xs text-gray-500 dark:text-gray-400"
             >
-              Edit
-            </button>
+              · {when(timestamp)}
+            </time>
           )}
+          {edited && <span className="text-xs text-gray-500 dark:text-gray-400">Edited</span>}
         </div>
         {editing ? (
           <form
@@ -177,14 +174,30 @@ export function CommentRow({
         ) : (
           <>
             {renderedBody !== null && (
-              <p className="mt-1 whitespace-pre-wrap leading-relaxed">{renderedBody ?? body}</p>
+              <p className="mt-1 whitespace-pre-wrap leading-snug">{renderedBody ?? body}</p>
             )}
             {attachment}
-            {edited && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Edited</p>}
           </>
         )}
       </div>
-      {feedback}
+      <CommentActions>
+        {onSave && !editing && (
+          <button
+            ref={editButton}
+            type="button"
+            aria-label="Edit comment"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-sm text-gray-600 hover:bg-gray-200 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-gray-300 dark:hover:bg-gray-700"
+            onClick={() => {
+              setDraft(body)
+              setError('')
+              setEditing(true)
+            }}
+          >
+            Edit
+          </button>
+        )}
+        {feedback}
+      </CommentActions>
     </div>
   )
 }

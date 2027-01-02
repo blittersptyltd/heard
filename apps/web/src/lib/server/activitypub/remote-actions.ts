@@ -16,6 +16,8 @@ export type Action = {
   body: string | null
   created_at: string
   photo_count?: number
+  reply_to?: string | null
+  reply_actor?: string | null
   withdrawn: boolean
 }
 export function replyPhotos(publisher: string, id: string, count = 0) {
@@ -41,13 +43,16 @@ export function activity(a: Action) {
       to: [publicAudience],
       cc: [actor + '/followers', a.author],
     }
-  const audience = { to: [publicAudience], cc: [a.author] }
+  const audience = {
+    to: [publicAudience],
+    cc: Array.from(new Set([a.reply_actor ?? a.author, a.author])),
+  }
   const object = {
     id,
     type: 'Note',
     attributedTo: actor,
     published: a.created_at,
-    inReplyTo: a.object_id,
+    inReplyTo: a.reply_to ?? a.object_id,
     content: noteContent(a.body!),
     ...(a.photo_count
       ? {
@@ -58,7 +63,7 @@ export function activity(a: Action) {
           })),
         }
       : {}),
-    tag: [{ type: 'Mention', href: a.author }],
+    tag: [{ type: 'Mention', href: a.reply_actor ?? a.author }],
     ...audience,
   }
   return { ...base, id: id + '#create', type: 'Create', object, ...audience }

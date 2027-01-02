@@ -39,6 +39,7 @@ interface ClassifiedRule {
 
 const RULE_PREFIX = 'au.heard.push.v1.'
 const RELATION = 'content.m\\.relates_to.'
+const PARENT = RELATION + 'm\\.in_reply_to.event_id'
 const IGNORE_RELATIONS = ['m.replace', 'm.annotation', 'm.thread', 'au.heard.feedback'] as const
 const FIRST_IGNORE = `${RULE_PREFIX}ignore.m.replace`
 const LAST_IGNORE = `${RULE_PREFIX}ignore.au.heard.feedback`
@@ -108,7 +109,9 @@ function desiredRules(client: MatrixClient, previous: ClassifiedRule[]): Classif
     const room = joined.get(conditionValue(rule, 'room_id') ?? '')
     const kind = room && heardGroupState(room)?.kind
     if (room && (kind === 'profile' || kind === 'shared')) {
-      const target = room.findEventById(conditionValue(rule, `${RELATION}event_id`) ?? '')
+      const target = room.findEventById(
+        conditionValue(rule, PARENT) ?? conditionValue(rule, `${RELATION}event_id`) ?? '',
+      )
       if (target && (target.isRedacted() || target.getSender() !== me)) continue
       rules.set(rule.rule_id, rule)
     }
@@ -126,7 +129,15 @@ function desiredRules(client: MatrixClient, previous: ClassifiedRule[]): Classif
     }
     if (target) {
       conditions.push(
-        equals(`${RELATION}event_id`, target),
+        ...(context.kind === 'comment' && context.focusEventId
+          ? [
+              equals(PARENT, target),
+              equals(
+                `${RELATION}event_id`,
+                new URL(context.href, 'https://heard.invalid').searchParams.get('post')!,
+              ),
+            ]
+          : [equals(`${RELATION}event_id`, target)]),
         equals(`${RELATION}rel_type`, context.kind === 'comment' ? 'm.thread' : 'm.annotation'),
       )
       if (context.kind === 'like') conditions.push(equals(`${RELATION}key`, '❤️'))
@@ -190,6 +201,19 @@ function desiredRules(client: MatrixClient, previous: ClassifiedRule[]): Classif
         if (relation?.rel_type !== 'm.thread' || !relation.event_id) continue
         const root = roots.get(relation.event_id) ?? room.findEventById(relation.event_id)
         if (!root || !isPost(room, root)) continue
+        for (const type of ['m.room.encrypted', 'm.room.message']) {
+          add(
+            room,
+            type,
+            {
+              kind: 'comment',
+              href: href(relation.event_id),
+              title: 'New reply',
+              focusEventId: eventId,
+            },
+            eventId,
+          )
+        }
         add(
           room,
           'm.reaction',
@@ -327,7 +351,15 @@ async function syncPending(client: MatrixClient, state: PushSyncState): Promise<
             : undefined,
       )
     }
+    const rootRules = new Set(desired.map((rule) => rule.rule_id))
+    // Match a direct answer to my comment before a generic comment on my post.
     for (const rule of desired) {
+      const parent = conditionValue(rule, PARENT)
+      const root = conditionValue(rule, `${RELATION}event_id`)
+      const rootRule =
+        parent &&
+        root &&
+        rule.rule_id.slice(0, -encodeURIComponent(parent).length) + encodeURIComponent(root)
       await put(
         rule,
         rule.rule_id.startsWith(`${RULE_PREFIX}dm.`)
@@ -337,7 +369,7 @@ async function syncPending(client: MatrixClient, state: PushSyncState): Promise<
                 ? { before: AGENT_RULE }
                 : {}),
             }
-          : { before: FIRST_IGNORE },
+          : { before: rootRule && rootRules.has(rootRule) ? rootRule : FIRST_IGNORE },
       )
     }
     const keep = new Set(desired.map((rule) => rule.rule_id))

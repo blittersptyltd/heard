@@ -45,7 +45,7 @@ self.addEventListener('push', (event) => {
   } else if (data.kind === 'dm') {
     body = 'New direct message'
   } else if (data.kind === 'comment') {
-    body = 'Someone commented on your post'
+    body = data.commentReply ? 'Someone replied to your comment' : 'Someone commented on your post'
   } else {
     title = 'New reaction'
     const target = data.kind === 'message_reaction' ? 'message' : data.reactionTarget

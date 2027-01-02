@@ -779,3 +779,73 @@ it('overlaps forwarded repost lookups and still checks the original author on ea
   expect(exchange).toHaveBeenCalledTimes(4)
   expect(rpc).not.toHaveBeenCalled()
 })
+
+it('links nested Mastodon statuses by instance ID and rechecks the canonical parent before enqueueing', async () => {
+  const writer = 'https://elsewhere.example/users/sky'
+  const first = author + '/statuses/124',
+    child = writer + '/statuses/50'
+  const entry = {
+    account: { acct: 'sky@elsewhere.example' },
+    created_at: action.created_at,
+    content: 'nested',
+    sensitive: false,
+    spoiler_text: '',
+    visibility: 'public',
+  }
+  const ctx = Buffer.from(
+    JSON.stringify({
+      descendants: [
+        { ...entry, id: '126', uri: child, in_reply_to_id: '125' },
+        { ...entry, id: '125', uri: first, in_reply_to_id: '123' },
+        { ...entry, id: '130', uri: 'hidden', in_reply_to_id: '125', visibility: 'private' },
+        { ...entry, id: '131', uri: 'orphan', in_reply_to_id: '130' },
+      ],
+    }),
+  )
+  exchange.mockResolvedValueOnce(ctx)
+  expect((await mastodonReplies(object))?.map((r) => [r.id, r.parentId])).toEqual([
+    [first, undefined],
+    [child, first],
+  ])
+  const msg = {
+    id: child,
+    type: 'Note',
+    attributedTo: writer,
+    inReplyTo: first,
+    to: [context + '#Public'],
+    content: 'text',
+    published: action.created_at,
+  }
+  const payload = {
+    ...request,
+    kind: 'comment',
+    body: 'Answer',
+    reply: child,
+    inbox: 'https://bad.example/inbox',
+  }
+  exchange
+    .mockResolvedValueOnce(ctx)
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...msg, inReplyTo: object })))
+  expect((await put(payload)).status).toBe(409)
+  expect(rpc).not.toHaveBeenCalled()
+  exchange
+    .mockResolvedValueOnce(ctx)
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify(msg)))
+    .mockResolvedValueOnce(
+      Buffer.from(JSON.stringify({ id: writer, type: 'Person', inbox: writer + '/inbox' })),
+    )
+  expect((await put(payload)).status).toBe(202)
+  expect(rpc).toHaveBeenCalledWith(
+    'activitypub_thread_reply',
+    expect.objectContaining({
+      p_root: object,
+      p_reply: child,
+      p_author: writer,
+      p_reply_inbox: writer + '/inbox',
+      p_inbox: inbox,
+    }),
+  )
+  expect(
+    activity({ ...action, kind: 'comment', body: 'Answer', reply_to: child, reply_actor: writer }),
+  ).toMatchObject({ object: { inReplyTo: child, tag: [{ type: 'Mention', href: writer }] } })
+})

@@ -35,7 +35,11 @@ function sameOrigin(id: string, origin: string) {
     throw new InvalidActivity('Wrong interaction origin')
   return id
 }
-export function interaction(value: unknown, local = actor) {
+export function interaction(
+  value: unknown,
+  local = actor,
+  nested?: { parent: string; root: string },
+) {
   const parsed = activity.safeParse(value)
   if (!parsed.success) throw new InvalidActivity('Invalid activity')
   const a = parsed.data
@@ -86,7 +90,10 @@ export function interaction(value: unknown, local = actor) {
   const id = sameOrigin(n.id, origin)
   if (!id.startsWith(a.actor + '/') || new URL(id).hash)
     throw new InvalidActivity('Invalid Note ID')
-  const event = postEventFromUrl(n.inReplyTo, local)
+  const event =
+    nested && nested.parent === n.inReplyTo && nested.parent !== id
+      ? nested.root
+      : postEventFromUrl(n.inReplyTo, local)
   if (!event) return null
   const pub = context + '#Public'
   const isPublic = [n.to, n.cc].flat().includes(pub)
@@ -97,6 +104,7 @@ export function interaction(value: unknown, local = actor) {
     p_kind: 'reply',
     p_object: id,
     p_event: event,
+    ...(nested ? { p_parent: nested.parent } : {}),
     p_changed: n.updated ?? n.published,
     p_body: body || null,
     p_warning: body
@@ -142,7 +150,10 @@ export async function writeInteraction(
         { onConflict: 'event_id', ignoreDuplicates: true },
       )
       .throwOnError()
-  const { error } = await createAdminClient().rpc('activitypub_interact', change)
+  const { error } = await createAdminClient().rpc(
+    'p_parent' in change ? 'activitypub_interact_nested' : 'activitypub_interact',
+    change,
+  )
   if (error) throw error
   return { writeStart }
 }

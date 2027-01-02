@@ -6,7 +6,15 @@ import { historicallyPublic, publicPhoto } from './source'
 import { pilot } from './store'
 
 function relation(event: PublicEvent) {
-  return event.content['m.relates_to'] as { rel_type?: string; event_id?: string } | undefined
+  return event.content['m.relates_to'] as
+    | {
+        rel_type?: string
+        event_id?: string
+        is_falling_back?: boolean
+        is_falling_back_to_reply?: boolean
+        'm.in_reply_to'?: { event_id?: string }
+      }
+    | undefined
 }
 export function changedComment(event: PublicEvent) {
   if (event.type !== 'm.room.message') return null
@@ -76,16 +84,43 @@ export async function publicComment(a: ActorRoom, id: string, since = 0) {
   } while (next)
   if (content.msgtype !== 'm.text' || typeof content.body !== 'string' || !content.body.trim())
     return null
+  let parent: string | undefined
+  const target = rel['m.in_reply_to']?.event_id
+  if (
+    !rel.is_falling_back &&
+    !rel.is_falling_back_to_reply &&
+    typeof target === 'string' &&
+    target !== id &&
+    target !== rel.event_id &&
+    /^\$[\w-]{1,255}$/.test(target)
+  ) {
+    // Only point at another published comment in this same public thread.
+    const previous = await matrixGet(base + '/event/' + encodeURIComponent(target))
+    if (previous.ok) {
+      const event: PublicEvent = await previous.json()
+      const relationToPost = relation(event)
+      if (
+        event.event_id === target &&
+        event.type === 'm.room.message' &&
+        event.content.msgtype === 'm.text' &&
+        relationToPost?.rel_type === 'm.thread' &&
+        relationToPost.event_id === rel.event_id &&
+        (await historicallyPublic(base, target, a))
+      )
+        parent = commentId(a, target)
+    }
+  }
   const author = actorUrl(member),
     local = actorUrl(a.username)
   return {
     member,
+    root: rel.event_id,
     writer: writer.actor,
     object: {
       id: commentId(a, id),
       type: 'Note',
       attributedTo: author,
-      inReplyTo: objectId(rel.event_id, local),
+      inReplyTo: parent ?? objectId(rel.event_id, local),
       to: [context + '#Public'],
       cc: [local + '/followers'],
       content: noteContent(content.body),

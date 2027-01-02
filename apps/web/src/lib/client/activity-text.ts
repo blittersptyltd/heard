@@ -27,7 +27,10 @@ export function activityText(
     case 'comment':
       return { action: `commented${where} on ${about ?? 'your post'}`, snippet: said }
     case 'reply':
-      return { action: `replied${where} to ${about ?? 'your message'}`, snippet: said }
+      return {
+        action: `replied${where} to ${about ?? (n.chat ? 'your message' : 'your comment')}`,
+        snippet: said,
+      }
     case 'reaction':
       return {
         action: `reacted ${n.body}${where} to ${about ?? (n.chat ? 'your message' : 'your post')}`,
