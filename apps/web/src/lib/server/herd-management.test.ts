@@ -74,7 +74,7 @@ function setup(permissions: HerdGrants, encrypted = false, aiPosts = true) {
   }
   return { deps, writes, grant }
 }
-it.each(commands)('keeps $action scoped to one community and one permission', async (command) => {
+it.each(commands)('keeps $action scoped to one group and one permission', async (command) => {
   const { deps, writes } = setup({ [command.action]: [herdId] })
   for (const other of commands) {
     const result = await manageHerd(deps, 'direct', herdCommand.parse({ ...other, herdId }))
@@ -198,7 +198,7 @@ it('reads the actual publish receipt, including Markdown and hard breaks, withou
   expect(writes).toHaveLength(0)
   expect(herdCommand.safeParse({ ...receipt, text: 'draft' }).success).toBe(false)
 })
-it('resolves paginated edits like the community feed and exposes only saved media metadata', async () => {
+it('resolves paginated edits like the group feed and exposes only saved media metadata', async () => {
   const edit = {
     ...article,
     event_id: '$edit',
@@ -277,7 +277,7 @@ it('does not reveal unrelated, redacted or mismatched events', async () => {
     expect(reads).toHaveLength(1)
   }
 })
-it('rejects unavailable edits, revoked grants, unrelated permissions and encrypted communities', async () => {
+it('rejects unavailable edits, revoked grants, unrelated permissions and encrypted groups', async () => {
   for (const pages of [[], [{ chunk: [], next_batch: 'more' }], [{ chunk: [article] }]]) {
     expect(await manageHerd(readSetup(article, pages).deps, 'direct', receipt)).toEqual({
       status: 502,
@@ -298,7 +298,7 @@ it('rejects unavailable edits, revoked grants, unrelated permissions and encrypt
   }
 })
 
-it('requires a current community publishing grant for managed agents too', async () => {
+it('requires a current group publishing grant for managed agents too', async () => {
   const { deps } = readSetup()
   const managed = {
     matrix_user_id: persona,

@@ -17,7 +17,7 @@ function Preview({ fail = false }: { fail?: boolean }) {
         }}
       >
         <label className="block text-sm">
-          Community name
+          Group name
           <input
             defaultValue="Mountain Bikers"
             className="mt-2 w-full rounded-lg border bg-transparent p-3 text-base"
@@ -29,7 +29,7 @@ function Preview({ fail = false }: { fail?: boolean }) {
 }
 const meta = {
   id: 'heard-herd-image',
-  title: 'Heard/Community image',
+  title: 'Heard/Group image',
   component: Preview,
 } satisfies Meta<typeof Preview>
 export default meta

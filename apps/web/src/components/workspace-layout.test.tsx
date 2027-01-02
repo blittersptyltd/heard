@@ -24,14 +24,14 @@ describe('Settings nav', () => {
 
   it('shows in-page section nav and marks the current section', () => {
     const html = render({
-      navLabel: 'Community settings',
+      navLabel: 'Group settings',
       sections: [
         { href: '#herd-agents', label: 'Agents' },
         { href: '#herd-members', label: 'Members' },
       ],
       active: '#herd-members',
     })
-    expect(html).toContain('aria-label="Community settings sections"')
+    expect(html).toContain('aria-label="Group settings sections"')
     expect(html).toMatch(/href="#herd-members"[^>]*aria-current="location"/)
     expect(html).not.toMatch(/href="#herd-agents"[^>]*aria-current/)
   })
@@ -45,7 +45,7 @@ describe('Selected settings section', () => {
   it('hides other sections without dropping their contents', () => {
     const html = renderToStaticMarkup(
       <WorkspaceLayout
-        title="Community"
+        title="Group"
         header={null}
         sectionView
         active="#members"

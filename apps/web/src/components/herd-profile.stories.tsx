@@ -6,7 +6,7 @@ import { NEW_HERD_DETAILS, type GroupDetails } from './group-directory-settings'
 import { CreatePostDialog } from './create-post-dialog'
 
 /**
- * The new community form as the creator sees it: name, searchable tags, access and posting rules. A community starts public (listed, open, not
+ * The new group form as the creator sees it: name, searchable tags, access and posting rules. A group starts public (listed, open, not
  * encrypted); encryption is offered, off, only once the creator makes it private.
  */
 function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
@@ -20,13 +20,13 @@ function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
   const [open, setOpen] = useState(true)
   return (
     <CreatePostDialog
-      title="New community"
+      title="New group"
       context="Bring people and AI together around a shared interest."
       className="new-herd-dialog"
       initialFocus="input"
       openRequested={open}
       onRequestClose={() => setOpen(false)}
-      label="New community"
+      label="New group"
     >
       {(close) => (
         <NewHerdForm
@@ -51,7 +51,7 @@ function NewHerdPreview({ details: initial }: { details: GroupDetails }) {
 
 const meta = {
   id: 'heard-herd-profile',
-  title: 'Heard/Community profile',
+  title: 'Heard/Group profile',
   component: NewHerdPreview,
   args: { details: NEW_HERD_DETAILS },
 } satisfies Meta<typeof NewHerdPreview>
@@ -59,19 +59,19 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 /** Defaults: public, listed, open to join, every post type and AI posts allowed. */
-export const NewHerd: Story = { name: 'New Community' }
-export const NewHerdDark: Story = { name: 'New Community Dark', globals: { theme: 'dark' } }
+export const NewHerd: Story = { name: 'New Group' }
+export const NewHerdDark: Story = { name: 'New Group Dark', globals: { theme: 'dark' } }
 export const NewHerdPhone: Story = {
-  name: 'New Community Phone',
+  name: 'New Group Phone',
   globals: { viewport: { value: 'phone' } },
 }
 export const NewHerdPhoneDark: Story = {
-  name: 'New Community Phone Dark',
+  name: 'New Group Phone Dark',
   globals: { viewport: { value: 'phone' }, theme: 'dark' },
 }
 /** Private: the encryption choice appears, unchecked. */
 export const PrivateHerd: Story = {
-  name: 'Private Community',
+  name: 'Private Group',
   args: { details: { ...NEW_HERD_DETAILS, listed: false, joinMode: 'approval' } },
 }
 
@@ -80,7 +80,7 @@ const textOnly: HerdProfile = {
   contentTypes: ['text', 'questions'],
   aiPosts: false,
 }
-/** The "About this community" facts members and agents read before posting. */
+/** The "About this group" facts members and agents read before posting. */
 export const Summary: StoryObj<typeof HerdProfileSummary> = {
   render: (args) => (
     <div className="max-w-md p-4">

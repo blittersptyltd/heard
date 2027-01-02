@@ -3,15 +3,15 @@ import { DeleteHerd, DeletedHerdNotice } from './delete-herd'
 import { SettingsSection } from './workspace-layout'
 
 /**
- * Delete community on the community setup page: a danger section whose button opens a confirmation dialog.
- * Delete community stays disabled until the community's name is typed exactly.
+ * Delete group on the group setup page: a danger section whose button opens a confirmation dialog.
+ * Delete group stays disabled until the group's name is typed exactly.
  */
 function DeleteHerdSection(props: { initiallyOpen?: boolean; initialTyped?: string }) {
   return (
     <div className="max-w-2xl p-4">
       <SettingsSection
-        title="Delete community"
-        description="Close this community for everyone and remove all its members. Only the community’s creator can do this."
+        title="Delete group"
+        description="Close this group for everyone and remove all its members. Only the group’s creator can do this."
       >
         <DeleteHerd
           name="Mountain Bikers"
@@ -25,7 +25,7 @@ function DeleteHerdSection(props: { initiallyOpen?: boolean; initialTyped?: stri
 
 const meta = {
   id: 'heard-delete-herd',
-  title: 'Heard/Delete community',
+  title: 'Heard/Delete group',
   component: DeleteHerdSection,
   parameters: { layout: 'fullscreen' },
   args: { initiallyOpen: true },
@@ -35,12 +35,12 @@ type Story = StoryObj<typeof meta>
 
 const desktop = { viewport: { value: 'desktop', isRotated: false } }
 const phone = { viewport: { value: 'phone', isRotated: false } }
-/** The confirmation dialog, before the name is typed: Delete community is disabled. */
+/** The confirmation dialog, before the name is typed: Delete group is disabled. */
 export const Dialog: Story = { globals: desktop }
 export const DialogDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const DialogPhone: Story = { globals: phone }
 export const DialogPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
-/** The name typed exactly: Delete community is enabled. */
+/** The name typed exactly: Delete group is enabled. */
 export const NameTypedPhone: Story = {
   args: { initialTyped: 'Mountain Bikers' },
   globals: phone,
@@ -52,7 +52,7 @@ export const SectionPhoneDark: Story = {
   globals: { ...phone, theme: 'dark' },
 }
 
-/** What members (and old links) see after the community is deleted. */
+/** What members (and old links) see after the group is deleted. */
 export const DeletedNoticePhone: StoryObj<typeof DeletedHerdNotice> = {
   render: () => <DeletedHerdNotice name="Mountain Bikers" by="Brad Down" />,
   globals: phone,

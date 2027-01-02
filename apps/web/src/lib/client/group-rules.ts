@@ -23,15 +23,13 @@ export async function groupRulesRequest(
       ...(body ? { body: JSON.stringify({ ...body, roomId }) } : {}),
     })
     if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Could not load community rules.')
+      throw new Error('Could not load group rules.')
     const data = await response.json()
     if (!response.ok)
-      throw new Error(
-        typeof data.error === 'string' ? data.error : 'Could not load community rules.',
-      )
+      throw new Error(typeof data.error === 'string' ? data.error : 'Could not load group rules.')
     return RULES.parse(data)
   } catch (error) {
-    throw error instanceof Error ? error : new Error('Could not load community rules.')
+    throw error instanceof Error ? error : new Error('Could not load group rules.')
   }
 }
 export class GroupRulesRequiredError extends Error {}
@@ -40,7 +38,7 @@ export async function requireGroupRules(heard: HeardClient, roomId: string): Pro
   const result = await groupRulesRequest(heard, roomId)
   if (!result.accepted)
     throw new GroupRulesRequiredError(
-      'Read and accept the latest community rules before posting. Open the community to continue.',
+      'Read and accept the latest group rules before posting. Open the group to continue.',
     )
 }
 

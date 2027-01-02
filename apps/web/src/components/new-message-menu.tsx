@@ -76,7 +76,7 @@ export function placeMenu(
 }
 
 /**
- * Messages' round + button (44px, "New message"). It opens a menu: "New group" first, then a
+ * Messages' round + button (44px, "New message"). It opens a menu: "New group chat" first, then a
  * searchable list of connections you can message. Arrow keys, Home and End move through the menu,
  * typing goes to the search, and Escape, Tab or a tap outside closes it.
  */
@@ -271,7 +271,7 @@ export function NewMessageMenu({
                 <path d="M17 7v6M14 10h6" />
               </svg>
             </span>
-            New group
+            New group chat
           </button>
         </li>
         <li role="separator" className="mx-3 my-1 border-t border-gray-200 dark:border-gray-800" />

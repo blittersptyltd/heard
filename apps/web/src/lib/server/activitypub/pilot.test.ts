@@ -364,7 +364,7 @@ it('looks up the mention handle on the remote actor and validates its delivery i
   await expect(replyRecipient(id, 'key', fetchActor)).rejects.toThrow()
 })
 
-describe('public People and Community actors', () => {
+describe('public People and Group actors', () => {
   it('addresses a second person with their own key, URLs and historical public text', async () => {
     const { actorDocument, actorUrl, webfinger } = await import('./actors')
     const a = { username: 'charles', kind: 'Person' as const, room_id: '!charles' }
@@ -409,7 +409,7 @@ describe('public People and Community actors', () => {
     matrix([...state, { type: 'm.room.encryption', state_key: '', sender: person, content: {} }])
     expect(await publicPhoto(a.room_id, post.event_id, 0, a)).toBeNull()
   })
-  it('keeps the public member as author when a Community distributes the original', async () => {
+  it('keeps the public member as author when a Group distributes the original', async () => {
     const { groupAnnounce, localMember } = await import('./group-post')
     const { actorUrl, herdHandle } = await import('./actors')
     const herd = { username: herdHandle('!bikes'), kind: 'Group' as const, room_id: '!bikes' }

@@ -13,7 +13,7 @@ import { HOME_VIEWS, HOME_VIEW_LABELS } from '@/lib/client/home-views'
 /**
  * # Feed loading
  *
- * Built in the app: Home (first sync) and /herds (first page of community posts) show **skeleton post
+ * Built in the app: Home (first sync) and /herds (first page of group posts) show **skeleton post
  * cards** in the responsive feed columns until real posts arrive. They hold the feed's shape (author
  * row, a photo, text), so it reads as "loading" at a glance and there's nothing to swipe yet.
  * Swipes while loading are harmless: they only change which view will show once posts arrive.
@@ -69,12 +69,12 @@ function OlderPosts() {
 }
 
 export const HerdPhone: Story = {
-  name: 'Community Phone',
+  name: 'Group Phone',
   render: () => <HerdLoading />,
   globals: phoneDark,
 }
 export const HerdDesktop: Story = {
-  name: 'Community Desktop',
+  name: 'Group Desktop',
   render: () => <HerdLoading />,
   globals: desktop,
 }
@@ -85,10 +85,10 @@ export const ProfileDesktop: Story = { render: () => <ProfileLoading />, globals
 export const HomeSkeletonPhone: Story = { render: () => <HomeLoading />, globals: phone }
 export const HomeSkeletonPhoneDark: Story = { render: () => <HomeLoading />, globals: phoneDark }
 export const HerdsSkeletonPhone: Story = {
-  name: 'Communities Skeleton Phone',
+  name: 'Groups Skeleton Phone',
   render: () => (
     <main className="px-4 pt-20">
-      <FeedSkeleton presentation="stream" label="Loading communities…" />
+      <FeedSkeleton presentation="stream" label="Loading groups…" />
     </main>
   ),
   globals: phone,
@@ -108,10 +108,10 @@ export const ConversationHistory: Story = {
 export const ConversationList: Story = { render: () => <ConversationsSkeleton /> }
 
 export const HerdsSkeletonDesktop: Story = {
-  name: 'Communities Skeleton Desktop',
+  name: 'Groups Skeleton Desktop',
   render: () => (
     <main className="px-4 pt-3">
-      <FeedSkeleton presentation="stream" label="Loading communities…" />
+      <FeedSkeleton presentation="stream" label="Loading groups…" />
     </main>
   ),
   globals: desktop,

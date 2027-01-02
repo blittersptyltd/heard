@@ -58,7 +58,7 @@ async function VisitorHerd({ room, post }: { room: string; post?: string }) {
     <VisitorProfile profile={profile} username={herdHandle(room)} cards herd />
   ) : (
     <main className="mx-auto max-w-md p-8">
-      <h1>Community</h1>
+      <h1>Group</h1>
       <a href="/login" className="underline">
         Log in to Heard
       </a>

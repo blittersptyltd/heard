@@ -120,7 +120,7 @@ it('checks non-image rooms and rejects unknown or duplicate image grant fields',
   expect((await POST(req({ roomIds: [], revision, permissions: {} }), ctx)).status).toBe(200)
 })
 
-it('lets the verified private connector publish without a community, with explicit revisioned consent only', async () => {
+it('lets the verified private connector publish without a group, with explicit revisioned consent only', async () => {
   const direct = '@ai.hm_0123456789abcdef0123:test'
   const target = { params: Promise.resolve({ agentId: direct }) }
   const grant = { roomIds: [], permissions: {}, canPostAsOwner: true, revision: null }
@@ -145,7 +145,7 @@ it('lets the verified private connector publish without a community, with explic
   expect(m.save).toHaveBeenLastCalledWith(direct, creator, revision, [], null, 'test', {}, false)
 })
 
-it('can revoke only profile access without reconnecting or changing existing community grants', async () => {
+it('can revoke only profile access without reconnecting or changing existing group grants', async () => {
   const direct = '@ai.hm_0123456789abcdef0123:test'
   const target = { params: Promise.resolve({ agentId: direct }) }
   const permissions = { publish: [room] }

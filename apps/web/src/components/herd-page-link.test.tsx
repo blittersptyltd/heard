@@ -10,7 +10,7 @@ vi.mock('next/link', async (importOriginal) => ({
   useLinkStatus: () => status,
 }))
 
-describe('opening a community', () => {
+describe('opening a group', () => {
   it('keeps the encoded destination and clears the indicator on cancellation', () => {
     const render = () =>
       load(
@@ -24,16 +24,16 @@ describe('opening a community', () => {
     expect(render()('[role=status]')).toHaveLength(0)
     status.pending = true
     const pending = render()
-    expect(pending('a [role=status]').text()).toBe('Opening community…')
+    expect(pending('a [role=status]').text()).toBe('Opening group…')
     expect(pending('a .spinner')).toHaveLength(1)
     status.pending = false
     expect(render()('a').text()).toBe('Trail rides')
   })
 
-  it('announces one community loading state without claiming there are no posts', () => {
+  it('announces one group loading state without claiming there are no posts', () => {
     const $ = load(renderToStaticMarkup(<HerdLoading />))
     expect($('[role=status]')).toHaveLength(1)
-    expect($('[role=status]').text()).toBe('Loading community…')
+    expect($('[role=status]').text()).toBe('Loading group…')
     expect($('.skeleton-card[aria-hidden=true]').length).toBeGreaterThan(1)
     expect($('body').text()).not.toMatch(/Nothing here|up to date/)
   })

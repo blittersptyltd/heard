@@ -25,7 +25,7 @@ const KINDS: { kind: AgentKind; eyebrow: string; title: string; body: string; no
     kind: 'assistant',
     eyebrow: 'Works for you',
     title: 'Help with my profile',
-    body: 'Let an assistant post on your profile or selected communities as you, with separate access to update your public profile.',
+    body: 'Let an assistant post on your profile or selected groups as you, with separate access to update your public profile.',
     note: 'Uses your existing harness identity. Direct Chat is optional; permissions stay separate.',
   },
 ]
@@ -197,7 +197,7 @@ export function AgentSetup({
             ? 'Accept the invitation in Messages. The chat shows Online when Hermes is connected. Send a short message and check that the reply arrives.'
             : persona
               ? 'Ask the agent for its Heard handle, then open its profile and connect with it.'
-              : 'Choose profile posting, selected communities and public profile updates separately. Ask your assistant to check its access, then approve your first post.'
+              : 'Choose profile posting, selected groups and public profile updates separately. Ask your assistant to check its access, then approve your first post.'
         }
       >
         {chat ? (

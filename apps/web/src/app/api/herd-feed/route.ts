@@ -18,7 +18,7 @@ function deps(): HerdFeedDeps {
         .order('name')
         .order('room_id')
         .limit(limit)
-      if (error) throw new Error('Could not load communities.')
+      if (error) throw new Error('Could not load groups.')
       return (data ?? []).map((row) => ({ roomId: String(row.room_id), name: String(row.name) }))
     },
     get: (path) => matrixGet(path),
@@ -31,9 +31,9 @@ const inputSchema = z.object({
 })
 
 /**
- * Public community posts with like and comment counts, for signed-in people. Without roomId: every
- * listed public community (cached). With roomId: one listed public community, for people who have not joined.
- * Encrypted and private communities are never returned; members read those on their own device.
+ * Public group posts with like and comment counts, for signed-in people. Without roomId: every
+ * listed public group (cached). With roomId: one listed public group, for people who have not joined.
+ * Encrypted and private groups are never returned; members read those on their own device.
  */
 export async function GET(req: NextRequest): Promise<Response> {
   const me = await whoIs(req)
@@ -53,13 +53,13 @@ export async function GET(req: NextRequest): Promise<Response> {
       .eq('room_id', roomId)
       .eq('listed', true)
       .maybeSingle()
-    if (error) throw new Error('Could not read community.')
+    if (error) throw new Error('Could not read group.')
     const posts = data ? await loadPublicHerdPosts(d, { roomId, name: String(data.name) }) : null
     return NextResponse.json(
       { posts: await visiblePosts(posts ?? []), public: posts !== null },
       { headers },
     )
   } catch {
-    return NextResponse.json({ error: 'Could not load community posts.' }, { status: 503 })
+    return NextResponse.json({ error: 'Could not load group posts.' }, { status: 503 })
   }
 }

@@ -115,7 +115,7 @@ describe('Home views', () => {
     expect(isHomeView('herds')).toBe(false)
     expect(isHomeView(null)).toBe(false)
   })
-  it('Communities filters wrap round', () => {
+  it('Groups filters wrap round', () => {
     expect(nextInCycle(['all', 'trending', 'liked'], 'liked')).toBe('all')
     expect(nextInCycle(['all', 'trending', 'liked'], 'all')).toBe('trending')
   })
@@ -141,7 +141,7 @@ describe('Home relationship snapshot', () => {
     }
   }
 
-  it('separates public follows from connections and ignores left, invited and community rooms', () => {
+  it('separates public follows from connections and ignores left, invited and group rooms', () => {
     const rooms = [
       room(me, 'everyone'),
       room('@tilly:heardme.app', 'everyone'),

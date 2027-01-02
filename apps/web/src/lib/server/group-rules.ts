@@ -46,7 +46,7 @@ export async function changeGroupRules(
   if (input.action === 'save') {
     // Check live membership/creator metadata even when a previous record exists.
     if ((await deps.creator(input.roomId)) !== me)
-      throw new Error('Only the community creator can change its rules.')
+      throw new Error('Only the group creator can change its rules.')
     if (!current || current.rules !== input.rules)
       await deps.save({
         roomId: input.roomId,

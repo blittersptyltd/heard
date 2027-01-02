@@ -9,7 +9,7 @@ import { GroupDetailsStep, draftCrop, type PictureDraft } from './group-details-
 export type NewGroupStep = 'members' | 'details'
 
 /**
- * New group: a dialog on tablet and desktop, a full-screen sheet on phones. Step 1 picks members
+ * New group chat: a dialog on tablet and desktop, a full-screen sheet on phones. Step 1 picks members
  * (at least one), step 2 takes an optional picture and the name, then Create. Escape or Cancel
  * closes it; focus stays inside while it is open.
  */
@@ -89,7 +89,7 @@ export function NewGroupDialog({
 
   async function create() {
     if (!canCreate) {
-      if (!name.trim()) setError('Give the group a name.')
+      if (!name.trim()) setError('Give the group chat a name.')
       return
     }
     setBusy(true)
@@ -101,7 +101,9 @@ export function NewGroupDialog({
         picture: picture ? { file: picture.file, crop: draftCrop(picture) } : null,
       })
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Could not create the group.')
+      setError(
+        err instanceof Error && err.message ? err.message : 'Could not create the group chat.',
+      )
       setBusy(false)
     }
   }
@@ -151,7 +153,7 @@ export function NewGroupDialog({
             type="button"
             disabled={busy}
             onClick={() => (step === 'details' ? setStep('members') : onClose())}
-            aria-label={step === 'details' ? 'Back to members' : 'Cancel new group'}
+            aria-label={step === 'details' ? 'Back to members' : 'Cancel new group chat'}
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-gray-500/10"
           >
             <svg
@@ -170,7 +172,7 @@ export function NewGroupDialog({
           </button>
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-lg font-semibold">
-              {step === 'members' ? 'New group' : 'Group details'}
+              {step === 'members' ? 'New group chat' : 'Group chat details'}
             </h2>
             <p className="text-xs text-gray-600 dark:text-gray-400">
               {step === 'members' ? 'Step 1 of 2 · Add members' : 'Step 2 of 2 · Picture and name'}
@@ -225,7 +227,7 @@ export function NewGroupDialog({
               onClick={() => void create()}
               className="min-h-11 rounded-full bg-indigo-600 px-6 text-sm font-medium text-white disabled:opacity-40"
             >
-              {busy ? 'Creating…' : 'Create group'}
+              {busy ? 'Creating…' : 'Create group chat'}
             </button>
           )}
         </div>

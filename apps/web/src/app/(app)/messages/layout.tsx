@@ -63,7 +63,7 @@ export default function MessagesLayout({ children }: { children: ReactNode }) {
   const reports = useHarnessDirectory(heard)
   const photoUserId = partner ? pairedPhotoSource(heard, partner, managedChat, reports) : undefined
   const title = group
-    ? room?.name || 'Group'
+    ? room?.name || 'Group chat'
     : partner && heard
       ? contactDisplayName(heard.matrix, partner, member?.name)
       : 'Conversation'

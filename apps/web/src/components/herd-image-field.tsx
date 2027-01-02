@@ -51,14 +51,14 @@ export function HerdImageField({
   }
   return (
     <div className="space-y-2">
-      <p className="text-sm">Community image (optional)</p>
+      <p className="text-sm">Group image (optional)</p>
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-400/30 bg-gray-500/10">
           {hasImage && (preview || image) ? (
             // eslint-disable-next-line @next/next/no-img-element -- local or authenticated preview
             <img
               src={preview || image || ''}
-              alt="Community image preview"
+              alt="Group image preview"
               className="h-full w-full object-contain"
             />
           ) : (
@@ -110,7 +110,7 @@ export function HerdImageField({
       <input
         ref={input}
         type="file"
-        aria-label="Community image"
+        aria-label="Group image"
         accept="image/*"
         className="hidden"
         disabled={disabled}
@@ -141,8 +141,8 @@ export function HerdImageField({
           hideTrigger
           openRequested
           onRequestClose={close}
-          title="Remove community image?"
-          context="This removes the current image from the community profile."
+          title="Remove group image?"
+          context="This removes the current image from the group profile."
           className="post-audience-dialog"
           closeDisabled={uploading}
         >
@@ -167,10 +167,10 @@ export function HerdImageField({
                     try {
                       await onRemove()
                       setPreview(null)
-                      setNotice('Community image removed.')
+                      setNotice('Group image removed.')
                       close()
                     } catch {
-                      setError('Could not remove the community image. Try again.')
+                      setError('Could not remove the group image. Try again.')
                     } finally {
                       setUploading(false)
                     }
@@ -187,10 +187,10 @@ export function HerdImageField({
         hideTrigger
         openRequested={Boolean(source)}
         onRequestClose={close}
-        title="Crop community image"
+        title="Crop group image"
         context={
           saveImmediately
-            ? 'Save this crop as the community image. Other changes stay in the form.'
+            ? 'Save this crop as the group image. Other changes stay in the form.'
             : 'Adjust the square preview, then use this image.'
         }
         initialFocus="input"
@@ -208,7 +208,7 @@ export function HerdImageField({
                 try {
                   await onImage(file)
                   setPreview(URL.createObjectURL(file))
-                  if (saveImmediately) setNotice('Community image saved.')
+                  if (saveImmediately) setNotice('Group image saved.')
                   close()
                 } finally {
                   setUploading(false)
@@ -326,7 +326,7 @@ function HerdImageCrop({
             } catch {
               setError(
                 saveImmediately
-                  ? 'Could not save the community image. Try again.'
+                  ? 'Could not save the group image. Try again.'
                   : 'Could not upload this image. Try again.',
               )
             } finally {

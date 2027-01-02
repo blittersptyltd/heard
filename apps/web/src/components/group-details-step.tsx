@@ -74,7 +74,7 @@ function PictureCrop({
         {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL preview */}
         <img
           src={draft.src}
-          alt="Group picture preview"
+          alt="Group chat picture preview"
           draggable={false}
           style={{
             position: 'absolute',
@@ -103,7 +103,7 @@ function PictureCrop({
   )
 }
 
-/** Step 2 of a new group: an optional still picture (cropped to a circle) and a required name. */
+/** Step 2 of a new group chat: an optional still picture (cropped to a circle) and a required name. */
 export function GroupDetailsStep({
   name,
   onName,
@@ -173,7 +173,7 @@ export function GroupDetailsStep({
               <circle cx="12" cy="13" r="3.5" />
             </svg>
             <span>
-              Add <span className="sr-only">group </span>picture
+              Add <span className="sr-only">group chat </span>picture
             </span>
           </button>
         )}
@@ -204,7 +204,7 @@ export function GroupDetailsStep({
           type="file"
           accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
           data-testid="group-picture-input"
-          aria-label="Group picture"
+          aria-label="Group chat picture"
           className="hidden"
           onChange={(event) => {
             const file = event.target.files?.[0]
@@ -221,7 +221,7 @@ export function GroupDetailsStep({
       </div>
       <div>
         <label htmlFor={nameId} className="block text-sm font-medium">
-          Group name
+          Group chat name
         </label>
         <input
           id={nameId}

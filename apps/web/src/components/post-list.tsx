@@ -111,8 +111,8 @@ import {
 export { when } from '@/lib/post-time'
 
 /**
- * Where a post's community name goes. By default it links to the community page; the Communities feed provides
- * a handler so it opens the community's details panel instead (the tap equivalent of a swipe right).
+ * Where a post's group name goes. By default it links to the group page; the Groups feed provides
+ * a handler so it opens the group's details panel instead (the tap equivalent of a swipe right).
  */
 export const HerdLinkContext = createContext<((roomId: string, name: string) => void) | null>(null)
 
@@ -124,7 +124,7 @@ function HerdLink({ post, name, className }: { post: HeardPost; name: string; cl
         type="button"
         data-testid="post-group-link"
         aria-haspopup="dialog"
-        aria-label={`${name}: community details`}
+        aria-label={`${name}: group details`}
         className={className}
         onClick={() => openDetails(post.roomId, name)}
       >
@@ -236,7 +236,7 @@ export function PostList({
   presentation?: 'home' | 'profile' | 'stream'
   allowEdit?: boolean
   allowEngagement?: boolean
-  /** The caller is still fetching posts (Communities: public communities from the server). */
+  /** The caller is still fetching posts (Groups: public groups from the server). */
   loading?: boolean
   /** Access or decryption is incomplete; do not claim the feed is empty or caught up. */
   incomplete?: boolean
@@ -538,7 +538,7 @@ function PostTile({
   const covered = useMediaCovered(post.sensitive)
   const remote = usePostDiscussion(post)
   const room = heard.matrix.getRoom(post.roomId)
-  // A community this device has not joined: the server's counts, read-only.
+  // A group this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const archive = useConnectionsActivity(heard, post, false)
@@ -752,7 +752,7 @@ function FeedPost({
   const room = heard.matrix.getRoom(post.roomId)
   const member = room?.getMember(post.author)
   const name = member?.name ?? post.authorName ?? localpart(post.author)
-  // A community this device has not joined: the server's counts, read-only.
+  // A group this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const caption = post.body ? (
@@ -832,7 +832,7 @@ function FeedPost({
         {((room && heardGroupState(room)?.kind === 'shared') || (!room && post.herdName)) && (
           <HerdLink
             post={post}
-            name={room?.name || post.herdName || 'Community'}
+            name={room?.name || post.herdName || 'Group'}
             className="block min-h-11 px-4 py-3 text-left text-xs text-gray-600 underline lg:min-h-0 lg:pt-0 dark:text-gray-400"
           />
         )}
@@ -1010,7 +1010,7 @@ export function PostItem({
     onFiles: addPhotos,
   })
   const archive = useConnectionsActivity(heard, post, open)
-  // A community this device has not joined: the server's counts, read-only.
+  // A group this device has not joined: the server's counts, read-only.
   const count =
     (room ? commentCount(room, post.eventId) : (post.publicCounts?.comments ?? 0)) + remote.comments
   const list = room && open ? comments(room, post.eventId) : []
@@ -1265,7 +1265,7 @@ export function PostItem({
             {inline && ((room && group?.kind === 'shared') || (!room && post.herdName)) && (
               <HerdLink
                 post={post}
-                name={room?.name || post.herdName || 'Community'}
+                name={room?.name || post.herdName || 'Group'}
                 className="mt-2 block min-h-11 text-left text-sm text-gray-600 underline lg:min-h-0 dark:text-gray-400"
               />
             )}
@@ -1353,7 +1353,7 @@ export function PostItem({
                 testId="join-to-engage"
                 className="inline-flex min-h-11 items-center text-sm underline"
               >
-                Join the community to like and comment
+                Join the group to like and comment
               </HerdPageLink>
             )}
           </div>
@@ -1440,7 +1440,7 @@ export function PostItem({
             >
               {!list.length && !remote.comments && !earlierComments.length && (
                 <p className="text-sm text-muted-foreground">
-                  {room ? 'No comments yet.' : 'Join the community to view and add comments.'}
+                  {room ? 'No comments yet.' : 'Join the group to view and add comments.'}
                 </p>
               )}
               {archive?.error && (

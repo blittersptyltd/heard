@@ -2,7 +2,7 @@
 import { forPublication } from '@/lib/client/publication-metadata'
 import { DisclosureFields, useRules, readRules } from '@/components/publication-origin'
 
-import { communityDiagnostic } from '@/lib/community-wording'
+import { groupDiagnostic } from '@/lib/group-wording'
 import { recordFederationTime } from '@/lib/client/federation-timing'
 import { PostWarningFields } from './post-disclosure'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -108,7 +108,7 @@ export function PostComposer({
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
   const target = audiences[Math.min(audience, audiences.length - 1)]
   const targetRoom = target ? heard.matrix.getRoom(target.roomId) : null
-  // A community's profile decides which kinds of posts it takes; other rooms take everything.
+  // A group's profile decides which kinds of posts it takes; other rooms take everything.
   const profile = targetRoom && isHerd(targetRoom) ? herdProfile(targetRoom) : null
   const allows = (type: 'photos' | 'video' | 'questions') =>
     !profile || profile.contentTypes.includes(type)
@@ -222,7 +222,7 @@ export function PostComposer({
         heard.userId,
       )
     if (problem) {
-      setError(communityDiagnostic(problem))
+      setError(groupDiagnostic(problem))
       return
     }
     setError(null)
@@ -326,7 +326,7 @@ export function PostComposer({
               err instanceof GroupRulesRequiredError ||
               err instanceof HerdPostError
             ? err instanceof HerdPostError
-              ? communityDiagnostic(err.message)
+              ? groupDiagnostic(err.message)
               : err.message
             : post
               ? 'Could not save changes. Try again.'
@@ -527,7 +527,7 @@ export function PostComposer({
         ) : null}
         {profile ? (
           <p data-testid="herd-allows" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            This community takes:{' '}
+            This group takes:{' '}
             {profile.contentTypes.map((type) => HERD_CONTENT_LABELS[type]).join(', ')}.
           </p>
         ) : null}
@@ -594,7 +594,7 @@ export function PostComposer({
           placement="below"
           align="start"
         />
-        {!post && (audiences.length > 1 || audienceLabel === 'Post to community') ? (
+        {!post && (audiences.length > 1 || audienceLabel === 'Post to group') ? (
           <span className="relative min-w-40 max-w-48 flex-1">
             <select
               aria-label={audienceLabel}

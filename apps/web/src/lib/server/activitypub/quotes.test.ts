@@ -209,7 +209,7 @@ it('takes the quote reference from the original and settings from the latest val
   })
 })
 
-it('federates author warnings on People and Community Notes and protects quoted originals independently', async () => {
+it('federates author warnings on People and Group Notes and protects quoted originals independently', async () => {
   for (const actor of [author, actorUrl('herd.racing')]) {
     const marked = { ...original, contentWarning: 'Race results' }
     expect(await federatedNote(marked, actor, undefined, author)).toMatchObject({

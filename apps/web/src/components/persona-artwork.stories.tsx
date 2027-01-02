@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ArtworkSelection } from './persona-artwork'
 const meta = {
   id: 'heard-manage-herds',
-  title: 'Heard/Manage communities',
+  title: 'Heard/Manage groups',
   component: ArtworkSelection,
   decorators: [
     (Story) => (

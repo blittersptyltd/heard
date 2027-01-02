@@ -198,7 +198,7 @@ export function ConversationProfilePanel({
     <ProfilePanelFrame
       onClose={onClose}
       onBack={onBack}
-      backLabel="Back to group"
+      backLabel="Back to group chat"
       settingsHref={settingsHref}
       focusKey={userId}
     >

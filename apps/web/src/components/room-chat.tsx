@@ -642,7 +642,7 @@ export function RoomChat({
         {!start && !history.hasMore && !history.loading && !history.error ? (
           <li className="conversation-introduction px-3 py-6 text-center text-sm text-muted-foreground">
             <h1 className="mb-1 text-base font-semibold text-foreground">
-              {groupChat ? room?.name || 'Group' : partnerName || 'Conversation'}
+              {groupChat ? room?.name || 'Group chat' : partnerName || 'Conversation'}
             </h1>
             <p>
               Conversation between{' '}

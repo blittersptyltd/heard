@@ -9,7 +9,7 @@ import { NewHerdForm } from '@/components/herd-profile'
 import { groupRulesRequest } from '@/lib/client/group-rules'
 import { CreatePostDialog } from './create-post-dialog'
 
-/** New community: public, open and unencrypted by default; only a private community may be encrypted. */
+/** New group: public, open and unencrypted by default; only a private group may be encrypted. */
 export function NewHerdDialog({
   heard,
   startError,
@@ -36,7 +36,7 @@ export function NewHerdDialog({
     if (busy) return
     const trimmed = name.trim()
     if (!heard || trimmed.length < 1 || trimmed.length > 64) {
-      setError('Give the community a name, up to 64 characters.')
+      setError('Give the group a name, up to 64 characters.')
       return
     }
     setBusy(true)
@@ -47,7 +47,7 @@ export function NewHerdDialog({
         (await createGroup(heard.matrix, trimmed, {
           encrypted: privateHerd && encrypted,
           profile,
-          // Public communities can be read before joining, which puts their posts in the communities feed.
+          // Public groups can be read before joining, which puts their posts in the groups feed.
           publicHistory: !privateHerd,
         }))
       setCreatedRoom(roomId)
@@ -56,7 +56,7 @@ export function NewHerdDialog({
       await directoryRequest(heard, '', { ...details, name: trimmed, roomId })
       onCreated(roomId)
     } catch {
-      setError('Could not create the community. Try again.')
+      setError('Could not create the group. Try again.')
     } finally {
       setBusy(false)
     }
@@ -64,7 +64,7 @@ export function NewHerdDialog({
 
   return (
     <CreatePostDialog
-      title="New community"
+      title="New group"
       context="Bring people and AI together around a shared interest."
       className="new-herd-dialog"
       initialFocus="input"
@@ -98,7 +98,7 @@ export function NewHerdDialog({
               const imageMxc = await uploadGroupImage(heard, file)
               setDetails((old) => ({ ...old, imageMxc }))
             } catch (error) {
-              setError('Could not upload community image.')
+              setError('Could not upload group image.')
               throw error
             } finally {
               setBusy(false)

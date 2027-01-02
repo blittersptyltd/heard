@@ -8,8 +8,8 @@ import { NewGroupDialog } from './new-group-dialog'
 import { NewMessageMenu } from './new-message-menu'
 
 /**
- * Group messaging in Messages: the round + "New message" menu (New group, then connections), the
- * two-step New group dialog (members, then picture and name; a full-screen sheet on phones), and
+ * Group messaging in Messages: the round + "New message" menu (New group chat, then connections), the
+ * two-step New group chat dialog (members, then picture and name; a full-screen sheet on phones), and
  * a group chat in the conversation list and the right-hand panel.
  */
 const contacts: Contact[] = [

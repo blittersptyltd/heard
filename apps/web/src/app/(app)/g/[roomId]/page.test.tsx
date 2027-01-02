@@ -24,15 +24,15 @@ vi.mock('@/lib/server/public-profile', () => ({
 vi.mock('../../u/[username]/profile-audience', () => ({
   ProfileAudience: ({ member }: { member: React.ReactNode }) => member,
 }))
-vi.mock('./member-herd', () => ({ default: () => <h1>Member community</h1> }))
+vi.mock('./member-herd', () => ({ default: () => <h1>Member group</h1> }))
 vi.mock('@/components/visitor-profile', () => ({ VisitorProfile: () => null }))
 
 const params = Promise.resolve({ roomId: '!rides%3Aexample.org' })
-describe('community page', () => {
+describe('group page', () => {
   it('can render the member branch before any visitor timeline reads', async () => {
     discover.mockClear()
     const page = await HerdPage({ params, searchParams: Promise.resolve({}) })
-    expect(renderToStaticMarkup(page)).toContain('Member community')
+    expect(renderToStaticMarkup(page)).toContain('Member group')
     expect(discover).not.toHaveBeenCalled()
   })
 

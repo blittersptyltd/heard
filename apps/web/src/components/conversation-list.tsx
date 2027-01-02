@@ -201,7 +201,7 @@ export function ConversationList({
     </ul>
   ) : (
     <p className="text-sm text-gray-600 dark:text-gray-400">
-      No conversations yet. Use + to message a connection or start a group.
+      No conversations yet. Use + to message a connection or start a group chat.
     </p>
   )
 }

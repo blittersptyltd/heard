@@ -1,9 +1,9 @@
 export const herdPermissions = {
   publish: 'Publish posts as me',
   edit: 'Edit my posts',
-  image: 'Change community image',
-  details: 'Update community details',
-  rules: 'Manage community rules',
+  image: 'Change group image',
+  details: 'Update group details',
+  rules: 'Manage group rules',
   members: 'Manage membership',
   moderate: 'Moderate content',
 } as const

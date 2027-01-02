@@ -47,14 +47,14 @@ export const Group: Story = {
 export const LongGroupName: Story = {
   args: {
     ...Profile.args,
-    context: 'The weekend mountain biking and outdoor photography community · Group members',
+    context: 'The weekend mountain biking and outdoor photography group · Group members',
   },
   globals: { viewport: { value: 'phone', isRotated: false } },
 }
 export const Dark: Story = { ...Group, globals: { theme: 'dark' } }
 
 export const HeaderAction: Story = {
-  args: { ...Profile.args, context: 'Mountain Bikers · Community members', hideTrigger: true },
+  args: { ...Profile.args, context: 'Mountain Bikers · Group members', hideTrigger: true },
   render: function HeaderComposer(args) {
     const [open, setOpen] = useState(false)
     return (

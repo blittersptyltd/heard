@@ -84,14 +84,20 @@ export function HostYourOwn() {
       <SettingsSection
         title="Why host Heard?"
         layout="split"
-        description="Heard is open source. You decide who can join, where your data lives and how your community is moderated."
+        description="Heard is open source. As community leader, you run the server. You decide who can join, where your data lives and how you moderate your community."
       >
         <div className="space-y-2 text-sm leading-relaxed">
-          <p className="font-medium">Use your own domain and stay connected</p>
+          <p className="font-medium">Public and private groups</p>
+          <p>
+            Members can create groups around shared interests, plan events and share resources.
+            Group chats stay in Messages.
+          </p>
+          <p className="font-medium">Your connection to the Fediverse</p>
           <p>
             Give members an address like{' '}
-            <strong className="font-medium wrap-anywhere">@alex@social.yourclub.org</strong>. People
-            on Mastodon and other Fediverse servers can follow their public posts.
+            <strong className="font-medium wrap-anywhere">@alex@social.yourclub.org</strong>. You
+            can keep your server private or connect it to the Fediverse so people on Mastodon and
+            other servers can follow public posts.
           </p>
           <p className="text-gray-600 dark:text-gray-400">
             A new server starts fresh. Your current account, chats and posts stay here.

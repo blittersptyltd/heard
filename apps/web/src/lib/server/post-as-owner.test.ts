@@ -453,7 +453,7 @@ describe('private Hermes profile posts', () => {
     })
     expect(calls.filter((c) => c.path.includes('/send/'))).toHaveLength(1)
   })
-  it('checks the current private grant again after uploads and never falls back to a profile for a denied community', async () => {
+  it('checks the current private grant again after uploads and never falls back to a profile for a denied group', async () => {
     for (const changed of [
       null,
       { ...grant, can_post_as_owner: false },

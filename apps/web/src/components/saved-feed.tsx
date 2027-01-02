@@ -22,7 +22,7 @@ export function SavedPostLinks({ heard, items }: { heard: HeardClient; items: Bo
         {items.map((item) => (
           <li key={item.event_id} className="flex items-center justify-between gap-4 py-3">
             <Link className="min-w-0 py-2 underline" href={postPath(item)}>
-              {item.herd ? 'Community post' : 'Post'} by {localpart(item.author)}
+              {item.herd ? 'Group post' : 'Post'} by {localpart(item.author)}
               <span className="block text-xs">
                 Saved {new Date(item.saved_at).toLocaleString()}
               </span>
@@ -98,7 +98,7 @@ export function SavedFeed({
         {mediaOnly || humanOnly
           ? 'No saved posts match these filters.'
           : herd
-            ? 'Community posts you save will appear here.'
+            ? 'Group posts you save will appear here.'
             : 'People posts you save will appear here.'}
       </p>
     )

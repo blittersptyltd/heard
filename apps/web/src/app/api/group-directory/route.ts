@@ -36,7 +36,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         listed: entry.listed,
         join_mode: entry.joinMode,
       })
-      if (error) throw new Error('Could not save community details.')
+      if (error) throw new Error('Could not save group details.')
     },
     async read(id) {
       const { data, error } = await db
@@ -44,7 +44,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         .select('*')
         .eq('room_id', id)
         .maybeSingle()
-      if (error) throw new Error('Could not read community details.')
+      if (error) throw new Error('Could not read group details.')
       return data ? fromRow(data) : null
     },
     async search(query, offset) {
@@ -52,7 +52,7 @@ function realDeps(req: NextRequest): DirectoryDeps {
         search_query: query.normalize('NFKC').replace(/^#+/, '').trim(),
         result_offset: offset,
       })
-      if (error) throw new Error('Could not load communities.')
+      if (error) throw new Error('Could not load groups.')
       return (data ?? []).map(fromRow)
     },
   }
@@ -78,20 +78,19 @@ export async function GET(req: NextRequest) {
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch {
-    return NextResponse.json({ error: 'Could not load communities.' }, { status: 503 })
+    return NextResponse.json({ error: 'Could not load groups.' }, { status: 503 })
   }
 }
 export async function POST(req: NextRequest) {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   const input = directoryInput.safeParse(await req.json().catch(() => null))
-  if (!input.success)
-    return NextResponse.json({ error: 'Invalid community details.' }, { status: 400 })
+  if (!input.success) return NextResponse.json({ error: 'Invalid group details.' }, { status: 400 })
   try {
     return NextResponse.json({ entry: await saveDirectory(realDeps(req), me, input.data) })
   } catch {
     return NextResponse.json(
-      { error: 'Could not save. Only the community creator can change its listing.' },
+      { error: 'Could not save. Only the group creator can change its listing.' },
       { status: 403 },
     )
   }
@@ -103,14 +102,13 @@ export async function PATCH(req: NextRequest) {
   const me = await whoIs(req)
   if (!me) return NextResponse.json({ error: 'unauthorised' }, { status: 401 })
   const input = imageInput.safeParse(await req.json().catch(() => null))
-  if (!input.success)
-    return NextResponse.json({ error: 'Invalid community image.' }, { status: 400 })
+  if (!input.success) return NextResponse.json({ error: 'Invalid group image.' }, { status: 400 })
   const { roomId, imageMxc } = input.data
   try {
     const owner = await sharedGroupCreator(req.headers.get('authorization') ?? '', roomId)
     if (owner !== me)
       return NextResponse.json(
-        { error: 'Only the community creator can change its image.' },
+        { error: 'Only the group creator can change its image.' },
         { status: 403 },
       )
     const { data, error } = await createAdminClient()
@@ -122,6 +120,6 @@ export async function PATCH(req: NextRequest) {
     if (error || !data || data.image_mxc !== imageMxc) throw new Error('Image not saved')
     return NextResponse.json({ imageMxc: data.image_mxc })
   } catch {
-    return NextResponse.json({ error: 'Could not save the community image.' }, { status: 503 })
+    return NextResponse.json({ error: 'Could not save the group image.' }, { status: 503 })
   }
 }

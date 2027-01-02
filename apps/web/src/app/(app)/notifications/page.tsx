@@ -90,7 +90,7 @@ export default function NotificationsPage() {
       key: `herd-deleted:${notice.roomId}`,
       href: `/g/${encodeURIComponent(notice.roomId)}`,
       userId: notice.by,
-      displayName: `${notice.byName ?? heard?.matrix.getUser(notice.by)?.displayName ?? localpart(notice.by)} deleted the community ${notice.name}`,
+      displayName: `${notice.byName ?? heard?.matrix.getUser(notice.by)?.displayName ?? localpart(notice.by)} deleted the group ${notice.name}`,
       avatarUrl: null,
       ts: notice.ts,
       unread: notice.ts > seenAt,

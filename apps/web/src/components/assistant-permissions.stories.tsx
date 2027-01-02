@@ -22,7 +22,7 @@ const meta = {
     herds: [
       { id: '!gardening:test', name: 'Gardening', canEditImage: true },
       { id: '!community:test', name: 'Local community and neighbourhood events' },
-      { id: '!private:test', name: 'Private family community', unavailable: 'Encrypted community' },
+      { id: '!private:test', name: 'Private family group', unavailable: 'Encrypted group' },
     ],
     onSave: async (): Promise<void> => undefined,
   },
@@ -48,14 +48,14 @@ export const Error: Story = {
   args: {
     onSave: async () => {
       throw new globalThis.Error(
-        'Open the community and accept its latest rules before granting access.',
+        'Open the group and accept its latest rules before granting access.',
       )
     },
   },
 }
 
 export const AnyHerd: Story = {
-  name: 'Any Community',
+  name: 'Any Group',
   args: {
     value: {
       canPostAsOwner: false,

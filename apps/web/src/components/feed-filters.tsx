@@ -72,7 +72,7 @@ export function FeedFilters(props: Filters) {
 
 export function feedPageOptions(
   filters: Filters,
-  feed: 'people' | 'communities',
+  feed: 'people' | 'groups',
   onBrowse: () => void,
 ): PageOption[] {
   const people = feed === 'people'
@@ -80,7 +80,7 @@ export function feedPageOptions(
     ...feedFilterOptions(filters),
     {
       id: people ? 'find-people' : 'find-herds',
-      label: people ? 'Find people' : 'Find communities',
+      label: people ? 'Find people' : 'Find groups',
       icon: (
         <svg
           width="22"

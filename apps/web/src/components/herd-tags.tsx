@@ -6,7 +6,7 @@ import { herdTagsSchema, MAX_HERD_TAGS, normalizeHerdTag } from '@/lib/herd-tags
 export function HerdTags({ tags = [] }: { tags?: string[] }) {
   if (!tags.length) return null
   return (
-    <ul aria-label="Community tags" className="flex flex-wrap gap-2">
+    <ul aria-label="Group tags" className="flex flex-wrap gap-2">
       {tags.map((tag) => (
         <li
           key={tag}
@@ -69,7 +69,7 @@ export function HerdTagsField({
       <input
         ref={input}
         id={id}
-        aria-label="Community tags"
+        aria-label="Group tags"
         aria-describedby={`${id}-hint ${id}-error`}
         aria-invalid={!!error}
         disabled={disabled}
@@ -99,7 +99,7 @@ export function HerdTagsField({
         }}
       />
       <p id={`${id}-hint`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        Press Enter or comma to add a tag. {value.length}/{MAX_HERD_TAGS}. Public communities can be
+        Press Enter or comma to add a tag. {value.length}/{MAX_HERD_TAGS}. Public groups can be
         found by these tags.
       </p>
       <p

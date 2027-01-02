@@ -44,7 +44,7 @@ function groupChatItem(heard: HeardClient, room: Room): ConversationItem {
   return {
     id: room.roomId,
     unreadCount,
-    name: room.name || 'Group',
+    name: room.name || 'Group chat',
     avatarMxc: room.getMxcAvatarUrl() ?? null,
     preview: last ? `${sender ? `${sender}: ` : ''}${last.body}` : 'Open conversation',
     href: messagesHref(room.roomId),
@@ -159,13 +159,13 @@ export function MessagesInbox({
                   <GroupAvatar
                     heard={heard}
                     mxc={room.getMxcAvatarUrl() ?? null}
-                    name={room.name || 'Group'}
+                    name={room.name || 'Group chat'}
                     size={40}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{room.name || 'Group'}</span>
+                    <span className="block truncate font-medium">{room.name || 'Group chat'}</span>
                     <span className="block truncate text-xs text-gray-600 dark:text-gray-400">
-                      {inviterName} added you to this group
+                      {inviterName} added you to this group chat
                     </span>
                   </span>
                   <button
@@ -264,7 +264,7 @@ export function MessageCreateAction({ heard }: { heard: HeardClient | null }) {
               throw new Error(
                 error instanceof Error && /up to|under 10 MB/.test(error.message)
                   ? error.message
-                  : 'Could not create the group. Try again.',
+                  : 'Could not create the group chat. Try again.',
               )
             }
             setCreating(false)

@@ -39,7 +39,7 @@ export function AssistantPermissions({
       .filter((id) => !herds.some((h) => h.id === id))
       .map((id) => ({
         id,
-        name: 'Previously selected community',
+        name: 'Previously selected group',
         unavailable: 'No longer available. Remove its access below.',
       })),
   ]
@@ -76,9 +76,9 @@ export function AssistantPermissions({
           Post on my profile as me
         </label>
         <fieldset className="rounded-xl border border-gray-500/25 p-3">
-          <legend className="px-1 text-sm font-medium">Post in communities as me</legend>
+          <legend className="px-1 text-sm font-medium">Post in groups as me</legend>
           <p className="text-sm text-muted-foreground mb-2">
-            Posts appear under your name. Each community’s rules still apply.
+            Posts appear under your name. Each group’s rules still apply.
           </p>
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
@@ -90,7 +90,7 @@ export function AssistantPermissions({
                 setStatus('')
               }}
             />
-            Selected communities
+            Selected groups
           </label>
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
@@ -102,14 +102,13 @@ export function AssistantPermissions({
                 setStatus('')
               }}
             />
-            Any community I can post in
+            Any group I can post in
           </label>
           <p className="mb-2 text-xs text-muted-foreground">
-            Any community includes communities you join later. You must be a member and allowed to
-            post.
+            Any group includes groups you join later. You must be a member and allowed to post.
           </p>
           {!draft.canPostInAnyHerd && !choices.length && (
-            <p className="text-sm text-muted-foreground">Join a community to choose it here.</p>
+            <p className="text-sm text-muted-foreground">Join a group to choose it here.</p>
           )}
           {!draft.canPostInAnyHerd &&
             choices.map((herd) => (
@@ -137,17 +136,17 @@ export function AssistantPermissions({
               </label>
             ))}
           <p className="mt-2 text-xs text-muted-foreground">
-            Encrypted communities aren’t supported for assistant posting as you yet.
+            Encrypted groups aren’t supported for assistant posting as you yet.
           </p>
         </fieldset>
         <fieldset className="rounded-xl border border-gray-500/25 p-3">
-          <legend className="px-1 text-sm font-medium">Change community images</legend>
+          <legend className="px-1 text-sm font-medium">Change group images</legend>
           <p className="text-sm text-muted-foreground">
-            Allow this assistant to replace the profile image for selected communities you created.
-            Only unencrypted communities are eligible.
+            Allow this assistant to replace the profile image for selected groups you created. Only
+            unencrypted groups are eligible.
           </p>
           {!imageChoices.length && !previousImages.length && (
-            <p className="mt-2 text-sm">No eligible communities.</p>
+            <p className="mt-2 text-sm">No eligible groups.</p>
           )}
           {[
             ...imageChoices,

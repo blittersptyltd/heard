@@ -28,7 +28,7 @@ export const DEFAULT_GROUP_DETAILS: GroupDetails = {
   listed: false,
   joinMode: 'approval',
 }
-/** New communities start public: findable in Communities search, open to join, unencrypted. */
+/** New groups start public: findable in Groups search, open to join, unencrypted. */
 export const NEW_HERD_DETAILS: GroupDetails = {
   ...DEFAULT_GROUP_DETAILS,
   listed: true,
@@ -54,7 +54,7 @@ export function GroupDetailsFields({
   section?: 'all' | 'profile' | 'privacy'
   imageUrl?: string | null
   nameField?: ReactNode
-  /** Whether posts in this community are end-to-end encrypted. */
+  /** Whether posts in this group are end-to-end encrypted. */
   encrypted?: boolean
 }) {
   return (
@@ -74,7 +74,7 @@ export function GroupDetailsFields({
           <label className="block text-sm">
             Description
             <textarea
-              aria-label="Community description"
+              aria-label="Group description"
               maxLength={1000}
               value={value.description}
               onChange={(e) => onChange({ ...value, description: e.target.value })}
@@ -93,7 +93,7 @@ export function GroupDetailsFields({
           <label className="block text-sm">
             Visibility
             <select
-              aria-label="Community visibility"
+              aria-label="Group visibility"
               value={value.listed ? 'listed' : 'private'}
               onChange={(e) => onChange({ ...value, listed: e.target.value === 'listed' })}
               className="mt-2 w-full rounded-lg border bg-transparent p-3"
@@ -105,7 +105,7 @@ export function GroupDetailsFields({
           <label className="block text-sm">
             Joining
             <select
-              aria-label="Community joining"
+              aria-label="Group joining"
               value={value.joinMode}
               onChange={(e) =>
                 onChange({ ...value, joinMode: e.target.value === 'open' ? 'open' : 'approval' })
@@ -117,13 +117,13 @@ export function GroupDetailsFields({
             </select>
           </label>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Listed names, descriptions and images are visible to signed-in members. Community images
-            are shared metadata.{' '}
+            Listed names, descriptions and images are visible to signed-in members. Group images are
+            shared metadata.{' '}
             {encrypted
-              ? 'Posts are end-to-end encrypted and only community members can read them.'
+              ? 'Posts are end-to-end encrypted and only group members can read them.'
               : value.listed
-                ? 'Posts are not end-to-end encrypted. Anyone signed in can read them in the Communities feed; only members can post, like and comment.'
-                : 'Only community members see posts in the app. Posts are not end-to-end encrypted.'}
+                ? 'Posts are not end-to-end encrypted. Anyone signed in can read them in the Groups feed; only members can post, like and comment.'
+                : 'Only group members see posts in the app. Posts are not end-to-end encrypted.'}
           </p>
         </>
       )}
@@ -135,7 +135,7 @@ export async function uploadGroupImage(heard: HeardClient, file: File): Promise<
   const image = await prepareAvatar(file)
   const result = await heard.matrix.uploadContent(image.blob, {
     type: image.mimetype,
-    name: 'community.jpg',
+    name: 'group.jpg',
     includeFilename: false,
   })
   return result.content_uri
@@ -177,7 +177,7 @@ export function GroupDirectorySettings({
         }
       })
       .catch(() => {
-        if (active) setMessage('Could not load community details. Reload to try again.')
+        if (active) setMessage('Could not load group details. Reload to try again.')
       })
     return () => {
       active = false
@@ -185,7 +185,7 @@ export function GroupDirectorySettings({
   }, [heard, roomId, name, mode])
   async function saveImage(file: File | null) {
     const saved = persisted.current
-    if (!saved || saving.current) throw new Error('Community is busy')
+    if (!saved || saving.current) throw new Error('Group is busy')
     saving.current = true
     setBusy(true)
     setMessage('')
@@ -195,7 +195,7 @@ export function GroupDirectorySettings({
       if (inDirectory.current) {
         await saveDirectoryImage(heard, roomId, imageMxc)
       } else {
-        // Older communities may have no directory entry. Start with the loaded
+        // Older groups may have no directory entry. Start with the loaded
         // private defaults, never the edits in the other form fields.
         const { entry } = await directoryRequest(heard, '', { ...saved, roomId, imageMxc })
         if (!entry || entry.imageMxc !== imageMxc) throw new Error('Image not saved')
@@ -237,11 +237,9 @@ export function GroupDirectorySettings({
       await directoryRequest(heard, '', { ...draft, roomId })
       inDirectory.current = true
       persisted.current = draft
-      setMessage(
-        section === 'profile' ? 'Community profile saved.' : 'Discovery and privacy saved.',
-      )
+      setMessage(section === 'profile' ? 'Group profile saved.' : 'Discovery and privacy saved.')
     } catch {
-      setMessage('Could not save all community details. Try again.')
+      setMessage('Could not save all group details. Try again.')
     } finally {
       saving.current = false
       setBusy(false)
@@ -253,11 +251,11 @@ export function GroupDirectorySettings({
         <SettingsSection
           key={section}
           id={section === 'privacy' ? id : 'herd-profile'}
-          title={section === 'privacy' ? 'Discovery and privacy' : 'Community profile'}
+          title={section === 'privacy' ? 'Discovery and privacy' : 'Group profile'}
           description={
             section === 'privacy'
-              ? 'Choose how people find and join this community.'
-              : 'The name, image and interests people see for this community.'
+              ? 'Choose how people find and join this group.'
+              : 'The name, image and interests people see for this group.'
           }
         >
           {value && (
@@ -280,9 +278,9 @@ export function GroupDirectorySettings({
                 encrypted={Boolean(room?.hasEncryptionStateEvent())}
                 nameField={
                   <label className="block text-sm">
-                    Community name
+                    Group name
                     <input
-                      aria-label="Directory community name"
+                      aria-label="Directory group name"
                       maxLength={64}
                       value={value.name}
                       disabled={busy}
@@ -299,7 +297,7 @@ export function GroupDirectorySettings({
                 disabled={busy || !value.name.trim()}
                 className="heard-glass-action min-h-11 px-4 py-2 disabled:opacity-50"
               >
-                {section === 'profile' ? 'Save community profile' : 'Save discovery and privacy'}
+                {section === 'profile' ? 'Save group profile' : 'Save discovery and privacy'}
               </button>
             </form>
           )}

@@ -13,7 +13,7 @@ import { SavedFeed } from './saved-feed'
 import { PostList } from './post-list'
 import { HerdsFeedHeader } from './herds-feed-header'
 
-// Not joined to any of these communities: posts arrive from the server with the community name and counts.
+// Not joined to any of these groups: posts arrive from the server with the group name and counts.
 const heard = {
   userId: '@brad:heardme.app',
   matrix: {
@@ -169,7 +169,7 @@ function HerdsFeed({
 
 const meta = {
   id: 'heard-herds-feed',
-  title: 'Heard/Communities feed',
+  title: 'Heard/Groups feed',
   component: HerdsFeed,
   parameters: { layout: 'fullscreen' },
   args: { filter: 'latest', followCount: 2 },
@@ -179,7 +179,7 @@ type Story = StoryObj<typeof meta>
 
 const desktop = { viewport: { value: 'desktop', isRotated: false } }
 const phone = { viewport: { value: 'phone', isRotated: false } }
-/** Latest: newest posts from public communities and yours. */
+/** Latest: newest posts from public groups and yours. */
 export const Desktop: Story = { globals: desktop }
 export const DesktopDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const Phone: Story = { globals: phone }
@@ -191,7 +191,7 @@ export const FollowedEmptyPhone: Story = {
   args: {
     filter: 'followed',
     followCount: 0,
-    empty: 'Join a community or follow a public one to see its posts here.',
+    empty: 'Join a group or follow a public one to see its posts here.',
   },
   globals: phone,
 }
@@ -209,7 +209,7 @@ export const IncrementalLoading: Story = {
     const items = Array.from({ length: count }, (_, index) => ({
       ...post(
         `scroll-${index}`,
-        'Test community',
+        'Test group',
         'Alex',
         'A stable post while more cards arrive. '.repeat(2 + (index % 4) * 3),
         index,
@@ -239,7 +239,7 @@ export const OrderedPhotos: Story = {
       },
     } as unknown as HeardClient
     const items = ['first', 'second', 'third'].map((id, index) => ({
-      ...post(id, 'Test community', 'Alex', `Complete card ${index + 1}`, index, 0, 0),
+      ...post(id, 'Test group', 'Alex', `Complete card ${index + 1}`, index, 0, 0),
       images: [
         {
           url: `mxc://fixture/${id}`,
@@ -323,7 +323,7 @@ function EditablePost({
 }) {
   const ownPost = post(
     'owned',
-    'My community',
+    'My group',
     'Brad Down',
     plain
       ? 'An ordinary post with https://example.com/notes'
@@ -348,7 +348,7 @@ function EditablePost({
   }
   const room = {
     roomId: ownPost.roomId,
-    name: 'My community',
+    name: 'My group',
     getMember: () => null,
     getMyMembership: () => 'join',
     findEventById: () => event,
@@ -469,7 +469,7 @@ export const PromotedPostNonConnection: Story = {
 }
 export const OwnConnectionsPost: Story = { render: () => <EditablePost connectionsOnly /> }
 export const OwnHerdPost: Story = {
-  name: 'Own Community Post',
+  name: 'Own Group Post',
   render: () => <EditablePost herd />,
 }
 
@@ -490,7 +490,7 @@ export const RepostedPost: Story = {
                 href: '/u/alex?post=%24original',
                 preview: {
                   url: 'https://example.org/news',
-                  title: 'Community news',
+                  title: 'Group news',
                   description: 'The latest updates from the neighbourhood.',
                   image: '/icon-192.png',
                 },
@@ -511,7 +511,7 @@ export const OwnPlainPost: Story = { render: () => <EditablePost plain /> }
 
 export const SavedPeople: Story = { render: () => <EditablePost saved /> }
 export const SavedHerds: Story = {
-  name: 'Saved Communities',
+  name: 'Saved Groups',
   render: () => <EditablePost herd saved />,
 }
 
@@ -565,7 +565,7 @@ export const SensitivePhotos: Story = {
         roomIds={[]}
         presentation="home"
         posts={[1, 2].map((count) => ({
-          ...post('photos-' + count, 'Test community', 'Alex', 'Race day photos', count, 0, 0),
+          ...post('photos-' + count, 'Test group', 'Alex', 'Race day photos', count, 0, 0),
           sensitive: true,
           images: ['race-photo', 'second-photo'].slice(0, count).map((id) => ({
             url: 'mxc://fixture/' + id,

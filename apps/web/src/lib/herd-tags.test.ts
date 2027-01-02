@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { herdTagsSchema } from './herd-tags'
 import { directoryInput } from './server/group-directory'
 
-describe('community tags', () => {
+describe('group tags', () => {
   it('normalizes case, hashes, Unicode width and spacing before deduplication', () => {
     expect(herdTagsSchema.parse([' #ＡＩ ', 'ai', 'Local   Models', 'C++'])).toEqual([
       'ai',

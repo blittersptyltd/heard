@@ -53,13 +53,13 @@ describe('ProfilePanelFrame back', () => {
       <ProfilePanelFrame
         onClose={() => {}}
         onBack={() => {}}
-        backLabel="Back to group"
+        backLabel="Back to group chat"
         focusKey="a"
       >
         <p>x</p>
       </ProfilePanelFrame>,
     )
-    expect(back).toContain('aria-label="Back to group"')
+    expect(back).toContain('aria-label="Back to group chat"')
     const plain = renderToStaticMarkup(
       <ProfilePanelFrame onClose={() => {}} focusKey="a">
         <p>x</p>

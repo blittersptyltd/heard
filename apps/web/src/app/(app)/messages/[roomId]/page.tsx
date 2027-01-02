@@ -100,7 +100,7 @@ function Conversation() {
     ) : null
   const member = partner ? room?.getMember(partner) : null
   const title = chat
-    ? room?.name || 'Group'
+    ? room?.name || 'Group chat'
     : partner
       ? heard
         ? contactDisplayName(heard.matrix, partner, member?.name)
@@ -237,9 +237,7 @@ function Conversation() {
           </>
         }
       >
-        {error ? (
-          <SessionConnectionError message={error} showSettings />
-        ) : null}
+        {error ? <SessionConnectionError message={error} showSettings /> : null}
         {!heard && !error ? <ChatSkeleton /> : null}
         {!tablet ? (
           <MessengerMobileSummary
@@ -297,7 +295,7 @@ function Conversation() {
           id={PANEL_ID}
           open={open}
           onClose={closePanel}
-          label={viewedMember ? 'Profile' : 'Group'}
+          label={viewedMember ? 'Profile' : 'Group chat'}
         >
           <div ref={panelBody} className="messenger-panel-swipe">
             {viewedMember ? (

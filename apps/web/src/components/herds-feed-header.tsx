@@ -12,13 +12,12 @@ import { HERD_VIEWS, HERD_VIEW_LABELS, type HerdView } from '@/lib/client/herd-v
 
 export const HERD_FEED_FILTER_DESCRIPTIONS: Record<HerdView, string> = {
   trending: 'Posts other people are liking and commenting on in the last 48 hours.',
-  saved: 'Community posts you saved, most recently saved first.',
+  saved: 'Group posts you saved, most recently saved first.',
   liked: 'Posts you liked, most recently liked first.',
   latest: 'Newest posts first.',
   random: 'A shuffle of posts from the last two weeks. Find something new.',
-  followed:
-    'Newest posts from communities you follow. Communities you join are followed until you unfollow.',
-  'followed-mix': 'A random mix of popular posts from communities you follow.',
+  followed: 'Newest posts from groups you follow. Groups you join are followed until you unfollow.',
+  'followed-mix': 'A random mix of popular posts from groups you follow.',
 }
 
 const BROWSE_LIMIT = 8
@@ -32,8 +31,8 @@ export interface HerdLink {
 }
 
 /**
- * The top card of the communities feed: filters, New community, and a simple way to find communities by name or tag.
- * Your communities and invitations are quick links; each community's card is the top of its own page.
+ * The top card of the groups feed: filters, New group, and a simple way to find groups by name or tag.
+ * Your groups and invitations are quick links; each group's card is the top of its own page.
  */
 export function HerdsFeedHeader({
   filter,
@@ -56,7 +55,7 @@ export function HerdsFeedHeader({
   followCount: number
   yourHerds: HerdLink[]
   invitations: HerdLink[]
-  /** Listed communities you are not in yet that match the search (or a first page to explore). */
+  /** Listed groups you are not in yet that match the search (or a first page to explore). */
   results: HerdLink[]
   searched: string
   /** Matches exist, but you are in all of them. */
@@ -65,9 +64,9 @@ export function HerdsFeedHeader({
   searchError?: string
   onSearch: (query: string) => void
   onShuffle?: () => void
-  /** Inside the phone Communities panel, which has its own title: no heading or intro. */
+  /** Inside the phone Groups panel, which has its own title: no heading or intro. */
   compact?: boolean
-  /** A filter was tapped (the phone Communities panel closes on the chosen feed). */
+  /** A filter was tapped (the phone Groups panel closes on the chosen feed). */
   onPick?: () => void
   /** Directory dialog: feed filters live in the subnav. */
   directoryOnly?: boolean
@@ -92,16 +91,16 @@ export function HerdsFeedHeader({
             ? 'herds-header-compact'
             : 'home-controls herds-header'
       }
-      aria-label="Communities"
+      aria-label="Groups"
       data-testid="herds-header"
     >
       {!directoryOnly && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           {compact ? null : (
             <div className="min-w-0">
-              <h1 className="text-2xl font-semibold">Communities</h1>
+              <h1 className="text-2xl font-semibold">Groups</h1>
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                See posts from public communities and communities you’ve joined.
+                See posts from public groups and the private groups you’ve joined.
               </p>
             </div>
           )}
@@ -111,7 +110,7 @@ export function HerdsFeedHeader({
             data-testid="new-group"
             className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium"
           >
-            New community
+            New group
           </Link>
         </div>
       )}
@@ -119,7 +118,7 @@ export function HerdsFeedHeader({
       {!directoryOnly && (
         <>
           <nav
-            aria-label="Filter community posts"
+            aria-label="Filter group posts"
             className="herd-filters mt-4"
             data-testid="herd-filters"
             data-swipe-ignore=""
@@ -178,7 +177,7 @@ export function HerdsFeedHeader({
         role="search"
       >
         <label htmlFor={searchId} className="text-sm font-medium">
-          Find communities
+          Find groups
         </label>
         <div className="mt-2 flex gap-2">
           <input
@@ -199,7 +198,7 @@ export function HerdsFeedHeader({
             {searchError}
           </p>
         ) : searching ? (
-          <p className="text-sm text-gray-600 dark:text-gray-400">Finding communities…</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Finding groups…</p>
         ) : results.length > 0 ? (
           <ul className="herd-chips" data-testid="discover-groups">
             {shown.map((herd) => (
@@ -214,7 +213,7 @@ export function HerdsFeedHeader({
                   onClick={() => setShowAll(true)}
                   className="min-h-11 px-2 text-sm underline"
                 >
-                  More communities
+                  More groups
                 </button>
               </li>
             ) : null}
@@ -223,21 +222,21 @@ export function HerdsFeedHeader({
           <p data-testid="discover-empty" className="text-sm text-gray-600 dark:text-gray-400">
             {allJoined
               ? searched
-                ? 'You are already in every public community that matches. Search for another name or tag.'
-                : 'You are already in every public community. Create a new one.'
+                ? 'You are already in every public group that matches. Search for another name or tag.'
+                : 'You are already in every public group. Create a new one.'
               : searched
-                ? 'No public communities match. Try another name or tag, or create one.'
-                : 'No public communities yet. Create the first one.'}
+                ? 'No public groups match. Try another name or tag, or create one.'
+                : 'No public groups yet. Create the first one.'}
           </p>
         )}
       </div>
       {directoryOnly || yourHerds.length > 0 || invitations.length > 0 ? (
         <div className={directoryOnly ? 'herds-directory-owned' : 'mt-4'}>
           <div className="flex min-h-11 items-center justify-between gap-3">
-            <h2 className="text-sm font-medium">Your communities</h2>
+            <h2 className="text-sm font-medium">Your groups</h2>
           </div>
           {directoryOnly && yourHerds.length === 0 && invitations.length === 0 && (
-            <p className="text-sm text-gray-500">Communities you join will appear here.</p>
+            <p className="text-sm text-gray-500">Groups you join will appear here.</p>
           )}
           <ul className="herd-chips mt-2" data-testid="your-herds">
             {[...invitations, ...yourHerds].map((herd) => (
@@ -253,7 +252,7 @@ export function HerdsFeedHeader({
                   data-testid="new-group"
                   className="heard-glass-action inline-flex min-h-11 items-center gap-1 px-3 text-sm"
                 >
-                  <span aria-hidden="true">+</span> Add community
+                  <span aria-hidden="true">+</span> New group
                 </Link>
               </li>
             )}
@@ -311,7 +310,7 @@ export function HerdsNavigation({
   return (
     <div className="herds-navigation">
       <ViewTabs
-        label="Community feed filters"
+        label="Group feed filters"
         views={HERD_VIEWS}
         labels={HERD_VIEW_LABELS}
         current={filter}
@@ -338,13 +337,13 @@ export function HerdsNavigation({
           type="button"
           className="herds-browse-action"
           data-testid="herds-browse"
-          aria-label="Find communities"
+          aria-label="Find groups"
           aria-expanded={browseOpen}
           aria-controls="herds-directory"
           onClick={onBrowse}
         >
           <span className="herds-browse-chip heard-glass-action">
-            <span className="herds-browse-label">Find communities</span>
+            <span className="herds-browse-label">Find groups</span>
             <svg
               className="herds-browse-icon"
               width="20"
@@ -376,13 +375,13 @@ export function HerdPostComposer({
 }) {
   return (
     <CreatePostDialog
-      context="Share with a community"
+      context="Share with a group"
       label={
         <span aria-hidden="true" className="text-2xl leading-none">
           +
         </span>
       }
-      triggerLabel="New community post"
+      triggerLabel="New group post"
       triggerClassName="profile-post-action"
       testId="herd-post"
     >
@@ -394,23 +393,19 @@ export function HerdPostComposer({
               roomId: herd.roomId,
               label: herd.name,
             }))}
-            audienceLabel="Post to community"
+            audienceLabel="Post to group"
             onPosted={close}
           />
         ) : (
           <div className="space-y-3">
-            <p>
-              {heard
-                ? 'Join a community or create one before posting.'
-                : 'Loading your communities…'}
-            </p>
+            <p>{heard ? 'Join a group or create one before posting.' : 'Loading your groups…'}</p>
             <Link
               href={newHerdHref}
               scroll={false}
               onClick={close}
               className="inline-flex min-h-11 items-center underline"
             >
-              New community
+              New group
             </Link>
           </div>
         )
@@ -440,7 +435,7 @@ export function herdPageOptions({
   return [
     ...feedPageOptions(
       { mediaOnly, onMediaOnlyChange, humanOnly, onHumanOnlyChange },
-      'communities',
+      'groups',
       onBrowse,
     ),
     ...(filter === 'random' || filter === 'followed-mix'

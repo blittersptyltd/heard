@@ -16,7 +16,7 @@ export interface GroupChatMemberRow {
   invited: boolean
 }
 
-/** Same frame as the DM profile panel, headed "Group". */
+/** Same frame as the DM profile panel, headed "Group chat". */
 function GroupPanelFrame({
   onClose,
   focusKey,
@@ -34,12 +34,12 @@ function GroupPanelFrame({
     <div className="messenger-panel-inner">
       <div className="messenger-panel-head">
         <h2 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
-          Group
+          Group chat
         </h2>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close group details"
+          aria-label="Close group chat details"
           className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-gray-500/10"
         >
           <svg
@@ -97,7 +97,7 @@ export function GroupChatPanel({
           {name}
         </h3>
         <p className="text-sm text-gray-600 dark:text-gray-400">
-          Group · {joined} {joined === 1 ? 'member' : 'members'}
+          Group chat · {joined} {joined === 1 ? 'member' : 'members'}
           {members.length > joined ? ` · ${members.length - joined} invited` : ''}
         </p>
       </div>

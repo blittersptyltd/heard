@@ -12,8 +12,8 @@ const COVER =
   )
 
 /**
- * The top card of a community page, which is now the community's card too: feature picture, name, topic,
- * description, members and access, Follow and the main action, with the community profile in About.
+ * The top card of a group page, which is now the group's card too: feature picture, name, topic,
+ * description, members and access, Follow and the main action, with the group profile in About.
  */
 function HerdCard({
   joined,
@@ -58,7 +58,7 @@ function HerdCard({
               href="#join"
               className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium"
             >
-              Join community
+              Join group
             </a>
           )
         }
@@ -72,12 +72,12 @@ function HerdCard({
               }}
               encrypted={false}
             />
-            {/* Same markup as GroupRulesPanel: read-only; editing lives in Community settings. */}
+            {/* Same markup as GroupRulesPanel: read-only; editing lives in Group settings. */}
             <section
-              aria-label="Community rules"
+              aria-label="Group rules"
               className="mt-4 space-y-3 border-t border-gray-300 pt-4 dark:border-gray-700"
             >
-              <h2 className="font-medium">Community rules</h2>
+              <h2 className="font-medium">Group rules</h2>
               <p data-testid="herd-rules-text" className="whitespace-pre-wrap text-sm">
                 Mountain biking stuff only! Be kind on the trails and in the comments.
               </p>
@@ -91,7 +91,7 @@ function HerdCard({
 
 const meta = {
   id: 'heard-herd-card',
-  title: 'Heard/Community card',
+  title: 'Heard/Group card',
   component: HerdCard,
   args: { joined: true, picture: true, following: true },
 } satisfies Meta<typeof HerdCard>
@@ -109,7 +109,7 @@ export const LongTags: Story = {
 export const MemberDark: Story = { globals: { ...desktop, theme: 'dark' } }
 export const MemberPhone: Story = { globals: phone }
 export const MemberPhoneDark: Story = { globals: { ...phone, theme: 'dark' } }
-/** About open: profile and rules as read-only text, with Community settings first for members. */
+/** About open: profile and rules as read-only text, with Group settings first for members. */
 export const MemberAboutOpen: Story = { args: { aboutOpen: true }, globals: desktop }
 export const MemberAboutOpenDark: Story = {
   args: { aboutOpen: true },
@@ -120,7 +120,7 @@ export const MemberAboutOpenPhoneDark: Story = {
   args: { aboutOpen: true },
   globals: { ...phone, theme: 'dark' },
 }
-/** Not joined yet: Follow without joining, or Join community. No picture yet shows the initial. */
+/** Not joined yet: Follow without joining, or Join group. No picture yet shows the initial. */
 export const NotJoinedPhone: Story = {
   args: { joined: false, picture: false, following: false },
   globals: phone,
@@ -129,12 +129,12 @@ export const NotJoinedPhoneDark: Story = {
   args: { joined: false, picture: false, following: false },
   globals: { ...phone, theme: 'dark' },
 }
-/** A non-member following a public community: Following, with Join community still offered. */
+/** A non-member following a public group: Following, with Join group still offered. */
 export const NotJoinedFollowingPhone: Story = {
   args: { joined: false, picture: true, following: true },
   globals: phone,
 }
-/** A member who unfollowed: still in the community, but its posts are out of Followed. */
+/** A member who unfollowed: still in the group, but its posts are out of Followed. */
 export const MemberUnfollowedPhone: Story = {
   args: { joined: true, picture: true, following: false },
   globals: phone,

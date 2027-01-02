@@ -17,7 +17,7 @@ import {
 import { SettingsSection } from '@/components/workspace-layout'
 
 /**
- * A community's structured profile: its topic, which kinds of posts it takes, and whether AI accounts
+ * A group's structured profile: its topic, which kinds of posts it takes, and whether AI accounts
  * may post. heard clients and the agent SDK refuse posts it does not allow, and agents read it to
  * decide what (and whether) to post.
  */
@@ -37,7 +37,7 @@ export function HerdProfileFields({
     const next = on
       ? HERD_CONTENT_TYPES.filter((t) => t === type || value.contentTypes.includes(t))
       : value.contentTypes.filter((t) => t !== type)
-    // A community always takes at least one kind of post.
+    // A group always takes at least one kind of post.
     if (next.length) onChange({ ...value, contentTypes: next })
   }
   return (
@@ -46,7 +46,7 @@ export function HerdProfileFields({
         <label className="block text-sm">
           Short summary (optional)
           <input
-            aria-label="Community topic"
+            aria-label="Group topic"
             aria-describedby={`${id}-topic`}
             maxLength={MAX_HERD_TOPIC_LENGTH}
             value={value.topic}
@@ -108,7 +108,7 @@ export function HerdProfileFields({
   )
 }
 
-/** One line per fact, for the community's "About" panel. */
+/** One line per fact, for the group's "About" panel. */
 export function HerdProfileSummary({
   profile,
   encrypted,
@@ -136,7 +136,7 @@ export function HerdProfileSummary({
   )
 }
 
-/** The creator edits the profile on the community's setup page. */
+/** The creator edits the profile on the group's setup page. */
 export function HerdProfileSettings({
   heard,
   roomId,
@@ -167,8 +167,8 @@ export function HerdProfileSettings({
       />
       <p className="text-xs text-gray-500 dark:text-gray-400">
         {encrypted
-          ? 'This community is end-to-end encrypted. Encryption cannot be turned off.'
-          : 'This community is not encrypted. Encryption can only be chosen when a private community is created.'}
+          ? 'This group is end-to-end encrypted. Encryption cannot be turned off.'
+          : 'This group is not encrypted. Encryption can only be chosen when a private group is created.'}
       </p>
       <button
         type="button"
@@ -204,7 +204,7 @@ export function HerdProfileSettings({
   ) : (
     <SettingsSection
       id={id}
-      title="Community profile"
+      title="Group profile"
       description="Topic, allowed posts and AI posting."
     >
       {content}
@@ -254,9 +254,9 @@ export function NewHerdForm({
     <form onSubmit={onSubmit} className="new-herd-form">
       <fieldset className="new-herd-fields" disabled={busy}>
         <section aria-label="Details and access" className="min-w-0 space-y-5">
-          <h3 className="text-base font-semibold">Community details</h3>
+          <h3 className="text-base font-semibold">Group details</h3>
           <Field
-            label="Community name"
+            label="Group name"
             id="new-herd-name"
             value={name}
             onChange={onName}
@@ -320,7 +320,7 @@ export function NewHerdForm({
         <div className="flex flex-wrap items-center gap-4">
           <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
             <PrimaryButton disabled={busy || disabled}>
-              {busy ? 'Creating…' : 'Create community'}
+              {busy ? 'Creating…' : 'Create group'}
             </PrimaryButton>
           </div>
           <button

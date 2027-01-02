@@ -443,7 +443,7 @@ body {
     align-items: center;
     justify-content: center;
   }
-  /* Keep all five targets in view, including Communities on narrow phones. */
+  /* Keep all five targets in view, including Groups on narrow phones. */
   @media (max-width: 389px) {
     .app-nav {
       gap: 2px;

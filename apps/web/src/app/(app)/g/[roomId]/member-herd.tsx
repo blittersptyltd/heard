@@ -71,7 +71,7 @@ export default function GroupPage() {
       active = false
     }
   }, [heard])
-  // The community card: name, description, picture and access from the directory, when listed.
+  // The group card: name, description, picture and access from the directory, when listed.
   useEffect(() => {
     if (!heard) return
     let active = true
@@ -86,7 +86,7 @@ export default function GroupPage() {
   }, [heard, roomId])
   // Discard a preview on joining so a later departure rechecks public access.
   if (joined && publicPosts !== null) setPublicPosts(null)
-  // Before joining a public community, its posts come from the server (never for encrypted communities).
+  // Before joining a public group, its posts come from the server (never for encrypted groups).
   useEffect(() => {
     if (!heard || joined || chat || publicPosts !== null) return
     let active = true
@@ -132,7 +132,7 @@ export default function GroupPage() {
     }
   }, [heard, room, roomId, membership])
   void version
-  // A deleted community: we were removed from it (or it is archived), so say so instead of the page.
+  // A deleted group: we were removed from it (or it is archived), so say so instead of the page.
   const deletion = heard
     ? deletedGroupNotices(heard.matrix).find((notice) => notice.roomId === roomId)
     : undefined
@@ -181,12 +181,12 @@ export default function GroupPage() {
       await requireGroupRules(heard, roomId)
       await heard.matrix.joinRoom(roomId)
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : 'Could not join community.')
+      setFailure(e instanceof Error ? e.message : 'Could not join group.')
     } finally {
       setBusy(false)
     }
   }
-  const name = room?.name || entry?.name || 'Community'
+  const name = room?.name || entry?.name || 'Group'
   const mode = entry?.joinMode ?? (room ? groupJoinMode(room) : 'approval')
   const encrypted = Boolean(room?.hasEncryptionStateEvent())
   const access = entry
@@ -226,7 +226,7 @@ export default function GroupPage() {
       )}
       {!joined && publicPosts === 'failed' && (
         <p role="alert" className="px-4 text-sm">
-          Could not load community posts.{' '}
+          Could not load group posts.{' '}
           <button type="button" className="min-h-11 underline" onClick={() => setPublicPosts(null)}>
             Try again
           </button>
@@ -258,8 +258,8 @@ export default function GroupPage() {
                   />
                 }
                 follow={
-                  // Members follow their communities by default and can unfollow (mute from Followed)
-                  // without leaving; anyone can follow a public community without joining.
+                  // Members follow their groups by default and can unfollow (mute from Followed)
+                  // without leaving; anyone can follow a public group without joining.
                   entry?.listed || joined ? (
                     <FollowButton
                       name={name}
@@ -286,7 +286,7 @@ export default function GroupPage() {
                         onClick={() => void acceptInvite()}
                         className="min-h-11 rounded-full border px-4 disabled:opacity-50"
                       >
-                        Join community
+                        Join group
                       </button>
                       <button
                         disabled={busy}
@@ -304,7 +304,7 @@ export default function GroupPage() {
                       >
                         Decline
                       </button>
-                      {!ready ? rulesPrompt('Accept the community rules to join.') : null}
+                      {!ready ? rulesPrompt('Accept the group rules to join.') : null}
                     </div>
                   ) : membership === 'join' ? (
                     ready ? (
@@ -321,12 +321,12 @@ export default function GroupPage() {
                             `${url.pathname}${url.search}${url.hash}`,
                           )
                         }}
-                        context={`${room?.name ?? 'Community'} · Community members`}
+                        context={`${room?.name ?? 'Group'} · Group members`}
                       >
                         {(close) => (
                           <PostComposer
                             heard={heard}
-                            audiences={[{ roomId, label: 'Community members' }]}
+                            audiences={[{ roomId, label: 'Group members' }]}
                             onPosted={close}
                           />
                         )}
@@ -345,7 +345,7 @@ export default function GroupPage() {
                         data-testid="join-herd"
                         className="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium"
                       >
-                        {mode === 'open' ? 'Join community' : 'Request to join'}
+                        {mode === 'open' ? 'Join group' : 'Request to join'}
                       </Link>
                     )
                   ) : null

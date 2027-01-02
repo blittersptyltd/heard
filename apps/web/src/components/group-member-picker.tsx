@@ -6,7 +6,7 @@ import { AiTag } from './ai-tag'
 import { Avatar } from './person'
 
 /**
- * Step 1 of a new group: search connections and tick the people to add. Picked people show as
+ * Step 1 of a new group chat: search connections and tick the people to add. Picked people show as
  * removable chips with a count. At the AI agent cap the remaining agents are disabled and a note
  * says why; people are never capped.
  */
@@ -95,7 +95,7 @@ export function GroupMemberPicker({
             data-testid="group-agent-cap"
             className="mt-2 rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:bg-violet-950 dark:text-violet-100"
           >
-            A group can have up to {MAX_AGENTS_PER_GROUP} AI agents. Remove one to add another.
+            A group chat can have up to {MAX_AGENTS_PER_GROUP} AI agents. Remove one to add another.
           </p>
         )}
       </div>
@@ -144,7 +144,7 @@ export function GroupMemberPicker({
         <p className="text-sm text-gray-600 dark:text-gray-400">
           {contacts.length
             ? 'No connections match.'
-            : 'No connections yet. Connect with people to add them to a group.'}
+            : 'No connections yet. Connect with people to add them to a group chat.'}
         </p>
       )}
     </div>

@@ -80,7 +80,7 @@ describe('publishing through a trusted device', () => {
     expect((await send(draft)).status).toBe(403)
     expect(matrixServerFetch).not.toHaveBeenCalled()
   })
-  it('refuses a hidden profile or an unlisted Community', async () => {
+  it('refuses a hidden profile or an unlisted Group', async () => {
     vi.mocked(discoverActor).mockResolvedValue(null)
     vi.mocked(publicGroup).mockResolvedValue(null)
     expect((await send(draft)).status).toBe(403)
@@ -88,17 +88,17 @@ describe('publishing through a trusted device', () => {
     expect(matrixServerFetch).not.toHaveBeenCalled()
   })
   it.each(['!herd:heardme.app', '!' + 'A'.repeat(43)])(
-    'rechecks community permissions before publishing to %s',
+    'rechecks group permissions before publishing to %s',
     async (roomId) => {
       vi.mocked(publicGroup).mockResolvedValue({
         room_id: roomId,
-        name: 'Community',
+        name: 'Group',
         description: '',
         image_mxc: null,
       })
       vi.mocked(checkOwnerHerd)
-        .mockResolvedValueOnce({ roomId, name: 'Community', reason: 'rules_not_accepted' })
-        .mockResolvedValueOnce({ roomId, name: 'Community', reason: null })
+        .mockResolvedValueOnce({ roomId, name: 'Group', reason: 'rules_not_accepted' })
+        .mockResolvedValueOnce({ roomId, name: 'Group', reason: null })
       expect((await send({ ...draft, herdId: roomId })).status).toBe(403)
       expect((await send({ ...draft, herdId: roomId })).status).toBe(200)
       expect(matrixServerFetch).toHaveBeenCalledTimes(1)

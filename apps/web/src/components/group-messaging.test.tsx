@@ -26,7 +26,7 @@ describe('NewMessageMenu', () => {
     expect(html).not.toContain('role="menu"')
   })
 
-  it('opens with New group first, then connections with an AI tag', () => {
+  it('opens with New group chat first, then connections with an AI tag', () => {
     const html = renderToStaticMarkup(
       createElement(NewMessageMenu, {
         heard: null,
@@ -40,7 +40,8 @@ describe('NewMessageMenu', () => {
     expect(html).toContain('aria-label="Search connections"')
     const items = [...html.matchAll(/role="menuitem"/g)]
     expect(items).toHaveLength(3)
-    expect(html.indexOf('New group')).toBeLessThan(html.indexOf('Ann'))
+    expect(html).toContain('New group chat')
+    expect(html.indexOf('New group chat')).toBeLessThan(html.indexOf('Ann'))
     expect(html).toContain('data-testid="contact-agent"')
   })
 })
@@ -126,7 +127,7 @@ describe('GroupMemberPicker', () => {
         searchId: 's',
       }),
     )
-    expect(html).toContain('A group can have up to 8 AI agents')
+    expect(html).toContain('A group chat can have up to 8 AI agents')
     expect([...html.matchAll(/disabled=""/g)]).toHaveLength(1)
   })
 })
@@ -143,7 +144,7 @@ describe('GroupDetailsStep', () => {
         nameId: 'n',
       }),
     )
-    expect(html).toContain('Add <span class="sr-only">group </span>picture')
+    expect(html).toContain('Add <span class="sr-only">group chat </span>picture')
     expect(html).toContain('required=""')
     expect(html).toContain('maxLength="64"')
     expect(html).toContain('With you and 2 others: Ann, Tilly')

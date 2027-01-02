@@ -49,7 +49,7 @@ export default function ConnectionsPage() {
       heard={heard}
       title="Connections"
       active="/connections"
-      intro="Connections share their profile feeds with each other. Communities and messages stay separate."
+      intro="Connections share their profile feeds with each other. Groups and messages stay separate."
     >
       <SettingsSection
         title="Your network"
