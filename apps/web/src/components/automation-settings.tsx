@@ -19,6 +19,7 @@ export function AutomationSettings({
   const [restart, setRestart] = useState(false)
   const [problem, setProblem] = useState('')
   const stopping = settings.automation === 'off'
+  const approvedOnly = settings.automation === 'approved'
   const disabling = stopping && policy.automation !== 'off'
   return (
     <form
@@ -27,10 +28,10 @@ export function AutomationSettings({
         e.preventDefault()
         const candidate = policyInput.safeParse({
           ...settings,
-          approved: list.split(/\s+/).filter(Boolean),
+          approved: approvedOnly ? list.split(/\s+/).filter(Boolean) : policy.approved,
         })
         if (!candidate.success) {
-          setProblem('Enter one full service ID per line, up to 80 services.')
+          setProblem('Use service IDs like @weather:example.org, one per line, up to 80 services.')
           return
         }
         setProblem('')
@@ -81,36 +82,54 @@ export function AutomationSettings({
             onChange={(e) => {
               set({ ...settings, automation: e.target.value as Policy['automation'] })
               setRestart(false)
+              setProblem('')
             }}
           >
             <option value="off">Off, including scheduled posts</option>
             <option value="approved">Approved services only</option>
+            <option value="all">Allow all automation</option>
           </select>
         </label>
-        {!stopping && (
-          <label className="block">
-            Approved service IDs
-            <textarea
-              className={input}
-              rows={3}
-              placeholder="@weather:example.org"
-              value={list}
-              onChange={(e) => setList(e.target.value)}
-              spellCheck={false}
-              autoCapitalize="none"
-            />
-          </label>
+        {approvedOnly && (
+          <div className="space-y-2">
+            <label className="block">
+              Approved service IDs
+              <textarea
+                className={input}
+                rows={3}
+                placeholder="@weather:example.org"
+                value={list}
+                onChange={(e) => {
+                  setList(e.target.value)
+                  setProblem('')
+                }}
+                spellCheck={false}
+                autoCapitalize="none"
+              />
+            </label>
+            <p className={hint}>
+              Use the service’s Heard ID, such as @weather:example.org. Fediverse handles won’t work
+              here.
+            </p>
+            {problem && <p role="alert">{problem}</p>}
+          </div>
+        )}
+        {settings.automation === 'all' && (
+          <p role="status" className="rounded-xl bg-current/5 p-3">
+            Services with posting access can publish, reply and schedule posts without individual
+            approval. Heard keeps your saved list in case you switch back.
+          </p>
         )}
         <p className={hint}>
-          Heard labels automated posts. Approval never overrides the rule for generated work. People
-          can still post by hand using another app or a screen reader.
+          Heard labels automated posts. AI rules and service suspensions still apply. People can
+          still post by hand using another app or a screen reader.
         </p>
         {stopping ? (
           <p role="status" className="rounded-xl bg-current/5 p-3">
             {disabling
               ? 'Saving will stop active services and pause queued posts and replies.'
               : 'Services and queued posts are paused.'}{' '}
-            Existing posts stay intact. To resume, enable approved services and choose restart.
+            Existing posts stay intact. To resume, turn automation on and choose restart.
           </p>
         ) : policy.paused ? (
           <label className={row}>
@@ -119,23 +138,22 @@ export function AutomationSettings({
               checked={restart}
               onChange={(e) => setRestart(e.target.checked)}
             />
-            Restart approved services and allow paused jobs to run. Leave unchecked to keep them
-            paused.
+            {approvedOnly ? 'Restart approved services' : 'Restart all eligible services'} and allow
+            paused jobs to run. Leave unchecked to keep them paused.
           </label>
-        ) : (
+        ) : approvedOnly ? (
           <p className={hint}>
             Removing a service stops its next post or reply. Check the list before saving.
           </p>
-        )}
+        ) : null}
       </fieldset>
       <section className="space-y-2">
         <h2 className="font-semibold">Posts from other servers</h2>
         <p className={hint}>
-          Show posts with missing origin information immediately as unclassified. Only a report
-          opens a review. The post stays visible until a moderator acts.
+          Heard shows posts with missing origin information immediately, without a label. Only a
+          report opens a review. The post stays visible until a moderator acts.
         </p>
       </section>
-      {problem && <p role="alert">{problem}</p>}
       <button
         className="min-h-11 rounded-full bg-foreground px-5 text-background disabled:opacity-50"
         disabled={busy}

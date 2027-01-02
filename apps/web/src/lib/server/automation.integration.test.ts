@@ -129,6 +129,17 @@ it.skipIf(!/^\d{1,5}$/.test(process.env.HEARD_DISPOSABLE_REST_PORT ?? ''))(
     const [row] = await queue()
     await operator('moderation', { ...decision, id: row.id, outcome: 'suspend' })
     expect(await checkPublication(weather)).toMatch(/suspended/)
+    const unlisted = { actor: '@agent.traffic:local', service: true }
+    expect(await checkPublication(unlisted)).toMatch(/approved/)
+    const all = await operator('automation', {
+      settings: { ...(await operator('automation')), automation: 'all' },
+      restart: false,
+    })
+    expect(await operator('automation')).toMatchObject({ automation: 'all', approved: [actor] })
+    expect(await checkPublication(unlisted)).toBeUndefined()
+    expect(await checkPublication(weather)).toMatch(/suspended/)
+    await operator('automation', { settings: { ...all, automation: 'approved' }, restart: false })
+    expect(await checkPublication(unlisted)).toMatch(/approved/)
     await file('$other', actor)
     const [other] = await queue()
     await operator('moderation', { ...decision, id: other.id, outcome: 'restore' })

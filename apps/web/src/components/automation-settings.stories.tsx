@@ -24,6 +24,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Primary: Story = { args: { policy: heard } }
 export const Blitters: Story = { args: { policy: blitters } }
+export const AllowAll: Story = { args: { policy: { ...heard, automation: 'all' } } }
 export const Paused: Story = { args: { policy: { ...heard, paused: true } } }
 export const Disclosure = { render: () => <ComposerExample /> }
 function ComposerExample() {
@@ -123,7 +124,6 @@ function Example({ title, initial }: { title: string; initial: Policy }) {
           <span className="text-sm">Visible</span>
         </div>
         <p>Our pier opens at nine.</p>
-        <OriginLabels remote />
         <button
           className="min-h-11 text-left text-sm underline"
           disabled={reported}

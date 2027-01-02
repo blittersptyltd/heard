@@ -587,7 +587,7 @@ export function RemoteCard({
             {reportStatus}
           </p>
         )}
-        <OriginLabels remote origin={remote.disclosure} />
+        <OriginLabels origin={remote.disclosure} />
         <Photos heard={heard} photos={photos} generated={remote.disclosure?.aiMedia} />
         <div
           className={
@@ -654,7 +654,7 @@ export function RemoteCard({
               data-testid="focused-post"
             >
               <div className="post-focus-main" role="region" aria-label="Post body" tabIndex={0}>
-                <OriginLabels remote origin={remote.disclosure} />
+                <OriginLabels origin={remote.disclosure} />
                 <Photos
                   heard={heard}
                   photos={photos}

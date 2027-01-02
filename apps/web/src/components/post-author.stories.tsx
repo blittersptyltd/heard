@@ -35,9 +35,11 @@ const discussionClient = {
 function FeedHeaders({
   numeric = false,
   article = false,
+  disclosure,
 }: {
   numeric?: boolean
   article?: boolean | 'edited'
+  disclosure?: import('@/lib/automation').Origin
 }) {
   const author = numeric
     ? 'https://town.example/ap/users/117690839025873343'
@@ -48,6 +50,7 @@ function FeedHeaders({
         heard={numeric ? discussionClient : heard}
         remote={{
           author,
+          disclosure,
           subscription: 'fixture',
           href: 'https://town.example/@river/1',
           photos: [],
@@ -220,6 +223,10 @@ export const FediverseArticle: Story = {
   args: { numeric: true, article: true },
 }
 export const FediverseArticlePhone: Story = { ...FediverseArticle, ...Dark }
+export const DisclosedArticle: Story = {
+  ...FediverseArticle,
+  args: { ...FediverseArticle.args, disclosure: { automated: true, aiText: true } },
+}
 export const FediverseEditedLink: Story = {
   ...FediverseArticle,
   args: { numeric: true, article: 'edited' },

@@ -8,7 +8,7 @@ export const serviceId = z
 export const policyInput = z.strictObject({
   generated: z.enum(['label', 'block']),
   features: z.boolean(),
-  automation: z.enum(['approved', 'off']),
+  automation: z.enum(['approved', 'off', 'all']),
   declaration: z.boolean(),
   approved: z
     .array(serviceId)
@@ -61,7 +61,7 @@ export function refusal(policy: Policy, p: Publication, suspended = false): stri
   if (bot) {
     if (policy.automation === 'off') return 'Automated posts and replies are off on this server.'
     if (policy.paused) return 'Automated jobs are paused. The owner must restart them.'
-    if (!policy.approved.includes(p.actor))
+    if (policy.automation !== 'all' && !policy.approved.includes(p.actor))
       return 'This service has not been approved by the server owner.'
   }
   if (policy.generated === 'block' && (hasAI(p.origin ?? {}) || p.actor.startsWith('@ai.')))

@@ -105,12 +105,12 @@ export function DisclosureFields({
     </fieldset>
   )
 }
-export function OriginLabels({ origin, remote = false }: { origin?: Origin; remote?: boolean }) {
+export function OriginLabels({ origin }: { origin?: Origin }) {
   const text = labels(origin ?? {})
-  if (!text.length && !remote) return null
+  if (!text.length) return null
   return (
     <span className="flex flex-wrap gap-1 px-3 py-1 text-xs font-medium">
-      {(text.length ? text : ['Unclassified']).map((t) => (
+      {text.map((t) => (
         <span className="rounded-md bg-current/10 px-2 py-1" key={t}>
           {t}
         </span>

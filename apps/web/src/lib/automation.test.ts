@@ -46,6 +46,31 @@ describe('independent owner policy', () => {
       ).toBe(false)
     }
   })
+  it('allows unlisted services, scheduled posts and replies only in all mode', () => {
+    const all = policyInput.parse({ ...heard, automation: 'all', approved: [] })
+    for (const publication of [
+      forecast,
+      { actor: photo.actor, service: true },
+      { actor: photo.actor, scheduled: true },
+      { actor: photo.actor, origin: { automated: true } },
+      { actor: photo.actor, origin: { assistant: true } },
+    ]) {
+      expect(refusal(all, publication)).toBeUndefined()
+      expect(refusal(all, publication, true)).toMatch(/suspended/)
+      expect(refusal({ ...all, automation: 'approved' }, publication)).toMatch(/approved/)
+    }
+    expect(policyInput.safeParse({ ...all, automation: '*' }).success).toBe(false)
+  })
+  it('keeps pauses, AI restrictions and declarations independent of all mode', () => {
+    const paused = transition(blitters, { ...blitters, automation: 'all', paused: false }, false)
+    expect(refusal(paused, forecast)).toMatch(/paused/)
+    const active = transition(paused, paused, true)
+    expect(refusal(active, forecast)).toBeUndefined()
+    expect(refusal(active, { ...forecast, builtIn: true })).toMatch(/Built-in AI/)
+    expect(refusal(active, { ...forecast, origin: photo.origin })).toMatch(/AI-generated/)
+    expect(refusal(active, { ...forecast, origin: {} })).toMatch(/Declare/)
+    expect(refusal(transition(active, blitters, true), forecast)).toMatch(/off/)
+  })
   it('checks the declaration independently of how someone posts', () => {
     expect(refusal(blitters, { actor: photo.actor, post: true })).toMatch(/Declare/)
     expect(

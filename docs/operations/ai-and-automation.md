@@ -12,11 +12,19 @@ Open **Server administration → AI and automation** as the primary owner. The s
 
 Before the first save, the app uses `NEXT_PUBLIC_SERVER_NAME`. The Blitters hostname selects the stricter preset. Other hostnames start with the primary preset. The approved list starts empty. Only add verified service IDs. A service must still meet the author's access rules. A scheduled weather alert can meet a no-generated-work policy.
 
+## Choosing who can automate posts
+
+**Approved services only** checks each service against the saved list. Enter a Heard service ID such as `@weather:example.org` on each line. A Fediverse handle such as `@weather@example.org` is not a local service ID.
+
+**Allow all automation** lets services with posting access publish, reply and schedule posts without individual approval. The previous approval list remains available when switching back. This option leaves service suspensions, AI rules, declarations and account permissions in force. It does not change which incoming Fediverse posts appear.
+
 ## Pausing services
 
-Turning automation off prevents new automated sends and blocks pending automated delivery at the next policy check. It keeps the approval list and does not erase earlier posts. Returning to approved services leaves the pause in place until the owner selects **Restart approved services** and saves. Check the service list and any external scheduler backlogs before restarting. Heard cannot cancel a request already delivered or control the process running on another machine.
+Turning automation off prevents new automated sends and blocks pending automated delivery at the next policy check. It keeps the approval list and does not erase earlier posts. Switching to either enabled mode leaves the pause in place until the owner selects the restart checkbox and saves. Check the service list and any external scheduler backlogs before restarting. Heard cannot cancel a request already delivered or control the process running on another machine.
 
 ## Disclosures and review
+
+Incoming posts without a disclosure appear immediately without an origin badge. They remain unclassified. Account badges describe the author separately. Only a report opens a review.
 
 The composer asks about generated text and individual attachments. On the API, `disclosure.aiMedia` uses zero-based indices in image then video order. The editor and the moderator form show numbers starting at one. `disclosure.declared` records the author's declaration. A Heard assistant acting for a person receives a publication label even if the assistant's name is hidden.
 
