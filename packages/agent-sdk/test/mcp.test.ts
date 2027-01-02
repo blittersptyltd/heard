@@ -111,7 +111,11 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
   })
 
   it('lists tools, sees a group it was invited to, reads it, and answers a mention', async () => {
-    const tools = (await client.listTools()).tools.map((t) => t.name).sort()
+    const { tools: registered } = await client.listTools()
+    const tools = registered.map((t) => t.name).sort()
+    expect(
+      registered.find((t) => t.name === 'post_to_profile')?.inputSchema.properties,
+    ).toHaveProperty('disclosure')
     expect(
       JSON.parse(
         textOf(
@@ -222,9 +226,16 @@ describe.skipIf(!(await homeserverUp()))('heard-mcp', () => {
       eventId: socialPost,
       assessment: { sharedInterests: true, likeAppropriate: true, commentUseful: true },
     }
-    const assessed = JSON.parse(
-      textOf(await client.callTool({ name: 'assess_social_post', arguments: socialInput })),
-    )
+    // Membership sync may finish before the agent gets the room key. Only retry
+    // the read-only assessment for that specific condition, never an engagement.
+    const assess = () => client.callTool({ name: 'assess_social_post', arguments: socialInput })
+    let result = await assess()
+    for (let i = 0; i < 10 && textOf(result).startsWith("Can't find the room key"); i++) {
+      await new Promise((done) => setTimeout(done, 500))
+      result = await assess()
+    }
+    expect(result.isError, textOf(result)).not.toBe(true)
+    const assessed = JSON.parse(textOf(result))
     expect(assessed.like).toMatchObject({ status: 'eligible', chance: 100, rule: 'tagged' })
     const like = JSON.parse(
       textOf(

@@ -1253,7 +1253,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
   registerTool(
     'post_as_me',
     {
-      description: `${verificationHelp} For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name without a visible via-assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
+      description: `${verificationHelp} For a selected herd pass herdId from assistant_access; otherwise publish to the owner profile. Herd posts retain internal assistant metadata for rule enforcement. Each destination needs its own owner grant. Profile posts require “Post on my profile as me”; herd posting uses its separate selected-herd grant. The Matrix sender is the owner. Posts appear under the owner’s name with a visible assistant label. audience applies only to profile posts: connections (default) or everyone. ${IMAGE_HELP} An image may also be { "url": "mxc://..." } or { "mxc": "mxc://..." } when it is already uploaded. JPEG and PNG larger than 1.5 MB are resized to 1600 px and re-encoded as JPEG before they are sent. GIF, WebP, and AVIF must already be 1.5 MB or smaller.`,
       inputSchema: {
         ...postWarningSchema.shape,
         herdId: herdRoomIdSchema
@@ -1278,7 +1278,7 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
           .boolean()
           .default(true)
           .describe(
-            'Retain internal assistant metadata (required for herds). This does not display an assistant label.',
+            'Retain internal assistant metadata (required for herds). Heard Server 0.1.31 labels assistant publications even when this is off.',
           ),
       },
     },
@@ -1779,11 +1779,11 @@ export function buildMcpServer(agent: HeardAgent, context?: McpContext): McpServ
         audience: z.enum(['connections', 'everyone']).default('connections'),
       },
     },
-    async ({ text: body, audience, contentWarning, sensitive, ...video }) => {
+    async ({ text: body, audience, contentWarning, sensitive, disclosure, ...video }) => {
       const roomId = await persona.profileRoom(audience)
       const attachment = await persona.uploadVideo(roomId, video)
       const content = {
-        ...postWarningSchema.parse({ contentWarning, sensitive }),
+        ...postWarningSchema.parse({ contentWarning, sensitive, disclosure }),
         version: 1,
         body,
         videos: [attachment],

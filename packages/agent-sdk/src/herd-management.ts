@@ -31,6 +31,7 @@ export const herdActions = {
       herdId,
       eventId,
       text: z.string().trim().min(1).max(25000).optional(),
+      disclosure: postWarningSchema.shape.disclosure,
       images: z.array(image).min(1).max(6).optional(),
     }),
   },
@@ -74,10 +75,18 @@ export async function runHerdAction(
   args: unknown,
 ) {
   if (name === 'edit_herd_post') {
-    const { herdId, eventId, text, images } = herdActions.edit_herd_post.schema.parse(args)
+    const { herdId, eventId, text, images, disclosure } =
+      herdActions.edit_herd_post.schema.parse(args)
     if (text === undefined && !images) throw Error('heard: supply text, images or both')
     const wire = images ? await toWireImages(images, service.fetch ?? fetch) : undefined
-    const command = { action: 'edit', herdId, eventId, text, images: wire }
+    const command = {
+      action: 'edit',
+      herdId,
+      eventId,
+      text,
+      images: wire,
+      ...(disclosure && { disclosure }),
+    }
     const result: Record<string, unknown> = await manageHerd(service, command)
     const status =
       result.originalEventId === eventId &&

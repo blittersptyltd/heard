@@ -90,6 +90,16 @@ export const encryptedDmImageSchema = z.object({
 
 /** Matches Heard post metadata. An edit can explicitly clear either field. */
 export const postWarningSchema = z.object({
+  disclosure: z
+    .object({
+      aiText: z.boolean().optional(),
+      aiMedia: z.array(z.number().int().min(0).max(11)).max(12).optional(),
+      declared: z.boolean().optional(),
+    })
+    .optional()
+    .describe(
+      'Disclose generated text and zero-based generated media indices. Set declared only after checking all work.',
+    ),
   contentWarning: z
     .string()
     .trim()
