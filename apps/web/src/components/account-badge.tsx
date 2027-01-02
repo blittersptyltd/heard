@@ -1,18 +1,28 @@
+'use client'
+import type { HeardClient } from '@heard/core'
+import { useServerLabels } from '@/lib/client/account-labels'
+import { filterAs } from '@/lib/client/filter-as'
 import { accountLabels, accountType, type AccountType } from '@/lib/account-type'
 import { AiPersonaIcon } from './ai-persona-icon'
 
 export function AccountBadge({
+  heard,
   author,
   kind,
   compact = false,
 }: {
+  heard?: HeardClient | null
   author: string
   kind?: AccountType
   compact?: boolean
 }) {
-  const type = accountType(author, kind)
+  const server = useServerLabels(heard).get(author)
+  const personal = heard && author !== heard.userId ? filterAs(heard, author) : 'default'
+  const type = server ?? (personal !== 'default' ? personal : accountType(author, kind))
   if (!type) return null
-  const label = accountLabels[type]
+  const label =
+    accountLabels[type] +
+    (server ? ' · Server label' : personal !== 'default' ? ' · Your label' : '')
   return (
     <span
       title={label}

@@ -1,4 +1,5 @@
 'use client'
+import { FeedBlocks } from '@/components/post-account-tools'
 
 import Link from 'next/link'
 import { ProfileRelationships, RelationshipList } from '@/components/profile-relationships'
@@ -73,6 +74,7 @@ export default function ConnectionsPage() {
             setSent((prev) => ({ version: prev.version + 1, receipt }))
           }}
         />
+        {heard && <FeedBlocks heard={heard} />}
         {heard && <ProfileRelationships heard={heard} userId={heard.userId} settings />}
       </SettingsSection>
       {heard && (

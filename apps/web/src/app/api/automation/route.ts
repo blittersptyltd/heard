@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   if (body?.action === 'decisions') {
     const { data } = await db
       .from('reports')
-      .select('id,event_id,outcome,resolution,created_at')
+      .select('id,category,reported_user_id,event_id,outcome,resolution,created_at')
       .in('reported_user_id', accounts)
       .not('outcome', 'is', null)
       .order('resolved_at', { ascending: false })
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
   if (!appeal.success) return reply({}, 400)
   const { data } = await db
     .from('reports')
-    .select('id,room_id,event_id,outcome,resolution,reported_user_id')
+    .select('id,room_id,event_id,outcome,resolution,reported_user_id,category')
     .eq('id', appeal.data.appeal)
     .in('reported_user_id', accounts)
     .not('outcome', 'is', null)
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     event_id: data.event_id,
     reported_user_id: data.reported_user_id,
     reporter_user_id: me,
-    category: 'automation',
+    category: data.category === 'account' ? 'account' : 'automation',
     appeal_of: data.id,
     reason: 'Appeal of #' + data.id + ' (' + data.outcome + ') · ' + appeal.data.reason,
   })

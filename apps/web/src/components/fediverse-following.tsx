@@ -368,7 +368,7 @@ export function RemotePerson({
         <span className="min-w-0">
           <span className="block truncate font-medium">{name || handle.split('@')[0]}</span>
           <span className="block truncate text-xs text-gray-500 dark:text-gray-400">@{handle}</span>
-          <AccountBadge author={actor} kind={account.accountType} />
+          <AccountBadge heard={heard} author={actor} kind={account.accountType} />
         </span>
       </a>
       <button

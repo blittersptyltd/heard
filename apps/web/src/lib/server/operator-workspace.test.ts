@@ -23,6 +23,7 @@ function call(section: string, body?: unknown) {
 }
 it.each([
   ['alerts', 'admin'],
+  ['report-alerts', 'moderate'],
   ['automation', 'staff'],
   ['staff', 'staff'],
   ['moderation', 'moderate'],
@@ -52,4 +53,32 @@ it('limits moderation writes to report resolutions and records the authenticated
     'report.resolve',
     expect.objectContaining({ id: 4, resolution: 'Reviewed member report' }),
   )
+})
+
+it('requires evidence and a reason, takes the account from the report and audits the moderator', async () => {
+  mocks.authorize.mockResolvedValue('moderator:fixture')
+  const rpc = vi.fn(() => ({ throwOnError: async () => ({ data: true }) }))
+  mocks.db.mockReturnValue({ rpc })
+  const decision = {
+    action: 'label.review',
+    id: 5,
+    outcome: 'accountAI',
+    evidence: true,
+    resolution: 'Verified account disclosure.',
+  }
+  for (const invalid of [
+    { evidence: false },
+    { resolution: ' ' },
+    { actor: '@other:local' },
+    { outcome: 'suspend' },
+  ])
+    expect((await call('moderation', { ...decision, ...invalid })).status).toBe(400)
+  expect(rpc).not.toHaveBeenCalled()
+  expect((await call('moderation', decision)).status).toBe(200)
+  expect(rpc).toHaveBeenCalledWith('review_account_label', {
+    p_actor: 'moderator:fixture',
+    p_id: 5,
+    p_outcome: 'accountAI',
+    p_note: decision.resolution,
+  })
 })

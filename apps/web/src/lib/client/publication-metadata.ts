@@ -1,6 +1,18 @@
 import type { HeardClient, HeardPost } from '@heard/core'
 import { revisionDisclosure, type Disclosure } from '@/lib/post-metadata'
 
+// A person can post both manually and through an approved service. Check
+// each publication independently of the account and the server's allowlist.
+export function isAutomatedPublication(post: HeardPost) {
+  return !!(
+    post.via ||
+    post.disclosure?.assistant ||
+    post.disclosure?.automated ||
+    post.repost?.disclosure?.assistant ||
+    post.repost?.disclosure?.automated
+  )
+}
+
 // Keep core validation, encryption and edit checks. Add the metadata only to
 // this composer's send, before encryption, never to a shared client instance.
 type Client = HeardClient['matrix']

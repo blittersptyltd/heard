@@ -24,6 +24,8 @@ done
   sed -n '/^create function public.activitypub_remote_event(/,/^\$\$;$/p' 20261130220448_federated_post_actors.sql
   sed -n '/^create table public.admin_audit (/,/^);$/p' 20261016060000_operator_admin.sql
   cat 0002_agents.sql 0003_reports.sql ../../docs/operations/20270103000000_ai_automation.sql
+  sed -n '/^create table public.admin_alerts (/,/^create trigger notify_invite_request/{ /^create trigger notify_invite_request/!p; }; /^create trigger notify_report /p' 20261204002425_admin_staff_and_alerts.sql
+  cat ../../docs/operations/20270104000000_account_labels.sql
   echo "insert into public.activitypub_pilot values('alex');
         insert into public.activitypub_subscriptions(id,reader,actor,inbox,handle,state)
         values('00000000-0000-4000-8000-000000000001','alex','https://town.example/a','inbox','a@town.example','accepted');"

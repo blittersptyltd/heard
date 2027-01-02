@@ -1,5 +1,5 @@
 'use client'
-import { reportOption } from '@/components/publication-origin'
+import { usePostAccountTools } from './post-account-tools'
 import { useFilterAsOption } from './filter-as'
 import {
   localpart,
@@ -16,7 +16,6 @@ import { updatePostAudience } from '@/lib/client/post-audience'
 import { PostIcon } from './post-icon'
 import { useFrequencyOption } from './profile-frequency'
 import { PageOptionsMenu } from './page-options-menu'
-import { reportWithPrompt } from '@/lib/client/reports-api'
 import { useState } from 'react'
 import { postPath, refreshBookmarks, setBookmark, useBookmarks } from '@/lib/client/post-bookmarks'
 
@@ -59,6 +58,14 @@ export function PostPersonalActions({
     { heard, actor: post.author, label: '@' + localpart(post.author) },
     frequencyBlocked,
   )
+  const tools = usePostAccountTools({
+    heard,
+    actor: post.author,
+    label: '@' + localpart(post.author),
+    eventId: reference.event_id,
+    roomId: post.roomId,
+    blocked: frequencyBlocked,
+  })
   const saved = !!bookmarks?.rows?.some(
     (row) => row.event_id === reference.event_id && row.author === post.author,
   )
@@ -142,33 +149,14 @@ export function PostPersonalActions({
               : []),
             { id: 'copy', label: 'Copy link to post', onSelect: copyLink },
             ...(post.author !== heard.userId
-              ? [
-                  ...(reference.herd ? [] : [feed.option]),
-                  filters.option,
-                  reportOption(
-                    heard,
-                    post.originalId ?? post.eventId,
-                    post.author,
-                    post.roomId,
-                    setMessage,
-                  ),
-                  {
-                    id: 'report',
-                    label: 'Report post',
-                    onSelect: () =>
-                      void reportWithPrompt(heard, {
-                        roomId: post.roomId,
-                        eventId: post.eventId,
-                        reportedUserId: post.author,
-                      }).catch(() => setMessage('Could not report post.')),
-                  },
-                ]
+              ? [...(reference.herd ? [] : [feed.option]), filters.option, ...tools.options]
               : []),
           ]}
         />
       </div>
       {feed.dialog}
       {filters.dialog}
+      {tools.content}
       {chooseAudience && audience && (
         <CreatePostDialog
           className="post-audience-dialog pointer-events-auto"

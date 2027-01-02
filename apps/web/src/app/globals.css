@@ -2967,6 +2967,7 @@ dialog[data-pointer-focus] :focus {
   pointer-events: auto;
 }
 
+.post-audience-dialog textarea,
 .quote-dialog textarea {
   min-height: 5rem;
 }

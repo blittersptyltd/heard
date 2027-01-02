@@ -1,4 +1,5 @@
 'use client'
+import { accountDecisions } from '@/lib/account-label'
 import { AutomationSettings } from './automation-settings'
 import type { Policy } from '@/lib/automation'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -23,36 +24,37 @@ async function request<T>(heard: Client, path: string, body?: unknown): Promise<
   return data
 }
 function usePanel<T>(heard: Client, path: string, poll = false, enabled = true) {
-  const [data, setData] = useState<T | null>(null),
+  const [result, setResult] = useState<{ heard: Client; path: string; data: T } | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
+  const data = enabled && result?.path === path && result.heard === heard ? result.data : null
   const version = useRef(0)
   const refresh = useCallback(async () => {
     const sequence = ++version.current
     try {
       const next = await request<T>(heard, path)
       if (version.current === sequence) {
-        setData(next)
+        setResult({ heard, path, data: next })
         setError('')
       }
     } catch (e) {
       if (version.current === sequence) {
-        setData(null)
+        setResult(null)
         setError(e instanceof Error ? e.message : 'Could not refresh.')
       }
     }
   }, [heard, path])
   useEffect(() => {
-    setData(null)
     if (!enabled) return
-    void refresh()
+    const first = window.setTimeout(refresh, 0)
     const timer = poll
       ? window.setInterval(() => {
           if (!document.hidden) void refresh()
         }, 30000)
       : undefined
     return () => {
-      ++version.current
+      window.clearTimeout(first)
+      version.current += 1
       window.clearInterval(timer)
     }
   }, [refresh, poll, enabled])
@@ -188,10 +190,10 @@ const labels = {
   'report.created': 'New report',
 }
 type Alert = { id: number; kind: keyof typeof labels; subject: string; created_at: string }
-export function useStaffAlerts(heard: Client, enabled = true) {
+export function useStaffAlerts(heard: Client, enabled = true, reportsOnly = false) {
   return usePanel<{ items: Alert[]; through: number; unread: number }>(
     heard,
-    'alerts',
+    reportsOnly ? 'report-alerts' : 'alerts',
     true,
     enabled,
   )
@@ -254,6 +256,25 @@ export function AutomationPanel({ heard }: { heard: Client }) {
     </section>
   )
 }
+export function ModeratorWorkspace() {
+  const alerts = useStaffAlerts(null, true, true)
+  return (
+    <div className="space-y-4">
+      <details className="rounded-2xl border p-4">
+        <summary className="min-h-11 cursor-pointer py-3">
+          {' '}
+          <span role="status">
+            Report alerts {alerts.data?.unread ? '(' + alerts.data.unread + ' unread)' : ''}
+          </span>
+        </summary>
+        <StaffAlerts panel={alerts} />
+      </details>
+      <div id="reports">
+        <ModerationQueue heard={null} />
+      </div>
+    </div>
+  )
+}
 export function ModerationQueue({ heard }: { heard: Client }) {
   const [status, setStatus] = useState('open'),
     [pages, setPages] = useState<number[]>([])
@@ -288,11 +309,22 @@ export function ModerationQueue({ heard }: { heard: Client }) {
         {panel.data?.items.map((r) => (
           <li key={r.id} className="space-y-2 py-4">
             <h3 className="break-all font-medium">{r.reported_user_id}</h3>
+            {r.category === 'account' && (
+              <p className="text-sm">
+                Server label ·{' '}
+                {r.serverLabel === 'ai'
+                  ? 'AI'
+                  : r.serverLabel === 'automated'
+                    ? 'Automated'
+                    : 'None'}
+                {r.outcome && ' · ' + accountDecisions[r.outcome as keyof typeof accountDecisions]}
+              </p>
+            )}
             <p className="whitespace-pre-wrap break-words">{r.reason}</p>
             <p className="break-all text-sm text-muted-foreground">
               Reported by {r.reporter_user_id} · {new Date(r.created_at).toLocaleString()}
             </p>
-            {r.category === 'automation' && (
+            {r.event_id && (
               <p className="break-all text-sm">
                 Post ·{' '}
                 {r.event_id?.startsWith('https://') ? (
@@ -317,13 +349,13 @@ export function ModerationQueue({ heard }: { heard: Client }) {
                 className="space-y-2"
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  if (r.category === 'automation') {
+                  if (r.category === 'automation' || r.category === 'account') {
                     const form = new FormData(e.currentTarget)
                     await panel.save({
-                      action: 'review',
+                      action: r.category === 'account' ? 'label.review' : 'review',
                       id: r.id,
                       outcome: form.get('outcome'),
-                      media: Number(form.get('media')) - 1,
+                      ...(r.category === 'automation' && { media: Number(form.get('media')) - 1 }),
                       evidence: form.has('evidence'),
                       resolution: notes[r.id] ?? '',
                     })
@@ -336,6 +368,29 @@ export function ModerationQueue({ heard }: { heard: Client }) {
                   })
                 }}
               >
+                {r.category === 'account' && (
+                  <>
+                    <label className="block">
+                      Account decision
+                      <select name="outcome" className={field}>
+                        {Object.entries(accountDecisions).map(([value, text]) => (
+                          <option key={value} value={value}>
+                            {text}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="text-sm">
+                      Server labels apply to existing and future posts for everyone here until
+                      removed. Human hides labelled accounts. Publishing permissions and personal
+                      filters stay the same.
+                    </p>
+                    <label className="flex min-h-11 items-center gap-2">
+                      <input type="checkbox" name="evidence" />I checked the account and direct
+                      evidence. Writing style, reports or a detector score alone are insufficient.
+                    </label>
+                  </>
+                )}
                 {r.category === 'automation' && (
                   <>
                     <label className="block">
@@ -369,7 +424,7 @@ export function ModerationQueue({ heard }: { heard: Client }) {
                   </>
                 )}
                 <label className="block">
-                  {r.category === 'automation'
+                  {r.category === 'automation' || r.category === 'account'
                     ? 'Explain the decision to the author. Omit reporter details.'
                     : 'Resolution note'}
                   <textarea

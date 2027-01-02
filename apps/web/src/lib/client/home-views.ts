@@ -53,6 +53,7 @@ export function homeSwipe(view: HomeView, direction: FeedSwipeDirection): HomeVi
 }
 
 export type RemotePost = NonNullable<HeardPost['remote']> & {
+  disclosure?: HeardPost['disclosure']
   object_id: string
   activity_id: string
   body: string
@@ -62,6 +63,7 @@ export type RemotePost = NonNullable<HeardPost['remote']> & {
 function asFeedPost(remote: RemotePost): HeardPost {
   return {
     eventId: remote.activity_id,
+    ...(remote.disclosure && { disclosure: remote.disclosure }),
     roomId: '',
     author: remote.author,
     ts: Date.parse(remote.published),

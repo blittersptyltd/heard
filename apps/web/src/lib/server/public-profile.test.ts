@@ -20,6 +20,14 @@ const edit = (id: string, ts: number, body: string, sender = original.sender) =>
     'm.relates_to': { rel_type: 'm.replace', event_id: '$post' },
   },
 })
+it('retains assistant provenance for shares after a manual edit without exposing the agent', () => {
+  const via = { agentUserId: '@agent.private:local' }
+  const source = { ...original, content: { ...original.content, via } }
+  const posts = resolvePublicPosts([edit('$edit', 300, 'After'), source], original.sender)
+  expect(posts[0]).toMatchObject({ body: 'After', disclosure: { assistant: true } })
+  expect(JSON.stringify(posts)).not.toContain(via.agentUserId)
+})
+
 it('public readers see the latest edit once, at the original position', () => {
   const other = {
     ...original,

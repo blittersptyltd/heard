@@ -1,5 +1,7 @@
 'use client'
-import { filterAs, type FilterAs } from './filter-as'
+import { isAutomatedPublication } from './publication-metadata'
+import { useServerLabels } from './account-labels'
+import { feedBlocks, filterAs, type FilterAs } from './filter-as'
 
 import { useLocalAccountTypes } from './account-types'
 import { useRemoteNonPeople } from './remote-profile'
@@ -53,18 +55,28 @@ export function excludedAccount(
 export function useAccountFilter(heard: HeardClient | null, humanOnly: boolean) {
   const local = useLocalAccountTypes(heard)
   const remote = useRemoteNonPeople(humanOnly)
+  const labels = useServerLabels(heard)
+  const blocks = heard ? feedBlocks(heard) : new Set<string>()
   return (author?: string) =>
-    humanOnly &&
-    excludedAccount(
-      author,
-      local,
-      remote,
-      heard && author && author !== heard.userId ? filterAs(heard, author) : 'default',
-    )
+    !!author &&
+    (blocks.has(author) ||
+      !!heard?.matrix.isUserIgnored?.(author) ||
+      (humanOnly &&
+        (labels.has(author) ||
+          excludedAccount(
+            author,
+            local,
+            remote,
+            heard && author && author !== heard.userId ? filterAs(heard, author) : 'default',
+          ))))
 }
 
 /** Check the author, original and sharer before Highlights chooses its posts. */
-export function filterAccounts(posts: HeardPost[], shouldHide: (id?: string) => boolean) {
+export function filterAccounts(
+  posts: HeardPost[],
+  shouldHide: (id?: string) => boolean,
+  humanOnly = true,
+) {
   // Matrix account data can change on every sync. Reuse a decision only within this pass.
   const decisions = new Map<string, boolean>()
   function excluded(actor?: string) {
@@ -77,6 +89,7 @@ export function filterAccounts(posts: HeardPost[], shouldHide: (id?: string) => 
   }
   return posts.filter(
     (post) =>
+      (!humanOnly || !isAutomatedPublication(post)) &&
       !excluded(post.author) &&
       !excluded(post.repost?.author) &&
       !excluded(post.remote?.repostedBy?.actor),

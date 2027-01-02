@@ -106,6 +106,7 @@ export function ProfileAbout({
   }, [failed, autoRetried])
   return (
     <ProfileSummary
+      heard={heard}
       accountKind={accountTypes.get(userId)}
       name={name}
       userId={userId}
@@ -170,6 +171,7 @@ export function IntroductionStatus({
 
 /** Shared profile identity for feeds, People and component previews. */
 export function ProfileSummary({
+  heard,
   accountKind,
   name,
   userId,
@@ -184,6 +186,7 @@ export function ProfileSummary({
 }: {
   name: string
   userId: string
+  heard?: HeardClient
   accountKind?: AccountType
   avatar: React.ReactNode
   bio?: string
@@ -221,7 +224,7 @@ export function ProfileSummary({
                 <>{name}</>
               )}
             </Heading>
-            <AccountBadge author={userId} kind={accountKind} />
+            <AccountBadge heard={heard} author={userId} kind={accountKind} />
             <p className="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">
               {handleOf(userId)}
             </p>
@@ -246,7 +249,7 @@ export function ProfileSummary({
                 <>{name}</>
               )}
             </Heading>
-            <AccountBadge author={userId} kind={accountKind} />
+            <AccountBadge heard={heard} author={userId} kind={accountKind} />
             {showFediverseHandle ? (
               <FediverseHandle key={userId} userId={userId} />
             ) : (

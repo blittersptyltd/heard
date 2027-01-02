@@ -290,7 +290,11 @@ export function HomeDiscovery({
                       <span className="font-medium">
                         {person.display_name || localpart(person.user_id)}
                       </span>
-                      <AccountBadge author={person.user_id} kind={types.get(person.user_id)} />
+                      <AccountBadge
+                        heard={heard}
+                        author={person.user_id}
+                        kind={types.get(person.user_id)}
+                      />
                       <span className="text-xs text-muted-foreground">
                         {fediverseHandle(person.user_id)}
                       </span>

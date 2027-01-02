@@ -55,7 +55,12 @@ export function RepostCredit({
         <span className="flex min-w-0 items-center gap-1.5 opacity-70" title={handle}>
           <PostIcon name="repost" />
           <span className="min-w-0 truncate">{name || handle}</span>
-          <AccountBadge compact author={actor} kind={accountKind ?? kinds.get(actor)} />
+          <AccountBadge
+            heard={heard}
+            compact
+            author={actor}
+            kind={accountKind ?? kinds.get(actor)}
+          />
           <span className="shrink-0">reposted</span>
         </span>
         <PageOptionsMenu

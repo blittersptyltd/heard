@@ -1,4 +1,5 @@
 import 'server-only'
+import { serviceId } from '@/lib/automation'
 import { linkPreviewSchema } from '@heard/core/links'
 import {
   postOrigin,
@@ -80,6 +81,7 @@ const EMPTY_PROFILE_DETAILS: PublicProfileDetails = {
   bio: '',
   intro: null,
 }
+const ASSISTANT = z.object({ agentUserId: serviceId })
 const CONTENT = z.object({
   ...warningFields,
   preview: linkPreviewSchema
@@ -164,6 +166,11 @@ export function latestPostRevision(original: PublicEvent, owned: PublicEvent[]) 
     }
   }
   if (!parsed.success) return null
+  // Older assistant publications only recorded the agent in the original
+  // event. Retain the signal on public shares without exposing its identity.
+  if (original.content.via && ASSISTANT.safeParse(original.content.via).success) {
+    revisions[0].disclosure = { ...revisions[0].disclosure, assistant: true }
+  }
   const disclosure = revisionDisclosure(parsed.data, revisions)
   if (disclosure) {
     parsed.data.disclosure = disclosure

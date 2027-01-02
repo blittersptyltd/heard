@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { initialPolicy, refusal } from '@/lib/automation'
 import { humanOnlyPosts, mediaOnlyPosts } from './herd-feed'
 import type { HeardClient, HeardPost } from '@heard/core'
 import {
@@ -344,6 +345,54 @@ describe('Human on Home', () => {
       expect(homeViewPosts([], view, me, relationships, options)).toEqual([])
     }
   })
+  it.each(['approved', 'all'] as const)(
+    'excludes permitted automation under %s without hiding manual posts by the same author',
+    (automation) => {
+      const actor = '@weather:local'
+      const policy = {
+        ...initialPolicy('local'),
+        automation,
+        approved: automation === 'approved' ? [actor] : [],
+      }
+      const disclosure = { automated: true }
+      expect(refusal(policy, { actor, origin: disclosure, post: true })).toBeUndefined()
+      const manual = { ...local, author: actor }
+      const feed = [
+        manual,
+        { ...manual, eventId: 'scheduled', disclosure },
+        { ...manual, eventId: 'via', via: { agentUserId: actor } },
+        { ...manual, eventId: 'assistant', disclosure: { assistant: true } },
+        { ...local, eventId: 'boost', repost: { author: actor, href: river, disclosure } },
+      ]
+      expect(humanOnlyPosts(feed)).toEqual([manual])
+      expect(feed).toHaveLength(5)
+    },
+  )
+
+  it.each(['main', 'following', 'liked'] as const)(
+    'checks federated origin before applying Media on %s',
+    (view) => {
+      const remotePosts = [
+        photo,
+        {
+          ...photo,
+          activity_id: 'automatic',
+          object_id: 'automatic',
+          disclosure: { automated: true },
+        },
+        {
+          ...photo,
+          ...boost('assisted', chuck),
+          photos: photo.photos,
+          disclosure: { assistant: true },
+        },
+      ]
+      const feed = homeViewPosts([], view, me, relationships, { ...options, remotePosts })
+      expect(mediaOnlyPosts(feed)).toHaveLength(3)
+      expect(mediaOnlyPosts(humanOnlyPosts(feed)).map((p) => p.eventId)).toEqual(['photo'])
+    },
+  )
+
   it('checks the original author of a local repost', () => {
     const reposts = [chuck, service, '@ai.salem:local'].map((author) => ({
       ...local,

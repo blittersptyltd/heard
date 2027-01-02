@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { accountDecision } from '@/lib/account-label'
 import { serverPolicy } from '@/lib/server/automation'
 import { policyInput, transition, outcomes } from '@/lib/automation'
 import { z } from 'zod'
@@ -33,13 +34,13 @@ function reply(body: unknown, status = 200) {
 async function handle(req: NextRequest, ctx: Context) {
   try {
     const { workspace } = await ctx.params
-    if (!['staff', 'alerts', 'moderation', 'automation'].includes(workspace))
+    if (!['staff', 'alerts', 'report-alerts', 'moderation', 'automation'].includes(workspace))
       return reply({ error: 'Unknown section.' }, 404)
     const actor = await authorizeOperator(
       req,
       workspace === 'staff' || workspace === 'automation'
         ? 'staff'
-        : workspace === 'moderation'
+        : workspace === 'moderation' || workspace === 'report-alerts'
           ? 'moderate'
           : 'admin',
     )
@@ -78,6 +79,30 @@ async function handle(req: NextRequest, ctx: Context) {
           : reply({ error: 'Settings changed. Refresh before saving.' }, 409)
       }
       if (workspace === 'moderation') {
+        if ((input as { action?: string })?.action === 'label.review') {
+          const decision = z
+            .strictObject({
+              action: z.literal('label.review'),
+              id,
+              outcome: accountDecision,
+              resolution: z.string().trim().min(5).max(1000),
+              evidence: z.boolean(),
+            })
+            .parse(input)
+          if (decision.outcome !== 'dismiss' && !decision.evidence)
+            return reply({ error: 'Review direct evidence first.' }, 400)
+          const { data } = await db
+            .rpc('review_account_label', {
+              p_actor: actor,
+              p_id: decision.id,
+              p_outcome: decision.outcome,
+              p_note: decision.resolution,
+            })
+            .throwOnError()
+          return data
+            ? reply({ ok: true })
+            : reply({ error: 'Refresh the queue. This report may already be resolved.' }, 409)
+        }
         if ((input as { action?: string })?.action === 'review') {
           const decision = z
             .strictObject({
@@ -107,8 +132,18 @@ async function handle(req: NextRequest, ctx: Context) {
         const command = resolveInput.parse(input)
         return reply(await operatorAction(operatorDeps(), actor, command))
       }
-      if (workspace === 'alerts') {
+      if (workspace === 'alerts' || workspace === 'report-alerts') {
         const { through } = z.object({ through: id }).strict().parse(input)
+        if (workspace === 'report-alerts') {
+          const { data } = await db
+            .from('admin_alerts')
+            .select('id')
+            .eq('kind', 'report.created')
+            .eq('id', through)
+            .maybeSingle()
+            .throwOnError()
+          if (!data) return reply({}, 400)
+        }
         await db.rpc('mark_admin_alerts_read', { p_actor: actor, p_id: through }).throwOnError()
       } else {
         const command = staffInput.parse(input)
@@ -129,7 +164,7 @@ async function handle(req: NextRequest, ctx: Context) {
       const { data } = await db.rpc('list_admin_staff').order('email').throwOnError()
       return reply(data)
     }
-    if (workspace === 'alerts') {
+    if (workspace === 'alerts' || workspace === 'report-alerts') {
       const { data: read } = await db
         .from('admin_alert_reads')
         .select('through_id')
@@ -137,18 +172,18 @@ async function handle(req: NextRequest, ctx: Context) {
         .maybeSingle()
         .throwOnError()
       const through = Number(read?.through_id ?? 0)
+      const recent = db.from('admin_alerts').select('id,kind,subject,created_at')
+      const unread = db
+        .from('admin_alerts')
+        .select('id', { count: 'exact', head: true })
+        .gt('id', through)
+      if (workspace === 'report-alerts') {
+        recent.eq('kind', 'report.created')
+        unread.eq('kind', 'report.created')
+      }
       const [{ data }, { count }] = await Promise.all([
-        db
-          .from('admin_alerts')
-          .select('id,kind,subject,created_at')
-          .order('id', { ascending: false })
-          .limit(30)
-          .throwOnError(),
-        db
-          .from('admin_alerts')
-          .select('id', { count: 'exact', head: true })
-          .gt('id', through)
-          .throwOnError(),
+        recent.order('id', { ascending: false }).limit(30).throwOnError(),
+        unread.throwOnError(),
       ])
       return reply({ items: data, unread: count, through })
     }
@@ -166,7 +201,18 @@ async function handle(req: NextRequest, ctx: Context) {
     const before = req.nextUrl.searchParams.get('before')
     if (before !== null) query = query.lt('id', id.parse(Number(before)))
     const { data } = await query.throwOnError()
-    return reply({ items: data.slice(0, 25), next: data.length > 25 ? data[24]!.id : null })
+    const actors = data.filter((r) => r.category === 'account').map((r) => r.reported_user_id)
+    const current = new Map<string, string>()
+    if (actors.length) {
+      const labels = await db.rpc('account_labels_for_review', { p_actors: actors }).throwOnError()
+      for (const row of labels.data) current.set(row.actor, row.kind)
+    }
+    return reply({
+      items: data
+        .slice(0, 25)
+        .map((row) => ({ ...row, serverLabel: current.get(row.reported_user_id) })),
+      next: data.length > 25 ? data[24]!.id : null,
+    })
   } catch (error) {
     if (error instanceof OperatorError) return reply({ error: error.message }, error.status)
     if (error instanceof z.ZodError) return reply({ error: 'Check the fields and try again.' }, 400)

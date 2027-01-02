@@ -1,3 +1,6 @@
+import { FeedBlocks } from './post-account-tools'
+import { ModeratorWorkspace } from './admin-staff-workspace'
+import { filterAccounts, useAccountFilter } from '@/lib/client/herd-feed'
 import { repostsEnabled } from '@heard/core'
 import { latestPosts } from '@/lib/client/profile-frequency'
 import { ProfileFrequency } from './profile-frequency'
@@ -724,3 +727,70 @@ function ProfileFrequencyFeed() {
   )
 }
 export const ProfileFrequencyOptions: Story = { render: () => <ProfileFrequencyFeed /> }
+
+function AccountToolsExample() {
+  const fixture = usePreferenceFixture()
+  const [viewer] = useState(
+    () =>
+      ({
+        ...fixture,
+        relationTo: () => 'connected',
+        matrix: {
+          ...fixture.matrix,
+          getAccessToken: () => 'storybook',
+          isUserIgnored: () => false,
+        },
+      }) as unknown as HeardClient,
+  )
+  const [human, toggle] = useState(false)
+  const excluded = useAccountFilter(viewer, human)
+  const author = 'https://town.example/users/observatory'
+  const items = homeViewPosts(
+    [post('shore', 'Coastal walks', 'River', 'The path along the shore is open again.', 2, 0, 0)],
+    'main',
+    viewer.userId,
+    { followed: new Set(), connected: new Set() },
+    {
+      remotePosts: [
+        {
+          author,
+          subscription: 'sky',
+          activity_id: author + '/1',
+          object_id: author + '/1',
+          href: author + '/1',
+          photos: [],
+          body: 'Sunrise tomorrow is at 6.15 am.',
+          published: new Date(NOW).toISOString(),
+        },
+      ],
+    },
+  )
+  return (
+    <main className="home-shell">
+      <div className="px-4">
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={human} onChange={() => toggle(!human)} />
+          Human
+        </label>
+        <FeedBlocks heard={viewer} />
+      </div>
+      <div className="home-feed">
+        <PostList
+          heard={viewer}
+          presentation="home"
+          posts={filterAccounts(items, excluded, human)}
+          humanOnly={human}
+          roomIds={[]}
+        />
+      </div>
+    </main>
+  )
+}
+export const AccountTools: Story = { render: () => <AccountToolsExample /> }
+export const LabelReviews: Story = {
+  render: () => (
+    <main className="mx-auto max-w-3xl p-4">
+      <ModeratorWorkspace />
+    </main>
+  ),
+}

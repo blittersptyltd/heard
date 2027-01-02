@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import type { HeardClient, HeardPost } from '@heard/core'
-import { filterAs, saveFilterAs } from './filter-as'
+import { blockFromFeeds, feedBlocks, filterAs, saveFilterAs } from './filter-as'
 import { excludedAccount, filterAccounts } from './herd-feed'
 import { frequency, saveFrequency } from './profile-frequency'
 
@@ -35,6 +35,9 @@ it.each(['@news:heard.test', 'https://mastodon.xyz/users/privacyint'])(
       { ...post, remote: { repostedBy: { actor } } },
     ] as HeardPost[]
     expect(filterAccounts(posts, (id) => hide(id))).toEqual([post])
+    await saveFilterAs(heard, actor, 'ai')
+    expect(filterAs(heard, actor)).toBe('ai')
+    expect(filterAccounts(posts, hide)).toEqual([post])
     await saveFilterAs(heard, actor, 'organisation')
     expect(hide(actor)).toBe(true)
     await saveFilterAs(heard, actor, 'default')
@@ -75,3 +78,24 @@ it.each([
     expect(filterAs(viewer(new Map(events)), actor)).toBe('default')
   },
 )
+
+it('blocks Fediverse originals and boosts outside Human, without changing personal labels', async () => {
+  const heard = viewer()
+  const actor = 'https://town.example/users/news'
+  const post = { author: '@reader:test' }
+  const posts = [
+    post,
+    { author: actor },
+    { ...post, repost: { author: actor } },
+    { ...post, remote: { repostedBy: { actor } } },
+  ] as HeardPost[]
+  const visible = () => filterAccounts(posts, (id) => !!id && feedBlocks(heard).has(id), false)
+  await saveFilterAs(heard, actor, 'ai')
+  expect(visible()).toEqual(posts)
+  await blockFromFeeds(heard, actor, true)
+  expect(visible()).toEqual([post])
+  expect(feedBlocks(viewer()).size).toBe(0)
+  await blockFromFeeds(heard, actor, false)
+  expect(visible()).toEqual(posts)
+  expect(filterAs(heard, actor)).toBe('ai')
+})

@@ -1,5 +1,6 @@
 'use client'
-import { OriginLabels, reportOption } from '@/components/publication-origin'
+import { usePostAccountTools } from './post-account-tools'
+import { OriginLabels } from '@/components/publication-origin'
 import { CommentThread, ReplyTarget } from './comment-thread'
 import { useFilterAsOption } from './filter-as'
 import { AccountBadge } from './account-badge'
@@ -158,8 +159,6 @@ export function RemoteCard({
   audience: ReactNode
 }) {
   const { subscription, author, photos, href } = remote
-  const [reportStatus, report] = useState('')
-  const option = reportOption(heard, remote.object_id ?? activity, author, 'fediverse', report)
   // The status batch may be newer than the stored post, especially during edits.
   const candidate = remote.preview
   const links = candidate ? linkSegments(body.trimEnd()) : []
@@ -282,6 +281,14 @@ export function RemoteCard({
   const handle = profileHandle(new URL(author), profile)
   const name = readableName(profile?.name) || handle
   const feed = useFrequencyOption({ heard, source: subscription, label: handle }, blocked)
+  const tools = usePostAccountTools({
+    heard,
+    actor: author,
+    label: handle,
+    eventId: remote.object_id ?? activity,
+    roomId: 'fediverse',
+    blocked,
+  })
   const filters = useFilterAsOption({ heard, actor: author, label: handle }, blocked)
   const bylineName = profile ? (
     name
@@ -477,7 +484,7 @@ export function RemoteCard({
     >
       <Avatar heard={null} mxc={null} src={profile?.avatar ?? undefined} size={24} name={name} />
       <span className="truncate font-medium hover:underline">{bylineName}</span>
-      <AccountBadge compact author={author} kind={profile?.accountType} />
+      <AccountBadge heard={heard} compact author={author} kind={profile?.accountType} />
     </a>
   )
   const original = (
@@ -556,7 +563,7 @@ export function RemoteCard({
       <div className="post-personal-actions inline-flex">
         <PageOptionsMenu
           label="More post actions"
-          options={source ? [filters.option, option] : [feed.option, filters.option, option]}
+          options={[...(source ? [] : [feed.option]), filters.option, ...tools.options]}
         />
       </div>
     </div>
@@ -582,11 +589,7 @@ export function RemoteCard({
           <span className="text-xs opacity-60">{time}</span>
           {audience}
         </div>
-        {reportStatus && (
-          <p role="status" className="px-4 text-sm">
-            {reportStatus}
-          </p>
-        )}
+        {tools.content}
         <OriginLabels origin={remote.disclosure} />
         <Photos heard={heard} photos={photos} generated={remote.disclosure?.aiMedia} />
         <div
@@ -640,7 +643,7 @@ export function RemoteCard({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium hover:underline">{bylineName}</span>
                     <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-                      <AccountBadge author={author} kind={profile?.accountType} />
+                      <AccountBadge heard={heard} author={author} kind={profile?.accountType} />
                       {time} · {audience}
                     </span>
                   </span>

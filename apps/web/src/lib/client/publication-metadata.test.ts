@@ -1,6 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import type { HeardClient, HeardPost } from '@heard/core'
-import { forPublication, withPublicationMetadata } from './publication-metadata'
+import {
+  forPublication,
+  isAutomatedPublication,
+  withPublicationMetadata,
+} from './publication-metadata'
 
 it('keeps publication metadata scoped to the sending composer and follows encrypted files on edit', () => {
   const sendEvent = vi.fn()
@@ -27,4 +31,17 @@ it('retains a known label on readback even when an edit omits it', () => {
   } as unknown as HeardClient
   const post = { roomId: 'room', author: 'author' } as HeardPost
   expect(withPublicationMetadata(heard, post).disclosure).toEqual({ aiText: true })
+})
+
+it('excludes an automated original even when the current edit has no disclosure', () => {
+  const event = {
+    getSender: () => 'author',
+    getOriginalContent: () => ({ disclosure: { automated: true } }),
+  }
+  const heard = {
+    matrix: { getRoom: () => ({ findEventById: () => event }) },
+  } as unknown as HeardClient
+  const post = { roomId: 'room', author: 'author' } as HeardPost
+  expect(isAutomatedPublication(post)).toBe(false)
+  expect(isAutomatedPublication(withPublicationMetadata(heard, post))).toBe(true)
 })

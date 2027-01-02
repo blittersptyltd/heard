@@ -28,7 +28,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_input' }, { status: 400 })
   try {
     const { category, roomId, eventId, reportedUserId } = parsed.data
-    if (category && roomId === 'fediverse') {
+    if (roomId === 'fediverse') {
+      if (!eventId || !reportedUserId.startsWith('https://'))
+        return NextResponse.json({}, { status: 400 })
       const { data } = await createAdminClient()
         .from('activitypub_remote_posts')
         .select('object_id,activitypub_subscriptions!inner(reader,state)')

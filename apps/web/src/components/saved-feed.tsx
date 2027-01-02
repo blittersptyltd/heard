@@ -90,7 +90,7 @@ export function SavedFeed({
       available.push(post)
     else if (!mediaOnly && !excluded(bookmark.author)) missing.push(bookmark)
   }
-  const authors = filterAccounts(available, excluded)
+  const authors = filterAccounts(available, excluded, humanOnly)
   const matches = mediaOnly ? mediaOnlyPosts(authors) : authors
   if (!matches.length && !missing.length)
     return (
@@ -106,6 +106,7 @@ export function SavedFeed({
     <PostList
       heard={heard}
       posts={matches}
+      humanOnly={humanOnly}
       presentation="home"
       roomIds={[]}
       incomplete={missing.length > 0}

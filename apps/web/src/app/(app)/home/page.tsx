@@ -22,7 +22,6 @@ import { UnverifiedDeviceBanner } from '@/components/unverified-device-banner'
 import { BlockedNotices } from '@/components/blocked-notices'
 import { handleOf } from '@/lib/client/profile'
 import { HomeNavigation, HomeDiscovery } from '@/components/home-discovery'
-import { latestPosts } from '@/lib/client/profile-frequency'
 import { filterAccounts, useAccountFilter, mediaOnlyPosts } from '@/lib/client/herd-feed'
 import { FeedRefresh, FeedSkeleton } from '@/components/feed-loading'
 import {
@@ -118,9 +117,8 @@ export default function HomePage() {
   }, [heard, posts, boosts, view, roomsVersion, seed, remoteFeed])
 
   const excluded = useAccountFilter(heard, humanOnly)
-  const authors = humanOnly ? filterAccounts(shown, excluded) : shown
-  const eligible = mediaOnly ? mediaOnlyPosts(authors) : authors
-  const visiblePosts = heard && view === 'main' ? latestPosts(eligible, heard) : eligible
+  const authors = filterAccounts(shown, excluded, humanOnly)
+  const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
 
   useEffect(() => {
     if (session === null) {
@@ -235,6 +233,8 @@ export default function HomePage() {
               <PostList
                 heard={heard}
                 posts={visiblePosts}
+                humanOnly={humanOnly}
+                latest={view === 'main'}
                 presentation="home"
                 loading={checkingEmptyFeed}
                 incomplete={Boolean(pending)}

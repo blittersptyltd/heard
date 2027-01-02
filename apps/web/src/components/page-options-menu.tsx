@@ -77,6 +77,7 @@ export function PageOptionsMenu({
     if (!open) return
     const items = panel.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')
     items?.[lastOnOpen.current ? items.length - 1 : 0]?.focus()
+    const anchor = trigger.current?.getBoundingClientRect()
     const outside = (event: PointerEvent) => {
       const target = event.target as Node
       if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setPosition(null)
@@ -86,7 +87,10 @@ export function PageOptionsMenu({
       trigger.current?.focus()
     }
     const scroll = (event: Event) => {
-      if (!panel.current?.contains(event.target as Node)) setPosition(null)
+      if (panel.current?.contains(event.target as Node)) return
+      // A scroll into view can deliver its final event just after the menu opens.
+      const rect = trigger.current?.getBoundingClientRect()
+      if (anchor?.top !== rect?.top || anchor?.left !== rect?.left) setPosition(null)
     }
     document.addEventListener('scroll', scroll, true)
     document.addEventListener('pointerdown', outside)

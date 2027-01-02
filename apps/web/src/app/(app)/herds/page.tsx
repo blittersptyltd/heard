@@ -70,7 +70,7 @@ function HerdsContent() {
     error: feedError,
   } = useHerdFeed(heard, filter === 'saved' ? 'latest' : filter, seed, followed)
   const excluded = useAccountFilter(heard, humanOnly)
-  const authors = humanOnly ? filterAccounts(posts, excluded) : posts
+  const authors = filterAccounts(posts, excluded, humanOnly)
   const visiblePosts = mediaOnly ? mediaOnlyPosts(authors) : authors
   // A new object each time, so searching the same name again refreshes the results.
   const [search, setSearch] = useState({ query: '' })
@@ -293,6 +293,7 @@ function HerdsContent() {
               key={`${filter}:${mediaOnly}:${humanOnly}`}
               heard={heard}
               posts={visiblePosts}
+              humanOnly={humanOnly}
               roomIds={joined.map((room) => room.roomId)}
               presentation="home"
               loading={loading}

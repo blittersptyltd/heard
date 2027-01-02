@@ -1,4 +1,5 @@
 'use client'
+import { accountDecisions } from '@/lib/account-label'
 import { withPublicationMetadata } from '@/lib/client/publication-metadata'
 import { useState, useEffect } from 'react'
 import type { HeardClient, HeardPost } from '@heard/core'
@@ -6,7 +7,6 @@ import {
   display,
   labels,
   initialPolicy,
-  reportReason,
   type Origin,
   type Ruling,
   type Policy,
@@ -165,43 +165,15 @@ export function useModeratedPosts(heard: HeardClient, posts: HeardPost[]) {
     return result.visible ? [{ ...post, disclosure: result.origin }] : []
   })
 }
-export function reportOption(
-  heard: HeardClient,
-  eventId: string,
-  author: string,
-  roomId: string,
-  notify: (text: string) => void,
-) {
-  return {
-    id: 'automation',
-    label: reportReason,
-    onSelect: async () => {
-      const evidence = window.prompt(
-        'What did you notice? Provide evidence or a public source. Do not include private messages. Reporting starts a review and leaves the post visible.',
-      )
-      if (!evidence?.trim()) return
-      try {
-        const res = await fetch('/api/reports', {
-          method: 'POST',
-          headers: { ...operatorHeaders(heard), 'content-type': 'application/json' },
-          body: JSON.stringify({
-            category: 'automation',
-            roomId,
-            eventId,
-            reportedUserId: author,
-            reason: reportReason + ' · ' + evidence.trim().slice(0, 950),
-          }),
-        })
-        if (!res.ok) throw Error()
-        notify('Report sent for review. The post remains visible.')
-      } catch {
-        notify('Could not send your report. Try again.')
-      }
-    },
-  }
-}
 export function Appeals({ heard }: { heard: HeardClient }) {
-  const [items, set] = useState<(Ruling & { id: number })[]>([])
+  const [items, set] = useState<
+    (Pick<Ruling, 'reported_user_id' | 'resolution'> & {
+      id: number
+      category: string
+      outcome: string
+      event_id: string | null
+    })[]
+  >([])
   const [notice, say] = useState('')
   useEffect(() => {
     void call(heard, { action: 'decisions' })
@@ -235,7 +207,11 @@ export function Appeals({ heard }: { heard: HeardClient }) {
           }}
         >
           <p className="break-all">
-            #{r.id} · {r.outcome} · {r.event_id}
+            #{r.id} ·{' '}
+            {r.category === 'account'
+              ? (accountDecisions[r.outcome as keyof typeof accountDecisions] ?? r.outcome)
+              : r.outcome}{' '}
+            · {r.event_id ?? r.reported_user_id}
           </p>
           <p>{r.resolution}</p>
           <label className="block">

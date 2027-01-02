@@ -1,3 +1,4 @@
+import { POST as requestLabel, GET as labels } from '@/app/api/account-labels/route'
 import { expect, it, vi } from 'vitest'
 import { PostgrestClient } from '@supabase/postgrest-js'
 import { NextRequest } from 'next/server'
@@ -40,6 +41,45 @@ it.skipIf(!/^\d{1,5}$/.test(process.env.HEARD_DISPOSABLE_REST_PORT ?? ''))(
       return json
     }
     const queue = async () => (await operator('moderation')).items
+    session.actor = ''
+    expect((await labels(request())).status).toBe(401)
+    expect((await requestLabel(request({ actor: '@river:local', kind: 'ai' }))).status).toBe(401)
+    session.actor = '@alex:local'
+    for (const invalid of [
+      { actor: session.actor, kind: 'ai' },
+      { actor: 'https://bad:credentials@town.example/path', kind: 'ai' },
+      { actor: '@river:local', kind: 'person' },
+      { actor: '@river:local', kind: 'ai', reporter_user_id: '@other:local' },
+    ])
+      expect((await requestLabel(request(invalid))).status).toBe(400)
+    expect(await queue()).toEqual([])
+    for (const target of ['https://town.example/a', '@river:local']) {
+      const input = { actor: target, kind: 'automated' }
+      expect((await requestLabel(request(input))).status).toBe(201)
+      expect((await requestLabel(request(input))).status).toBe(200)
+      expect((await operator('report-alerts')).items[0]).toMatchObject({
+        subject: target,
+        kind: 'report.created',
+      })
+      expect(await (await labels(request())).json()).toEqual([])
+      const [report] = await queue()
+      const review = {
+        action: 'label.review',
+        id: report.id,
+        evidence: true,
+        resolution: 'Verified public disclosure.',
+        outcome: 'accountAutomated',
+      }
+      await operator('moderation', review)
+      session.actor = '@other:local'
+      expect(await (await labels(request())).json()).toEqual([{ actor: target, kind: 'automated' }])
+      expect((await requestLabel(request({ ...input, kind: 'incorrect' }))).status).toBe(201)
+      const [correction] = await queue()
+      session.actor = '@alex:local'
+      expect(correction.serverLabel).toBe('automated')
+      await operator('moderation', { ...review, id: correction.id, outcome: 'clearLabel' })
+      expect(await (await labels(request())).json()).toEqual([])
+    }
     const actor = '@agent.weather:local'
     const photo = { actor: '@alex:local', post: true, origin: { declared: true, aiMedia: [0] } }
     const weather = { actor, post: true, scheduled: true, origin: { declared: true } }

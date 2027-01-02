@@ -1,4 +1,4 @@
-import { ModerationQueue } from '@/components/admin-staff-workspace'
+import { ModeratorWorkspace } from '@/components/admin-staff-workspace'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
@@ -44,7 +44,7 @@ export default async function ServerAdminPage() {
         intro={'Moderator · ' + owner.display_name}
         header={<AdminHeader owner />}
       >
-        <ModerationQueue heard={null} />
+        <ModeratorWorkspace />
       </WorkspaceLayout>
     )
   if (owner?.active)

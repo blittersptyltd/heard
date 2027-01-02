@@ -1,4 +1,6 @@
 'use client'
+import { isAutomatedPublication } from '@/lib/client/publication-metadata'
+import { latestPosts } from '@/lib/client/profile-frequency'
 import { OriginLabels, useModeratedPosts } from '@/components/publication-origin'
 import { comment, commentImage, comments, type HeardComment } from '@/lib/client/web-comments'
 import { when } from '@/lib/post-time'
@@ -163,7 +165,7 @@ function PostAccountBadge({
   encrypted: boolean
 }) {
   const kinds = useLocalAccountTypes(heard, encrypted ? undefined : author)
-  return <AccountBadge compact author={author} kind={kinds.get(author)} />
+  return <AccountBadge heard={heard} compact author={author} kind={kinds.get(author)} />
 }
 
 export function PostAudienceIcon({ audience }: { audience: PostAudience }) {
@@ -213,6 +215,8 @@ export function PostAudienceIcon({ audience }: { audience: PostAudience }) {
 export function PostList({
   heard,
   posts: incomingPosts,
+  humanOnly = false,
+  latest = false,
   showAuthor = true,
   roomIds,
   leading,
@@ -224,6 +228,8 @@ export function PostList({
 }: {
   heard: HeardClient
   posts: HeardPost[]
+  humanOnly?: boolean
+  latest?: boolean
   showAuthor?: boolean
   roomIds?: string[]
   leading?: ReactNode
@@ -238,8 +244,14 @@ export function PostList({
   const warningsEnabled = useContentWarnings(heard)
   const coverSensitiveMedia = useCoverSensitiveMedia(heard)
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot)
+  // Local revisions and moderator corrections can disclose automation after
+  // the account filter. Exclude those posts before they take a Highlights slot.
+  // With Human off, keep moderation lookups limited to the usual selection.
+  const candidates = latest && !humanOnly ? latestPosts(incomingPosts, heard) : incomingPosts
+  const moderated = useModeratedPosts(heard, candidates)
+  const eligible = humanOnly ? moderated.filter((post) => !isAutomatedPublication(post)) : moderated
   // Sync can briefly include an acknowledged send in both pending and live events.
-  const posts = profilePostEditions(useModeratedPosts(heard, incomingPosts))
+  const posts = profilePostEditions(latest && humanOnly ? latestPosts(eligible, heard) : eligible)
   const scope = JSON.stringify(
     (roomIds ?? feedRooms(heard.matrix).map((room) => room.roomId)).toSorted(),
   )

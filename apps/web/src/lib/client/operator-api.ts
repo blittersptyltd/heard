@@ -34,6 +34,7 @@ export interface OperatorOverview {
     event_id?: string
     room_id?: string
     category?: string
+    serverLabel?: string
     outcome?: string
     appeal_of?: number
     id: number

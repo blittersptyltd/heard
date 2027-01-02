@@ -82,7 +82,12 @@ export function SharedPostAuthor({
           displayName || handle
         )}
       </span>
-      <AccountBadge compact author={author} kind={profile?.accountType ?? kinds.get(author)} />
+      <AccountBadge
+        heard={heard}
+        compact
+        author={author}
+        kind={profile?.accountType ?? kinds.get(author)}
+      />
       {displayName && displayName !== handle && (
         <span className="min-w-0 truncate text-xs opacity-70">{handle}</span>
       )}
